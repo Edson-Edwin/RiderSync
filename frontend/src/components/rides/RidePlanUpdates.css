@@ -1,0 +1,8 @@
+.ride-plan-updates,.ride-current-plan { margin-block: 1rem; overflow-wrap: anywhere; }
+.ride-plan-updates :is(h4,summary,p,li),.ride-current-plan :is(h3,p,li) { margin-block: .45rem; }
+.ride-plan-updates summary { cursor: pointer; }
+.ride-plan-change dl { margin-block: .6rem; }
+.ride-plan-change dt { font-weight: 650; }
+.ride-plan-change dd { margin-inline-start: .8rem; white-space: pre-line; }
+.ride-plan-updates button { border: 1px solid currentColor; border-radius: .4rem; padding: .45rem .65rem; }
+.ride-plan-updates textarea { display: block; width: 100%; min-height: 5rem; }

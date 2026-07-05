@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -386,6 +387,23 @@ class _JoinCodeDialogState extends State<_JoinCodeDialog> {
     super.dispose();
   }
 
+  String _joinPlan(RideModel r) => jsonEncode([
+        r.id,
+        r.title,
+        r.status,
+        r.date?.toUtc().toIso8601String(),
+        r.departureMode,
+        for (final k in (r.briefing.keys.toList()..sort())) [k, r.briefing[k]],
+        for (final w in r.waypoints)
+          [
+            w.order,
+            w.name,
+            w.latitude,
+            w.longitude,
+            for (final k in (w.stopPlan.keys.toList()..sort()))
+              [k, w.stopPlan[k]]
+          ]
+      ]);
   Future<void> _join() async {
     if (_code.text.trim().isEmpty) {
       setState(() => _error = 'Enter your invitation code.');
@@ -401,6 +419,18 @@ class _JoinCodeDialogState extends State<_JoinCodeDialog> {
         final ride = await ApiService.previewByCode(_code.text);
         if (mounted) setState(() => _preview = ride);
       } else {
+        final current = await ApiService.previewByCode(_code.text);
+        if (!mounted) return;
+        if (current.status == 'CANCELLED' ||
+            _joinPlan(current) != _joinPlan(preview)) {
+          setState(() {
+            _preview = current;
+            _error = current.status == 'CANCELLED'
+                ? 'The organizer cancelled this ride.'
+                : 'The ride plan changed. Review it before joining.';
+          });
+          return;
+        }
         final result = await ApiService.joinByCode(_code.text);
         if (result['ride_id'] != preview.id) {
           throw Exception('The ride code changed. Reopen the preview.');
@@ -447,6 +477,10 @@ class _JoinCodeDialogState extends State<_JoinCodeDialog> {
             if (_preview != null) ...[
               Text(_preview!.title,
                   style: Theme.of(context).textTheme.titleMedium),
+              if (_preview!.status == 'CANCELLED') const Text('Ride cancelled'),
+              Text(rideDepartureLabel(_preview!)),
+              if (_preview!.waypoints.isNotEmpty)
+                Text('Meeting point: ${_preview!.waypoints.first.name}'),
               if (_preview!.briefing.isNotEmpty)
                 BriefingSummary(_preview!.briefing),
               for (final p
@@ -459,7 +493,8 @@ class _JoinCodeDialogState extends State<_JoinCodeDialog> {
                 onPressed: _busy ? null : () => Navigator.pop(context),
                 child: const Text('Cancel')),
             FilledButton(
-                onPressed: _busy ? null : _join,
+                onPressed:
+                    _busy || _preview?.status == 'CANCELLED' ? null : _join,
                 child: Text(_busy
                     ? 'Please wait…'
                     : _preview == null

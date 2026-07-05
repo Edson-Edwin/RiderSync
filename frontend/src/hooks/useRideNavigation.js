@@ -37,16 +37,17 @@ export default function useRideNavigation({
     window.speechSynthesis?.cancel();
   }, []);
   useEffect(() => stop, [stop]);
-  const start = useCallback(async () => {
+  const start = useCallback(async (reviewedWaypoints) => {
     if (state.current.busy) return;
     const generation = ++state.current.generation;
     state.current.busy = true;
     setBusy(true);
     setError("");
     try {
+      const plan = reviewedWaypoints ?? latest.current.waypoints;
       if (
-        latest.current.waypoints.length < 2 ||
-        latest.current.waypoints.some((w) => w.lat == null || w.lon == null)
+        plan.length < 2 ||
+        plan.some((w) => w.lat == null || w.lon == null)
       )
         throw new Error("Choose a start, checkpoints and destination first.");
       if (!navigator.geolocation)
@@ -80,7 +81,7 @@ export default function useRideNavigation({
         lon: fix.coords.longitude,
         name: "Your current location",
       };
-      const stops = latest.current.waypoints.map((w) => ({ ...w }));
+      const stops = plan.map((w) => ({ ...w }));
       const route = await calculate(mapRef.current, [origin, ...stops], true);
       if (generation !== state.current.generation) return;
       if (!route)

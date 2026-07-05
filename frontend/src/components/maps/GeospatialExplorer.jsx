@@ -1,4 +1,5 @@
 import DecisionDialog from '../core/DecisionDialog';
+import { PlanReviewDialog } from '../rides/RidePlanUpdates';
 import { mapViewportPadding } from '../../lib/mapViewport';
 import { initialRideDeparture, rideDeparture } from '../rides/rideDeparture';
 import RideDepartureFields from '../rides/RideDepartureFields';
@@ -40,6 +41,7 @@ export default function GeospatialExplorer({
   const [publishingRide, setPublishingRide] = useState(false);
   const [publishError, setPublishError] = useState('');
   const [showReviewModal, setShowReviewModal] = useState(false);
+  const [showNavigationReview, setShowNavigationReview] = useState(false);
   const departure = initialRideDeparture(rideDraft);
   const schedule = rideDeparture(departure);
   const draftVisibility = rideVisibility(rideDraft?.privacy);
@@ -228,11 +230,17 @@ export default function GeospatialExplorer({
     else startTracking(rideToLoad?.id || 'solo');
   }, [sharingHere, rideToLoad?.id, startTracking, stopTracking]);
 
-  const handleStartNavigation = React.useCallback(async () => {
-    if (editing) { setRouteNotice('Save or cancel your route edits before navigating.'); return; }
+  const startReviewedNavigation = async reviewed => {
+    const stops = reviewed?.id ? normalizeWaypoints(reviewed) : undefined;
+    if (stops) setWaypoints(stops);
     if (!isTracking) startTracking('solo');
-    if (await navigation.start()) setIsPanelCollapsed(true);
-  }, [editing, isTracking, startTracking, navigation.start]);
+    if (await navigation.start(stops)) setIsPanelCollapsed(true);
+  };
+  const handleStartNavigation = async () => {
+    if (editing) { setRouteNotice('Save or cancel your route edits before navigating.'); return; }
+    if (rideToLoad?.id) setShowNavigationReview(true);
+    else await startReviewedNavigation();
+  };
 
   const handleStopNavigation = React.useCallback(() => {
     navigation.stop(); setIsPanelCollapsed(false);
@@ -496,6 +504,8 @@ export default function GeospatialExplorer({
         />
       )}
 
+      {showNavigationReview && rideToLoad?.id && <PlanReviewDialog ride={rideToLoad} userId={user?.id}
+        member={Boolean(role)} onClose={() => setShowNavigationReview(false)} onContinue={startReviewedNavigation} />}
       <DecisionDialog open={showReviewModal && Boolean(rideDraft)} onOpenChange={setShowReviewModal}
         title="Review Ride Details" description="Review the ride information and selected map route before publishing to riders."
         confirmLabel={publishingRide ? 'Publishing…' : 'Publish Ride'} cancelLabel="Edit Route on Map"

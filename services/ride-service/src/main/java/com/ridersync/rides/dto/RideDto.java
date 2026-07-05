@@ -432,6 +432,14 @@ public class RideDto {
     }
 
     public static class RidePreviewResponse {
+        private ZonedDateTime scheduledAt;
+        private String departureMode, status;
+        public ZonedDateTime getScheduledAt() { return scheduledAt; }
+        public void setScheduledAt(ZonedDateTime value) { scheduledAt=value; }
+        public String getDepartureMode() { return departureMode; }
+        public void setDepartureMode(String value) { departureMode=value; }
+        public String getStatus() { return status; }
+        public void setStatus(String value) { status=value; }
         private com.ridersync.rides.domain.RideBriefing briefing;
         private int participantCount;
         public void setBriefing(com.ridersync.rides.domain.RideBriefing value) { briefing = value; }

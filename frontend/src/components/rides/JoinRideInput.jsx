@@ -3,7 +3,7 @@ import { normalizeWaypoints } from '../../lib/navigation';
 import { RidesAPI } from '../../api';
 import { Scanner } from '@yudiel/react-qr-scanner';
 import MapCanvas from '../maps/MapCanvas';
-import { BriefingSummary } from './RideBriefing';
+import { CurrentRideBriefing } from './RidePlanUpdates';
 import { admissionMessage, joinLabel, pendingAdmission, stopSummary } from '../../lib/rideBriefing';
 import DecisionDialog from '../core/DecisionDialog';
 import { QrCode, X } from 'lucide-react';
@@ -66,6 +66,13 @@ export default function JoinRideInput({
     try {
       if (pendingAdmission(admission?.status)) { setPreviewRide(null); return; }
       if (admission?.status !== 'ACCEPTED') {
+        const fresh = await RidesAPI.getByJoinCode(previewRide.code);
+        const planKey = r => JSON.stringify([r.id, r.status, r.title, r.start_location_name, r.end_location_name, r.departure_mode, r.scheduled_at, r.briefing, r.waypoints]);
+        if (planKey(fresh) !== planKey(previewRide)) {
+          setPreviewRide({ ...fresh, code: previewRide.code });
+          setJoinError('The ride plan changed. Review the updated briefing and confirm again.');
+          return;
+        }
         const joined = await RidesAPI.joinByCode(previewRide.code);
         if (pendingAdmission(joined?.status)) { admissionVersion.current++; setAdmission(joined); onAdmissionChanged?.(); return; }
       }
@@ -142,7 +149,7 @@ export default function JoinRideInput({
         <DecisionDialog open onOpenChange={open => { if (!open) setPreviewRide(null); }}
           title={previewRide.title} description={previewRide.description || 'Private ride invitation'}
           confirmLabel={joining ? 'Please wait…' : pendingAdmission(admission?.status) ? 'Done' : admission?.status === 'ACCEPTED' ? 'Open ride' : joinLabel(previewRide, 'Confirm & Join')} onConfirm={handleConfirmJoin}
-          busy={joining} error={joinError}>
+          busy={joining} error={joinError} confirmDisabled={['CANCELLED','COMPLETED'].includes(previewRide.status) && admission?.status !== 'ACCEPTED'}>
             <div className="bg-gray-50 rounded-2xl p-5 mb-6 border border-gray-100 flex flex-col gap-3 text-sm">
               <div className="flex items-center justify-between">
                 <span className="text-gray-500 font-medium">From</span>
@@ -158,7 +165,7 @@ export default function JoinRideInput({
               </div>
             </div>
             
-            <BriefingSummary value={previewRide.briefing} />
+            <CurrentRideBriefing ride={previewRide} />
             {mapWaypoints.some(w => stopSummary(w.stop_plan)) && <ol aria-label="Planned stops">{mapWaypoints.filter(w => stopSummary(w.stop_plan)).map(w => <li key={w.id}>{w.name} · {stopSummary(w.stop_plan)}</li>)}</ol>}
             {pendingAdmission(admission?.status) && <div><p role="status">{admissionMessage(admission.status)}{admission.queue_position ? ' Your position is ' + admission.queue_position + '.' : ''}</p>
               <button type="button" disabled={joining} onClick={async () => {

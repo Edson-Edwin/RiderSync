@@ -46,7 +46,7 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
 
     String VISIBLE_FILTER = "FROM Ride r WHERE (:status IS NULL OR r.status = :status) " +
            "AND ((:mine = true AND (r.creatorId = :userId OR r.id IN (SELECT p.rideId FROM RideParticipant p WHERE p.userId = :userId AND p.status = 'ACCEPTED'))) OR (:mine = false AND r.privacy = 'PUBLIC')) " +
-           "AND (:view = 'all' OR (:view = 'upcoming' AND r.status <> 'COMPLETED') OR (:view = 'history' AND r.status = 'COMPLETED')) " +
+           "AND (:view = 'all' OR (:view = 'upcoming' AND r.status NOT IN ('COMPLETED','CANCELLED')) OR (:view = 'history' AND r.status IN ('COMPLETED','CANCELLED'))) " +
            "AND (:search = '' OR LOWER(r.title) LIKE CONCAT('%', :search, '%') OR LOWER(r.description) LIKE CONCAT('%', :search, '%') OR LOWER(r.startLocationName) LIKE CONCAT('%', :search, '%') OR LOWER(r.endLocationName) LIKE CONCAT('%', :search, '%')) " ;
 
     @Query("SELECT r.id " + VISIBLE_FILTER + " ORDER BY r.createdAt DESC, r.id DESC")

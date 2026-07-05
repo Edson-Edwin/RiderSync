@@ -13,6 +13,7 @@ import '../widgets/app_ui.dart';
 import '../widgets/entity_form.dart';
 import '../widgets/rider_avatar.dart';
 import 'garage_screen.dart';
+import 'ride_push_settings_screen.dart';
 import 'family_sharing_screen.dart';
 import 'emergency_sos_screen.dart';
 import 'invitations_screen.dart';
@@ -187,6 +188,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   'Location shared with me',
                   'See rides shared with your account',
                   () => _open(const FamilyInboxScreen())),
+              const Divider(height: 1, indent: 56),
+              _row(
+                  Icons.notifications_outlined,
+                  'Ride update notifications',
+                  'Manage alerts on this device',
+                  () => _open(const RidePushSettingsScreen())),
               const Divider(height: 1, indent: 56),
               _row(
                   Icons.mail_outline,

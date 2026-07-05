@@ -1,4 +1,5 @@
 import DecisionDialog from '../core/DecisionDialog';
+import { PlanReviewDialog } from './RidePlanUpdates';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -26,6 +27,7 @@ function localTime(timestamp) {
 function RideChat({ rideId, user }) {
   const fromMessages = useLocation().state?.fromMessages === true;
   const chat = useRideChat(rideId, user.id);
+  const [meetingDirections, setMeetingDirections] = useState(null);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [reply, setReply] = useState(null), [mentions, setMentions] = useState([]), [meeting, setMeeting] = useState(null);
   const [search, setSearch] = useState(''), [searchQuery, setSearchQuery] = useState(''), [pinnedOnly, setPinnedOnly] = useState(false), [actionError, setActionError] = useState(''), [actionBusy, setActionBusy] = useState(false);
@@ -116,7 +118,7 @@ function RideChat({ rideId, user }) {
             {message.metadata?.reply && <blockquote><strong>{message.metadata.reply.sender || 'Rider'}</strong><p>{message.metadata.reply.content}</p></blockquote>}
             {message.metadata?.mentions?.includes(user.id) && <span className="chat-pin-label">You were mentioned</span>}
             <p className="chat-content">{message.content}</p>
-            {message.metadata?.meeting && <a className="chat-meeting" href={`https://www.google.com/maps/dir/?api=1&destination=${message.metadata.meeting.latitude},${message.metadata.meeting.longitude}`} target="_blank" rel="noopener noreferrer"><strong>📍 {message.metadata.meeting.name}</strong><span>{message.metadata.meeting.latitude.toFixed(6)}, {message.metadata.meeting.longitude.toFixed(6)}</span><span>Open directions ↗</span></a>}
+            {message.metadata?.meeting && <button type="button" className="chat-meeting" onClick={() => setMeetingDirections(message.metadata.meeting)}><strong>📍 {message.metadata.meeting.name}</strong><span>{message.metadata.meeting.latitude.toFixed(6)}, {message.metadata.meeting.longitude.toFixed(6)}</span><span>Review directions</span></button>}
             <div className="chat-reactions">{Object.entries(message.reactions || {}).map(([emoji,ids]) => <button key={emoji} aria-pressed={ids.includes(user.id)} disabled={actionBusy} onClick={() => action(message,'reaction',!ids.includes(user.id),emoji)}>{emoji} {ids.length}</button>)}</div>
             <div className="chat-message-actions"><button type="button" onClick={() => { setReply(message); textRef.current?.focus(); }}>Reply</button>
               <select aria-label={`React to message from ${sender}`} disabled={actionBusy} value="" onChange={e => { if(e.target.value) void action(message,'reaction',true,e.target.value); }}><option value="">React</option>{['👍','❤️','😂','😮','🙏','✅'].map(emoji => <option key={emoji}>{emoji}</option>)}</select>
@@ -143,6 +145,9 @@ function RideChat({ rideId, user }) {
       {bytes > 1800 && <span className={bytes > 2048 ? 'chat-byte-limit' : ''}>{bytes}/2048 bytes</span>}
     </form>
     <p className="chat-receipt-help">✓ Saved · ✓✓ Delivered to everyone · <span>Blue ✓✓ Read by everyone</span></p>
+    {meetingDirections && <PlanReviewDialog ride={currentRide || { id: rideId }} member userId={user.id}
+      onClose={() => setMeetingDirections(null)} onContinue={() => window.location.assign('https://www.google.com/maps/dir/?api=1&destination='
+        + encodeURIComponent(meetingDirections.latitude + ',' + meetingDirections.longitude))} />}
     <DecisionDialog open={clearThrough !== null} onOpenChange={open => { if (!open) setClearThrough(null); }}
       title="Clear chat for me?" description="This clears your current history on your devices. Other riders keep their messages. New messages will still arrive."
       confirmLabel={chat.clearing ? 'Clearing…' : 'Clear for me'} busy={chat.clearing} error={chat.error} returnFocusRef={clearButtonRef}

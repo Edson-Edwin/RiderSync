@@ -13,6 +13,7 @@ import '../services/api_service.dart';
 import '../services/location_service.dart';
 import '../services/routing_service.dart';
 import '../widgets/app_ui.dart';
+import 'ride_updates_screen.dart';
 
 Future<bool> _openDirections(Uri uri) =>
     launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -382,6 +383,11 @@ class _RideRejoinScreenState extends State<RideRejoinScreen>
 
   Future<void> _directions(RejoinPlan plan) async {
     if (!await _verify(plan) || !mounted) return;
+    if (!await reviewBeforeRideNavigation(context, widget.ride.id,
+            action: 'Open Maps') ||
+        !mounted ||
+        !await _verify(plan) ||
+        !mounted) return;
     try {
       if (await widget.openDirections(plan.directions!)) return;
     } catch (_) {}

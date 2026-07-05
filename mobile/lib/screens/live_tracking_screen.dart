@@ -11,6 +11,17 @@ import '../widgets/ride_map.dart';
 import '../theme/app_theme.dart';
 import '../core/errors/exceptions.dart';
 
+import 'ride_updates_screen.dart';
+
+Future<void> openReviewedLiveMap(BuildContext context, RideModel ride) async {
+  if (await reviewBeforeRideNavigation(context, ride.id,
+          action: 'Open live ride map') &&
+      context.mounted) {
+    await Navigator.push(context,
+        MaterialPageRoute(builder: (_) => LiveTrackingScreen(ride: ride)));
+  }
+}
+
 double receivedFixAgeSeconds(
     dynamic point, Duration sinceResponse, DateTime now) {
   final serverAge = point['age_seconds'];

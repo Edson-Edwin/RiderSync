@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../services/live_tracking_controller.dart';
+import '../../../../services/firebase_ride_push.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../repositories/auth_repository.dart';
 import '../../../../core/storage/secure_storage.dart';
@@ -39,6 +40,9 @@ class AuthNotifier extends StateNotifier<bool> {
 
   void _expire() {
     if (mounted) {
+      unawaited(rideUpdatePush
+          .disable(expired: true)
+          .then<void>((_) {}, onError: (Object _, StackTrace __) {}));
       unawaited(_ref.read(liveTrackingProvider).stop());
       state = false;
       _resetData();
@@ -73,6 +77,9 @@ class AuthNotifier extends StateNotifier<bool> {
 
   Future<void> resendOtp(String email) => _repository.resendOtp(email);
   Future<void> logout() async {
+    try {
+      await rideUpdatePush.disable();
+    } catch (_) {}
     await _repository.logout();
     _expire();
     final prefs = await SharedPreferences.getInstance();

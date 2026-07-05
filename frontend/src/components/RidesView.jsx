@@ -28,6 +28,7 @@ import RiderAvatars from './rides/RiderAvatars';
 import SkeletonReveal from './core/SkeletonReveal';
 import RideRowSkeleton from './rides/RideRowSkeleton';
 import CreateRideForm from './rides/CreateRideForm';
+import { PlanReviewDialog, RidePlanUpdates } from './rides/RidePlanUpdates';
 import { useAccountRideDraft } from './rides/AccountRideDraft';
 import { duplicateRideDraft } from '../lib/accountRideDraft';
 import { useAuth } from '../context/AuthContext';
@@ -109,6 +110,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const draftEditor = useAccountRideDraft();
+  const [joinReview, setJoinReview] = useState(null);
   const [duplicate, setDuplicate] = useState(null);
   const [duplicating, setDuplicating] = useState(false);
   const duplicateFocus = React.useRef(null);
@@ -269,6 +271,10 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     },
     onSuccess: (response, variables) => {
       setSuccessMsg(admissionMessage(response?.status) || (variables.status === 'cancelled' ? 'Your join request was cancelled.' : `Invitation ${variables.status}!`));
+      if (variables.status === 'accepted' && !pendingAdmission(response?.status)) {
+        const invitation = invitations.find(item => item.id === variables.invitationId);
+        if (invitation) { setActiveTab('browse'); handleSelectRide(invitation.ride_id); }
+      }
       queryClient.invalidateQueries({ queryKey: ['invitations'] });
       queryClient.invalidateQueries({ queryKey: ['rides'] });
       queryClient.invalidateQueries({ queryKey: ['my_rides'] });
@@ -704,7 +710,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                               if (alreadyJoined || completed || application || ride.status === 'ACTIVE') {
                                 handleSelectRide(ride.id, e.currentTarget);
                               } else {
-                                joinMutation.mutate(ride.id);
+                                setJoinReview(ride);
                               }
                             }}
                           >
@@ -793,7 +799,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
       </div>
 
       <BottomSheet open={Boolean(selectedRide)} onOpenChange={open => {
-        if (!open && !showInviteModal && !duplicate && deleteRideId === null) { ++detailsRequest.current; setSelectedRide(null); navigate('/rides'); }
+        if (!open && !showInviteModal && !joinReview && !duplicate && deleteRideId === null) { ++detailsRequest.current; setSelectedRide(null); navigate('/rides'); }
       }} title={selectedRide?.title || 'Ride details'} description="Ride details" closeLabel="Close ride details"
         detents={[0.55, 0.94]} className="ride-details-sheet"
         onCloseAutoFocus={event => { event.preventDefault(); const target = detailsFocus.current?.isConnected ? detailsFocus.current : document.getElementById('ride-dashboard-heading'); target?.focus({ preventScroll: true }); }}>
@@ -810,14 +816,17 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
           onDuplicateRide={draftEditor ? prepareDuplicate : undefined} onDeleteRide={handleDeleteRide} onOpenMapWithRide={onOpenMapWithRide}
           onShowInviteModal={(next, trigger) => { if (next) inviteFocus.current = trigger || document.activeElement; inviteMutation.reset(); setShowInviteModal(next); }}
           onClearOffRouteAlert={() => setOffRouteAlert(null)} onSuccessMsg={setSuccessMsg}
-          onJoinRide={rideId => { if (!joinMutation.isPending) { setError(''); joinMutation.mutate(rideId); } }}
+          onJoinRide={() => { if (!joinMutation.isPending) { setError(''); setJoinReview(selectedRide); } }}
           onLeaveRide={rideId => { if (!leaveMutation.isPending) { setError(''); leaveMutation.mutate(rideId); } }}
           joining={joinMutation.isPending} leaving={leaveMutation.isPending} actionError={error}
           membershipKnown={roster.isPending && myRideIds.has(selectedRide.id)}>
+          <RidePlanUpdates key={user.id + selectedRide.id} ride={selectedRide} userId={user.id} canLead={canLeadRide(viewerRole)} />
           <RideLeadershipPanel ride={selectedRide} userId={user.id} leadership={leadership} rollCall={rollCall.data} />
         </RideDetailsPane>}
       </BottomSheet>
 
+      {joinReview && <PlanReviewDialog ride={joinReview} userId={user.id} joining
+        onClose={() => setJoinReview(null)} onContinue={() => joinMutation.mutateAsync(joinReview.id)} />}
       <DecisionDialog open={Boolean(duplicate)} onOpenChange={open => { if (!open) setDuplicate(null); }}
         title={duplicate?.replacing ? 'Replace your existing draft?' : 'Duplicate as a private draft?'}
         description="Copy the route and ride settings. Choose a new departure and review the private draft before publishing. Participants, invitations, notes and cover images are cleared."

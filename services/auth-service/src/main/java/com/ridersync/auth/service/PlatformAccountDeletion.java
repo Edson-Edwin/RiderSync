@@ -56,6 +56,9 @@ public class PlatformAccountDeletion {
             db.update("DELETE FROM rides_schema.family_share_viewers WHERE viewer_id=?", id);
         }
         if (installed("rides_schema.ride_drafts")) db.update("DELETE FROM rides_schema.ride_drafts WHERE owner_id=?", id);
+        if (installed("rides_schema.ride_push_devices")) db.update("DELETE FROM rides_schema.ride_push_devices WHERE user_id=?", id);
+        if (installed("rides_schema.ride_plan_receipts")) db.update("DELETE FROM rides_schema.ride_plan_receipts WHERE user_id=?", id);
+        if (installed("rides_schema.ride_plan_updates")) db.update("UPDATE rides_schema.ride_plan_updates SET actor_id=NULL WHERE actor_id=?", id);
         rentals(id,orphan);
         events(id,orphan);
         chat(id, ownedRides);

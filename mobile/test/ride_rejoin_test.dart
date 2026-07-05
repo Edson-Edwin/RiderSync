@@ -164,6 +164,14 @@ void main() {
     var age = 120, locations = 0, routes = 0;
     Uri? launched;
     ApiClient.client = MockClient((r) async {
+      if (r.url.path.endsWith('/updates'))
+        return json({
+          'can_manage': false,
+          'updates': [],
+          'recipients': [],
+          'has_more': false
+        });
+      if (r.url.path.endsWith('/rides/${ride.id}')) return json(ride.toJson());
       if (r.method == 'POST') {
         expect(r.url.path, '/api/v1/routing/calculate-route');
         routes++;
@@ -211,6 +219,8 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('3.0 km · about 8 min'), findsOneWidget);
     await t.tap(find.text('Open fixed stop in Maps'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Open Maps'));
     await t.pumpAndSettle();
     expect(launched!.queryParameters['destination'], '13.0,77.0');
     expect(launched!.queryParameters.containsKey('origin'), false);

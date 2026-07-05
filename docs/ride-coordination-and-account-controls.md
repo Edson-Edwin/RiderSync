@@ -96,3 +96,15 @@ The web and mobile planners share one unpublished draft per rider account. Wait 
 If another device changes the draft first, the planner stops saving and offers a way to review the account copy. Discarding removes the draft contents. The server keeps its revision so an offline device cannot silently restore the discarded version. A completed cover upload can sync between devices. After an interrupted upload, select the file again or remove the cover.
 
 Owners can copy their own ride into a private draft. Review the stops and choose a fresh departure before publishing. Participants, join codes, old departure and return times, and personal notes do not carry over. Publishing uses the saved revision and a request identifier so retrying after a lost response returns the previously created ride.
+
+## Ride plan updates and reminders
+
+An accepted rider can review the previous and new details when the departure, meeting point, route or briefing changes. The latest update appears after joining and before navigation. The rider explicitly acknowledges that version. Leaders and co-leaders can check the roster and remind the riders who still need to acknowledge. Repeating the same request is safe, and a 15-minute cooldown limits new reminders. Cancellation records a separate update with a reason.
+
+Device notifications are optional for each signed-in installation. A notification opens the ride for review and uses generic lock-screen text. RiderSync checks membership, opt-in, the current version and outstanding acknowledgment before handing a notification to Firebase. An already dispatched notification may still appear after a rider acknowledges or opts out. The app rechecks access when opened. Temporary delivery failures retry with backoff. A provider receipt leaves the in-app acknowledgment pending.
+
+### Configure optional push delivery
+
+Set `RIDE_PUSH_PROJECT_ID` in the ride service and configure Google Application Default Credentials for a service identity allowed to send Firebase Cloud Messaging messages in that project. On a host without a workload identity, mount the service-account credential as a secret file and set `GOOGLE_APPLICATION_CREDENTIALS` to its path. Leaving the project ID unset disables the delivery worker. The in-app workflow remains available.
+
+For browsers, configure `RIDE_PUSH_WEB_API_KEY`, `RIDE_PUSH_WEB_AUTH_DOMAIN`, `RIDE_PUSH_WEB_SENDER_ID`, `RIDE_PUSH_WEB_APP_ID` and the public `RIDE_PUSH_WEB_VAPID_PUBLIC_KEY` from the same Firebase project. Browser enrollment requires HTTPS or localhost and notification permission. Android and iOS builds require matching Firebase app registrations. Apple delivery also requires the app's signed push entitlement and an APNs credential in Firebase. Use an opted-in test installation to verify a background notification, tap-through, acknowledgment and opt-out end to end before enabling launch delivery. [Firebase HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api)

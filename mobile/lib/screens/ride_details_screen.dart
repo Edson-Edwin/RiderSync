@@ -18,6 +18,7 @@ import 'ride_details_tabs/discussion_tab.dart';
 import 'live_tracking_screen.dart';
 import 'family_sharing_screen.dart';
 import 'create_ride_screen.dart';
+import 'ride_updates_screen.dart';
 
 class RideDetailsScreen extends ConsumerStatefulWidget {
   final RideModel ride;
@@ -362,6 +363,11 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                                       Text(rideDepartureLabel(_ride),
                                           style: const TextStyle(
                                               color: AppTheme.muted)),
+                                      if (member)
+                                        RideUpdatesEntry(
+                                            rideId: _ride.id,
+                                            refresh: _crewVersion,
+                                            onChanged: _refresh),
                                       if (_ride.isPrivate == true &&
                                           _ride.secretCode != null &&
                                           member)
@@ -466,12 +472,8 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                                 FilledButton.icon(
                                     onPressed: _busy
                                         ? null
-                                        : () => Navigator.push(
-                                            context,
-                                            MaterialPageRoute(
-                                                builder: (_) =>
-                                                    LiveTrackingScreen(
-                                                        ride: _ride))),
+                                        : () =>
+                                            openReviewedLiveMap(context, _ride),
                                     icon: const Icon(Icons.sensors),
                                     label: const Text('Live ride map'))
                               else if (_awaitingAdmission) ...[
@@ -508,14 +510,22 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                                                     : 'Join this ride'))
                               else
                                 Text(
-                                    _ride.status == 'COMPLETED'
-                                        ? 'This ride is complete.'
-                                        : 'Ask the organizer for an invitation code.',
+                                    _ride.status == 'CANCELLED'
+                                        ? 'This ride was cancelled.'
+                                        : _ride.status == 'COMPLETED'
+                                            ? 'This ride is complete.'
+                                            : 'Ask the organizer for an invitation code.',
                                     textAlign: TextAlign.center),
                               if (operator && planned)
                                 TextButton(
-                                    onPressed:
-                                        _busy ? null : () => _action('start'),
+                                    onPressed: _busy
+                                        ? null
+                                        : () async {
+                                            if (await reviewBeforeRideNavigation(
+                                                    context, _ride.id,
+                                                    action: 'Start ride') &&
+                                                mounted) await _action('start');
+                                          },
                                     child: const Text('Start ride')),
                               if (operator && _ride.status == 'ACTIVE')
                                 TextButton(

@@ -252,14 +252,15 @@ public class RideService {
     @Transactional(readOnly = true)
     public Map<String,Object> getMyStats(UUID userId) {
         if (userId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
-        long total=0, completed=0;
+        long total=0, completed=0, cancelled=0;
         double distance=0, duration=0;
         for (Object[] row : rideRepository.aggregateUserRides(userId)) {
             long count=((Number)row[1]).longValue(); total+=count;
             if ("COMPLETED".equals(row[0])) completed+=count;
+            if ("CANCELLED".equals(row[0])) cancelled+=count;
             distance+=((Number)row[2]).doubleValue(); duration+=((Number)row[3]).doubleValue();
         }
-        return Map.of("total",total,"completed",completed,"upcoming",total-completed,"total_distance_km",distance,"total_duration_min",duration);
+        return Map.of("total",total,"completed",completed,"upcoming",total-completed-cancelled,"total_distance_km",distance,"total_duration_min",duration);
     }
 
     @Transactional(readOnly = true)
@@ -295,6 +296,7 @@ public class RideService {
     private RideDto.RideResponse persistRideUpdate(UUID rideId, UUID userId, java.time.ZonedDateTime revision, RideDto.CreateRideRequest request,
             List<RideDto.WaypointRequest> itinerary, GraphHopperClient.RouteCalculationResult routeResult) {
         Ride ride = lockUnchangedRide(rideId, userId, revision);
+        var previousPlan = RidePlanSnapshot.capture(ride);
         if (isCreator(ride, userId)) {
             updateRideSettings(ride, request);
         }
@@ -321,8 +323,15 @@ public class RideService {
             ride.getWaypoints().add(wp);
         }
 
-        ride = rideRepository.save(ride);
+        ride = rideRepository.saveAndFlush(ride);
+        announceChanges(ride,userId,previousPlan);
         return mapToRideResponse(ride, userId);
+    }
+
+    private void announceChanges(Ride ride,UUID user,RidePlanSnapshot previous) {
+        if (!List.of("PLANNED","PUBLISHED","ACTIVE").contains(ride.getStatus())) return;
+        var diff=previous.changesTo(RidePlanSnapshot.capture(ride));
+        if (!diff.isEmpty()) eventPublisher.publishPlanChanged(ride.getId(),user,diff);
     }
 
     private void updateRideSettings(Ride ride, RideDto.CreateRideRequest request) {
@@ -358,11 +367,13 @@ public class RideService {
         if (!List.of("PLANNED","PUBLISHED").contains(ride.getStatus())) throw new ResponseStatusException(HttpStatus.CONFLICT,"The ride has already started or ended.");
         if (!ride.getUpdatedAt().toInstant().equals(expected.toInstant())) throw new ResponseStatusException(HttpStatus.CONFLICT,"The ride changed. Refresh the briefing before saving.");
         if (!patch.isObject() || patch.isEmpty()) throw new RideFieldException("briefing","Supply at least one briefing field.");
+        var previousPlan = RidePlanSnapshot.capture(ride);
         ride.getBriefing().apply(patch,ride.getScheduledAt(),clock);
         var cap = ride.getBriefing().getParticipantCap();
         if (cap != null && cap < participantRepository.countByRideId(rideId))
             throw new RideFieldException("briefing.participant_cap","The cap must include all currently accepted riders and the owner.");
         rideRepository.saveAndFlush(ride);
+        announceChanges(ride,user,previousPlan);
         return mapToRideResponse(ride,user);
     }
 
@@ -376,6 +387,9 @@ public class RideService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride creator or admin can delete the ride");
         }
 
+        if (!isAdmin && "CANCELLED".equals(ride.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"The cancellation history remains available to ride members.");
+        }
         rideRepository.delete(ride);
     }
 
@@ -386,6 +400,7 @@ public class RideService {
             Ride ride = rideRepository.findByIdWithWaypoints(rideId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
             ensureLeaderAccess(ride, userId);
+            if ("CANCELLED".equals(ride.getStatus())) throw new ResponseStatusException(HttpStatus.CONFLICT,"The ride was cancelled.");
             if (!isCreator(ride, userId) && request != null && (request.getTitle() != null || request.getDescription() != null
                     || request.getPrivacy() != null || request.getVehicleProfile() != null || request.getImageUrl() != null
                     || request.suppliesDeparture())) {
@@ -399,6 +414,7 @@ public class RideService {
         Ride ride = rideRepository.findForUpdate(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
         ensureLeaderAccess(ride, userId);
+        if ("CANCELLED".equals(ride.getStatus())) throw new ResponseStatusException(HttpStatus.CONFLICT,"The ride was cancelled.");
         if (!java.util.Objects.equals(revision, ride.getUpdatedAt())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride changed during route calculation. Reload and retry.");
         return ride;
     }
@@ -417,6 +433,7 @@ public class RideService {
         var result = graphHopperClient.calculateRoute(points);
         return writeTransactions.execute(tx -> {
             Ride ride = lockUnchangedRide(rideId, userId, snapshot.revision());
+            var previousPlan = RidePlanSnapshot.capture(ride);
             Map<UUID, Waypoint> current = ride.getWaypoints().stream().collect(Collectors.toMap(Waypoint::getId, wp -> wp));
             var ids = optimized.stream().map(Waypoint::getId).collect(Collectors.toSet());
             if (optimized.size() != current.size() || !ids.equals(current.keySet())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride stops changed during optimization. Reload and retry.");
@@ -431,6 +448,7 @@ public class RideService {
             ride.setUpdatedAt(java.time.ZonedDateTime.now());
             ride.getWaypoints().sort(java.util.Comparator.comparingInt(Waypoint::getSequenceOrder));
             rideRepository.saveAndFlush(ride);
+            announceChanges(ride,userId,previousPlan);
             return mapToRideResponse(ride, userId);
         });
     }
@@ -760,6 +778,7 @@ public class RideService {
 
         ensureOwner(ride, userId);
 
+        if ("CANCELLED".equals(ride.getStatus())) throw new ResponseStatusException(HttpStatus.CONFLICT,"A cancelled ride cannot be reopened.");
         String normalized = normalizeRideStatus(status);
         checkRollCallTransition(rideId, normalized);
         ride.setStatus(normalized);
@@ -947,6 +966,9 @@ public class RideService {
                 ride.getTotalDistanceKm(),
                 waypointResponses
         );
+        preview.setStatus(ride.getStatus());
+        preview.setScheduledAt(ride.getScheduledAt());
+        preview.setDepartureMode(ride.getDepartureMode());
         preview.setBriefing(ride.getBriefing());
         preview.setParticipantCount((int) participantRepository.countByRideId(ride.getId()));
         return preview;

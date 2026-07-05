@@ -1,4 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../core/storage/secure_storage.dart';
+import '../services/firebase_ride_push.dart';
+import '../services/ride_update_service.dart';
+import '../widgets/app_ui.dart';
+import 'ride_updates_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/live_tracking_controller.dart';
 import 'live_tracking_screen.dart';
@@ -17,8 +23,54 @@ class MainNavigationScreen extends ConsumerStatefulWidget {
       _MainNavigationScreenState();
 }
 
-class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
+class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen>
+    with WidgetsBindingObserver {
   int _index = 0;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(rideUpdatePush.attach((id, opened) {
+      if (!mounted) return;
+      final account = SecureStorage.sessionGeneration;
+      Future<void> open() async {
+        try {
+          await RideUpdates(id).get();
+          if (mounted && account == SecureStorage.sessionGeneration)
+            await Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => RideUpdatesScreen(rideId: id)));
+        } catch (_) {
+          if (mounted && account == SecureStorage.sessionGeneration)
+            showMessage(
+                context, 'This update is unavailable for this account.');
+        }
+      }
+
+      if (opened) {
+        unawaited(open());
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: const Text('A ride plan was updated.'),
+            action: SnackBarAction(label: 'View updates', onPressed: open)));
+      }
+    }).catchError((Object _) {}));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed)
+      unawaited(rideUpdatePush.resume().catchError((Object _) {}));
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    rideUpdatePush.detach();
+    super.dispose();
+  }
+
   final Map<int, Widget> _pages = {};
   Widget _page(int i) => _pages.putIfAbsent(
       i,

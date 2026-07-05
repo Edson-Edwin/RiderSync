@@ -4,6 +4,9 @@ import { QRCodeSVG } from "qrcode.react";
 import { apiFetch } from "../../api";
 import useDialogAccessibility from "../../hooks/useDialogAccessibility";
 import "./RideTools.css";
+import { PlanReviewDialog } from '../rides/RidePlanUpdates';
+import { normalizeWaypoints } from '../../lib/navigation';
+import { rideRole } from '../../lib/rideRoles';
 
 const labels = {
   READY: "Ready",
@@ -49,6 +52,7 @@ export default function RideTools({ ride, userId, waypoints }) {
     [sharing, setSharing] = useState(false),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
+  const [directions, setDirections] = useState(null);
   const [selected, setSelected] = useState(0),
     dialog = useRef(null),
     client = useQueryClient();
@@ -182,9 +186,7 @@ export default function RideTools({ ride, userId, waypoints }) {
               size={180}
               title={`Directions to ${point.name}`}
             />
-            <a href={url} target="_blank" rel="noopener noreferrer">
-              Open directions
-            </a>
+            <button type="button" onClick={() => { setDirections(point); setSharing(false); }}>Open directions</button>
             <button
               onClick={async () => {
                 try {
@@ -212,6 +214,14 @@ export default function RideTools({ ride, userId, waypoints }) {
           </section>
         </div>
       )}
+      {directions && <PlanReviewDialog ride={ride} member={Boolean(rideRole(ride, userId))} userId={userId}
+        onClose={() => setDirections(null)} onContinue={latest => {
+          const fresh = normalizeWaypoints(latest).find(w => w.id === directions.id);
+          if (!fresh || fresh.lat !== directions.lat || fresh.lon !== directions.lon) {
+            setDirections(null); setMessage('This stop changed. Select the updated meeting point.'); return;
+          }
+          window.location.assign('https://www.google.com/maps/dir/?api=1&destination=' + fresh.lat + ',' + fresh.lon);
+        }} />}
     </div>
   );
 }
