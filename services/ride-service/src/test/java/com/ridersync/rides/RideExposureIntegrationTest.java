@@ -68,6 +68,19 @@ public class RideExposureIntegrationTest {
     @Autowired
     private RideRepository rideRepository;
 
+    @Autowired com.ridersync.rides.service.ClubSeriesService clubSeries;
+    @Autowired com.ridersync.rides.service.ClubService clubMembership;
+
+    @Test
+    void clubSeriesProtectRouteTemplatesAndKeepWeeklyExceptionsIndependent() {
+        when(auth.getUsersBatch(anyList())).thenAnswer(call -> call.<List<UUID>>getArgument(0).stream()
+                .map(id -> Map.<String,Object>of("id",id.toString(),"full_name","Test rider","is_verified",true,"is_active",true))
+                .toList());
+        var transactions = new org.springframework.transaction.support.TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource));
+        ClubSeriesScenarios.verify(clubSeries, clubMembership, new JdbcTemplate(dataSource), transactions);
+    }
+
     @Test
     void optionalDevicePushHonorsCurrentMembershipConsentAndAcknowledgment() {
         var transactions = new org.springframework.transaction.support.TransactionTemplate(
@@ -213,6 +226,54 @@ public class RideExposureIntegrationTest {
         assertThat(pending.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(pending.getBody().at("/draft/title").asText()).isEqualTo("Keep the edited title");
         verifyNoInteractions(router);
+    }
+
+    @Test void publicClubDirectoryDoesNotExposeRosterAndModerationLeavesRideAttendanceIntact() {
+        UUID owner=UUID.randomUUID(), applicant=UUID.randomUUID(), invitee=UUID.randomUUID();
+        String name="Hill riders "+owner;
+        when(auth.getUsersBatch(anyList())).thenAnswer(call-> {
+            List<UUID> ids=call.getArgument(0);
+            return ids.stream().map(id->Map.<String,Object>of("id",id,"is_active",true,"is_verified",true,"full_name","Rider "+id)).toList();
+        });
+        when(auth.getUserByEmail("Club@example.test")).thenReturn(Map.of("id",invitee,"email","Club@example.test","full_name","Guest member","is_active",true,"is_verified",true));
+        long ridesBefore=rideRepository.count();
+        var create=Map.of("request_id",UUID.randomUUID(),"name",name);
+        var club=call(HttpMethod.POST,"/clubs",owner,create).getBody();
+        String path="/clubs/"+club.get("id").asText();
+        assertThat(call(HttpMethod.POST,"/clubs",owner,create).getBody().path("id")).isEqualTo(club.get("id"));
+        var publicList=restTemplate.getForEntity("/api/v1/rides/clubs?q="+owner,JsonNode.class);
+        assertThat(publicList.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(publicList.getBody().at("/clubs/0/name").asText()).isEqualTo(name);
+        assertThat(publicList.getBody().at("/clubs/0").has("members")).isFalse();
+        assertThat(restTemplate.getForEntity("/api/v1/rides"+path,JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(call(HttpMethod.POST,path+"/membership/request",applicant,null).getBody().path("members").size()).isZero();
+        assertThat(call(HttpMethod.POST,path+"/members/"+applicant+"/approve",invitee,null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.POST,path+"/members/"+applicant+"/approve",owner,null).getBody().path("members").size()).isEqualTo(2);
+        assertThat(call(HttpMethod.POST,path+"/members/"+applicant+"/promote",owner,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.POST,path+"/invites",applicant,Map.of("email","Club@example.test")).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.GET,"/clubs/me",invitee,null).getBody().at("/clubs/0/my_status").asText()).isEqualTo("INVITED");
+        assertThat(call(HttpMethod.POST,path+"/membership/accept",invitee,null).getBody().path("members").size()).isEqualTo(3);
+        assertThat(call(HttpMethod.PUT,path+"/preferences",invitee,Map.of("frequency","MUTED")).getBody().path("notification_frequency").asText()).isEqualTo("MUTED");
+        assertThat(call(HttpMethod.POST,path+"/members/"+invitee+"/remove",applicant,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.GET,path,invitee,null).getBody().path("members").size()).isZero();
+        assertThat(call(HttpMethod.POST,path+"/membership/request",invitee,null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(call(HttpMethod.POST,path+"/membership/dissolve",owner,null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        var offered=call(HttpMethod.POST,path+"/members/"+applicant+"/transfer",owner,null).getBody();
+        assertThat(offered.path("my_role").asText()).isEqualTo("OWNER");
+        assertThat(offered.path("transfer_offered_to").asText()).isEqualTo(applicant.toString());
+        assertThat(db.queryForObject("SELECT rides_schema.club_ownership_blocks_deletion(?)",Boolean.class,owner)).isTrue();
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> db.queryForObject("SELECT rides_schema.remove_club_account(?)",Object.class,owner));
+        assertThat(call(HttpMethod.GET,path,owner,null).getBody().path("my_role").asText()).isEqualTo("OWNER");
+        assertThat(call(HttpMethod.GET,path,applicant,null).getBody().path("my_ownership_offer").asBoolean()).isTrue();
+        assertThat(call(HttpMethod.POST,path+"/membership/decline-transfer",applicant,null).getBody().path("my_role").asText()).isEqualTo("ORGANIZER");
+        assertThat(call(HttpMethod.POST,path+"/membership/accept-transfer",applicant,null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        call(HttpMethod.POST,path+"/members/"+applicant+"/transfer",owner,null);
+        assertThat(call(HttpMethod.POST,path+"/membership/accept-transfer",applicant,null).getBody().path("my_role").asText()).isEqualTo("OWNER");
+        assertThat(db.queryForObject("SELECT rides_schema.club_ownership_blocks_deletion(?)",Boolean.class,owner)).isFalse();
+        assertThat(call(HttpMethod.POST,path+"/membership/leave",owner,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.POST,path+"/membership/dissolve",applicant,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(rideRepository.count()).isEqualTo(ridesBefore);
     }
 
     @Test void criticalRideEditIsVersionedAndOnlyAcceptedReadersCanAcknowledgeOrReceiveReminders() {

@@ -32,6 +32,15 @@ public class PlatformAccountDeletion {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
+    public void requireCompletedClubHandover(UUID id) {
+        if (installed("rides_schema.clubs") && Boolean.TRUE.equals(db.queryForObject(
+                "SELECT rides_schema.club_ownership_blocks_deletion(?)", Boolean.class, id))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Open Clubs and offer ownership of each club with other members. The new owner must accept before you can delete your account.");
+        }
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
     public void clean(User user) {
         clean(user,false);
     }
@@ -44,6 +53,7 @@ public class PlatformAccountDeletion {
         UUID id = user.getId();
         db.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",Object.class,"account-deletion:"+id);
         if (completed(id)) return false;
+        requireCompletedClubHandover(id);
         db.queryForObject("SELECT set_config('ridersync.account_cleanup',?,true)",String.class,id.toString());
         // Lock owned rides before chat cleanup, fencing a message whose membership
         // check succeeded just before deletion. The existing ride FK then cascades.
@@ -59,6 +69,8 @@ public class PlatformAccountDeletion {
         if (installed("rides_schema.ride_push_devices")) db.update("DELETE FROM rides_schema.ride_push_devices WHERE user_id=?", id);
         if (installed("rides_schema.ride_plan_receipts")) db.update("DELETE FROM rides_schema.ride_plan_receipts WHERE user_id=?", id);
         if (installed("rides_schema.ride_plan_updates")) db.update("UPDATE rides_schema.ride_plan_updates SET actor_id=NULL WHERE actor_id=?", id);
+        if (installed("rides_schema.club_ride_series")) db.update("UPDATE rides_schema.club_ride_series SET created_by=NULL WHERE created_by=?", id);
+        if (installed("rides_schema.clubs")) db.queryForObject("SELECT rides_schema.remove_club_account(?)", Object.class, id);
         rentals(id,orphan);
         events(id,orphan);
         chat(id, ownedRides);
@@ -164,6 +176,9 @@ public class PlatformAccountDeletion {
         if (installed("events_schema.event_bookmarks")) sources.add("SELECT user_id FROM events_schema.event_bookmarks");
         if (installed("events_schema.event_tickets")) sources.add("SELECT user_id FROM events_schema.event_tickets");
         if (installed("chat_schema.messages")) sources.add("SELECT CASE WHEN sender_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN sender_id::uuid END AS user_id FROM chat_schema.messages");
+        if (installed("rides_schema.clubs")) sources.add("SELECT owner_id AS user_id FROM rides_schema.clubs");
+        if (installed("rides_schema.club_members")) sources.add("SELECT user_id FROM rides_schema.club_members");
+        if (installed("rides_schema.club_ride_series")) sources.add("SELECT created_by AS user_id FROM rides_schema.club_ride_series");
         if (sources.isEmpty()) return;
         var ids=db.queryForList("SELECT DISTINCT refs.user_id FROM ("+String.join(" UNION ALL ",sources)+") refs WHERE refs.user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM auth_schema.users u WHERE u.id=refs.user_id) AND NOT EXISTS(SELECT 1 FROM auth_schema.account_deletions d WHERE d.user_id=refs.user_id) ORDER BY refs.user_id LIMIT 25",UUID.class);
         for (UUID id : ids) {

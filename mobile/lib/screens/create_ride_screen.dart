@@ -52,11 +52,13 @@ class CreateRideScreen extends ConsumerStatefulWidget {
   final GeocodingResult? start, destination;
   final DateTime Function() now;
   final RideModel? template;
+  final Map<String, dynamic>? clubDraft;
   const CreateRideScreen(
       {super.key,
       this.start,
       this.destination,
       this.template,
+      this.clubDraft,
       this.now = DateTime.now});
   @override
   ConsumerState<CreateRideScreen> createState() => _CreateRideScreenState();
@@ -109,7 +111,8 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen>
     await _drafts.open();
     if (!mounted || _leaving) return;
     _restore(_drafts.draft ?? emptyRideDraft());
-    _seedPending = widget.template != null ||
+    _seedPending = widget.clubDraft != null ||
+        widget.template != null ||
         widget.start != null ||
         widget.destination != null;
     if (_seedPending &&
@@ -122,18 +125,21 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen>
 
   void _useSeed() {
     final template = widget.template;
-    final value = template == null
-        ? {
-            ...emptyRideDraft(),
-            'waypoints': [
-              if (widget.start != null)
-                _DraftStop.fromPlace(widget.start!).toJson(),
-              if (widget.destination != null)
-                _DraftStop.fromPlace(widget.destination!).toJson(),
-            ]
-          }
-        : copyRideTemplate(template);
+    final value = widget.clubDraft ??
+        (template == null
+            ? {
+                ...emptyRideDraft(),
+                'waypoints': [
+                  if (widget.start != null)
+                    _DraftStop.fromPlace(widget.start!).toJson(),
+                  if (widget.destination != null)
+                    _DraftStop.fromPlace(widget.destination!).toJson(),
+                ]
+              }
+            : copyRideTemplate(template));
     _restore(value);
+    if (widget.clubDraft != null)
+      _date = DateTime.parse(value['scheduled_at']).toLocal();
     _seedPending = false;
     _drafts.edit(_snapshot());
   }
@@ -599,7 +605,9 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen>
                     if (_seedPending && !_locked && !_drafts.conflict)
                       TextButton(
                           onPressed: _replaceSeed,
-                          child: const Text('Use selected route instead')),
+                          child: Text(widget.clubDraft == null
+                              ? 'Use selected route instead'
+                              : 'Use this club date instead')),
                     if (_drafts.draft != null && !_locked && !_drafts.conflict)
                       TextButton(
                           onPressed: _discard,

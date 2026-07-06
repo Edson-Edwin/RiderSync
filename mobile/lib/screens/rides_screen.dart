@@ -14,6 +14,7 @@ import 'create_ride_screen.dart';
 import 'offline_ride_packs_screen.dart';
 import 'ride_details_screen.dart';
 import 'invitations_screen.dart';
+import 'clubs_screen.dart';
 
 class RidesScreen extends ConsumerStatefulWidget {
   const RidesScreen({super.key});
@@ -134,6 +135,13 @@ class _RidesScreenState extends ConsumerState<RidesScreen> {
                               foregroundColor: AppTheme.muted),
                           icon: const Icon(Icons.send_outlined, size: 15),
                           label: const Text('Invites')),
+                      TextButton.icon(
+                          onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) => const ClubsScreen())),
+                          icon: const Icon(Icons.groups_outlined, size: 17),
+                          label: const Text('Riding clubs')),
                     ]),
                     const SizedBox(height: 8),
                     ClipRRect(

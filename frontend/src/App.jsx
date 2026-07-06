@@ -22,6 +22,7 @@ import { StoragePreferencesProvider, useStoragePreferences } from './context/Sto
 import StoragePolicy from './components/StoragePolicy';
 
 // Lazy-loaded routes
+const ClubWorkspace = lazy(() => import('./components/clubs/ClubWorkspace'));
 const HeroSection = lazy(() => import('./components/HeroSection'));
 const MapLoader = lazy(() => import('./components/maps/MapLoader'));
 const GarageView = lazy(() => import('./components/GarageView'));
@@ -171,6 +172,7 @@ function InnerApp() {
   useChatDelivery(user?.id);
   const navigate = useNavigate();
   const sharedEvent = useMatch('/events/:id');
+  const clubRoute = useMatch('/clubs/*');
   const sharedInbox = useMatch('/shared-locations');
   const rideUpdateLink = Boolean(useMatch('/rides/:rideId')) && window.location.hash === '#ride-plan-updates';
   const privateSharing = useMatch('/rides/:rideId/family-sharing');
@@ -247,6 +249,7 @@ function InnerApp() {
           } />
 
           {/* Events Routes — EventsFeed handles its own geolocation */}
+          <Route path="/clubs/:clubId?" element={<ClubWorkspace key={user?.id || 'public'} userId={user?.id} onSignIn={() => setShowAuthModal(true)} />} />
           <Route path="/events" element={<EventsFeed />} />
           <Route path="/events/create" element={
             <ProtectedRoute>
@@ -386,7 +389,7 @@ function InnerApp() {
           handleAuthSuccess(authenticatedUser);
           if (isNewRegistration) {
             navigate('/setup-profile');
-          } else if (!rideUpdateLink && !sharedInbox && !privateSharing && !renterBooking && !ownerBooking && (!sharedEvent || sharedEvent.params.id === 'create')) {
+          } else if (!clubRoute && !rideUpdateLink && !sharedInbox && !privateSharing && !renterBooking && !ownerBooking && (!sharedEvent || sharedEvent.params.id === 'create')) {
             navigate('/rides');
           }
         }}

@@ -219,7 +219,9 @@ export default function AccountControls() {
       <p>
         This creates a tracked deletion request for review of your account,
         active bookings and retained records. Your account remains available
-        while the request is reviewed. Follow its progress in Support.
+        while the request is reviewed. If you own a club with other members,
+        its new owner must accept the handover in Clubs first. Follow your
+        deletion request in Support.
       </p>
       <label>
         Type DELETE to request deletion

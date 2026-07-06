@@ -19,18 +19,21 @@ public class AccountControlController {
   private final UserService profiles;
   private final UserRepository users;
   private final RefreshTokenRepository sessions;
+  private final PlatformAccountDeletion deletion;
 
   public AccountControlController(
       JdbcTemplate db,
       AccountSecurityService security,
       UserService profiles,
       UserRepository users,
-      RefreshTokenRepository sessions) {
+      RefreshTokenRepository sessions,
+      PlatformAccountDeletion deletion) {
     this.db = db;
     this.security = security;
     this.profiles = profiles;
     this.users = users;
     this.sessions = sessions;
+    this.deletion = deletion;
   }
 
   @GetMapping("/sessions")
@@ -144,6 +147,7 @@ public class AccountControlController {
       throw new ResponseStatusException(
           HttpStatus.CONFLICT,
           "Transfer administrator responsibilities before requesting account deletion");
+    deletion.requireCompletedClubHandover(user.getId());
     var existing =
         db.queryForList(
             "SELECT id,status FROM auth_schema.support_cases WHERE user_id=? AND"
