@@ -7,6 +7,7 @@ import { rideVisibility } from './RideVisibilityField';
 import { canLeadRide, participantId, rideRole, roleLabel } from '../../lib/rideRoles';
 import { BriefingSummary, ManageRideBriefing } from './RideBriefing';
 import { admissionMessage, joinLabel, pendingAdmission, stopSummary } from '../../lib/rideBriefing';
+import OwnerEventListings from './OwnerEventListings';
 import OfflineRidePack from './OfflineRidePack';
 import UserAvatar from '../core/UserAvatar';
 import './RideDetailsPane.css';
@@ -164,6 +165,7 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
           </li>;
       })}</ul>
     </section>
+    {isCreator && <OwnerEventListings key={creatorId+selectedRide.id} rideId={selectedRide.id} userId={user.id} />}
     {isMember && children}
     {isMember && <section className="ride-details-section" aria-label="Live location sharing">
       <div className="ride-details-section-heading"><h3><Radio size={16} />Live GPS Stream</h3><button type="button" className={sharing ? 'ride-details-stop-sharing' : undefined} onClick={() => sharing ? stopTracking() : startTracking(selectedRide.id)}>{sharing ? 'Stop Sharing' : 'Share with ride members'}</button></div>

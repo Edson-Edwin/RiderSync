@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 import 'event_details_screen.dart';
+import 'saved_event_trips_screen.dart';
 import 'create_event_screen.dart';
 
 class EventsScreen extends StatefulWidget {
@@ -140,6 +141,22 @@ class _EventsScreenState extends State<EventsScreen> {
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          OutlinedButton.icon(
+                              onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) =>
+                                          SavedEventTripsScreen(eventNames: {
+                                            for (final item
+                                                in _items.whereType<Map>())
+                                              if (item['id'] is String &&
+                                                  item['title'] is String &&
+                                                  item['visibility'] ==
+                                                      'PUBLIC')
+                                                item['id']: item['title'],
+                                          }))),
+                              icon: const Icon(Icons.event_note),
+                              label: const Text('My event trips')),
                           _venueNotices(),
                           TextField(
                               controller: _search,

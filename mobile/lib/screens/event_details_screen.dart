@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/app_providers.dart';
 import 'edit_event_screen.dart';
+import 'event_rental_search_screen.dart';
+import 'event_travel_screen.dart';
+import '../services/event_rental_plan.dart';
 import '../core/network/api_client.dart';
 import '../core/errors/exceptions.dart';
 import '../widgets/app_ui.dart';
@@ -207,6 +210,37 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
                     subtitle: Text(
                         'Check the updated meeting point before you leave.')),
               EventVenue(venue: location),
+              OutlinedButton.icon(
+                  onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) =>
+                              EventTravelScreen(eventId: widget.id))),
+                  icon: const Icon(Icons.event_note),
+                  label: const Text('My event itinerary')),
+              if (e['status'] == 'PUBLISHED' || e['status'] == 'ONGOING')
+                OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => EventTravelScreen(
+                                eventId: widget.id, groups: true))),
+                    icon: const Icon(Icons.groups_outlined),
+                    label: const Text('Event group rides')),
+              if (!closed)
+                OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => EventRentalSearchScreen(
+                                plan: EventRentalPlan.fromEvent(
+                                    e, DateTime.now()),
+                                pickupName: ref
+                                    .read(userProfileProvider)
+                                    .valueOrNull
+                                    ?.fullName))),
+                    icon: const Icon(Icons.two_wheeler),
+                    label: const Text('Find a rental for this event')),
               const SizedBox(height: 24),
               Text(e['description'] ?? ''),
               const SizedBox(height: 20),

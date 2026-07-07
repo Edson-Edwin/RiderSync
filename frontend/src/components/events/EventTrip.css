@@ -1,0 +1,12 @@
+.event-trip {max-width:62rem;margin:1.5rem auto;color:var(--text-main);}
+.event-trip-page {padding:clamp(1rem,4vw,3rem);}
+.event-trip h1 {font-size:clamp(1.8rem,5vw,2.8rem);font-weight:750;}
+.event-trip h2 {font-size:1.35rem;font-weight:700;margin-top:1.2rem;}
+.event-trip h3 {font-size:1.05rem;font-weight:650;margin-top:.8rem;}
+.event-trip p,.event-trip ul,.event-trip section {margin:.6rem 0;}
+.event-trip li {padding:.4rem 0;border-bottom:1px solid var(--border-color);}
+.event-trip a {text-decoration:underline;text-underline-offset:.2em;}
+.event-trip button,.event-trip select,.event-trip input {border:1px solid var(--border-active);border-radius:.5rem;background:var(--bg-card);min-height:2.5rem;padding:.4rem .7rem;max-width:100%;}
+.event-trip button {cursor:pointer;}
+.event-trip button:disabled {opacity:.55;}
+.trip-actions {display:flex;flex-wrap:wrap;align-items:center;gap:.55rem;margin:.55rem 0;}

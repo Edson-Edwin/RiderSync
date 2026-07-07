@@ -13,7 +13,10 @@ vi.mock('../../api', () => ({
   useUpdateEventMutation: vi.fn(),
 }));
 vi.mock('../../context/AuthContext', () => ({ useAuth: vi.fn() }));
-vi.mock('../../hooks/useGeolocation', () => ({ useGeolocation: () => ({}) }));
+vi.mock('../../hooks/useGeolocation', () => {
+  const result = { location:null, placeName:null, retry:vi.fn() };
+  return { useGeolocation: () => result };
+});
 
 const event = {
   id: 'club', creator_id: 'owner', title: 'Club night', description: 'Meet the new riders.',
@@ -21,7 +24,9 @@ const event = {
   start_at: '2099-05-05T12:00:00Z', location: { location_name: 'Kochi', latitude: 10, longitude: 76 },
 };
 
-function open(path, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+let currentClient;
+function open(path, client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime:0 } } })) {
+  currentClient = client;
   return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}>
     <Routes>
       <Route path="/events/create" element={<CreateEventForm />} />
@@ -34,12 +39,25 @@ function open(path, client = new QueryClient({ defaultOptions: { queries: { retr
 const create = vi.fn(), update = vi.fn(), signIn = vi.fn();
 beforeEach(() => {
   vi.clearAllMocks();
+  // Audience and consent tests exercise the real form without loading a remote map or geocoder.
+  window.L = {
+    map: () => ({on:vi.fn(),setView:vi.fn(),remove:vi.fn()}),
+    tileLayer: () => ({addTo:vi.fn()}),
+    divIcon:vi.fn(),
+    marker: () => ({on:vi.fn(),setLatLng:vi.fn(),addTo:vi.fn().mockReturnThis()}),
+  };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ok:true,json:async()=>[]}));
   useAuth.mockReturnValue({ user: { id: 'owner' }, setShowAuthModal: signIn });
   useCreateEventMutation.mockReturnValue({ mutateAsync: create.mockResolvedValue({ id: event.id }) });
   useUpdateEventMutation.mockReturnValue({ mutateAsync: update.mockResolvedValue({}) });
   eventsApi.getEvent.mockResolvedValue(event);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  currentClient?.clear();
+  delete window.L;
+  vi.unstubAllGlobals();
+});
 
 it('creates an unlisted event with a link-only audience preview', async () => {
   const { container } = open('/events/create');

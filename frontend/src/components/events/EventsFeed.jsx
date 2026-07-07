@@ -509,6 +509,7 @@ export default function EventsFeed() {
             }}>
               Discover Events
             </h1>
+            {user?.id && <Link to="/my-event-trips">My event trips</Link>}
             <p style={{ fontSize: '14px', color: '#52525b', lineHeight: 1.6, maxWidth: '420px', marginBottom: '0' }}>
               Find and join amazing events near you.<br />
               Festivals, meetups, hackathons, charity events and more.

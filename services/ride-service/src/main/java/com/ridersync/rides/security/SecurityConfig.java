@@ -28,11 +28,12 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers("/api/v1/rides/event-groups/**","/api/v1/rides/*/event-listings").authenticated()
                         .requestMatchers("/api/v1/rides/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/geocoding/**").permitAll()
                         .requestMatchers(HttpMethod.GET,"/api/v1/rides/clubs").permitAll()
                         .requestMatchers("/api/v1/rides/clubs","/api/v1/rides/clubs/**").authenticated()
-                        .requestMatchers("/api/v1/rides/me/draft", "/api/v1/rides/me/update-push/**").authenticated()
+                        .requestMatchers("/api/v1/rides/me/draft", "/api/v1/rides/me/update-push/**","/api/v1/rides/me/event-trips","/api/v1/rides/me/event-trips/**").authenticated()
                         .requestMatchers("/api/v1/rides/family-shares", "/api/v1/rides/family-shares/**",
                                 "/api/v1/rides/*/family-sharing", "/api/v1/rides/*/family-sharing/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/rides", "/api/v1/rides/**").permitAll()

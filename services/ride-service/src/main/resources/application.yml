@@ -63,3 +63,7 @@ auth-service:
 
 jwt:
   secret: ${JWT_SECRET}
+
+event-trip:
+  event-url: ${EVENT_SERVICE_URL:http://event-service:8090}
+  rental-url: ${RENTAL_SERVICE_URL:http://rental-service:8080}

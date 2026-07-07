@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { canPlanEventRental, eventRentalState } from '../../lib/eventRentalSearch';
+import EventRideGroups from './EventRideGroups';
 import { eventVisibility } from './eventVisibility';
 import { eventsApi } from '../../api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -67,6 +69,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
   const [rsvpLoading, setRsvpLoading] = useState(false);
   const [bookmarkLoading, setBookmarkLoading] = useState(false);
   const [notification, setNotification] = useState(null);
+  const [showGroups,setShowGroups] = useState(false);
   const [manualShareLink, setManualShareLink] = useState('');
 
   // Fetch event detail
@@ -349,6 +352,12 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
               )}
             </div>
 
+            {user?.id && <section className="event-trip">
+              <Link to={'/events/'+encodeURIComponent(id)+'/trip'}>My private event itinerary</Link>
+              {['PUBLISHED','ONGOING'].includes(event.status) && <div><button type="button" aria-expanded={showGroups} onClick={()=>setShowGroups(!showGroups)}>
+                {showGroups?'Close event riding groups':'View event riding groups'}</button></div>}
+              {showGroups && ['PUBLISHED','ONGOING'].includes(event.status) && <EventRideGroups key={JSON.stringify([id,event.rsvp_status,Boolean(event.is_joined),event.creator_id])} eventId={id} userId={user.id} />}
+            </section>}
             {/* Organizer controls */}
             {isOrganizer && (
               <div style={{
@@ -444,6 +453,8 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
               </button>
 
               {/* Bookmark button */}
+              {user?.id && canPlanEventRental(event) && <button type="button" className="btn-epic-outline"
+                onClick={() => navigate('/rent/bikes',{state:eventRentalState(user.id,id)})}>Find a rental for this event</button>}
               <button
                 onClick={handleBookmark}
                 disabled={bookmarkLoading}

@@ -71,6 +71,11 @@ public class PlatformAccountDeletion {
         if (installed("rides_schema.ride_plan_updates")) db.update("UPDATE rides_schema.ride_plan_updates SET actor_id=NULL WHERE actor_id=?", id);
         if (installed("rides_schema.club_ride_series")) db.update("UPDATE rides_schema.club_ride_series SET created_by=NULL WHERE created_by=?", id);
         if (installed("rides_schema.clubs")) db.queryForObject("SELECT rides_schema.remove_club_account(?)", Object.class, id);
+        if (installed("rides_schema.event_trip_plans")) db.update("DELETE FROM rides_schema.event_trip_plans WHERE user_id=?", id);
+        if (installed("rides_schema.event_ride_groups")) {
+            db.update("UPDATE rides_schema.event_ride_groups SET leader_approval=NULL,organizer_approval=NULL,revision=revision+1 WHERE leader_approval=?",id);
+            db.update("UPDATE rides_schema.event_ride_groups SET organizer_approval=NULL,revision=revision+1 WHERE organizer_approval=?",id);
+        }
         rentals(id,orphan);
         events(id,orphan);
         chat(id, ownedRides);

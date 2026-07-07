@@ -138,6 +138,16 @@ services:
       type: web
       name: ridersync-auth
       envVarKey: RENDER_EXTERNAL_URL
+  - key: EVENT_SERVICE_URL
+    fromService:
+      type: web
+      name: ridersync-events
+      envVarKey: RENDER_EXTERNAL_URL
+  - key: RENTAL_SERVICE_URL
+    fromService:
+      type: web
+      name: ridersync-rentals
+      envVarKey: RENDER_EXTERNAL_URL
   - key: ROUTING_API_KEY
     sync: false
   - key: KAFKA_CA_PEM

@@ -35,7 +35,7 @@ export default function MyTickets() {
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg-main)', paddingTop: '80px' }}>
       <div style={{ maxWidth: '800px', margin: '0 auto', padding: '0 20px' }}>
-        <h1 style={{ fontSize: '28px', fontWeight: '800', marginBottom: '24px' }}>My Tickets</h1>
+        <h1 style={{ fontSize: '28px', fontWeight: '800', marginBottom: '24px' }}>My Tickets</h1><Link to="/my-event-trips">My event trips</Link>
         
         {(!tickets || tickets.length === 0) ? (
           <div style={{ background: '#fff', padding: '40px', borderRadius: '16px', textAlign: 'center' }}>
@@ -70,7 +70,7 @@ export default function MyTickets() {
                     color: '#09090b', fontWeight: '600', textDecoration: 'underline' 
                   }}>
                     View Event Details
-                  </Link>
+                  </Link>{' · '}<Link to={'/events/'+encodeURIComponent(ticket.event_id)+'/trip'}>My private itinerary</Link>
                 </div>
                 
                 <div style={{ 

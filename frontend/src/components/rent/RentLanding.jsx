@@ -16,6 +16,7 @@
 import React from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import EventRentalSearch from './EventRentalSearch';
 import BikesNearMe from './BikesNearMe';
 import AgenciesNearMe from './AgenciesNearMe';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -29,8 +30,10 @@ const TABS = [
 export default function RentLanding() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { pathname } = useLocation();
+  const { pathname,state } = useLocation();
   const activeTab = pathname === '/rent/agencies' ? 'agencies' : 'bikes';
+
+  if (pathname === '/rent/bikes' && state?.eventRental) return <EventRentalSearch state={state} userId={user?.id} />;
 
   return (
     <div>

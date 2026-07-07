@@ -72,6 +72,15 @@ public class RideExposureIntegrationTest {
     @Autowired com.ridersync.rides.service.ClubService clubMembership;
 
     @Test
+    void riderItineraryChecksRealSourceOwnershipAndNeverCancelsTheOtherLegs() throws Exception {
+        var manager=new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
+        EventTripScenarios.verify(new JdbcTemplate(dataSource),manager);
+        assertThat(restTemplate.getForEntity("/api/v1/rides/me/event-trips",String.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(restTemplate.getForEntity("/api/v1/rides/me/event-trips/"+UUID.randomUUID(),String.class).getStatusCode())
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
     void clubSeriesProtectRouteTemplatesAndKeepWeeklyExceptionsIndependent() {
         when(auth.getUsersBatch(anyList())).thenAnswer(call -> call.<List<UUID>>getArgument(0).stream()
                 .map(id -> Map.<String,Object>of("id",id.toString(),"full_name","Test rider","is_verified",true,"is_active",true))
@@ -79,6 +88,11 @@ public class RideExposureIntegrationTest {
         var transactions = new org.springframework.transaction.support.TransactionTemplate(
                 new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource));
         ClubSeriesScenarios.verify(clubSeries, clubMembership, new JdbcTemplate(dataSource), transactions);
+    }
+
+    @Test
+    void eventDirectoryRequiresBothCurrentApprovalsAndConfirmedAttendance() {
+        EventGroupScenarios.verify(new JdbcTemplate(dataSource));
     }
 
     @Test

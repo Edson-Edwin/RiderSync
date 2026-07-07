@@ -118,3 +118,13 @@ A member can choose individual club notices, a daily in-app digest or muted noti
 Owners and organizers can use one of their own rides as a weekly template for one to twelve dates. Accepted members see the calendar. Organizers can copy its named stops, coordinates, vehicle and reusable briefing choices into a private ride draft. Review the route before sharing it with the organizer team. Personal notes, participants, invitation codes and earlier departure dates are excluded. Opening the template preview leaves the organizer’s existing account draft intact.
 
 Changing or skipping a single occurrence preserves the other dates. Creating the series does not publish a ride or enroll any riders. Once an organizer publishes a copied draft, that ride has its own attendance and cancellation controls.
+
+## Event trips and riding groups
+
+A ride owner can propose a planned ride for a published or ongoing event. The event organizer must approve it before confirmed attendees can discover it. A person who holds both roles still performs both actions. Waitlisted riders cannot browse the attendee directory. The shared card shows the ride title, departure and visibility. Each viewer sees their own membership state. Routes, private join codes, passenger lists and bookings stay outside the directory.
+
+Either approver can withdraw a listing. Changing the ride owner, title, departure or visibility clears its approvals. An event organizer change requires the new organizer’s approval. A confirmed attendee can explicitly request an invitation to a listed private ride. The ride leader still decides admission. Opening the event or its directory does not join the ride.
+
+My event trips holds an account’s personal links to an event, a ride they own or have joined, and their own rental booking. Opening a trip rechecks access and reads the current status and times from each service. If access changes or a service is unavailable, the rider can still find and unlink their saved plan. Removing a link leaves attendance, ride membership, payment and booking status alone. A change to linked times, locations or status is flagged against the rider’s last save, even if the new times still fit together. Re-saving the reviewed itinerary clears that notice.
+
+From an event, riders can review and edit a suggested rental location and pickup and return dates before searching. Nearby results cover the search area. Availability and the booking request are confirmed separately in the rental flow. The planner compares known times and flags unknowns, including an immediate ride without a fixed departure. It does not estimate travel time from a pickup location to the ride meeting point.

@@ -14,7 +14,9 @@ import { formatLocalDate, localDateTimeToISO } from '../../lib/localDate';
  */
 
 import React, { useRef, useState } from 'react';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { validRentalContext, rentalReviewKey } from '../../lib/eventRentalSearch';
+import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useBikeDetailQuery, useCreateBookingMutation, estimateTotal, formatPrice, pricingUnitLabel } from '../../rentApi';
 import { ArrowLeft, MapPin, RefreshCw, AlertTriangle, CheckCircle } from 'lucide-react';
@@ -26,7 +28,7 @@ const PRICING_UNITS = [
 ];
 
 // ─── Booking form ─────────────────────────────────────────────────────────────
-function BookingForm({ listing, guestDraft, onSuccess }) {
+function BookingForm({ listing, guestDraft, onSuccess, suggestion }) {
   const { user, setShowAuthModal } = useAuth();
   const navigate = useNavigate();
 
@@ -43,11 +45,12 @@ function BookingForm({ listing, guestDraft, onSuccess }) {
   const restoredStart = restored && new Date(restored.bookingData.startTime);
   const restoredEnd = restored && new Date(restored.bookingData.endTime);
   const draft = user && guestDraft.current?.listingId === listing.id ? guestDraft.current : null;
-  const [pricingUnit, setPricingUnit] = useState(restored?.bookingData.pricingUnit ?? draft?.pricingUnit ?? availableUnits[0]?.value ?? 'DAILY');
-  const [startDate, setStartDate] = useState(restoredStart ? formatLocalDate(restoredStart) : draft?.startDate ?? '');
-  const [startTimeStr, setStartTimeStr] = useState(restoredStart ? restoredStart.toTimeString().slice(0, 5) : draft?.startTimeStr ?? '10:00');
-  const [endDate, setEndDate] = useState(restoredEnd ? formatLocalDate(restoredEnd) : draft?.endDate ?? '');
-  const [endTimeStr, setEndTimeStr] = useState(restoredEnd ? restoredEnd.toTimeString().slice(0, 5) : draft?.endTimeStr ?? '10:00');
+  const suggestedRate = availableUnits.find(unit => unit.value === suggestion?.pricing)?.value;
+  const [pricingUnit, setPricingUnit] = useState(restored?.bookingData.pricingUnit ?? draft?.pricingUnit ?? suggestedRate ?? availableUnits[0]?.value ?? 'DAILY');
+  const [startDate, setStartDate] = useState(restoredStart ? formatLocalDate(restoredStart) : draft?.startDate ?? suggestion?.pickup?.slice(0,10) ?? '');
+  const [startTimeStr, setStartTimeStr] = useState(restoredStart ? restoredStart.toTimeString().slice(0, 5) : draft?.startTimeStr ?? (suggestion?.pickup?.slice(11) || '10:00'));
+  const [endDate, setEndDate] = useState(restoredEnd ? formatLocalDate(restoredEnd) : draft?.endDate ?? suggestion?.dropoff?.slice(0,10) ?? '');
+  const [endTimeStr, setEndTimeStr] = useState(restoredEnd ? restoredEnd.toTimeString().slice(0, 5) : draft?.endTimeStr ?? (suggestion?.dropoff?.slice(11) || '10:00'));
   React.useEffect(() => { if (user) guestDraft.current = null; }, [guestDraft, user]);
   const [step, setStep] = useState(1); // 1=select, 2=confirm, 3=done
   const [requestError, setRequestError] = useState('');
@@ -63,7 +66,7 @@ function BookingForm({ listing, guestDraft, onSuccess }) {
   React.useEffect(() => setRequestError(''), [startTime, endTime, pricingUnit]);
 
   React.useEffect(() => {
-    if (!unconfirmed && startObj && endObj && startObj < endObj) {
+    if (!suggestion && !unconfirmed && startObj && endObj && startObj < endObj) {
       const ms = endObj - startObj;
       const hours = ms / (1000 * 60 * 60);
       let best = pricingUnit;
@@ -279,6 +282,7 @@ function BookingForm({ listing, guestDraft, onSuccess }) {
 
   return (
     <div>
+      {suggestion && <p>Review your event rental dates and pickup terms. {pricingUnit !== 'HOURLY' && 'This rate uses 10:00 AM local pickup and return on separate days.'}</p>}
       {/* Pricing unit selector */}
       <div style={{ marginBottom: '16px' }}>
         <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '8px' }}>
@@ -401,6 +405,15 @@ function BookingForm({ listing, guestDraft, onSuccess }) {
 // ─── Main page ────────────────────────────────────────────────────────────────
 export default function BikeDetail() {
   const { user } = useAuth();
+  const rentalContext = validRentalContext(useLocation().state,user?.id);
+  return rentalContext ? <EventBikeDetail context={rentalContext} /> : <ListingDetail />;
+}
+function EventBikeDetail({context}) {
+  const client = useQueryClient();
+  return <ListingDetail suggestion={client.getQueryData(rentalReviewKey(context))?.applied} />;
+}
+function ListingDetail({suggestion}) {
+  const {user} = useAuth();
   const guestDraft = useRef(null);
   const { id } = useParams();
   const navigate = useNavigate();
@@ -598,7 +611,7 @@ export default function BikeDetail() {
               <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '16px', fontWeight: 800, marginBottom: '20px' }}>
                 Book This Bike
               </h3>
-              <BookingForm key={[user?.id, listing.id, listing.hourlyPrice, listing.dailyPrice, listing.monthlyPrice].join(':')} listing={listing} guestDraft={guestDraft} />
+              <BookingForm key={[user?.id, listing.id, listing.hourlyPrice, listing.dailyPrice, listing.monthlyPrice].join(':')} listing={listing} guestDraft={guestDraft} suggestion={suggestion} />
             </div>
           </div>
         </div>

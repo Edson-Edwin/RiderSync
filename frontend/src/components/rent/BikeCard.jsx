@@ -86,6 +86,7 @@ export default function BikeCard({
   selected = false,
   onSelect,
   compact = false,
+  detailState,
 }) {
   const navigate = useNavigate();
   const [imgError, setImgError] = useState(false);
@@ -98,7 +99,7 @@ export default function BikeCard({
 
   const handleClick = () => {
     if (onSelect) onSelect(listing.id);
-    navigate(`/rent/bikes/${listing.id}`);
+    navigate(`/rent/bikes/${listing.id}`, detailState ? {state:detailState} : undefined);
   };
 
   return (

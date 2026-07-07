@@ -11,7 +11,13 @@ import 'rental_details_screen.dart';
 class RentalsScreen extends StatefulWidget {
   final GeocodingResult? initialPlace;
   final String? pickupName;
-  const RentalsScreen({super.key, this.initialPlace, this.pickupName});
+  final DateTime? suggestedPickup, suggestedReturn;
+  const RentalsScreen(
+      {super.key,
+      this.initialPlace,
+      this.pickupName,
+      this.suggestedPickup,
+      this.suggestedReturn});
   @override
   State<RentalsScreen> createState() => _RentalsScreenState();
 }
@@ -87,6 +93,14 @@ class _RentalsScreenState extends State<RentalsScreen> {
                 const Text(
                     'Find a motorcycle nearby and send a booking request to its owner.',
                     style: TextStyle(color: AppTheme.muted)),
+                if (widget.suggestedPickup != null ||
+                    widget.suggestedReturn != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                      'Pickup: ${shortDate(widget.suggestedPickup)} · Return: ${shortDate(widget.suggestedReturn)}'),
+                  const Text(
+                      'Results are nearby listings. Availability for these times is unverified.'),
+                ],
                 const SizedBox(height: 20),
                 OutlinedButton.icon(
                     onPressed: _choosePlace,
@@ -163,7 +177,11 @@ class _RentalsScreenState extends State<RentalsScreen> {
                                   MaterialPageRoute(
                                       builder: (_) => RentalDetailsScreen(
                                           id: listing.id,
-                                          pickupName: widget.pickupName))),
+                                          pickupName: widget.pickupName,
+                                          suggestedPickup:
+                                              widget.suggestedPickup,
+                                          suggestedReturn:
+                                              widget.suggestedReturn))),
                               child: Column(
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,

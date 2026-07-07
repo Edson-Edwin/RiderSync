@@ -19,6 +19,14 @@ beforeEach(() => {
 });
 const load = props => render(<MemoryRouter><RideDetailsPane selectedRide={ride} user={user} {...props} /></MemoryRouter>);
 
+it('gives only the ride owner an entry to manage event listing consent', () => {
+  const owner = load({});
+  expect(screen.getByRole('button', {name:'Manage event listings'})).toBeVisible();
+  owner.unmount();
+  load({user:{id:'other'}});
+  expect(screen.queryByRole('button', {name:'Manage event listings'})).toBeNull();
+});
+
 it('preserves map, chat, invite, deletion, route order and unique participants', () => {
   const map = vi.fn(), invite = vi.fn(), remove = vi.fn();
   const view = load({ onOpenMapWithRide: map, onShowInviteModal: invite, onDeleteRide: remove, liveLocations: [{ user_id: 'other', timestamp: new Date().toISOString(), age_seconds: 0 }] });

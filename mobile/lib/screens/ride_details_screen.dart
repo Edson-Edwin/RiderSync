@@ -18,6 +18,7 @@ import 'ride_details_tabs/discussion_tab.dart';
 import 'live_tracking_screen.dart';
 import 'family_sharing_screen.dart';
 import 'create_ride_screen.dart';
+import 'saved_event_trips_screen.dart';
 import 'ride_updates_screen.dart';
 
 class RideDetailsScreen extends ConsumerStatefulWidget {
@@ -322,6 +323,20 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                                       builder: (_) =>
                                           CreateRideScreen(template: _ride)));
                           }),
+              if (owner)
+                PopupMenuButton<String>(
+                    tooltip: 'Manage event listings',
+                    enabled: !_busy,
+                    onSelected: (_) => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) =>
+                                RideEventListingsScreen(rideId: _ride.id))),
+                    itemBuilder: (_) => const [
+                          PopupMenuItem(
+                              value: 'listings',
+                              child: Text('Manage event listings'))
+                        ]),
               if (member && _error == null && !owner)
                 PopupMenuButton<String>(
                     onSelected: (action) {

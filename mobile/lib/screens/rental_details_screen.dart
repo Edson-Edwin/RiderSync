@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/rental_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/rental_date_picker.dart';
 import 'rental_bookings_screen.dart';
 import 'rental_booking_detail_screen.dart';
 import 'rentals_screen.dart';
@@ -9,9 +10,15 @@ import 'rentals_screen.dart';
 class RentalDetailsScreen extends StatefulWidget {
   final String id;
   final String? pickupName;
+  final DateTime? suggestedPickup, suggestedReturn;
   final DateTime Function() now;
   const RentalDetailsScreen(
-      {super.key, required this.id, this.pickupName, this.now = DateTime.now});
+      {super.key,
+      required this.id,
+      this.pickupName,
+      this.suggestedPickup,
+      this.suggestedReturn,
+      this.now = DateTime.now});
   @override
   State<RentalDetailsScreen> createState() => _RentalDetailsScreenState();
 }
@@ -54,8 +61,8 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
           _unit = listing.rates.containsKey(pending?.pricingUnit)
               ? pending!.pricingUnit
               : listing.rates.keys.firstOrNull;
-          _start = pending?.start.toLocal();
-          _end = pending?.end.toLocal();
+          _start = (pending?.start ?? widget.suggestedPickup)?.toLocal();
+          _end = (pending?.end ?? widget.suggestedReturn)?.toLocal();
         });
       }
     } catch (e) {
@@ -66,34 +73,13 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
   }
 
   Future<void> _pickTime(bool pickup) async {
-    final now = widget.now().toLocal();
-    final earliestPickup = now.add(RentalService.pickupLeadTime);
-    final first = pickup || _start == null || _start!.isBefore(earliestPickup)
-        ? earliestPickup
-        : _start!;
-    final current = pickup ? _start : _end;
-    final lastDay = DateTime(now.year + 3, 12, 31);
-    final preferred = current != null && !current.isBefore(first)
-        ? current
-        : (pickup
-            ? now.add(const Duration(hours: 1))
-            : first.add(const Duration(days: 1)));
-    final initial = DateUtils.dateOnly(preferred).isAfter(lastDay)
-        ? DateTime(lastDay.year, lastDay.month, lastDay.day, 23, 59)
-        : preferred;
-    final day = await showDatePicker(
-        context: context,
-        currentDate: now,
-        initialDate: initial,
-        firstDate: DateUtils.dateOnly(first),
-        lastDate: lastDay);
-    if (day == null || !mounted) return;
-    final time = await showTimePicker(
-        context: context, initialTime: TimeOfDay.fromDateTime(initial));
-    if (time == null || !mounted) return;
+    final selected = await pickRentalTime(context,
+        pickup: pickup,
+        now: widget.now(),
+        start: _start,
+        current: pickup ? _start : _end);
+    if (selected == null || !mounted) return;
     setState(() {
-      final selected =
-          DateTime(day.year, day.month, day.day, time.hour, time.minute);
       if (pickup) {
         _start = selected;
       } else {
