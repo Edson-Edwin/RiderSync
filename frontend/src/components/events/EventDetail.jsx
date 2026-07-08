@@ -354,6 +354,10 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
 
             {user?.id && <section className="event-trip">
               <Link to={'/events/'+encodeURIComponent(id)+'/trip'}>My private event itinerary</Link>
+              {event.is_paid===false && <div className="trip-actions">
+                <Link to={'/events/'+encodeURIComponent(id)+'/ops'}>Event operations</Link>
+                {(event.rsvp_status==='GOING' || (!event.rsvp_status && event.is_joined)) && <Link to={'/events/'+encodeURIComponent(id)+'/pass'}>My free entry pass</Link>}
+              </div>}
               {['PUBLISHED','ONGOING'].includes(event.status) && <div><button type="button" aria-expanded={showGroups} onClick={()=>setShowGroups(!showGroups)}>
                 {showGroups?'Close event riding groups':'View event riding groups'}</button></div>}
               {showGroups && ['PUBLISHED','ONGOING'].includes(event.status) && <EventRideGroups key={JSON.stringify([id,event.rsvp_status,Boolean(event.is_joined),event.creator_id])} eventId={id} userId={user.id} />}

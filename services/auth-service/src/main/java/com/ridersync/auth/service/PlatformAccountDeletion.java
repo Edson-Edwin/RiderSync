@@ -147,6 +147,12 @@ public class PlatformAccountDeletion {
                 db.update("INSERT INTO events_schema.event_outbox(aggregate_type,aggregate_id,event_type,payload) VALUES('event',?,'WAITLIST_PROMOTED',jsonb_build_object('event_id',?::text,'user_id',?::text))", eventId, eventId.toString(), promoted.get(0).get("user_id").toString());
             }
         }
+        if (installed("events_schema.event_staff")) {
+            db.update("DELETE FROM events_schema.event_staff WHERE user_id=? OR event_id IN (SELECT id FROM events_schema.events WHERE creator_id=?)", id, id);
+        }
+        if (installed("events_schema.event_admission_attempt")) {
+            db.update("UPDATE events_schema.event_attendees SET admitted_by=NULL WHERE admitted_by=?", id);
+        }
         if (installed("events_schema.event_bookmarks")) db.update("DELETE FROM events_schema.event_bookmarks WHERE user_id=?", id);
         if (installed("events_schema.event_tickets")) db.update("DELETE FROM events_schema.event_tickets WHERE user_id=? AND price_paid=0", id);
     }
@@ -178,6 +184,8 @@ public class PlatformAccountDeletion {
         if (installed("rental_schema.rental_owners")) sources.add("SELECT user_id FROM rental_schema.rental_owners");
         if (installed("events_schema.events")) sources.add("SELECT creator_id AS user_id FROM events_schema.events WHERE status!='DELETED'");
         if (installed("events_schema.event_attendees")) sources.add("SELECT user_id FROM events_schema.event_attendees");
+        if (installed("events_schema.event_staff")) sources.add("SELECT user_id FROM events_schema.event_staff");
+        if (installed("events_schema.event_admission_attempt")) sources.add("SELECT admitted_by AS user_id FROM events_schema.event_attendees WHERE admitted_by IS NOT NULL");
         if (installed("events_schema.event_bookmarks")) sources.add("SELECT user_id FROM events_schema.event_bookmarks");
         if (installed("events_schema.event_tickets")) sources.add("SELECT user_id FROM events_schema.event_tickets");
         if (installed("chat_schema.messages")) sources.add("SELECT CASE WHEN sender_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN sender_id::uuid END AS user_id FROM chat_schema.messages");

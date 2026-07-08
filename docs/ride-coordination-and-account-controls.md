@@ -128,3 +128,11 @@ Either approver can withdraw a listing. Changing the ride owner, title, departur
 My event trips holds an account’s personal links to an event, a ride they own or have joined, and their own rental booking. Opening a trip rechecks access and reads the current status and times from each service. If access changes or a service is unavailable, the rider can still find and unlink their saved plan. Removing a link leaves attendance, ride membership, payment and booking status alone. A change to linked times, locations or status is flagged against the rider’s last save, even if the new times still fit together. Re-saving the reviewed itinerary clears that notice.
 
 From an event, riders can review and edit a suggested rental location and pickup and return dates before searching. Nearby results cover the search area. Availability and the booking request are confirmed separately in the rental flow. The planner compares known times and flags unknowns, including an immediate ride without a fixed departure. It does not estimate travel time from a pickup location to the ride meeting point.
+
+## Free event entry and staffing
+
+From a free event, a confirmed guest can display their QR pass or its equivalent manual code. A waitlisted guest can share their event-specific registration reference with a host. A reference cannot admit anyone. Cancelling and rejoining invalidates the previous pass.
+
+The organizer invites a signed-in rider as a co-host or check-in volunteer. Each invitee accepts the specific role. Co-hosts can manage the guest list and check people in. Volunteers can verify a presented pass. Only the organizer can change staff roles or export a register. The export contains the event-specific guest reference, RSVP status and check-in flag. A checked-in registration cannot be cancelled.
+
+For a published event the gate opens two hours before its scheduled start. An ongoing event can admit riders immediately. The gate closes at the published end, or 24 hours after the start when the organizer supplied no end time. Online confirmation is required at every gate. A volunteer who loses the response retries the same pass with the same attempt. An independent repeat scan reports the earlier admission. Gate volunteers should hold entry when the result is unconfirmed.

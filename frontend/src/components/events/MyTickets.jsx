@@ -35,7 +35,7 @@ export default function MyTickets() {
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg-main)', paddingTop: '80px' }}>
       <div style={{ maxWidth: '800px', margin: '0 auto', padding: '0 20px' }}>
-        <h1 style={{ fontSize: '28px', fontWeight: '800', marginBottom: '24px' }}>My Tickets</h1><Link to="/my-event-trips">My event trips</Link>
+        <h1 style={{ fontSize: '28px', fontWeight: '800', marginBottom: '24px' }}>My Tickets</h1><Link to="/my-event-trips">My event trips</Link>{' · '}<Link to="/my-event-staff">My staff invitations</Link>
         
         {(!tickets || tickets.length === 0) ? (
           <div style={{ background: '#fff', padding: '40px', borderRadius: '16px', textAlign: 'center' }}>

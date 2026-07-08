@@ -1,10 +1,14 @@
 package attendee
 
 import (
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+var ErrAlreadyAdmitted = errors.New("A checked-in RSVP cannot be cancelled.")
+var ErrNotRegistered = errors.New("There is no RSVP to cancel.")
 
 type Status string
 

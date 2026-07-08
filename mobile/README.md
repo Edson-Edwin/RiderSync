@@ -328,3 +328,12 @@ Open **Events → event details → My event itinerary** to save an event and li
 Under **Event group rides**, a ride owner can propose a ride and the event organizer can approve it for confirmed attendees. Attendees open public rides or request an invitation to private rides. The leader reviews the request separately. Either the ride owner or the event organizer can withdraw the listing. A ride owner can also open **Ride details → Manage event listings** to review and withdraw consent even when the original event is private, deleted or temporarily unavailable.
 
 **Find a rental for this event** opens a local review of the pickup area and times. Adjust both for travel and pickup, then search nearby listings. The list shows distance, rates and location. It does not check availability across a date range. Dates carry into the motorcycle's booking form, where the renter reviews and submits a separate request. An unresolved earlier request for that motorcycle reopens with its original dates.
+
+
+### Free event entry and staff
+
+Confirmed guests can open **Events → event details → My entry pass** and show the QR or private RS1 code. Volunteers use **Events → My event staff**, accept their invitation and paste the guest’s code into **Check admission online**. Wait for the server’s result before admitting the guest. An interrupted request can be retried for the same guest and event. An **Already admitted** result means a second admission must be refused.
+
+The event owner can open **Event operations** to invite staff by account ID and change or revoke roles. A check-in volunteer verifies passes. A co-host can also manage RSVPs. An owner can copy the guest CSV after reviewing its contents and clipboard destination. Guests can share their event-specific reference with the host even while waitlisted. The export includes this reference, RSVP status and check-in flags. Paid ticket admission is a separate workflow.
+
+For free events, guests can show a QR pass or copy its manual code. Staff open their assignments from Events, accept the offered role and paste the code for an online check-in. If the connection drops before confirmation, retry the pending check from the same account and device. Supported web browsers also offer camera scanning at the gate.

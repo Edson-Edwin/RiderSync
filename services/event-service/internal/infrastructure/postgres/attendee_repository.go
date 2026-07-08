@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ridersync/event-service/internal/domain/attendee"
 	"github.com/ridersync/event-service/internal/domain/event"
@@ -133,7 +134,7 @@ func (r *attendeeRepository) CancelRSVPTx(ctx context.Context, eventID, userID u
 	err = tx.QueryRow(ctx, "SELECT status FROM event_attendees WHERE event_id = $1 AND user_id = $2 FOR UPDATE", eventID, userID).Scan(&status)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return errors.New("not rsvped")
+			return attendee.ErrNotRegistered
 		}
 		return err
 	}
@@ -141,6 +142,10 @@ func (r *attendeeRepository) CancelRSVPTx(ctx context.Context, eventID, userID u
 	// 3. Mark as Cancelled
 	_, err = tx.Exec(ctx, "UPDATE event_attendees SET status = 'CANCELLED', updated_at = NOW() WHERE event_id = $1 AND user_id = $2", eventID, userID)
 	if err != nil {
+		var dbErr *pgconn.PgError
+		if errors.As(err, &dbErr) && dbErr.Code == "23514" && dbErr.ConstraintName == "event_admitted_status_immutable" {
+			return attendee.ErrAlreadyAdmitted
+		}
 		return err
 	}
 

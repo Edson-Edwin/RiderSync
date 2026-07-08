@@ -38,6 +38,9 @@ const ProfileStepper = lazy(() => import('./components/ProfileStepper'));
 
 // Events — lazy loaded
 const EventsFeed = lazy(() => import('./components/events/EventsFeed'));
+const EventOps = lazy(() => import('./components/events/ops/EventOps'));
+const MyStaffEvents = lazy(() => import('./components/events/ops/EventOps').then(module=>({default:module.MyStaffEvents})));
+const MyEventPass = lazy(() => import('./components/events/ops/EventOps').then(module=>({default:module.MyEventPass})));
 const MyEventTrips = lazy(() => import('./components/events/MyEventTrips'));
 const EventTrip = lazy(() => import('./components/events/EventTrip'));
 const EventDetail = lazy(() => import('./components/events/EventDetail'));
@@ -141,7 +144,7 @@ class MapErrorBoundary extends React.Component {
 }
 
 // Protected Route Wrapper
-const ProtectedRoute = ({ children, requireAdmin = false, bookingSignIn = false, updateSignIn = false, tripSignIn = false }) => {
+const ProtectedRoute = ({ children, requireAdmin = false, bookingSignIn = false, updateSignIn = false, tripSignIn = false, eventOpsSignIn = false }) => {
   const { user, loading, authError, checkAuth, setShowAuthModal } = useAuth();
 
   React.useEffect(() => {
@@ -152,6 +155,7 @@ const ProtectedRoute = ({ children, requireAdmin = false, bookingSignIn = false,
   if (authError && !user) return <div role="alert" className="page-container-responsive"><p>{authError}</p><button onClick={checkAuth}>Retry connection</button></div>;
 
   if (!user) {
+    if (eventOpsSignIn) return <div className="page-container-responsive"><h1>Event access</h1><button onClick={()=>setShowAuthModal(true)}>Sign in to continue</button></div>;
     if (tripSignIn) return <div className="page-container-responsive"><h1>Private event itinerary</h1><button onClick={() => setShowAuthModal(true)}>Sign in to view your itinerary</button></div>;
     if (updateSignIn) return <div className="page-container-responsive"><h1>Ride plan update</h1>
       <button onClick={() => setShowAuthModal(true)}>Sign in to view ride updates</button></div>;
@@ -177,6 +181,9 @@ function InnerApp() {
   const sharedEvent = useMatch('/events/:id');
   const tripDetail = useMatch('/events/:id/trip');
   const tripList = useMatch('/my-event-trips');
+  const operations = useMatch('/events/:id/ops');
+  const staffEvents = useMatch('/my-event-staff');
+  const entryPass = useMatch('/events/:id/pass');
   const privateTrip = tripDetail || tripList;
   const clubRoute = useMatch('/clubs/*');
   const sharedInbox = useMatch('/shared-locations');
@@ -267,6 +274,9 @@ function InnerApp() {
               <CreateEventForm />
             </ProtectedRoute>
           } />
+          <Route path="/my-event-staff" element={<ProtectedRoute eventOpsSignIn><MyStaffEvents key={user?.id} userId={user?.id} /></ProtectedRoute>} />
+          <Route path="/events/:id/ops" element={<ProtectedRoute eventOpsSignIn><EventOps userId={user?.id} /></ProtectedRoute>} />
+          <Route path="/events/:id/pass" element={<ProtectedRoute eventOpsSignIn><MyEventPass userId={user?.id} /></ProtectedRoute>} />
           <Route path="/my-event-trips" element={<ProtectedRoute tripSignIn><MyEventTrips key={user?.id} userId={user?.id} /></ProtectedRoute>} />
           <Route path="/events/:id/trip" element={<ProtectedRoute tripSignIn><EventTrip userId={user?.id} /></ProtectedRoute>} />
           <Route path="/events/:id" element={<EventDetail />} />
@@ -397,7 +407,7 @@ function InnerApp() {
           handleAuthSuccess(authenticatedUser);
           if (isNewRegistration) {
             navigate('/setup-profile');
-          } else if (!privateTrip && !clubRoute && !rideUpdateLink && !sharedInbox && !privateSharing && !renterBooking && !ownerBooking && (!sharedEvent || sharedEvent.params.id === 'create')) {
+          } else if (!operations && !staffEvents && !entryPass && !privateTrip && !clubRoute && !rideUpdateLink && !sharedInbox && !privateSharing && !renterBooking && !ownerBooking && (!sharedEvent || sharedEvent.params.id === 'create')) {
             navigate('/rides');
           }
         }}

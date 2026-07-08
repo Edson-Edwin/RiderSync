@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 import 'event_details_screen.dart';
+import 'event_operations_screen.dart';
 import 'saved_event_trips_screen.dart';
 import 'create_event_screen.dart';
 
@@ -157,6 +158,14 @@ class _EventsScreenState extends State<EventsScreen> {
                                           }))),
                               icon: const Icon(Icons.event_note),
                               label: const Text('My event trips')),
+                          OutlinedButton.icon(
+                              onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) =>
+                                          const EventStaffInboxScreen())),
+                              icon: const Icon(Icons.badge_outlined),
+                              label: const Text('My event staff')),
                           _venueNotices(),
                           TextField(
                               controller: _search,

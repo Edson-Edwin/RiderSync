@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/app_providers.dart';
 import 'edit_event_screen.dart';
+import 'event_operations_screen.dart';
 import 'event_rental_search_screen.dart';
 import 'event_travel_screen.dart';
 import '../services/event_rental_plan.dart';
@@ -163,6 +164,28 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
                 start.isAfter(DateTime.now());
             final paid = e['is_paid'] == true;
             return ListView(padding: const EdgeInsets.all(24), children: [
+              if (owner)
+                OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => EventOperationsScreen(
+                                eventId: widget.id,
+                                title: e['title'] ?? 'Event'))),
+                    icon: const Icon(Icons.badge_outlined),
+                    label: const Text('Event operations')),
+              if (!closed && !paid && (status == 'GOING' || waiting))
+                OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => EventEntryPassScreen(
+                                eventId: widget.id,
+                                title: e['title'] ?? 'Event',
+                                referenceOnly: waiting))),
+                    icon: Icon(waiting ? Icons.badge_outlined : Icons.qr_code),
+                    label:
+                        Text(waiting ? 'My guest reference' : 'My entry pass')),
               if (owner)
                 Align(
                     alignment: Alignment.centerRight,
