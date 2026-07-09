@@ -144,7 +144,7 @@ export default function Navbar({ onOpenAuth }) {
     </header>
     {user && <MobileNavigation open={mobileMenuOpen} onClose={() => setMobileMenuOpen(false)} onLogout={handleLogout} links={[
       ...navItems, { label: 'Shared locations', path: '/shared-locations' }, { label: 'My Garage', path: '/garage' }, { label: 'Emergency Contacts', path: '/contacts' },
-      { label: 'My Profile', path: '/profile' }, { label: 'My Tickets', path: '/my-tickets' },
+      { label: 'My Profile', path: '/profile' }, { label: 'Notifications', path: '/notifications' }, { label: 'My Tickets', path: '/my-tickets' },
       { label: 'Agency Portal', path: '/rental-owner/dashboard' },
     ]} />}
     </>

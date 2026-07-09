@@ -22,6 +22,7 @@ import { StoragePreferencesProvider, useStoragePreferences } from './context/Sto
 import StoragePolicy from './components/StoragePolicy';
 
 // Lazy-loaded routes
+const NotificationInbox = lazy(() => import('./components/notifications/NotificationInbox'));
 const ClubWorkspace = lazy(() => import('./components/clubs/ClubWorkspace'));
 const HeroSection = lazy(() => import('./components/HeroSection'));
 const MapLoader = lazy(() => import('./components/maps/MapLoader'));
@@ -187,6 +188,7 @@ function InnerApp() {
   const privateTrip = tripDetail || tripList;
   const clubRoute = useMatch('/clubs/*');
   const sharedInbox = useMatch('/shared-locations');
+  const notificationInbox = useMatch('/notifications');
   const rideUpdateLink = Boolean(useMatch('/rides/:rideId')) && window.location.hash === '#ride-plan-updates';
   const privateSharing = useMatch('/rides/:rideId/family-sharing');
   const renterBooking = useMatch('/rent/bookings/:bookingId');
@@ -356,6 +358,8 @@ function InnerApp() {
             </ProtectedRoute>
           } />
 
+          <Route path="/notifications" element={user?.id ? <NotificationInbox key={user.id} userId={user.id} /> :
+            <div className="page-container-responsive"><h1>Notifications</h1><button type="button" disabled={loading} onClick={() => setShowAuthModal(true)}>Sign in to view notifications</button></div>} />
           <Route path="/shared-locations" element={user?.id ? <FamilySharingInbox key={user.id} userId={user.id} /> :
             <div className="page-container-responsive"><h1>Shared locations</h1><p>Sign in with the account the rider invited.</p><button type="button" disabled={loading} onClick={() => setShowAuthModal(true)}>Sign in</button></div>} />
           <Route path="/rides/:rideId/family-sharing" element={user?.id ? <FamilySharingOwner key={`${user.id}-${privateSharing?.params.rideId}`} userId={user.id} /> :
@@ -407,7 +411,7 @@ function InnerApp() {
           handleAuthSuccess(authenticatedUser);
           if (isNewRegistration) {
             navigate('/setup-profile');
-          } else if (!operations && !staffEvents && !entryPass && !privateTrip && !clubRoute && !rideUpdateLink && !sharedInbox && !privateSharing && !renterBooking && !ownerBooking && (!sharedEvent || sharedEvent.params.id === 'create')) {
+          } else if (!notificationInbox && !operations && !staffEvents && !entryPass && !privateTrip && !clubRoute && !rideUpdateLink && !sharedInbox && !privateSharing && !renterBooking && !ownerBooking && (!sharedEvent || sharedEvent.params.id === 'create')) {
             navigate('/rides');
           }
         }}

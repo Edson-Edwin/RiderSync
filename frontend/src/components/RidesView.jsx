@@ -119,7 +119,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const deleteFocus = React.useRef(null);
   const detailsFocus = React.useRef(null);
   const inviteFocus = React.useRef(null);
-  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).has('draft') ? 'create' : 'browse'); // 'browse' or 'create' or 'invitations'
+  const [noticeRide,setNoticeRide] = useState(() => new URLSearchParams(window.location.search).get('invitation'));
+  const [activeTab, setActiveTab] = useState(() => noticeRide ? 'invitations' : new URLSearchParams(window.location.search).has('draft') ? 'create' : 'browse'); // 'browse' or 'create' or 'invitations'
   const [listTab, setListTab] = useState('upcoming'); // 'upcoming', 'mine', 'history'
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -216,7 +217,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     enabled: !!user
   });
 
-  const invitationPages = useCollectionPage(invitations, 12);
+  const shownInvitations = noticeRide ? invitations.filter(item => item.ride_id === noticeRide) : invitations;
+  const invitationPages = useCollectionPage(shownInvitations, 12);
   const ownRequests = useMemo(() => new Map(invitations.filter(entry => pendingAdmission(entry.status)).map(entry => [entry.ride_id, entry])), [invitations]);
 
   // Load ride from URL param on mount/change
@@ -865,7 +867,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                 Back to Dashboard
               </button>
             </div>
-            {invitations.length === 0 ? (
+            {noticeRide && <button type="button" onClick={() => setNoticeRide(null)}>Show all invitations and requests</button>}
+            {shownInvitations.length === 0 ? (
               <div className="ride-empty-state" style={{ textAlign: 'center', padding: 40 }}>
                 <Send size={40} style={{ color: '#9ca3af', marginBottom: 12 }} />
                 <h3 style={{ fontSize: 16, fontWeight: 700, color: '#111827' }}>You're all caught up!</h3>

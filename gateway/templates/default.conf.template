@@ -3,7 +3,7 @@ map $uri $backend {
     default '';
     ~^/api/v1/users/me/tickets(?:/|$) ${EVENT_URL};
     ~^/api/v1/admin/rides(?:/|$) ${RIDE_URL};
-    ~^/api/v1/(auth|users|admin)(?:/|$) ${AUTH_URL};
+    ~^/api/v1/(auth|users|admin|notifications)(?:/|$) ${AUTH_URL};
     ~^/api/v1/rides(?:/|$) ${RIDE_URL};
     ~^/api/v1/(routing|geocoding)(?:/|$) ${RIDE_URL};
     ~^/api/v1/rent(?:/|$) ${RENTAL_URL};

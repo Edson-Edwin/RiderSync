@@ -8,7 +8,8 @@ import '../models/ride_model.dart';
 import 'ride_details_screen.dart';
 
 class InvitationsScreen extends ConsumerStatefulWidget {
-  const InvitationsScreen({super.key});
+  final String? rideId;
+  const InvitationsScreen({super.key, this.rideId});
   @override
   ConsumerState<InvitationsScreen> createState() => _InvitationsScreenState();
 }
@@ -97,7 +98,14 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                         _future = ApiService.invitations();
                       }));
             }
-            final items = snap.data ?? [];
+            final items = (snap.data ?? [])
+                .where((item) =>
+                    widget.rideId == null || item['ride_id'] == widget.rideId)
+                .toList();
+            if (items.isEmpty && widget.rideId != null)
+              return const StatePanel(
+                  title: 'No current invitation or request for this ride',
+                  message: 'Check My rides if you already joined.');
             if (items.isEmpty) {
               return const StatePanel(
                   icon: Icons.mail_outline,

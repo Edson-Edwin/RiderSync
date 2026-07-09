@@ -1,3 +1,4 @@
+import 'notification_inbox_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/app_providers.dart';
@@ -191,6 +192,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               const Divider(height: 1, indent: 56),
               _row(
                   Icons.notifications_outlined,
+                  'Notifications',
+                  'Trip updates, reminders and delivery preferences',
+                  () => _open(const NotificationInboxScreen())),
+              const Divider(height: 1, indent: 56),
+              _row(
+                  Icons.phone_android_outlined,
                   'Ride update notifications',
                   'Manage alerts on this device',
                   () => _open(const RidePushSettingsScreen())),

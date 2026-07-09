@@ -101,6 +101,9 @@ class ApiClient {
         req.headers['Accept'] = 'application/json';
         if (requiresAuth) {
           final token = await SecureStorage.getAccessToken();
+          if (generation != SecureStorage.sessionGeneration) {
+            throw UnauthorizedException('The signed-in account changed.');
+          }
           sentToken = token;
           if (token != null) req.headers['Authorization'] = 'Bearer $token';
         }
@@ -136,6 +139,11 @@ class ApiClient {
           await SecureStorage.clearTokens();
           onSessionExpired?.call();
         }
+      }
+      if (requiresAuth &&
+          generation != SecureStorage.sessionGeneration &&
+          response.statusCode != 401) {
+        throw UnauthorizedException('The signed-in account changed.');
       }
       return processResponseDirect(response);
     } on http.ClientException {

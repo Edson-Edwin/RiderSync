@@ -10,7 +10,7 @@ describe('independent API service routing', () => {
     VITE_EVENT_API_URL: 'https://events.example',
   });
   it.each([
-    ['/auth/refresh', 'auth'], ['/users/me', 'auth'], ['/admin/users', 'auth'],
+    ['/notifications/me', 'auth'], ['/notifications/me/preferences', 'auth'], ['/auth/refresh', 'auth'], ['/users/me', 'auth'], ['/admin/users', 'auth'],
     ['/rides?mineOnly=true', 'rides'], ['/rent/bikes/nearby?lat=1&lon=2', 'rentals'],
     ['/events/categories', 'events'], ['/users/me/tickets', 'events'],
   ])('sends %s to %s', (path, host) => {
