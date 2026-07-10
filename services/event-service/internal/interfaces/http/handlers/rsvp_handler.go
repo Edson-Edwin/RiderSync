@@ -79,7 +79,7 @@ func (h *RSVPHandler) CancelRSVP(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": event.ErrEventNotFound.Error()})
 			return
 		}
-		if errors.Is(err, domainAttendee.ErrAlreadyAdmitted) || errors.Is(err, domainAttendee.ErrNotRegistered) {
+		if errors.Is(err, domainAttendee.ErrPaidCancellation) || errors.Is(err, domainAttendee.ErrAlreadyAdmitted) || errors.Is(err, domainAttendee.ErrNotRegistered) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		}

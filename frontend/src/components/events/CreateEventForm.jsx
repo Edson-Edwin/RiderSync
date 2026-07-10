@@ -475,8 +475,7 @@ function EventForm({ id, organizerId, entry }) {
       cover_image_url: formData.cover_image_url || undefined,
       ...(!isEditMode || formData.visibility !== savedEvent.visibility ? { visibility: formData.visibility } : {}),
       ...(requiresPublicationConfirmation && publicationConfirmed ? { confirm_publication: true } : {}),
-      is_paid: formData.is_paid,
-      ticket_price: formData.is_paid ? parseFloat(formData.ticket_price) : 0
+      ...(!isEditMode ? {is_paid: false,ticket_price:0} : {})
     };
   };
 
@@ -892,7 +891,7 @@ function EventForm({ id, organizerId, entry }) {
                 <div style={{ display: 'flex', gap: '10px' }}>
                   <button
                     type="button"
-                    onClick={() => {
+                    disabled={isEditMode && formData.is_paid} onClick={() => {
                       setFormData(prev => ({ ...prev, is_paid: false, ticket_price: '' }));
                     }}
                     style={{
@@ -924,9 +923,9 @@ function EventForm({ id, organizerId, entry }) {
 
               {formData.is_paid && (
                 <div style={{ gridColumn: 'span 2' }}>
-                  <label style={labelStyle}>Ticket Price (USD) *</label>
+                  <label style={labelStyle}>Recorded ticket price ({savedEvent?.currency || 'currency unrecorded'})</label>
                   <input
-                    type="number" min="0.01" step="0.01" name="ticket_price" value={formData.ticket_price} onChange={handleChange}
+                    readOnly type="number" min="0.01" step="0.01" name="ticket_price" value={formData.ticket_price} onChange={handleChange}
                     placeholder="e.g. 49.99" style={inputStyle} required={formData.is_paid}
                   />
                 </div>

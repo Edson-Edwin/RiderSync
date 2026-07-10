@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:qr_flutter/qr_flutter.dart';
+import '../services/rental_service.dart';
 import '../core/network/api_client.dart';
 import '../widgets/app_ui.dart';
 import 'event_details_screen.dart';
@@ -106,7 +106,6 @@ class _TicketsScreenState extends State<TicketsScreen> {
               ])));
   Widget _ticket(Map<String, dynamic> ticket) {
     final status = ticket['status']?.toString().toUpperCase() ?? 'PENDING';
-    final code = ticket['qr_code_hash']?.toString() ?? '';
     final eventId = ticket['event_id']?.toString() ?? '';
     final date =
         DateTime.tryParse(ticket['purchase_date']?.toString() ?? '')?.toLocal();
@@ -120,7 +119,8 @@ class _TicketsScreenState extends State<TicketsScreen> {
                     children: [
                       Align(
                           alignment: Alignment.centerLeft,
-                          child: StatusPill(status)),
+                          child:
+                              StatusPill('Recorded ticket status · $status')),
                       const SizedBox(height: 12),
                       Text('Event ticket',
                           style: Theme.of(context).textTheme.titleLarge),
@@ -128,30 +128,11 @@ class _TicketsScreenState extends State<TicketsScreen> {
                       SelectableText('Ticket ${ticket['id'] ?? ''}'),
                       if (date != null)
                         Text(
-                            'Purchased ${MaterialLocalizations.of(context).formatMediumDate(date)}'),
-                      if (ticket['price_paid'] != null)
-                        Text('Amount paid: ${ticket['price_paid']}'),
-                      if (status == 'PAID' && code.isNotEmpty) ...[
-                        const SizedBox(height: 20),
-                        Center(
-                            child: Semantics(
-                                label: 'Entry QR code',
-                                child: Container(
-                                    color: Colors.white,
-                                    padding: const EdgeInsets.all(12),
-                                    child: QrImageView(
-                                        data: code,
-                                        size: 180,
-                                        backgroundColor: Colors.white)))),
-                        const SizedBox(height: 8),
-                        const Text('Scan for entry',
-                            textAlign: TextAlign.center),
-                      ] else ...[
-                        const SizedBox(height: 16),
-                        Text(status == 'PAID'
-                            ? 'Entry code unavailable. Contact the event organizer.'
-                            : 'This ticket is not valid for entry.'),
-                      ],
+                            'Recorded ${MaterialLocalizations.of(context).formatMediumDate(date)}'),
+                      Text(
+                          'Recorded amount: ${eventRecordAmount(ticket['price_paid_minor'], ticket['currency'], ticket['price_paid'])}'),
+                      const Text(
+                          'Payment receipt, refund and paid-event entry pass unavailable.'),
                       if (eventId.isNotEmpty) ...[
                         const SizedBox(height: 16),
                         OutlinedButton.icon(

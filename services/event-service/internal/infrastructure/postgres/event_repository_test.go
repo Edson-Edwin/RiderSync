@@ -76,6 +76,7 @@ func setupTestDB(t *testing.T) (*pgxpool.Pool, func()) {
 			capacity INT,
 			is_paid BOOLEAN,
 			ticket_price DECIMAL,
+			currency text,
 			attendee_count INT,
 			version INT,
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

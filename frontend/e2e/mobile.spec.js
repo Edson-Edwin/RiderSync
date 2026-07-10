@@ -119,8 +119,8 @@ test.describe('phone interactions', () => {
     await page.goto('/rent/bikes/listing-one');
     await chooseRange(page, 'Rental dates', '2027-01-15', '2027-01-16');
     await page.getByRole('button', { name: 'Book Now', exact: true }).click();
-    await expect(page.getByText('Booking Invoice', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Confirm & Pay' })).toBeEnabled();
+    await expect(page.getByText('Review booking request', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Send booking request' })).toBeEnabled();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page.getByRole('button', { name: /^Rental dates:/ })).toHaveAttribute('aria-label', /Jan 15.*16.*2027/);
   });

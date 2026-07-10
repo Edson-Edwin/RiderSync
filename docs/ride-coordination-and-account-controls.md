@@ -136,3 +136,22 @@ From a free event, a confirmed guest can display their QR pass or its equivalent
 The organizer invites a signed-in rider as a co-host or check-in volunteer. Each invitee accepts the specific role. Co-hosts can manage the guest list and check people in. Volunteers can verify a presented pass. Only the organizer can change staff roles or export a register. The export contains the event-specific guest reference, RSVP status and check-in flag. A checked-in registration cannot be cancelled.
 
 For a published event the gate opens two hours before its scheduled start. An ongoing event can admit riders immediately. The gate closes at the published end, or 24 hours after the start when the organizer supplied no end time. Online confirmation is required at every gate. A volunteer who loses the response retries the same pass with the same attempt. An independent repeat scan reports the earlier admission. Gate volunteers should hold entry when the result is unconfirmed.
+
+## Paid launch in India
+
+RiderSync’s launch model is INR checkout for rentals and paid event tickets, with refunds and settlements to owners through a payment provider. Merchant test access and the commercial terms are pending. At this stage a renter can review a quote and send a booking request. Neither action moves money. A registration change does not issue a refund.
+
+For new INR prices, one rupee is 100 paise. Keep the accepted rate, billing unit, duration and total with the booking. Historical records without recorded currency must remain identifiable. A reservation total measures booked value. Collected, refunded and paid-out amounts require their own provider records.
+
+Before enabling checkout, the product owner needs to supply the cancellation schedule, any deposit and its release conditions, commission, and when the owner becomes eligible for settlement. Present the applicable amounts and terms before the rider authorizes payment. Paid-event entry requires a verifiable ticket tied to a captured payment and an allocated place.
+
+### Provider sandbox acceptance
+
+| Journey | Evidence to reconcile |
+|---|---|
+| Rider pays for a rental or the final event place | One provider payment in INR matches the accepted amount and one inventory allocation. A delayed, duplicate or reordered callback cannot issue an extra booking or ticket. |
+| Checkout expires or the payment fails | The rider sees the actual outcome, the hold is released, and an eventual late capture is reconciled. |
+| Rider cancels or disputes a charge | The receipt distinguishes the cancellation, refund requested, refund failed, refund processed and any remaining balance. Retrying uses the original provider reference. |
+| Owner receives a settlement | The owner can trace the gross amount, deductions, refunds and net amount to a provider settlement. A held or failed settlement remains visible until reconciled. |
+
+Run these journeys with the selected provider’s test merchant and linked owner account. Keep the provider IDs and reconciliation results with the acceptance record. Never include secret keys, bank details or raw payment credentials in an issue.

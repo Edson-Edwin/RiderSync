@@ -1,6 +1,6 @@
+import {recordedMoney} from '../../../lib/bookingMoney';
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { formatPrice } from '../../../rentApi';
 import './BookingFinances.css';
 
 const metrics = [
@@ -23,9 +23,10 @@ export default function BookingFinances({ summary }) {
     <dl>
       {metrics.map(([field, label, description]) => <div key={field}>
         <dt>{label}</dt>
-        <dd><strong>{formatPrice(summary?.[field]) ?? 'Unavailable'}</strong><span>{description}</span></dd>
+        <dd><strong>{recordedMoney(summary?.[field],summary?.currency)}</strong><span>{description}</span></dd>
       </div>)}
     </dl>
+    {summary?.unknownCurrencyBookings>0 && <p>{summary.unknownCurrencyBookings} bookings with unrecorded currency are excluded from these totals.</p>}
     <p>Collection, refund and payout totals stay unavailable until RiderSync has transaction records to verify them.</p>
   </section>;
 }

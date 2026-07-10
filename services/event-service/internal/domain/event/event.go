@@ -59,32 +59,36 @@ func (l Location) ValidateName() error {
 
 // Event is the core aggregate root
 type Event struct {
-	ID             uuid.UUID  `json:"id"`
-	CreatorID      uuid.UUID  `json:"creator_id"`
-	Title          string     `json:"title"`
-	Description    string     `json:"description"`
-	CategoryID     uuid.UUID  `json:"category_id,omitempty"`
-	Status         Status     `json:"status"`
-	Visibility     Visibility `json:"visibility"`
-	EventType      string     `json:"event_type"`
-	StartAt        time.Time  `json:"start_at"`
-	EndAt          *time.Time `json:"end_at,omitempty"`
-	Location       Location   `json:"location"`
-	CoverImageID   *uuid.UUID `json:"cover_image_id,omitempty"`
-	CoverImageURL  *string    `json:"cover_image_url,omitempty"`
-	Capacity       *int       `json:"capacity"`
-	IsPaid         bool       `json:"is_paid"`
-	TicketPrice    float64    `json:"ticket_price"`
-	AttendeeCount  int        `json:"attendee_count"`
-	Version        int64      `json:"version"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
-	VenueChangedAt *time.Time `json:"venue_changed_at,omitempty"`
-	PublishedAt    *time.Time `json:"published_at,omitempty"`
-	CancelledAt    *time.Time `json:"cancelled_at,omitempty"`
-	IsJoined       bool       `json:"is_joined"`
-	RSVPStatus     string     `json:"rsvp_status"`
-	IsBookmarked   bool       `json:"is_bookmarked"`
+	ID                uuid.UUID  `json:"id"`
+	CreatorID         uuid.UUID  `json:"creator_id"`
+	Title             string     `json:"title"`
+	Description       string     `json:"description"`
+	CategoryID        uuid.UUID  `json:"category_id,omitempty"`
+	Status            Status     `json:"status"`
+	Visibility        Visibility `json:"visibility"`
+	EventType         string     `json:"event_type"`
+	StartAt           time.Time  `json:"start_at"`
+	EndAt             *time.Time `json:"end_at,omitempty"`
+	Location          Location   `json:"location"`
+	CoverImageID      *uuid.UUID `json:"cover_image_id,omitempty"`
+	CoverImageURL     *string    `json:"cover_image_url,omitempty"`
+	Capacity          *int       `json:"capacity"`
+	IsPaid            bool       `json:"is_paid"`
+	TicketPrice       float64    `json:"ticket_price"`
+	Currency          *string    `json:"currency"`
+	TicketPriceMinor  *int64     `json:"ticket_price_minor"`
+	CheckoutAvailable bool       `json:"checkout_available"`
+	RefundAvailable   bool       `json:"refund_available"`
+	AttendeeCount     int        `json:"attendee_count"`
+	Version           int64      `json:"version"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+	VenueChangedAt    *time.Time `json:"venue_changed_at,omitempty"`
+	PublishedAt       *time.Time `json:"published_at,omitempty"`
+	CancelledAt       *time.Time `json:"cancelled_at,omitempty"`
+	IsJoined          bool       `json:"is_joined"`
+	RSVPStatus        string     `json:"rsvp_status"`
+	IsBookmarked      bool       `json:"is_bookmarked"`
 }
 
 // Validate checks business rules for the Event

@@ -48,6 +48,12 @@ public class Booking {
     @Column(name = "unit_price", nullable = false)
     private BigDecimal unitPrice;
 
+    @Column(name = "currency", length = 3, updatable = false)
+    private String currency;
+
+    public String getCurrency() { return currency; }
+    public void setCurrency(String currency) { this.currency = currency; }
+
     @Column(name = "total_amount", nullable = false)
     private BigDecimal totalAmount;
 

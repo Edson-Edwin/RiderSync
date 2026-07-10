@@ -56,30 +56,36 @@ type DiscoveryParams struct {
 
 // DiscoveredEvent is the enriched read model returned from discovery queries
 type DiscoveredEvent struct {
-	ID             uuid.UUID  `json:"id"`
-	Title          string     `json:"title"`
-	Description    string     `json:"description"`
-	CategoryID     uuid.UUID  `json:"category_id"`
-	EventType      string     `json:"event_type"`
-	StartAt        time.Time  `json:"start_at"`
-	EndAt          *time.Time `json:"end_at,omitempty"`
-	LocationName   string     `json:"location_name,omitempty"`
-	City           string     `json:"city,omitempty"`
-	State          string     `json:"state,omitempty"`
-	Country        string     `json:"country,omitempty"`
-	Address        string     `json:"address,omitempty"`
-	Latitude       float64    `json:"latitude"`
-	Longitude      float64    `json:"longitude"`
-	CoverImageURL  *string    `json:"cover_image_url,omitempty"`
-	CoverImageID   *uuid.UUID `json:"cover_image_id,omitempty"`
-	AttendeeCount  int        `json:"attendee_count"`
-	Capacity       *int       `json:"capacity,omitempty"`
-	DistanceMeters float64    `json:"distance_meters"`
-	DistanceKm     float64    `json:"distance_km"`
-	IsJoined       bool       `json:"is_joined"`
-	IsBookmarked   bool       `json:"is_bookmarked"`
-	CreatorID      uuid.UUID  `json:"creator_id"`
-	CreatedAt      time.Time  `json:"created_at"`
+	IsPaid            bool       `json:"is_paid"`
+	TicketPrice       float64    `json:"ticket_price"`
+	Currency          *string    `json:"currency"`
+	TicketPriceMinor  *int64     `json:"ticket_price_minor"`
+	CheckoutAvailable bool       `json:"checkout_available"`
+	RefundAvailable   bool       `json:"refund_available"`
+	ID                uuid.UUID  `json:"id"`
+	Title             string     `json:"title"`
+	Description       string     `json:"description"`
+	CategoryID        uuid.UUID  `json:"category_id"`
+	EventType         string     `json:"event_type"`
+	StartAt           time.Time  `json:"start_at"`
+	EndAt             *time.Time `json:"end_at,omitempty"`
+	LocationName      string     `json:"location_name,omitempty"`
+	City              string     `json:"city,omitempty"`
+	State             string     `json:"state,omitempty"`
+	Country           string     `json:"country,omitempty"`
+	Address           string     `json:"address,omitempty"`
+	Latitude          float64    `json:"latitude"`
+	Longitude         float64    `json:"longitude"`
+	CoverImageURL     *string    `json:"cover_image_url,omitempty"`
+	CoverImageID      *uuid.UUID `json:"cover_image_id,omitempty"`
+	AttendeeCount     int        `json:"attendee_count"`
+	Capacity          *int       `json:"capacity,omitempty"`
+	DistanceMeters    float64    `json:"distance_meters"`
+	DistanceKm        float64    `json:"distance_km"`
+	IsJoined          bool       `json:"is_joined"`
+	IsBookmarked      bool       `json:"is_bookmarked"`
+	CreatorID         uuid.UUID  `json:"creator_id"`
+	CreatedAt         time.Time  `json:"created_at"`
 }
 
 // DiscoveryResult is the paginated response from discovery

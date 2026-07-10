@@ -1,3 +1,4 @@
+import {recordedMoney,reviewedRentalQuote} from '../../lib/bookingMoney';
 import { isPublicRentalOffer, isRentalRate } from '../../lib/rentalListing';
 import { rentalPeriodError, RENTAL_LEAD_TIME_MS } from '../../lib/rentalBookingTime';
 import { clearBookingAttempt, readBookingAttempt, sameBooking, saveBookingAttempt } from '../../lib/rentalBookingAttempt';
@@ -18,7 +19,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { validRentalContext, rentalReviewKey } from '../../lib/eventRentalSearch';
 import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { useBikeDetailQuery, useCreateBookingMutation, estimateTotal, formatPrice, pricingUnitLabel } from '../../rentApi';
+import { useBikeDetailQuery, useCreateBookingMutation, pricingUnitLabel } from '../../rentApi';
 import { ArrowLeft, MapPin, RefreshCw, AlertTriangle, CheckCircle } from 'lucide-react';
 
 const PRICING_UNITS = [
@@ -28,7 +29,7 @@ const PRICING_UNITS = [
 ];
 
 // ─── Booking form ─────────────────────────────────────────────────────────────
-function BookingForm({ listing, guestDraft, onSuccess, suggestion }) {
+function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote }) {
   const { user, setShowAuthModal } = useAuth();
   const navigate = useNavigate();
 
@@ -95,8 +96,9 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion }) {
 
   const selectedUnitConfig = PRICING_UNITS.find((u) => u.value === pricingUnit);
   const unitPrice = selectedUnitConfig ? listing[selectedUnitConfig.field] : null;
-  const estimated = estimateTotal(unitPrice, pricingUnit, startTime, endTime);
+  const [reviewed,setReviewed]=useState(null);
 
+  const quote=reviewedRentalQuote(unitPrice,pricingUnit,startTime,endTime,listing.currency);
   const handleNext = () => {
     if (!user) {
       guestDraft.current = { listingId: listing.id, startDate, endDate, startTimeStr, endTimeStr, pricingUnit };
@@ -109,13 +111,15 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion }) {
       return;
     }
     setRequestError('');
+    if(!quote){setRequestError('A valid INR quote up to ₹9,99,99,999.99 is required. Check the rate or shorten the rental.');return;}
+    setReviewed(quote);
     setStep(2);
   };
 
   const handleConfirm = async () => {
     if (submitting.current || !user?.id) return;
     if (!unconfirmed && !validPickupName) return;
-    const bookingData = unconfirmed?.bookingData ?? { listingId: listing.id, startTime, endTime, pricingUnit, renterName: pickupName };
+    const bookingData = unconfirmed?.bookingData ?? { listingId: listing.id, startTime, endTime, pricingUnit, renterName: pickupName, reviewedQuote:reviewed };
     const error = rentalPeriodError(bookingData.startTime, bookingData.endTime);
     if (!unconfirmed && error) {
       setRequestError(error);
@@ -152,6 +156,10 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion }) {
       if (err.field === 'idempotencyKey') {
         previousAttempt.current = null;
         userMsg = <>This request key was already used for different booking details. Check <Link to="/rent/bookings">My Rentals</Link> before sending a new request.</>;
+      } else if (err.field === 'reviewedQuote') {
+        previousAttempt.current=null;
+        userMsg='The rental price changed. Review the current rate and total before requesting.';
+        void refreshQuote?.();
       } else if (err.status === 409 || msg.toLowerCase().includes('overlap')) {
         userMsg = 'Bike is no longer available for this time. Please choose a different slot.';
       } else if (err.status === 401) {
@@ -189,7 +197,7 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion }) {
           {bookingResult.status === 'PENDING' ? 'Booking Requested!' : 'Booking status'}
         </h3>
         <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '20px' }}>
-          Your booking is <strong>{bookingResult.status}</strong>. {bookingResult.status === 'PENDING' && 'Awaiting owner confirmation.'}
+          Your booking is <strong>{bookingResult.status}</strong>. This request did not collect payment. {bookingResult.status === 'PENDING' && 'Awaiting owner confirmation.'}
         </p>
         <div style={{ background: 'var(--bg-card-subtle)', borderRadius: '10px', padding: '16px', marginBottom: '20px', textAlign: 'left' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
@@ -198,11 +206,11 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion }) {
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
             <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Unit price</span>
-            <span style={{ fontSize: '13px', fontWeight: 600 }}>₹{Number(bookingResult.unitPrice).toLocaleString('en-IN')}</span>
+            <span style={{ fontSize: '13px', fontWeight: 600 }}>{recordedMoney(bookingResult.unitPrice,bookingResult.currency)}</span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Total</span>
-            <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--accent-teal)' }}>₹{Number(bookingResult.totalAmount).toLocaleString('en-IN')}</span>
+            <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--accent-teal)' }}>{recordedMoney(bookingResult.totalAmount,bookingResult.currency)}</span>
           </div>
         </div>
         <button
@@ -225,7 +233,8 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion }) {
 
     return (
       <div>
-        <h4 style={{ fontSize: '14px', fontWeight: 700, marginBottom: '16px' }}>Booking Invoice</h4>
+        <h4 style={{ fontSize: '14px', fontWeight: 700, marginBottom: '16px' }}>Review booking request</h4>
+        <p>Rental rate and estimated total in INR. No online payment is collected. Ask the agency about any additional fees, taxes or deposit before pickup.</p>
         <div style={{ background: 'var(--bg-card-subtle)', borderRadius: '10px', padding: '16px', marginBottom: '20px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
             <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Start</span>
@@ -238,7 +247,7 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion }) {
           <hr style={{ border: 'none', borderTop: '1px solid var(--border-color)', margin: '12px 0' }} />
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
             <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Rate ({pricingUnit.toLowerCase()})</span>
-            <span style={{ fontSize: '13px', fontWeight: 600 }}>₹{Number(unitPrice).toLocaleString('en-IN')}</span>
+            <span style={{ fontSize: '13px', fontWeight: 600 }}>{recordedMoney(reviewed?.unitPrice,'INR')}</span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
             <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Duration</span>
@@ -247,7 +256,7 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion }) {
           <hr style={{ border: 'none', borderTop: '1px solid var(--border-color)', margin: '12px 0' }} />
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span style={{ fontSize: '14px', fontWeight: 700 }}>Total</span>
-            <span style={{ fontSize: '18px', fontWeight: 900, color: 'var(--text-main)' }}>₹{estimated?.toLocaleString('en-IN')}</span>
+            <span style={{ fontSize: '18px', fontWeight: 900, color: 'var(--text-main)' }}>{recordedMoney(reviewed?.totalAmount,'INR')}</span>
           </div>
         </div>
         
@@ -273,7 +282,7 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion }) {
             disabled={createBooking.isPending || !validPeriod || !validPickupName}
             style={{ flex: 2, padding: '12px', background: validPeriod ? 'var(--text-main)' : 'var(--bg-card-subtle)', color: validPeriod ? '#fff' : 'var(--text-muted)', border: 'none', borderRadius: '10px', fontWeight: 700, cursor: createBooking.isPending ? 'wait' : !validPeriod ? 'not-allowed' : 'pointer' }}
           >
-            {createBooking.isPending ? 'Processing...' : 'Confirm & Pay'}
+            {createBooking.isPending ? 'Sending request…' : 'Send booking request'}
           </button>
         </div>
       </div>
@@ -357,7 +366,7 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion }) {
       </div>
 
       {/* Estimated total (UX only — backend is authoritative) */}
-      {estimated != null && (
+      {quote && (
         <div style={{ background: 'var(--bg-card-subtle)', borderRadius: '10px', padding: '14px 16px', marginBottom: '16px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
@@ -365,7 +374,7 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion }) {
               <p style={{ fontSize: '11px', color: 'var(--text-muted)' }}>(Final amount confirmed by backend)</p>
             </div>
             <p style={{ fontSize: '1.4rem', fontWeight: 800, fontFamily: 'var(--font-display)', color: 'var(--text-main)' }}>
-              ₹{estimated.toLocaleString('en-IN')}
+              {recordedMoney(quote.totalAmount,'INR')}
             </p>
           </div>
         </div>
@@ -390,7 +399,7 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion }) {
           transition: 'all 0.2s',
         }}
       >
-        {createBooking.isPending ? 'Processing...' : 'Book Now'}
+        {createBooking.isPending ? 'Sending request…' : 'Book Now'}
       </button>
 
       {!user && (
@@ -611,7 +620,7 @@ function ListingDetail({suggestion}) {
               <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '16px', fontWeight: 800, marginBottom: '20px' }}>
                 Book This Bike
               </h3>
-              <BookingForm key={[user?.id, listing.id, listing.hourlyPrice, listing.dailyPrice, listing.monthlyPrice].join(':')} listing={listing} guestDraft={guestDraft} suggestion={suggestion} />
+              <BookingForm key={[user?.id, listing.id].join(':')} listing={listing} refreshQuote={refetch} guestDraft={guestDraft} suggestion={suggestion} />
             </div>
           </div>
         </div>

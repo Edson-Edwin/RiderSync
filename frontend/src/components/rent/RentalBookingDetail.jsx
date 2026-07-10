@@ -1,7 +1,8 @@
+import {recordedMoney} from '../../lib/bookingMoney';
 import React from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { formatPrice, pricingUnitLabel, useBookingDetailQuery } from '../../rentApi';
+import { pricingUnitLabel, useBookingDetailQuery } from '../../rentApi';
 import CancelBookingButton from './CancelBookingButton';
 import './RentalBookingDetail.css';
 
@@ -49,14 +50,15 @@ export default function RentalBookingDetail({ owner = false }) {
       <h2>Reservation</h2>
       <dl>
         <div><dt>Status</dt><dd>{booking.status}</dd></div>
-        <div><dt>Payment</dt><dd>{booking.paymentStatus || 'Unavailable'}</dd></div>
+        <div><dt>Recorded payment status</dt><dd>{booking.paymentStatus || 'Unavailable'}</dd></div>
         <div><dt>Pickup</dt><dd>{dateTime(booking.startTime)}</dd></div>
         <div><dt>Return</dt><dd>{dateTime(booking.endTime)}</dd></div>
-        <div><dt>Rate</dt><dd>{booking.unitPrice != null ? `${formatPrice(booking.unitPrice)}${pricingUnitLabel(booking.pricingUnit)}` : 'Unavailable'}</dd></div>
-        <div><dt>Total</dt><dd>{formatPrice(booking.totalAmount) || 'Unavailable'}</dd></div>
+        <div><dt>Rate</dt><dd>{booking.unitPrice != null ? `${recordedMoney(booking.unitPrice,booking.currency)}${pricingUnitLabel(booking.pricingUnit)}` : 'Unavailable'}</dd></div>
+        <div><dt>Reservation total</dt><dd>{recordedMoney(booking.totalAmount,booking.currency) || 'Unavailable'}</dd></div>
         <div><dt>Name for pickup</dt><dd>{booking.renterName || 'Pickup name unavailable'}</dd></div>
       </dl>
     </section>
+    <p>Collection, refund and payout records are unavailable. The booking reference identifies the reservation.</p>
     {booking.historicalDetailsAvailable === false && <p className="booking-legacy-note">This booking predates saved pickup details. Confirm the pickup information and terms on file with the provider.</p>}
     <section aria-label="Pickup details">
       <h2>Pickup details</h2>
@@ -72,7 +74,8 @@ export default function RentalBookingDetail({ owner = false }) {
     </section>
     <section aria-label="Status history">
       <h2>Status history</h2>
-      {booking.historicalDetailsAvailable === false && <p>Earlier status changes may be unavailable.</p>}
+      <p>Collection, refund and payout records are unavailable. The booking reference identifies the reservation.</p>
+    {booking.historicalDetailsAvailable === false && <p>Earlier status changes may be unavailable.</p>}
       {booking.statusHistory?.length ? <ol>{booking.statusHistory.map((event, i) =>
         <li key={`${event.status}-${event.changedAt}-${i}`}>
           <strong>{event.status}</strong>{event.changedAt && <time dateTime={event.changedAt}>{dateTime(event.changedAt)}</time>}

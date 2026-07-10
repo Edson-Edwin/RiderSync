@@ -8,7 +8,7 @@ import CreateEventForm from '../events/CreateEventForm';
 import EventDetail from '../events/EventDetail';
 
 vi.mock('../../api', () => ({
-  eventsApi: { getEvent: vi.fn() },
+  eventsApi: { getEvent: vi.fn(), cancelRsvp:vi.fn(), rsvp:vi.fn() },
   useCreateEventMutation: vi.fn(),
   useUpdateEventMutation: vi.fn(),
 }));
@@ -139,4 +139,19 @@ it('withholds the edit controls from another signed-in user with the link', asyn
   open('/events/club/edit');
   expect(await screen.findByRole('alert')).toHaveTextContent('Only the organizer');
   expect(screen.queryByLabelText('Event visibility')).toBeNull();
+});
+
+
+it('keeps paid-event seats, refunds and recorded INR prices separate even for a joined attendee', async () => {
+  useAuth.mockReturnValue({user:{id:'attendee'},setShowAuthModal:vi.fn()});
+  eventsApi.getEvent.mockResolvedValue({...event,is_paid:true,is_joined:true,rsvp_status:'GOING',
+    ticket_price:183.45,ticket_price_minor:18345,currency:'INR'});
+  open('/events/club');
+  const checkout=await screen.findByRole('button',{name:'Paid checkout and refunds unavailable'});
+  expect(checkout).toBeDisabled();
+  fireEvent.click(checkout);
+  expect(eventsApi.cancelRsvp).not.toHaveBeenCalled();
+  expect(eventsApi.rsvp).not.toHaveBeenCalled();
+  expect(screen.getByText(/Ticket price ₹183.45/)).toBeVisible();
+  expect(screen.queryByText(/ticket purchased/i)).toBeNull();
 });

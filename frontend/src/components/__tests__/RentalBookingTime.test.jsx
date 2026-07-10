@@ -52,16 +52,16 @@ function reviewHourlyRental() {
   fireEvent.click(within(calendar).getByRole('button', { name: 'Apply', exact: true }));
   fireEvent.change(screen.getByLabelText('End time'), { target: { value: '11:00' } });
   fireEvent.click(screen.getByRole('button', { name: 'Book Now' }));
-  expect(screen.getByText('Booking Invoice')).toBeVisible();
+  expect(screen.getByText('Review booking request')).toBeVisible();
   return view;
 }
 
 it('disables confirmation as a reviewed slot ages and keeps the selected dates and times editable', () => {
   reviewHourlyRental();
   act(() => { vi.advanceTimersByTime(60000); });
-  expect(screen.getByRole('button', { name: 'Confirm & Pay' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Send booking request' })).toBeEnabled();
   act(() => { vi.advanceTimersByTime(1); });
-  expect(screen.getByRole('button', { name: 'Confirm & Pay' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Send booking request' })).toBeDisabled();
   expect(screen.getByRole('alert')).toHaveTextContent('15 minutes');
   fireEvent.click(screen.getByRole('button', { name: 'Back', exact: true }));
   expect(screen.getByLabelText('Start time')).toHaveValue('10:00');
@@ -76,7 +76,7 @@ it('disables confirmation as a reviewed slot ages and keeps the selected dates a
 it('checks the actual clock at final submit when the browser has suspended timers', () => {
   reviewHourlyRental();
   vi.setSystemTime(new Date(2027, 0, 20, 9, 46));
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm & Pay' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send booking request' }));
   expect(create).not.toHaveBeenCalled();
   expect(screen.getByRole('alert')).toHaveTextContent('15 minutes');
   expect(screen.getByRole('button', { name: 'Book Now' })).toBeDisabled();
@@ -85,12 +85,13 @@ it('checks the actual clock at final submit when the browser has suspended timer
 it('shows a server-side timing rejection inline and lets the rider correct their original slot', async () => {
   reviewHourlyRental();
   create.mockRejectedValueOnce(Object.assign(new Error('Choose a pickup at least 15 minutes from now.'), { status: 400, field: 'startTime' }));
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm & Pay' })); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send booking request' })); });
   expect(create).toHaveBeenCalledWith({
     idempotencyKey: expect.any(String),
     signal: expect.any(AbortSignal),
     bookingData: {
       listingId: 'bike', pricingUnit: 'HOURLY', renterName: 'Meera Nair',
+      reviewedQuote:{currency:'INR',unitPrice:'100.00',totalAmount:'100.00'},
       startTime: new Date(2027, 0, 20, 10, 0).toISOString(),
       endTime: new Date(2027, 0, 20, 11, 0).toISOString(),
     },
@@ -131,13 +132,13 @@ it('requires a pickup name and includes the edited name on the booking', async (
   reviewHourlyRental();
   const name = screen.getByLabelText('Name for pickup');
   expect(name).toHaveValue('');
-  const confirm = screen.getByRole('button', { name: 'Confirm & Pay' });
+  const confirm = screen.getByRole('button', { name: 'Send booking request' });
   fireEvent.change(name, { target: { value: '  ' } });
   expect(confirm).toBeDisabled();
   fireEvent.change(name, { target: { value: '  Anu Jose  ' } });
   expect(confirm).toBeEnabled();
   create.mockResolvedValueOnce({ id: 'booking-new', status: 'PENDING' });
-  await clickSubmission('Confirm & Pay');
+  await clickSubmission('Send booking request');
   expect(create.mock.calls[0][0].bookingData.renterName).toBe('Anu Jose');
   expect(screen.getByRole('link', { name: 'View booking details' })).toHaveAttribute('href', '/rent/bookings/booking-new');
 });
@@ -145,7 +146,7 @@ it('requires a pickup name and includes the edited name on the booking', async (
 it('restores an uncertain submission only for its rider and replays it after pickup', async () => {
   const firstView = reviewHourlyRental();
   create.mockRejectedValueOnce(new TypeError('Network error'));
-  await clickSubmission('Confirm & Pay');
+  await clickSubmission('Send booking request');
   const original = create.mock.calls[0][0];
   expect(screen.getByText('Booking confirmation unavailable')).toBeVisible();
   firstView.unmount();
@@ -170,16 +171,16 @@ it('restores an uncertain submission only for its rider and replays it after pic
 it('uses a fresh key after a rider corrects the return time following a lost response', async () => {
   reviewHourlyRental();
   create.mockRejectedValueOnce(Object.assign(new Error('Gateway timeout'), { status: 504 }));
-  await clickSubmission('Confirm & Pay');
+  await clickSubmission('Send booking request');
   await clickSubmission('Edit booking details');
   expect(screen.getByLabelText('End time')).toHaveValue('11:00');
   fireEvent.change(screen.getByLabelText('End time'), { target: { value: '12:30' } });
   await clickSubmission('Book Now');
   create.mockRejectedValueOnce(Object.assign(new Error('Conflict'), { status: 409, field: 'idempotencyKey' }));
-  await clickSubmission('Confirm & Pay');
+  await clickSubmission('Send booking request');
   const [first, second] = create.mock.calls.map(([attempt]) => attempt);
   expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
-  expect(second.bookingData).toEqual({ ...first.bookingData, endTime: new Date(2027, 0, 20, 12, 30).toISOString() });
+  expect(second.bookingData).toEqual({ ...first.bookingData, reviewedQuote:{...first.bookingData.reviewedQuote,totalAmount:'300.00'}, endTime: new Date(2027, 0, 20, 12, 30).toISOString() });
   expect(screen.getByRole('alert')).toHaveTextContent('already used for different booking details');
 });
 
@@ -187,7 +188,7 @@ it('stops in-flight retries when the signed-in rider changes', async () => {
   const view = reviewHourlyRental();
   let rejectRequest;
   create.mockImplementationOnce(() => new Promise((_, reject) => { rejectRequest = reject; }));
-  await clickSubmission('Confirm & Pay');
+  await clickSubmission('Send booking request');
   const { signal } = create.mock.calls[0][0];
   expect(signal.aborted).toBe(false);
   auth.user = { id: 'another-rider' };
@@ -208,4 +209,26 @@ it('treats any change to the bike, pickup, return or rate as a new booking inten
     { endTime: '2030-01-02T11:00:00.000Z' }, { pricingUnit: 'HOURLY' }, { renterName: 'Meera' }]) {
     expect(sameBooking(original, { ...original, ...change })).toBe(false);
   }
+});
+
+it('requires a new review after a price conflict and sends the new exact quote with a new key', async()=>{
+  reviewHourlyRental();
+  const before=listing.hourlyPrice;
+  try {
+    create.mockImplementationOnce(async()=>{
+      listing.hourlyPrice=120.09;
+      throw Object.assign(new Error('Price changed'),{status:409,field:'reviewedQuote'});
+    });
+    await act(async()=>fireEvent.click(screen.getByRole('button',{name:'Send booking request'})));
+    expect(screen.getByRole('alert')).toHaveTextContent('The rental price changed.');
+    expect(screen.queryByRole('button',{name:'Send booking request'})).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'Book Now'}));
+    expect(screen.getAllByText('₹120.09').length).toBeGreaterThan(0);
+    create.mockResolvedValueOnce({id:'accepted',status:'PENDING',pricingUnit:'HOURLY',totalAmount:120.09,currency:'INR'});
+    await act(async()=>fireEvent.click(screen.getByRole('button',{name:'Send booking request'})));
+    const [first,next]=create.mock.calls.map(([attempt])=>attempt);
+    expect(first.bookingData.reviewedQuote.totalAmount).toBe('100.00');
+    expect(next.bookingData.reviewedQuote).toEqual({currency:'INR',unitPrice:'120.09',totalAmount:'120.09'});
+    expect(next.idempotencyKey).not.toBe(first.idempotencyKey);
+  } finally {listing.hourlyPrice=before;}
 });

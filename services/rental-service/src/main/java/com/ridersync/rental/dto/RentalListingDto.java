@@ -56,6 +56,8 @@ public class RentalListingDto {
     private List<RentalListingPhotoDto> photos = new ArrayList<>();
     private Double distanceMeters; // populated by nearby query
 
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    public String getCurrency() { return "INR"; }
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
 

@@ -1,3 +1,4 @@
+import '../services/rental_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/app_providers.dart';
@@ -271,12 +272,15 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
                   ? '$attending attending · Unlimited capacity'
                   : '$attending attending · $remaining of $capacity places available'),
               const SizedBox(height: 24),
+              if (paid)
+                Text(
+                    'Ticket price: ${eventRecordAmount(e['ticket_price_minor'], e['currency'], e['ticket_price'])}'),
               if (waiting)
                 const Padding(
                     padding: EdgeInsets.only(bottom: 16),
                     child: Text(
                         'You’re on the waitlist. A place is not confirmed yet.'))
-              else if (joined && !closed)
+              else if (joined && !closed && !paid)
                 const Padding(
                     padding: EdgeInsets.only(bottom: 16),
                     child: Text('Your place is confirmed.')),
@@ -284,9 +288,8 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
                 Text('This event is ${e['status'].toString().toLowerCase()}.')
               else if (!joined && !registrationOpen)
                 const Text('Registration is closed for this event.')
-              else if (!joined && paid)
-                const Text(
-                    'This is a paid event. Ticket checkout is currently unavailable.')
+              else if (paid)
+                const Text('Paid checkout and refunds are unavailable.')
               else
                 FilledButton.icon(
                     onPressed: _busy ? null : () => _action('rsvp', joined),

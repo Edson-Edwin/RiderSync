@@ -118,15 +118,19 @@ func (r *attendeeRepository) CancelRSVPTx(ctx context.Context, eventID, userID u
 	// 1. Lock the Event Row
 	var capacity *int
 	var currentCount int
-	var open bool
+	var open, paid bool
 	err = tx.QueryRow(ctx, `SELECT capacity, attendee_count,
-	        status = 'PUBLISHED' AND start_at > clock_timestamp() AND NOT COALESCE(is_paid, false) FROM events e WHERE e.id = $1 AND e.status != 'DELETED'
-		AND `+eventReadableByUser+` FOR UPDATE`, eventID, userID).Scan(&capacity, &currentCount, &open)
+	        status = 'PUBLISHED' AND start_at > clock_timestamp(), COALESCE(is_paid, false) FROM events e WHERE e.id = $1 AND e.status != 'DELETED'
+		AND `+eventReadableByUser+` FOR UPDATE`, eventID, userID).Scan(&capacity, &currentCount, &open, &paid)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return event.ErrEventNotFound
 	}
 	if err != nil {
 		return err
+	}
+
+	if paid {
+		return attendee.ErrPaidCancellation
 	}
 
 	// 2. Get User Status

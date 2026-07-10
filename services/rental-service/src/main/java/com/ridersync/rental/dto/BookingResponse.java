@@ -21,6 +21,12 @@ public class BookingResponse {
     private PricingUnit pricingUnit;
     private BigDecimal unitPrice;
     private BigDecimal totalAmount;
+    private String currency;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
+    public String getCurrency() { return currency; }
+    public void setCurrency(String currency) { this.currency = currency; }
+    public boolean isOnlinePaymentAvailable() { return false; }
+    public String getPaymentEvidence() { return "NO_TRANSACTION_RECORD"; }
 
     private String bikeTitle;
     private String agencyName;

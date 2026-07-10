@@ -2,6 +2,7 @@ package com.ridersync.rental.dto;
 
 import com.ridersync.rental.domain.PricingUnit;
 import java.time.ZonedDateTime;
+import java.math.BigDecimal;
 import java.util.UUID;
 
 public class BookingRequest {
@@ -9,6 +10,11 @@ public class BookingRequest {
     private ZonedDateTime startTime;
     private ZonedDateTime endTime;
     private PricingUnit pricingUnit;
+
+    public record ReviewedQuote(String currency, BigDecimal unitPrice, BigDecimal totalAmount) {}
+    private ReviewedQuote reviewedQuote;
+    public ReviewedQuote getReviewedQuote() { return reviewedQuote; }
+    public void setReviewedQuote(ReviewedQuote reviewedQuote) { this.reviewedQuote = reviewedQuote; }
 
     private String renterName;
     public String getRenterName() { return renterName; }

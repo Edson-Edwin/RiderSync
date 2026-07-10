@@ -70,7 +70,7 @@ it('reaches the same hourly booking review in 4 event actions versus 12 manual a
         change(screen.getByLabelText('End time'),'18:30','enter return time');
       }
       press(screen.getByRole('button',{name:'Book Now'}),'review booking');
-      expect(screen.getByText('Booking Invoice')).toBeVisible();
+      expect(screen.getByText('Review booking request')).toBeVisible();
       expect(screen.getByText(pickup.toLocaleString())).toBeVisible();expect(screen.getByText(dropoff.toLocaleString())).toBeVisible();
       expect(useNearbyBikesPageQuery.mock.calls.some(([params])=>params.lat===12 && params.lon===77 && params.radius===10000)).toBe(true);
       expect(actions).toHaveLength(mode==='event'?4:12);

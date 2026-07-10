@@ -1,3 +1,4 @@
+import '../core/errors/exceptions.dart';
 import 'package:flutter/material.dart';
 import '../services/rental_service.dart';
 import '../theme/app_theme.dart';
@@ -44,7 +45,7 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool preserveDates = false}) async {
     setState(() {
       _loading = true;
       _error = null;
@@ -60,9 +61,15 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
           }
           _unit = listing.rates.containsKey(pending?.pricingUnit)
               ? pending!.pricingUnit
-              : listing.rates.keys.firstOrNull;
-          _start = (pending?.start ?? widget.suggestedPickup)?.toLocal();
-          _end = (pending?.end ?? widget.suggestedReturn)?.toLocal();
+              : preserveDates && listing.rates.containsKey(_unit)
+                  ? _unit
+                  : listing.rates.keys.firstOrNull;
+          _start = (pending?.start ??
+                  (preserveDates ? _start : widget.suggestedPickup))
+              ?.toLocal();
+          _end =
+              (pending?.end ?? (preserveDates ? _end : widget.suggestedReturn))
+                  ?.toLocal();
         });
       }
     } catch (e) {
@@ -114,7 +121,13 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
           () => _bookingError = 'Enter a pickup name of up to 120 characters.');
       return;
     }
-    final estimate = _listing!.rates[_unit]! * _units!;
+    late final Map<String, String> quote;
+    try {
+      quote = reviewedRentalQuote(_listing!.rates[_unit]!, _units!);
+    } on FormatException catch (error) {
+      setState(() => _bookingError = error.message);
+      return;
+    }
     final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -133,7 +146,10 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                     Text('Pickup: ${shortDate(_start)}'),
                     Text('Return: ${shortDate(_end)}'),
                     const SizedBox(height: 12),
-                    Text('Estimated total: ${rentalMoney(estimate)}'),
+                    Text('Rental rate (INR): ${quote['unitPrice']} per $_unit'),
+                    Text('Estimated total (INR): ${quote['totalAmount']}'),
+                    const Text(
+                        'Ask the agency about any additional fees, taxes or deposit before pickup.'),
                     const SizedBox(height: 12),
                     const Text(
                         'The owner must confirm availability. No payment is collected here.'),
@@ -148,11 +164,14 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
               ],
             ));
     if (confirmed != true || !mounted) return;
-    await _submit(_start!, _end!, _unit!, renterName: renterName);
+    await _submit(_start!, _end!, _unit!,
+        renterName: renterName, reviewedQuote: quote);
   }
 
   Future<void> _submit(DateTime start, DateTime end, String unit,
-      {String? renterName, String? retryKey}) async {
+      {String? renterName,
+      String? retryKey,
+      Map<String, String>? reviewedQuote}) async {
     if (_busy) return;
     setState(() {
       _busy = true;
@@ -165,10 +184,16 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
           end: end,
           pricingUnit: unit,
           renterName: renterName,
-          retryKey: retryKey);
+          retryKey: retryKey,
+          reviewedQuote: reviewedQuote);
       if (mounted) setState(() => _booking = booking);
     } catch (e) {
-      if (mounted) setState(() => _bookingError = friendlyError(e));
+      if (e is ServerException && e.field == 'reviewedQuote' && mounted) {
+        await _load(preserveDates: true);
+        if (mounted)
+          setState(() => _bookingError =
+              'The price changed. Review the current rate and total before requesting.');
+      } else if (mounted) setState(() => _bookingError = friendlyError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -235,7 +260,7 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                           'Await the owner’s confirmation before pickup.'),
                                     if (_booking!['totalAmount'] is num)
                                       Text(
-                                          'Total: ${rentalMoney(_booking!['totalAmount'])}'),
+                                          'Reservation total: ${recordedRentalMoney(_booking!['totalAmount'], _booking!['currency'])}'),
                                     const SizedBox(height: 16),
                                     FilledButton(
                                         onPressed: () => Navigator.push(

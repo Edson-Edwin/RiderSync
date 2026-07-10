@@ -1,3 +1,4 @@
+import {recordedMoney} from '../../../lib/bookingMoney';
 import { Link } from 'react-router-dom';
 import ConfirmBookingButton from './ConfirmBookingButton';
 import AppPagination from '../../core/AppPagination';
@@ -6,7 +7,6 @@ import React, { useState } from 'react';
 import {
   useOwnerBookingsQuery,
   useUpdateBookingStatusMutation,
-  formatPrice,
   pricingUnitLabel
 } from '../../../rentApi';
 import {
@@ -197,10 +197,10 @@ export default function OwnerBookingsView() {
                       ● {b.status}
                     </span>
                     <div style={{ fontSize: '18px', fontWeight: 900, fontFamily: 'var(--font-display)', color: '#09090b', marginTop: '6px' }}>
-                      Reservation total {formatPrice(b.totalAmount) ?? 'Unavailable'}
+                      Reservation total {recordedMoney(b.totalAmount,b.currency) ?? 'Unavailable'}
                     </div>
                     <span style={{ fontSize: '11px', color: '#71717a' }}>
-                      {b.pricingUnit} ({formatPrice(b.unitPrice)}{pricingUnitLabel(b.pricingUnit)})
+                      {b.pricingUnit} ({recordedMoney(b.unitPrice,b.currency)}{pricingUnitLabel(b.pricingUnit)})
                     </span>
                   </div>
                 </div>
@@ -240,8 +240,8 @@ export default function OwnerBookingsView() {
                 </div>
 
                 <dl style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap' }}>
-                  <div><dt>Booked value</dt><dd>{formatPrice(booked ? b.totalAmount : 0) ?? 'Unavailable'}</dd></div>
-                  <div><dt>Outstanding amount</dt><dd>{formatPrice(outstanding ? b.totalAmount : 0) ?? 'Unavailable'}</dd></div>
+                  <div><dt>Booked value</dt><dd>{recordedMoney(booked ? b.totalAmount : 0,b.currency) ?? 'Unavailable'}</dd></div>
+                  <div><dt>Outstanding amount</dt><dd>{recordedMoney(outstanding ? b.totalAmount : 0,b.currency) ?? 'Unavailable'}</dd></div>
                 </dl>
 
                 {/* State Machine Action Controls */}

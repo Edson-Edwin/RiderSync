@@ -97,7 +97,7 @@ test('same-day hourly booking preserves pickup and return instants and daily ren
   await expect(page.getByRole('button', { name: 'Book Now', exact: true })).toBeDisabled();
   await page.getByLabel('End time', { exact: true }).fill('18:30');
   await page.getByRole('button', { name: 'Book Now', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirm & Pay', exact: true }).click();
+  await page.getByRole('button', { name: 'Send booking request', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Booking Requested!' })).toBeVisible();
   expect(booked).toMatchObject({ startTime: '2027-01-15T18:00:00.000Z', endTime: '2027-01-16T02:30:00.000Z', pricingUnit: 'HOURLY' });
 });

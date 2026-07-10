@@ -1,3 +1,4 @@
+import {eventAmount} from '../../lib/bookingMoney';
 import React, { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -96,7 +97,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
     }
     setRsvpLoading(true);
     try {
-      if (event.is_paid && !registered) {
+      if (event.is_paid) {
         showNotification('Paid checkout is not available yet. No payment has been taken.', 'error');
       } else if (registered) {
         await eventsApi.cancelRsvp(id);
@@ -425,7 +426,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
               {/* Join button */}
               <button
                 onClick={handleRsvp}
-                disabled={rsvpLoading || (isFull && !registered)}
+                disabled={event.is_paid || rsvpLoading || (isFull && !registered)}
                 style={{
                   width: '100%', padding: '12px',
                   background: registered ? '#f0fdf4' : (isFull ? '#f4f5f8' : '#09090b'),
@@ -438,7 +439,9 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                   transition: 'all 0.15s',
                 }}
               >
-                {rsvpLoading ? (
+                {event.is_paid ? (
+                  'Paid checkout and refunds unavailable'
+                ) : rsvpLoading ? (
                   <>
                     <div style={{ width: '14px', height: '14px', border: '2px solid currentColor', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
                     Processing...
@@ -446,11 +449,10 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                 ) : waitlisted ? (
                   'Leave waitlist'
                 ) : event.is_joined ? (
-                  <>✓ {event.is_paid ? 'Ticket Purchased' : 'Joined'} · {event.is_paid ? 'Refund' : 'Leave'}</>
+                  '✓ Joined · Leave'
                 ) : isFull ? (
                   'Event is Full'
-                ) : event.is_paid ? (
-                  `Buy Ticket - $${event.ticket_price}`
+
                 ) : (
                   user ? 'Join Event (Free)' : 'Sign in to join'
                 )}
@@ -506,7 +508,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                     {event.is_paid ? (
                       <>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2.5"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
-                        Paid Ticket (${event.ticket_price})
+                        Ticket price {eventAmount(event.ticket_price_minor,event.currency,event.ticket_price)}
                       </>
                     ) : (
                       <>

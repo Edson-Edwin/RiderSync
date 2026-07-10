@@ -31,9 +31,11 @@ class RentalBookingSummary extends StatelessWidget {
             when address.isNotEmpty)
           Text(address),
         if (booking['totalAmount'] case final num amount)
-          Text('Total: ${rentalMoney(amount)}'),
+          Text(
+              'Reservation total: ${recordedRentalMoney(amount, booking['currency'])}'),
         if (booking['paymentStatus'] case final String status)
-          Text('Payment: $status'),
+          Text('Recorded payment status: $status'),
+        const Text('Collection, refund and payout records are unavailable.'),
       ]);
 }
 

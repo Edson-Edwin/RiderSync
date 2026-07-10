@@ -284,7 +284,7 @@ function InnerApp() {
           <Route path="/events/:id" element={<EventDetail />} />
           <Route path="/my-tickets" element={
             <ProtectedRoute>
-              <MyTickets />
+              <MyTickets key={user?.id} userId={user?.id} />
             </ProtectedRoute>
           } />
 

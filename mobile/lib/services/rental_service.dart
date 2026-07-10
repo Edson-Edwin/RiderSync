@@ -8,6 +8,50 @@ import '../core/storage/secure_storage.dart';
 String rentalMoney(num amount) =>
     '₹${amount.toStringAsFixed(amount % 1 == 0 ? 0 : 2)}';
 
+String recordedRentalMoney(Object? amount, Object? currency) {
+  if (amount == null) return 'Unavailable';
+  final raw = amount.toString();
+  if (!RegExp(r'^\d+(?:\.\d{1,2})?$').hasMatch(raw)) return 'Unavailable';
+  final parts = raw.split('.');
+  final shown =
+      parts.first + (parts.length > 1 ? '.${parts.last.padRight(2, '0')}' : '');
+  if (currency == 'INR') return '₹$shown';
+  if (currency is String && RegExp(r'^[A-Z]{3}$').hasMatch(currency))
+    return '$currency $shown';
+  return '$shown (currency unrecorded)';
+}
+
+String eventRecordAmount(Object? minor, Object? currency, Object? legacy) {
+  if (minor is int && minor >= 0 && currency == 'INR') {
+    return recordedRentalMoney(_rupees(BigInt.from(minor)), currency);
+  }
+  return recordedRentalMoney(legacy, null);
+}
+
+String _rupees(BigInt paise) =>
+    '${paise ~/ BigInt.from(100)}.${(paise % BigInt.from(100)).toString().padLeft(2, '0')}';
+Map<String, String> reviewedRentalQuote(num price, int units) {
+  final parts = price.toString().split('.');
+  if (units <= 0 ||
+      !RegExp(r'^\d+(?:\.\d{1,2})?$').hasMatch(price.toString()) ||
+      price <= 0) {
+    throw const FormatException('A current INR rental quote is required.');
+  }
+  final minor = BigInt.parse(parts.first) * BigInt.from(100) +
+      BigInt.parse((parts.length == 1 ? '' : parts.last).padRight(2, '0'));
+  final total = minor * BigInt.from(units);
+  final limit = BigInt.from(9999999999);
+  if (minor > limit || total > limit) {
+    throw const FormatException(
+        'The rental quote exceeds ₹9,99,99,999.99. Check the rate or shorten the rental.');
+  }
+  return {
+    'currency': 'INR',
+    'unitPrice': _rupees(minor),
+    'totalAmount': _rupees(total)
+  };
+}
+
 final _listingEdgeSpace =
     RegExp(r'^\p{White_Space}+|\p{White_Space}+$', unicode: true);
 
@@ -32,7 +76,8 @@ class RentalListing {
     final lat = data['latitude'];
     final lon = data['longitude'];
     final cc = data['displacementCc'];
-    return status == 'ACTIVE' &&
+    return (data['currency'] == null || data['currency'] == 'INR') &&
+        status == 'ACTIVE' &&
         data['hasRentalPermission'] != false &&
         _hasBikeIdentity(data['make']) &&
         _hasBikeIdentity(data['model']) &&
@@ -153,16 +198,19 @@ class PendingRentalRequest {
   final DateTime start, end;
   final String pricingUnit;
   final String? renterName;
+  final Map<String, String>? reviewedQuote;
 
   PendingRentalRequest(this.key, this.listingId, this.start, this.end,
-      this.pricingUnit, this.renterName);
+      this.pricingUnit, this.renterName,
+      [this.reviewedQuote]);
 
-  Map<String, String> get body => {
+  Map<String, dynamic> get body => {
         'listingId': listingId,
         'startTime': start.toUtc().toIso8601String(),
         'endTime': end.toUtc().toIso8601String(),
         'pricingUnit': pricingUnit,
         if (renterName != null) 'renterName': renterName!,
+        if (reviewedQuote != null) 'reviewedQuote': reviewedQuote!,
       };
 
   bool matches(String listing, DateTime pickup, DateTime dropoff, String unit,
@@ -230,8 +278,16 @@ class RentalBookingRequest {
             end.isAfter(start) &&
             start.toIso8601String() == data['startTime'] &&
             end.toIso8601String() == data['endTime']) {
-          return PendingRentalRequest(data['key'], listing, start, end,
-              data['pricingUnit'], data['renterName']);
+          return PendingRentalRequest(
+              data['key'],
+              listing,
+              start,
+              end,
+              data['pricingUnit'],
+              data['renterName'],
+              data['reviewedQuote'] == null
+                  ? null
+                  : Map<String, String>.from(data['reviewedQuote']));
         }
       }
     } on FormatException {
@@ -265,7 +321,8 @@ class RentalBookingRequest {
       required DateTime end,
       required String pricingUnit,
       String? renterName,
-      String? retryKey}) async {
+      String? retryKey,
+      Map<String, String>? reviewedQuote}) async {
     final generation = SecureStorage.sessionGeneration;
     final backend = ApiClient.baseUrl;
     final name = await _storageKey(listingId);
@@ -279,7 +336,13 @@ class RentalBookingRequest {
     try {
       final saved = pending = await _read(name, listingId);
       final replay = saved != null &&
-          saved.matches(listingId, start, end, pricingUnit, renterName);
+          saved.matches(listingId, start, end, pricingUnit, renterName) &&
+          (retryKey != null ||
+              (saved.reviewedQuote?['currency'] == reviewedQuote?['currency'] &&
+                  saved.reviewedQuote?['totalAmount'] ==
+                      reviewedQuote?['totalAmount'] &&
+                  saved.reviewedQuote?['unitPrice'] ==
+                      reviewedQuote?['unitPrice']));
       if (retryKey != null && (!replay || saved.key != retryKey)) {
         throw const FormatException(
             'This request has already been handled. Check My bookings.');
@@ -295,7 +358,7 @@ class RentalBookingRequest {
         final key =
             base64UrlEncode(List.generate(24, (_) => random.nextInt(256)));
         attempt = PendingRentalRequest(
-            key, listingId, start, end, pricingUnit, renterName);
+            key, listingId, start, end, pricingUnit, renterName, reviewedQuote);
         // Save before sending so a terminated app can recover a committed booking.
         await _storage.write(
             key: name, value: jsonEncode({'key': key, ...attempt.body}));

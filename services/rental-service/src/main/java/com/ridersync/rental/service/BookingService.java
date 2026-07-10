@@ -67,6 +67,12 @@ public class BookingService {
             }
             if (renterName.isEmpty()) renterName = null;
         }
+        var reviewed = request.getReviewedQuote();
+        if (reviewed != null && (!"INR".equals(reviewed.currency()) || !ListingPublication.fitsRupeeAmount(reviewed.unitPrice())
+                || !ListingPublication.fitsRupeeAmount(reviewed.totalAmount()))) {
+            throw new BookingFieldException(HttpStatus.BAD_REQUEST, "reviewedQuote",
+                    "Review a complete INR quote with positive amounts of up to two decimal places.");
+        }
         if (idempotencyKey != null) {
             if (idempotencyKey.isBlank() || idempotencyKey.codePointCount(0, idempotencyKey.length()) > 255) {
                 throw new BookingFieldException(HttpStatus.BAD_REQUEST, "idempotencyKey",
@@ -85,6 +91,7 @@ public class BookingService {
                     throw new BookingFieldException(HttpStatus.CONFLICT, "idempotencyKey",
                             "This retry key was used for different booking details. Check My Rentals before making a new request.");
                 }
+                verifyReviewedQuote(reviewed, booking);
                 return toResponse(booking);
             }
         }
@@ -135,7 +142,14 @@ public class BookingService {
         };
         long duration = seconds.divide(BigDecimal.valueOf(secondsPerUnit), 0, java.math.RoundingMode.CEILING).longValueExact();
         
-        booking.setTotalAmount(unitPrice.multiply(BigDecimal.valueOf(Math.max(1, duration))));
+        var totalAmount = unitPrice.multiply(BigDecimal.valueOf(Math.max(1, duration)));
+        if (!ListingPublication.fitsRupeeAmount(totalAmount)) {
+            throw new BookingFieldException(HttpStatus.BAD_REQUEST, "endTime",
+                    "This rental period exceeds the maximum booking amount. Choose a shorter period.");
+        }
+        booking.setCurrency("INR");
+        booking.setTotalAmount(totalAmount);
+        verifyReviewedQuote(reviewed, booking);
         booking.setIdempotencyKey(idempotencyKey);
 
         booking = bookingRepository.saveAndFlush(booking);
@@ -146,6 +160,15 @@ public class BookingService {
         return toResponse(booking);
     }
     
+    private void verifyReviewedQuote(BookingRequest.ReviewedQuote reviewed, Booking booking) {
+        if (reviewed == null) return; // Earlier reservation-only clients sent dates and pricing unit.
+        if (!reviewed.currency().equals(booking.getCurrency()) || reviewed.unitPrice().compareTo(booking.getUnitPrice()) != 0
+                || reviewed.totalAmount().compareTo(booking.getTotalAmount()) != 0) {
+            throw new BookingFieldException(HttpStatus.CONFLICT, "reviewedQuote",
+                    "The rental quote changed. Check your bookings and review the current rate and total before submitting again.");
+        }
+    }
+
     public BookingResponse toResponse(Booking booking) {
         BookingResponse res = new BookingResponse();
         res.setId(booking.getId());
@@ -158,6 +181,7 @@ public class BookingService {
         res.setPricingUnit(booking.getPricingUnit());
         res.setUnitPrice(booking.getUnitPrice());
         res.setTotalAmount(booking.getTotalAmount());
+        res.setCurrency(booking.getCurrency());
         res.setBikeTitle(booking.getBikeTitle());
         res.setAgencyName(booking.getAgencyName());
         res.setPickupAddress(booking.getPickupAddress());

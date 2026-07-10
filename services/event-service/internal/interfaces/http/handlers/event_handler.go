@@ -40,7 +40,8 @@ type CreateEventRequest struct {
 	Capacity      json.RawMessage     `json:"capacity,omitempty"`
 	Visibility    requestedVisibility `json:"visibility,omitempty"`
 	IsPaid        bool                `json:"is_paid"`
-	TicketPrice   float64             `json:"ticket_price"`
+	TicketPrice   json.RawMessage     `json:"ticket_price"`
+	Currency      *string             `json:"currency"`
 }
 
 // An omitted visibility keeps the create default or the current setting. Any
@@ -86,7 +87,8 @@ type UpdateEventRequest struct {
 	Visibility         requestedVisibility `json:"visibility,omitempty"`
 	ConfirmPublication bool                `json:"confirm_publication,omitempty"`
 	IsPaid             *bool               `json:"is_paid"`
-	TicketPrice        *float64            `json:"ticket_price"`
+	TicketPrice        json.RawMessage     `json:"ticket_price"`
+	Currency           *string             `json:"currency"`
 }
 
 type EventHandler struct {
@@ -193,12 +195,14 @@ func (req CreateEventRequest) event() (*domain.Event, error) {
 			State:   req.State,
 			Country: req.Country,
 		},
-		Capacity:    capacity,
-		IsPaid:      req.IsPaid,
-		TicketPrice: req.TicketPrice,
-		Version:     1,
+		Capacity: capacity,
+		IsPaid:   req.IsPaid,
+		Version:  1,
 	}
 
+	if err := setEventQuote(e, nil, req.TicketPrice, req.Currency); err != nil {
+		return nil, err
+	}
 	if err := req.apply(e, nil); err != nil {
 		return nil, err
 	}
@@ -326,8 +330,9 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 	if req.IsPaid != nil {
 		existing.IsPaid = *req.IsPaid
 	}
-	if req.TicketPrice != nil {
-		existing.TicketPrice = *req.TicketPrice
+	if err := setEventQuote(existing, &previous, req.TicketPrice, req.Currency); err != nil {
+		writeEventError(c, http.StatusBadRequest, err)
+		return
 	}
 
 	if err := h.service.UpdateEvent(c.Request.Context(), &previous, existing); err != nil {
