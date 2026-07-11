@@ -155,3 +155,11 @@ Before enabling checkout, the product owner needs to supply the cancellation sch
 | Owner receives a settlement | The owner can trace the gross amount, deductions, refunds and net amount to a provider settlement. A held or failed settlement remains visible until reconciled. |
 
 Run these journeys with the selected provider’s test merchant and linked owner account. Keep the provider IDs and reconciliation results with the acceptance record. Never include secret keys, bank details or raw payment credentials in an issue.
+
+## Workshop, walk-in and cleaning time
+
+In the owner calendar, select the listing for the individual bike. Enter a start, end and short reason for a workshop visit, walk-in reservation or cleaning block. Owners schedule cleaning manually. For a walk-in ending at 16:00, a separate cleaning block from 16:00 to 16:30 makes 16:30 the next available pickup, provided there are no other reservations. If the owner imports the same garage motorcycle twice, both listings share its schedule. Two distinct bikes of the same model can keep different schedules.
+
+A pending request, confirmed booking, active rental or another block can prevent a change. Review the conflict and choose another time. If someone has already edited the block, reload its latest revision before editing again. The owner can inspect earlier revisions, including removals. Deleting the owner’s account clears private scheduling notes and their history.
+
+On the bike details screen a renter can check the exact pickup and return times. The result shows availability without disclosing the owner’s reason or another renter’s details. Times can change between checking and booking. The reservation request checks the interval again.

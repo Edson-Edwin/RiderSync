@@ -15,7 +15,7 @@ function NearEventResults({review,routeState,page,onPageChange}) {
   const results = useNearbyBikesPageQuery(params,{queryKey:['rental-event-results',context.userId,context.key,params],retry:false,gcTime:0});
   if (results.isPending || results.isPlaceholderData) return <p role="status">Looking for nearby rentals…</p>;
   if (results.isError) return <p role="alert">Couldn’t load nearby rentals. <button onClick={() => results.refetch()}>Retry area search</button></p>;
-  return <section><h2>Bikes near {review.place.name}</h2><p>Listings match your search area. The agency confirms availability and your booking request.</p>
+  return <section><h2>Bikes near {review.place.name}</h2><p>Listings match your search area. Open a bike to check availability for your pickup and return times.</p>
     {!results.data?.data.length && <p>No bikes found for these filters.</p>}
     <div className="event-rental-results">{results.data?.data.map(bike => <BikeCard key={bike.id} listing={bike} detailState={routeState} />)}</div>
     <AppPagination page={page+1} pageCount={results.data?.pageCount || 0} onPageChange={next=>onPageChange(next-1)} label="Event rental results" /></section>;

@@ -111,7 +111,7 @@ class _EventRentalSearchScreenState extends State<EventRentalSearchScreen> {
               style: TextStyle(color: Theme.of(context).colorScheme.error)),
         const SizedBox(height: 12),
         const Text(
-            'Search uses your selected area. Dates carry into the booking form. Availability requires a separate booking request and owner confirmation.'),
+            'Search uses your selected area. Open a bike to check availability for your pickup and return times.'),
         FilledButton(
             onPressed: _search, child: const Text('Search nearby motorcycles')),
       ]));

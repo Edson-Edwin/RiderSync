@@ -44,6 +44,13 @@ public class BookingService {
         this.outboxEventRepository = outboxEventRepository;
     }
 
+    static void requirePickupLead(Instant pickup, Clock clock) {
+        if (pickup.isBefore(clock.instant().plus(MINIMUM_PICKUP_LEAD))) {
+            throw new BookingFieldException(HttpStatus.BAD_REQUEST, "startTime",
+                    "Choose a pickup time at least " + MINIMUM_PICKUP_LEAD.toMinutes() + " minutes from now.");
+        }
+    }
+
     @Transactional
     public BookingResponse createBooking(BookingRequest request, UUID renterUserId, String idempotencyKey) {
         if (request.getListingId() == null || request.getPricingUnit() == null) {
@@ -102,10 +109,7 @@ public class BookingService {
         // Serialize new reservations for one bike before their ranges reach the exclusion index.
         RentalListing listing = rentalListingRepository.findForUpdate(request.getListingId())
                 .orElseThrow(() -> new IllegalArgumentException("Listing not found"));
-        if (pickup.isBefore(clock.instant().plus(MINIMUM_PICKUP_LEAD))) {
-            throw new BookingFieldException(HttpStatus.BAD_REQUEST, "startTime",
-                    "Choose a pickup time at least " + MINIMUM_PICKUP_LEAD.toMinutes() + " minutes from now.");
-        }
+        requirePickupLead(pickup, clock);
 
         if (listing.getStatus() != ListingStatus.ACTIVE) {
             throw new IllegalStateException("Listing is not active");

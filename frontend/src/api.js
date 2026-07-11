@@ -53,11 +53,16 @@ export function getRefreshToken() {
 }
 
 export class APIError extends Error {
-  constructor(message, status = 0, field) {
+  constructor(message, status = 0, field, details) {
     super(message);
     this.name = 'APIError';
     this.status = status;
     this.field = field;
+    if (typeof details?.code === 'string') this.code = details.code;
+    if (Array.isArray(details?.conflicts)) {
+      this.conflicts = details.conflicts;
+      this.hasMore = details.hasMore === true;
+    }
   }
 }
 let pendingRefresh = null;
@@ -130,7 +135,7 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
         await new Promise(resolve => setTimeout(resolve, Math.min(delayMs, Math.max(0, deadline - Date.now()))));
         return again(retries - 1, delayMs * 2);
       }
-      throw new APIError(data?.detail || data?.message || data?.error || `API Error (${response.status})`, response.status, data?.field);
+      throw new APIError(data?.detail || data?.message || data?.error || `API Error (${response.status})`, response.status, data?.field, data);
     }
     return data;
   } catch (error) {

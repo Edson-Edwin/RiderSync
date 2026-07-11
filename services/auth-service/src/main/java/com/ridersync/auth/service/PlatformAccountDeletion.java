@@ -101,6 +101,11 @@ public class PlatformAccountDeletion {
         // Retain only pseudonymous ownership IDs and booking/vehicle/price records
         // needed for history. Neither the agency nor its bikes remain bookable.
         db.update("UPDATE rental_schema.rental_listings SET status='INACTIVE',description=NULL,primary_image_url=NULL,updated_at=now() WHERE owner_user_id=?", id);
+        // A walk-in or workshop note can identify a customer. Remove every revision.
+        if (installed("rental_schema.fleet_blocks")) {
+            db.update("DELETE FROM rental_schema.fleet_blocks WHERE owner_user_id=?", id);
+            db.update("DELETE FROM rental_schema.fleet_block_history WHERE owner_user_id=?", id);
+        }
         // Rental migrations can roll out independently of auth. Each column group
         // is introduced atomically, so older schemas still support deletion.
         if (Boolean.TRUE.equals(db.queryForObject("""

@@ -578,6 +578,42 @@ void main() {
         DateTime(2026, 11, 20, 1, 41));
   });
 
+  testWidgets(
+      'an exact availability check blocks a known conflict and a retry can free the interval',
+      (tester) async {
+    final now = DateTime.utc(2031, 1, 10, 6);
+    var checks = 0;
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('/availability')) {
+        expect(request.method, 'GET');
+        checks++;
+        return ok({'available': checks > 1});
+      }
+      expect(request.method, 'GET');
+      return ok(listing);
+    });
+    await host(
+        tester,
+        RentalDetailsScreen(
+            id: 'bike-1',
+            now: () => now,
+            suggestedPickup: now.add(const Duration(days: 1)),
+            suggestedReturn: now.add(const Duration(days: 2))));
+    final check = find.text('Check availability');
+    await reveal(tester, check);
+    await tester.tap(check);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Unavailable for these times'), findsOneWidget);
+    final review = find.widgetWithText(FilledButton, 'Review booking');
+    expect(tester.widget<FilledButton>(review).onPressed, isNull);
+    await tester.tap(find.text('Recheck availability'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Available for these times at the last check'),
+        findsOneWidget);
+    expect(tester.widget<FilledButton>(review).onPressed, isNotNull);
+    expect(checks, 2);
+  });
+
   testWidgets('inactive listings cannot be booked', (tester) async {
     ApiClient.client =
         MockClient((request) async => ok({...listing, 'status': 'INACTIVE'}));

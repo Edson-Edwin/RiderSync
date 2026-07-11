@@ -45,6 +45,13 @@ export const RentalListingsAPI = {
     return await apiFetch(`/rent/bikes/${id}`);
   },
 
+  availability: async (listingId, startTime, endTime, signal) => {
+    const query = new URLSearchParams({ startTime, endTime });
+    const result = await apiFetch(`/rent/bikes/${encodeURIComponent(listingId)}/availability?${query}`, { signal, cache: 'no-store' }, 0);
+    if (typeof result?.available !== 'boolean') throw new Error('Availability response was incomplete.');
+    return result.available;
+  },
+
   create: async (listingData) => {
     return await apiFetch('/rent/bikes', {
       method: 'POST',

@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { rentalPeriodError } from '../../lib/rentalBookingTime';
 import { sameBooking } from '../../lib/rentalBookingAttempt';
+import { RentalListingsAPI } from '../../rentApi';
 import BikeDetail from '../rent/BikeDetail';
 import OwnerBookingsView from '../rent/owner/OwnerBookingsView';
 
@@ -41,7 +42,7 @@ it('accepts exactly 15 minutes across midnight in India and requires a strictly 
   expect(rentalPeriodError(pickup, new Date(Date.parse(pickup) - 1).toISOString(), now)).toMatch(/return time after pickup/);
 });
 
-function reviewHourlyRental() {
+function selectHourlyRental() {
   vi.setSystemTime(new Date(2027, 0, 20, 9, 44));
   const view = render(<MemoryRouter><BikeDetail /></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: /^Rental dates:/ }));
@@ -51,6 +52,11 @@ function reviewHourlyRental() {
   fireEvent.click(day);
   fireEvent.click(within(calendar).getByRole('button', { name: 'Apply', exact: true }));
   fireEvent.change(screen.getByLabelText('End time'), { target: { value: '11:00' } });
+  return view;
+}
+
+function reviewHourlyRental() {
+  const view = selectHourlyRental();
   fireEvent.click(screen.getByRole('button', { name: 'Book Now' }));
   expect(screen.getByText('Review booking request')).toBeVisible();
   return view;
@@ -231,4 +237,34 @@ it('requires a new review after a price conflict and sends the new exact quote w
     expect(next.bookingData.reviewedQuote).toEqual({currency:'INR',unitPrice:'120.09',totalAmount:'120.09'});
     expect(next.idempotencyKey).not.toBe(first.idempotencyKey);
   } finally {listing.hourlyPrice=before;}
+});
+
+
+it('checks only the selected interval, ignores stale replies, and distinguishes a conflict from a failed check', async () => {
+  let resolveFirst;
+  const first = new Promise(resolve => { resolveFirst = resolve; });
+  const check = vi.spyOn(RentalListingsAPI, 'availability')
+    .mockReturnValueOnce(first).mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(true);
+  try {
+    selectHourlyRental();
+    expect(check).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name:'Check availability' }));
+    const [bike, from, to, signal] = check.mock.calls[0];
+    expect(bike).toBe(listing.id);
+    expect(from).toBe(new Date(2027,0,20,10).toISOString());
+    expect(to).toBe(new Date(2027,0,20,11).toISOString());
+    fireEvent.change(screen.getByLabelText('End time'), { target:{value:'12:00'} });
+    expect(signal.aborted).toBe(true);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name:'Check availability' })); });
+    expect(screen.getByText(/^Unavailable for these times/)).toBeVisible();
+    expect(screen.getByRole('button',{name:'Book Now'})).toBeDisabled();
+    await act(async () => { resolveFirst(true); });
+    expect(screen.getByText(/^Unavailable for these times/)).toBeVisible();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name:'Recheck availability' })); });
+    expect(screen.getByText(/^Could not check availability/)).toBeVisible();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name:'Recheck availability' })); });
+    expect(screen.getByText(/^Available for these times at the last check/)).toBeVisible();
+    expect(screen.getByRole('button',{name:'Book Now'})).toBeEnabled();
+    expect(create).not.toHaveBeenCalled();
+  } finally { check.mockRestore(); }
 });

@@ -18,7 +18,7 @@ public class GlobalExceptionHandler {
             if (cause instanceof java.sql.SQLException sql) { state = sql.getSQLState(); break; }
         }
         if ("23P01".equals(state)) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", "Booking conflicts with an existing reservation"));
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", "This bike is unavailable during the selected interval"));
         }
         if ("23505".equals(state)) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", "Resource already exists"));

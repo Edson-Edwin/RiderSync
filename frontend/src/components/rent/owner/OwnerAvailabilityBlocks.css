@@ -1,0 +1,12 @@
+.owner-availability { margin: 1.5rem 0; padding: 1.25rem; border: 1px solid #d4d4d8; border-radius: 14px; background: white; color: #18181b; }
+.owner-availability h2 { font-size: 1.25rem; }
+.owner-availability h3, .owner-availability form { margin-top: 1rem; }
+.owner-availability form { padding: 1rem; background: #f4f4f5; border-radius: 10px; }
+.owner-availability label, .owner-availability li, .block-summary { display: grid; gap: .4rem; margin: .6rem 0; overflow-wrap: anywhere; }
+.owner-availability input, .owner-availability select, .owner-availability textarea { padding: .45rem; color: inherit; background: #fff; border: 1px solid #a1a1aa; border-radius: 5px; max-width: 100%; }
+.owner-availability ul { list-style: none; padding: 0; }
+.owner-availability li { border-bottom: 1px solid #d4d4d8; padding: .6rem 0; }
+.owner-availability button { border: 1px solid #a1a1aa; background: #fff; color: #18181b; border-radius: 6px; padding: .4rem .7rem; cursor: pointer; }
+.owner-availability button:disabled { opacity: .5; }
+.block-actions, .block-fields { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin: .5rem 0; }
+.owner-availability [role="alert"] { color: #991b1b; }

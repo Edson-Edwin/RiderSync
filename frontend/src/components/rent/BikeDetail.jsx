@@ -19,7 +19,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { validRentalContext, rentalReviewKey } from '../../lib/eventRentalSearch';
 import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { useBikeDetailQuery, useCreateBookingMutation, pricingUnitLabel } from '../../rentApi';
+import { RentalListingsAPI, useBikeDetailQuery, useCreateBookingMutation, pricingUnitLabel } from '../../rentApi';
 import { ArrowLeft, MapPin, RefreshCw, AlertTriangle, CheckCircle } from 'lucide-react';
 
 const PRICING_UNITS = [
@@ -64,6 +64,28 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
   useRefreshAt(Date.parse(startTime) - RENTAL_LEAD_TIME_MS + 1);
   const periodError = rentalPeriodError(startTime, endTime);
   const validPeriod = !periodError;
+  const intervalKey = JSON.stringify([listing.id, startTime, endTime]);
+  const [intervalCheck, setIntervalCheck] = useState(null);
+  const checking = useRef(null);
+  const availability = intervalCheck?.key === intervalKey ? intervalCheck.status : null;
+  React.useEffect(() => {
+    setIntervalCheck(null);
+    return () => { checking.current?.abort(); checking.current = null; };
+  }, [intervalKey]);
+  async function checkAvailability() {
+    if (checking.current || !validPeriod) return;
+    const controller = new AbortController();
+    checking.current = controller;
+    setIntervalCheck({ key: intervalKey, status: 'checking' });
+    try {
+      const available = await RentalListingsAPI.availability(listing.id, startTime, endTime, controller.signal);
+      if (!controller.signal.aborted) setIntervalCheck({ key: intervalKey, status: available ? 'free' : 'blocked' });
+    } catch (error) {
+      if (!controller.signal.aborted) setIntervalCheck({ key: intervalKey, status: error.status === 404 ? 'removed' : 'unknown' });
+    } finally {
+      if (checking.current === controller) checking.current = null;
+    }
+  }
   React.useEffect(() => setRequestError(''), [startTime, endTime, pricingUnit]);
 
   React.useEffect(() => {
@@ -381,10 +403,21 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
       )}
 
       {(requestError || (startDate && endDate && periodError)) && <p role="alert">{requestError || periodError}</p>}
+      {validPeriod && <div style={{ marginBottom: 12 }}>
+        <button type="button" className="btn-epic-outline" disabled={availability === 'checking'} onClick={checkAvailability}>
+          {availability === 'checking' ? 'Checking availability…' : availability ? 'Recheck availability' : 'Check availability'}
+        </button>
+        {availability && availability !== 'checking' && <p role="status">{
+          {free:'Available for these times at the last check. Requesting a booking will check again.',
+            blocked:'Unavailable for these times. Change pickup or return, or recheck.',
+            removed:'This listing is no longer available. Choose another bike or recheck.',
+            unknown:'Could not check availability. Retry when connected.'}[availability]
+        }</p>}
+      </div>}
       {/* CTA */}
       <button
         onClick={handleNext}
-        disabled={!validPeriod || !unitPrice || createBooking.isPending}
+        disabled={!validPeriod || !unitPrice || createBooking.isPending || ['checking','blocked','removed'].includes(availability)}
         style={{
           width: '100%',
           padding: '13px',

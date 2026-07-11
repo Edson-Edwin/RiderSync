@@ -24,12 +24,44 @@ class RentalDetailsScreen extends StatefulWidget {
   State<RentalDetailsScreen> createState() => _RentalDetailsScreenState();
 }
 
+enum _Availability { checking, free, blocked, removed, unknown }
+
 class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
   RentalListing? _listing;
   String? _error, _bookingError;
   bool _loading = true, _busy = false;
   String? _unit;
   DateTime? _start, _end;
+  int _availabilityRevision = 0;
+  _Availability? _availability;
+  bool get _cannotReview =>
+      _availability == _Availability.checking ||
+      _availability == _Availability.blocked ||
+      _availability == _Availability.removed;
+  void _resetAvailability() {
+    _availabilityRevision++;
+    _availability = null;
+  }
+
+  Future<void> _checkAvailability() async {
+    final start = _start, end = _end;
+    if (start == null || end == null || _availability == _Availability.checking)
+      return;
+    final revision = ++_availabilityRevision;
+    setState(() => _availability = _Availability.checking);
+    _Availability result;
+    try {
+      final free = await RentalService.availableFor(widget.id, start, end);
+      result = free ? _Availability.free : _Availability.blocked;
+    } catch (error) {
+      result = error is ServerException && error.statusCode == 404
+          ? _Availability.removed
+          : _Availability.unknown;
+    }
+    if (mounted && revision == _availabilityRevision)
+      setState(() => _availability = result);
+  }
+
   Map<String, dynamic>? _booking;
   late final _pickupName = TextEditingController(text: widget.pickupName);
   late final _request = RentalBookingRequest(now: widget.now);
@@ -47,6 +79,7 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
 
   Future<void> _load({bool preserveDates = false}) async {
     setState(() {
+      _resetAvailability();
       _loading = true;
       _error = null;
     });
@@ -87,6 +120,7 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
         current: pickup ? _start : _end);
     if (selected == null || !mounted) return;
     setState(() {
+      _resetAvailability();
       if (pickup) {
         _start = selected;
       } else {
@@ -356,6 +390,39 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                         label: Text(_end == null
                                             ? 'Choose return date and time'
                                             : 'Return: ${shortDate(_end)}')),
+                                    if (_start != null &&
+                                        _end != null &&
+                                        RentalService.periodError(
+                                                _start, _end, widget.now()) ==
+                                            null) ...[
+                                      OutlinedButton(
+                                          onPressed: _busy ||
+                                                  _availability ==
+                                                      _Availability.checking
+                                              ? null
+                                              : _checkAvailability,
+                                          child: Text(_availability ==
+                                                  _Availability.checking
+                                              ? 'Checking availability…'
+                                              : _availability == null
+                                                  ? 'Check availability'
+                                                  : 'Recheck availability')),
+                                      if (_availability != null &&
+                                          _availability !=
+                                              _Availability.checking)
+                                        Semantics(
+                                            liveRegion: true,
+                                            child: Text(switch (_availability) {
+                                              _Availability.free =>
+                                                'Available for these times at the last check. Requesting a booking will check again.',
+                                              _Availability.blocked =>
+                                                'Unavailable for these times. Change pickup or return, or recheck.',
+                                              _Availability.removed =>
+                                                'This listing is no longer available. Choose another bike or recheck.',
+                                              _ =>
+                                                'Could not check availability. Retry when connected.',
+                                            })),
+                                    ],
                                     if (_units != null) ...[
                                       const SizedBox(height: 16),
                                       Text(
@@ -378,7 +445,9 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                                       AppTheme.accentCrimson))),
                                     const SizedBox(height: 18),
                                     FilledButton(
-                                        onPressed: _busy ? null : _book,
+                                        onPressed: _busy || _cannotReview
+                                            ? null
+                                            : _book,
                                         child: Text(_busy
                                             ? 'Sending request…'
                                             : 'Review booking')),

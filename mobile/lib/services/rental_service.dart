@@ -127,6 +127,21 @@ class RentalPage {
 class RentalService {
   static const pickupLeadTime = Duration(minutes: 15);
 
+  static Future<bool> availableFor(
+      String listingId, DateTime pickup, DateTime dropoff) async {
+    final query = Uri(queryParameters: {
+      'startTime': pickup.toUtc().toIso8601String(),
+      'endTime': dropoff.toUtc().toIso8601String(),
+    }).query;
+    final result = await ApiClient.get(
+        '/rent/bikes/${Uri.encodeComponent(listingId)}/availability?$query',
+        requiresAuth: false);
+    if (result is! Map || result['available'] is! bool) {
+      throw const FormatException('Availability response was incomplete.');
+    }
+    return result['available'] as bool;
+  }
+
   static String? periodError(DateTime? start, DateTime? end, DateTime now) {
     if (start != null && start.isBefore(now.add(pickupLeadTime))) {
       return 'Choose a pickup at least ${pickupLeadTime.inMinutes} minutes from now.';
