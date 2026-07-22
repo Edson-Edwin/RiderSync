@@ -7,6 +7,7 @@ class GeocodeItem(BaseModel):
     city: Optional[str] = None
     postcode: Optional[str] = None
     street: Optional[str] = None
+    category: Optional[str] = "landmark"
     latitude: float
     longitude: float
 

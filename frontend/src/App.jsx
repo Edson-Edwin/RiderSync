@@ -187,6 +187,7 @@ export default function App() {
           </div>
         </div>
       </footer>
+      )}
 
       {/* Auth Modal */}
       <AuthModal
