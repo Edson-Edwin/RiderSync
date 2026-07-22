@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Mail, Lock, User, Phone, KeyRound, X, LogIn, UserPlus } from 'lucide-react';
+import { X } from 'lucide-react';
 import { AuthAPI } from '../api';
 
 export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
@@ -78,207 +78,463 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div
+      className="modal-overlay"
+      onClick={onClose}
+      style={{
+        background: 'rgba(20, 45, 36, 0.9)',
+        backdropFilter: 'blur(16px)',
+      }}
+    >
       <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
+        initial={{ opacity: 0, scale: 0.95, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 20 }}
+        exit={{ opacity: 0, scale: 0.95, y: 15 }}
         onClick={(e) => e.stopPropagation()}
-        className="glass-panel"
-        style={{ width: '100%', maxWidth: '480px', padding: '2.5rem 2rem', position: 'relative', border: '1px solid var(--border-crimson)' }}
+        style={{
+          width: '100%',
+          maxWidth: '940px',
+          minHeight: '560px',
+          borderRadius: '28px',
+          overflow: 'hidden',
+          boxShadow: '0 30px 80px rgba(0, 0, 0, 0.45)',
+          display: 'grid',
+          gridTemplateColumns: 'minmax(320px, 45%) 1fr',
+          position: 'relative',
+          background: '#ffffff',
+        }}
       >
-        {/* Close Button */}
+        {/* Close Modal Button */}
         <button
           onClick={onClose}
-          style={{ position: 'absolute', top: '18px', right: '18px', background: 'none', border: 'none', color: 'var(--text-sub)', cursor: 'pointer' }}
+          style={{
+            position: 'absolute',
+            top: '20px',
+            right: '20px',
+            background: 'rgba(0, 0, 0, 0.2)',
+            border: 'none',
+            color: '#ffffff',
+            borderRadius: '50%',
+            width: '32px',
+            height: '32px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            zIndex: 10,
+          }}
         >
-          <X size={20} />
+          <X size={18} />
         </button>
 
-        {!showReset ? (
-          <>
-            {/* Sign In / Register Tab Toggle */}
-            <div style={{ display: 'flex', gap: '0.5rem', background: 'rgba(10, 14, 23, 0.7)', padding: '0.3rem', borderRadius: '14px', marginBottom: '2rem' }}>
-              <button
-                onClick={() => { setMode('login'); setError(null); }}
-                className={mode === 'login' ? 'btn-crimson' : 'btn-glass'}
-                style={{ flex: 1, justifyContent: 'center', padding: '0.6rem' }}
+        {/* LEFT COLUMN: White Background with Logo, Organic Graphic & Copyright Footer */}
+        <div
+          style={{
+            background: '#ffffff',
+            padding: '2.5rem 2rem 1.8rem 2.5rem',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            position: 'relative',
+            zIndex: 2,
+          }}
+        >
+          {/* Top Logo */}
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+              <span
+                style={{
+                  fontSize: '1.6rem',
+                  fontWeight: '700',
+                  color: '#0a5c53',
+                  fontFamily: 'var(--font-display)',
+                  letterSpacing: '-0.02em',
+                  textTransform: 'lowercase',
+                }}
               >
-                <LogIn size={16} /> Sign In
-              </button>
-              <button
-                onClick={() => { setMode('register'); setError(null); }}
-                className={mode === 'register' ? 'btn-crimson' : 'btn-glass'}
-                style={{ flex: 1, justifyContent: 'center', padding: '0.6rem' }}
-              >
-                <UserPlus size={16} /> Register
-              </button>
+                ridersync
+              </span>
             </div>
+          </div>
 
-            <h3 style={{ fontSize: '1.6rem', fontWeight: '900', marginBottom: '0.4rem', textAlign: 'center', textTransform: 'uppercase' }}>
-              {mode === 'login' ? 'WELCOME BACK RIDER' : 'JOIN RIDERSYNC'}
-            </h3>
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-sub)', textAlign: 'center', marginBottom: '1.5rem' }}>
-              {mode === 'login' ? 'Access your garage, emergency contacts, and riding profile.' : 'Create an account to join group rides and live GPS tracking.'}
-            </p>
+          {/* Center Organic Wave Backdrop & Vector Illustration */}
+          <div style={{ position: 'relative', margin: '1.5rem 0', textAlign: 'center' }}>
+            <div
+              style={{
+                width: '260px',
+                height: '260px',
+                margin: '0 auto',
+                borderRadius: '50%',
+                background: '#e8f2ee',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                overflow: 'hidden',
+                boxShadow: 'inset 0 0 40px rgba(10, 92, 83, 0.08)',
+              }}
+            >
+              <img
+                src="/rider_illustration.jpg"
+                alt="RiderSync Illustration"
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              />
+            </div>
+          </div>
 
-            {error && (
-              <div style={{ background: 'rgba(255, 0, 60, 0.15)', border: '1px solid var(--accent-crimson)', color: '#ff4d6d', padding: '0.8rem', borderRadius: '10px', fontSize: '0.85rem', marginBottom: '1.2rem' }}>
-                ⚠️ {error}
-              </div>
-            )}
+          {/* Footer Copyright */}
+          <div style={{ fontSize: '0.72rem', color: '#7a9690', lineHeight: 1.4 }}>
+            <div>© 2026 RiderSync Core Platform</div>
+            <div style={{ opacity: 0.8 }}>Powered by NOC</div>
+          </div>
+        </div>
 
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.2rem' }}>
-              {mode === 'register' && (
-                <>
-                  <div>
-                    <label className="input-label-faang">Full Name</label>
-                    <div style={{ position: 'relative' }}>
-                      <User size={18} color="var(--text-sub)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
+        {/* RIGHT COLUMN: Dark Forest Green Background with S-Curve Wave Separation */}
+        <div
+          style={{
+            background: '#23493c',
+            padding: '3rem 3rem 2rem 3.5rem',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            position: 'relative',
+            color: '#ffffff',
+          }}
+        >
+          {/* Organic Wave S-Curve Separator at the Left of Right Column */}
+          <svg
+            viewBox="0 0 100 500"
+            preserveAspectRatio="none"
+            style={{
+              position: 'absolute',
+              top: 0,
+              bottom: 0,
+              left: '-48px',
+              height: '100%',
+              width: '50px',
+              zIndex: 1,
+              pointerEvents: 'none',
+            }}
+          >
+            <path
+              d="M100 0 C 30 120, 90 280, 20 400 L 100 500 Z"
+              fill="#23493c"
+            />
+          </svg>
+
+          {/* Form Content */}
+          <div style={{ position: 'relative', zIndex: 2, maxWidth: '360px', width: '100%', margin: '0 auto' }}>
+            {!showReset ? (
+              <>
+                <h2
+                  style={{
+                    fontSize: '2.2rem',
+                    fontWeight: '600',
+                    color: '#ffffff',
+                    marginBottom: '1.8rem',
+                    fontFamily: 'var(--font-display)',
+                  }}
+                >
+                  {mode === 'login' ? 'Login' : 'Register'}
+                </h2>
+
+                {error && (
+                  <div
+                    style={{
+                      background: 'rgba(239, 68, 68, 0.2)',
+                      border: '1px solid rgba(239, 68, 68, 0.4)',
+                      color: '#fca5a5',
+                      padding: '0.65rem 1rem',
+                      borderRadius: '20px',
+                      fontSize: '0.82rem',
+                      marginBottom: '1.2rem',
+                    }}
+                  >
+                    ⚠️ {error}
+                  </div>
+                )}
+
+                <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+                  {mode === 'register' && (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.85rem', color: '#a2c7bb', marginBottom: '0.4rem' }}>
+                        Full Name
+                      </label>
                       <input
                         type="text"
-                        className="input-faang"
-                        style={{ paddingLeft: '2.6rem' }}
-                        placeholder="Edson Edwin"
+                        placeholder="Enter your full name"
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         required
+                        style={{
+                          width: '100%',
+                          background: '#18342a',
+                          border: '1px solid rgba(255, 255, 255, 0.1)',
+                          borderRadius: '30px',
+                          padding: '0.75rem 1.2rem',
+                          color: '#ffffff',
+                          fontSize: '0.9rem',
+                          outline: 'none',
+                        }}
                       />
                     </div>
-                  </div>
+                  )}
+
                   <div>
-                    <label className="input-label-faang">Phone Number</label>
-                    <div style={{ position: 'relative' }}>
-                      <Phone size={18} color="var(--text-sub)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
+                    <label style={{ display: 'block', fontSize: '0.85rem', color: '#a2c7bb', marginBottom: '0.4rem' }}>
+                      {mode === 'login' ? 'Username' : 'Email Address'}
+                    </label>
+                    <input
+                      type="email"
+                      placeholder={mode === 'login' ? 'Enter your username or email' : 'Enter your email address'}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                      style={{
+                        width: '100%',
+                        background: '#18342a',
+                        border: '1px solid rgba(255, 255, 255, 0.1)',
+                        borderRadius: '30px',
+                        padding: '0.75rem 1.2rem',
+                        color: '#ffffff',
+                        fontSize: '0.9rem',
+                        outline: 'none',
+                      }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.85rem', color: '#a2c7bb', marginBottom: '0.4rem' }}>
+                      Password
+                    </label>
+                    <input
+                      type="password"
+                      placeholder="Enter your password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                      minLength={6}
+                      style={{
+                        width: '100%',
+                        background: '#18342a',
+                        border: '1px solid rgba(255, 255, 255, 0.1)',
+                        borderRadius: '30px',
+                        padding: '0.75rem 1.2rem',
+                        color: '#ffffff',
+                        fontSize: '0.9rem',
+                        outline: 'none',
+                      }}
+                    />
+                    {mode === 'login' && (
+                      <div style={{ textAlign: 'right', marginTop: '0.35rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => { setShowReset(true); setError(null); }}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: '#51a396',
+                            fontSize: '0.78rem',
+                            cursor: 'pointer',
+                            textDecoration: 'underline',
+                          }}
+                        >
+                          Forgot Password?
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    style={{
+                      marginTop: '0.5rem',
+                      width: '100%',
+                      background: '#4e9589',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '30px',
+                      padding: '0.85rem',
+                      fontSize: '0.95rem',
+                      fontWeight: '600',
+                      cursor: 'pointer',
+                      boxShadow: '0 4px 14px rgba(0,0,0,0.2)',
+                      transition: 'all 0.2s ease',
+                    }}
+                  >
+                    {loading ? 'Processing...' : mode === 'login' ? 'Login to RiderSync' : 'Create Rider Account'}
+                  </button>
+                </form>
+
+                {/* Account Toggle Link */}
+                <div style={{ textAlign: 'center', marginTop: '1.4rem', fontSize: '0.85rem', color: '#a2c7bb' }}>
+                  {mode === 'login' ? (
+                    <>
+                      Don't have an account?{' '}
+                      <button
+                        type="button"
+                        onClick={() => { setMode('register'); setError(null); }}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: '#51a396',
+                          cursor: 'pointer',
+                          textDecoration: 'underline',
+                          fontWeight: '600',
+                        }}
+                      >
+                        Register Now
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      Already have an account?{' '}
+                      <button
+                        type="button"
+                        onClick={() => { setMode('login'); setError(null); }}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: '#51a396',
+                          cursor: 'pointer',
+                          textDecoration: 'underline',
+                          fontWeight: '600',
+                        }}
+                      >
+                        Sign In Now
+                      </button>
+                    </>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div>
+                <h2 style={{ fontSize: '1.8rem', fontWeight: '600', color: '#ffffff', marginBottom: '1.2rem' }}>
+                  Reset Password
+                </h2>
+
+                {error && (
+                  <div style={{ background: 'rgba(239,68,68,0.2)', color: '#fca5a5', padding: '0.6rem', borderRadius: '15px', fontSize: '0.8rem', marginBottom: '1rem' }}>
+                    {error}
+                  </div>
+                )}
+                {resetMsg && (
+                  <div style={{ background: 'rgba(78,149,137,0.3)', color: '#a2c7bb', padding: '0.6rem', borderRadius: '15px', fontSize: '0.8rem', marginBottom: '1rem' }}>
+                    {resetMsg}
+                  </div>
+                )}
+
+                {resetStep === 1 ? (
+                  <form onSubmit={handleResetRequest} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.85rem', color: '#a2c7bb', marginBottom: '0.4rem' }}>
+                        Account Email
+                      </label>
                       <input
-                        type="tel"
-                        className="input-faang"
-                        style={{ paddingLeft: '2.6rem' }}
-                        placeholder="+1 555-0192"
-                        value={phoneNumber}
-                        onChange={(e) => setPhoneNumber(e.target.value)}
+                        type="email"
+                        placeholder="Enter your email"
+                        value={resetEmail}
+                        onChange={(e) => setResetEmail(e.target.value)}
+                        required
+                        style={{
+                          width: '100%',
+                          background: '#18342a',
+                          border: '1px solid rgba(255,255,255,0.1)',
+                          borderRadius: '30px',
+                          padding: '0.75rem 1.2rem',
+                          color: '#ffffff',
+                          fontSize: '0.9rem',
+                        }}
                       />
                     </div>
-                  </div>
-                </>
-              )}
-
-              <div>
-                <label className="input-label-faang">Email Address</label>
-                <div style={{ position: 'relative' }}>
-                  <Mail size={18} color="var(--text-sub)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
-                  <input
-                    type="email"
-                    className="input-faang"
-                    style={{ paddingLeft: '2.6rem' }}
-                    placeholder="rider@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                  />
-                </div>
+                    <div style={{ display: 'flex', gap: '0.8rem', marginTop: '0.5rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => setShowReset(false)}
+                        style={{ flex: 1, background: 'none', border: '1px solid #51a396', color: '#51a396', borderRadius: '30px', padding: '0.7rem', cursor: 'pointer' }}
+                      >
+                        Back
+                      </button>
+                      <button
+                        type="submit"
+                        style={{ flex: 1, background: '#4e9589', border: 'none', color: '#ffffff', borderRadius: '30px', padding: '0.7rem', fontWeight: '600', cursor: 'pointer' }}
+                      >
+                        Send Reset Token
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <form onSubmit={handleResetConfirm} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.85rem', color: '#a2c7bb', marginBottom: '0.4rem' }}>Reset Token</label>
+                      <input
+                        type="text"
+                        value={resetToken}
+                        onChange={(e) => setResetToken(e.target.value)}
+                        required
+                        style={{ width: '100%', background: '#18342a', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '30px', padding: '0.75rem 1.2rem', color: '#ffffff' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.85rem', color: '#a2c7bb', marginBottom: '0.4rem' }}>New Password</label>
+                      <input
+                        type="password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        required
+                        minLength={6}
+                        style={{ width: '100%', background: '#18342a', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '30px', padding: '0.75rem 1.2rem', color: '#ffffff' }}
+                      />
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.8rem', marginTop: '0.5rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => setShowReset(false)}
+                        style={{ flex: 1, background: 'none', border: '1px solid #51a396', color: '#51a396', borderRadius: '30px', padding: '0.7rem', cursor: 'pointer' }}
+                      >
+                        Back
+                      </button>
+                      <button
+                        type="submit"
+                        style={{ flex: 1, background: '#4e9589', border: 'none', color: '#ffffff', borderRadius: '30px', padding: '0.7rem', fontWeight: '600', cursor: 'pointer' }}
+                      >
+                        Confirm Reset
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
-
-              <div>
-                <label className="input-label-faang">Password</label>
-                <div style={{ position: 'relative' }}>
-                  <Lock size={18} color="var(--text-sub)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
-                  <input
-                    type="password"
-                    className="input-faang"
-                    style={{ paddingLeft: '2.6rem' }}
-                    placeholder="••••••••"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    minLength={6}
-                  />
-                </div>
-              </div>
-
-              <button type="submit" className="btn-crimson" disabled={loading} style={{ justifyContent: 'center', marginTop: '0.5rem', padding: '0.9rem' }}>
-                {loading ? 'AUTHENTICATING...' : mode === 'login' ? 'SIGN IN NOW ⚡' : 'CREATE ACCOUNT 🚀'}
-              </button>
-            </form>
-
-            {mode === 'login' && (
-              <div style={{ textAlign: 'center', marginTop: '1.2rem' }}>
-                <button
-                  onClick={() => { setShowReset(true); setResetStep(1); setError(null); }}
-                  style={{ background: 'none', border: 'none', color: 'var(--accent-cyan)', fontSize: '0.85rem', cursor: 'pointer', textDecoration: 'underline' }}
-                >
-                  Forgot password?
-                </button>
-              </div>
-            )}
-          </>
-        ) : (
-          <div>
-            <h3 style={{ fontSize: '1.4rem', fontWeight: '800', marginBottom: '0.5rem', textTransform: 'uppercase' }}>RESET PASSWORD</h3>
-
-            {error && (
-              <div style={{ background: 'rgba(255,0,60,0.15)', color: '#ff4d6d', padding: '0.7rem', borderRadius: '10px', fontSize: '0.85rem', marginBottom: '1rem' }}>
-                {error}
-              </div>
-            )}
-
-            {resetMsg && (
-              <div style={{ background: 'rgba(0, 242, 254, 0.15)', color: 'var(--accent-cyan)', padding: '0.7rem', borderRadius: '10px', fontSize: '0.85rem', marginBottom: '1rem' }}>
-                {resetMsg}
-              </div>
-            )}
-
-            {resetStep === 1 ? (
-              <form onSubmit={handleResetRequest} style={{ display: 'flex', flexDirection: 'column', gap: '1.2rem' }}>
-                <div>
-                  <label className="input-label-faang">Account Email</label>
-                  <input
-                    type="email"
-                    className="input-faang"
-                    placeholder="rider@example.com"
-                    value={resetEmail}
-                    onChange={(e) => setResetEmail(e.target.value)}
-                    required
-                  />
-                </div>
-                <div style={{ display: 'flex', gap: '0.8rem', justifyContent: 'flex-end' }}>
-                  <button type="button" className="btn-glass" onClick={() => setShowReset(false)}>Back</button>
-                  <button type="submit" className="btn-cyan">Get Reset Token</button>
-                </div>
-              </form>
-            ) : (
-              <form onSubmit={handleResetConfirm} style={{ display: 'flex', flexDirection: 'column', gap: '1.2rem' }}>
-                <div>
-                  <label className="input-label-faang">Reset Token</label>
-                  <input
-                    type="text"
-                    className="input-faang"
-                    value={resetToken}
-                    onChange={(e) => setResetToken(e.target.value)}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="input-label-faang">New Password</label>
-                  <input
-                    type="password"
-                    className="input-faang"
-                    placeholder="Minimum 6 characters"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    required
-                    minLength={6}
-                  />
-                </div>
-                <div style={{ display: 'flex', gap: '0.8rem', justifyContent: 'flex-end' }}>
-                  <button type="button" className="btn-glass" onClick={() => setShowReset(false)}>Back</button>
-                  <button type="submit" className="btn-crimson">Confirm Reset</button>
-                </div>
-              </form>
             )}
           </div>
-        )}
+
+          {/* Bottom Support & Legal Footer Links (Matching reference screenshot) */}
+          <div
+            style={{
+              position: 'relative',
+              zIndex: 2,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              fontSize: '0.7rem',
+              color: '#7a9690',
+              marginTop: '2rem',
+              borderTop: '1px solid rgba(255,255,255,0.06)',
+              paddingTop: '0.8rem',
+            }}
+          >
+            <a href="#terms" style={{ color: '#7a9690', textDecoration: 'underline' }}>
+              Terms and Services
+            </a>
+            <div>
+              Have a problem? Contact us at{' '}
+              <a href="mailto:support@ridersync.app" style={{ color: '#51a396', textDecoration: 'underline' }}>
+                support@ridersync.app
+              </a>
+            </div>
+          </div>
+        </div>
       </motion.div>
     </div>
   );
 }
+

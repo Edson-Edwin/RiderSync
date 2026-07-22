@@ -50,23 +50,21 @@ export default function App() {
 
   if (loading) {
     return (
-      <div style={{ display: 'flex', minHeight: '100vh', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-cyan)' }}>
+      <div style={{ display: 'flex', minHeight: '100vh', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-teal)' }}>
         <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: '3.5rem', animation: 'spin 1.5s infinite linear' }}>⚡</div>
-          <p style={{ marginTop: '1rem', fontWeight: '800', fontFamily: 'var(--font-display)', letterSpacing: '0.05em' }}>INITIALIZING RIDERSYNC PLATFORM...</p>
+          <div style={{ fontSize: '3rem' }}>⚡</div>
+          <p style={{ marginTop: '1rem', fontWeight: '700', fontFamily: 'var(--font-display)', letterSpacing: '0.05em' }}>INITIALIZING RIDERSYNC PLATFORM...</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div style={{ minHeight: '100vh', padding: '1rem 1.5rem 4rem 1.5rem', maxWidth: '1400px', margin: '0 auto' }}>
+    <div style={{ minHeight: '100vh', background: 'var(--bg-main)' }}>
       
-      {/* Top Navbar */}
+      {/* Top Navbar - Contains ONLY brand logo & Start Riding button as requested */}
       <Navbar
         user={user}
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
         onLogout={handleLogout}
         onOpenAuth={() => setShowAuthModal(true)}
       />
@@ -89,22 +87,102 @@ export default function App() {
               }}
             />
 
-            <div id="telemetry-section" style={{ marginTop: '3rem' }}>
+            <div id="telemetry-section" style={{ maxWidth: '1280px', margin: '0 auto 4rem auto', padding: '0 2.5rem' }}>
               <LiveTelemetryWidget />
             </div>
           </>
         )}
 
-        {activeTab === 'maps' && <GeospatialExplorer />}
-        {user && activeTab === 'garage' && <GarageView />}
-        {user && activeTab === 'contacts' && <EmergencyContactsView />}
+        {activeTab === 'maps' && (
+          <div style={{ maxWidth: '1280px', margin: '2rem auto', padding: '0 2.5rem' }}>
+            <GeospatialExplorer />
+          </div>
+        )}
+        {user && activeTab === 'garage' && (
+          <div style={{ maxWidth: '1280px', margin: '2rem auto', padding: '0 2.5rem' }}>
+            <GarageView />
+          </div>
+        )}
+        {user && activeTab === 'contacts' && (
+          <div style={{ maxWidth: '1280px', margin: '2rem auto', padding: '0 2.5rem' }}>
+            <EmergencyContactsView />
+          </div>
+        )}
         {user && activeTab === 'profile' && (
-          <ProfileView
-            user={user}
-            onProfileUpdated={(updatedUser) => setUser(updatedUser)}
-          />
+          <div style={{ maxWidth: '1280px', margin: '2rem auto', padding: '0 2.5rem' }}>
+            <ProfileView
+              user={user}
+              onProfileUpdated={(updatedUser) => setUser(updatedUser)}
+            />
+          </div>
         )}
       </main>
+
+      {/* World RiderSync Footer */}
+      <footer style={{ background: '#23493c', color: '#ffffff', padding: '4rem 2.5rem 3rem 2.5rem', marginTop: '4rem', borderTop: '1px solid rgba(255, 255, 255, 0.1)' }}>
+        <div style={{ maxWidth: '1280px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '2.5rem', marginBottom: '3rem' }}>
+          
+          {/* Brand Info */}
+          <div>
+            <span style={{ fontSize: '1.8rem', fontWeight: '700', color: '#ffffff', fontFamily: 'var(--font-display)', letterSpacing: '-0.02em', textTransform: 'lowercase' }}>
+              ridersync
+            </span>
+            <p style={{ fontSize: '0.88rem', color: '#a2c7bb', marginTop: '0.8rem', lineHeight: 1.6 }}>
+              Intelligent World Motorcycle Group Riding Platform. Real-time PostGIS spatial routing, live group telemetry, and emergency SOS safety network.
+            </p>
+          </div>
+
+          {/* World Rider Links */}
+          <div>
+            <h4 style={{ fontSize: '0.95rem', fontWeight: '700', color: '#ffffff', marginBottom: '1rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              World Corridors
+            </h4>
+            <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.6rem', fontSize: '0.88rem', color: '#a2c7bb' }}>
+              <li>Pacific Coast Highway</li>
+              <li>Trans-Alpine Passes</li>
+              <li>Trans-Himalayan Trail</li>
+              <li>Pan-African Atlas Odyssey</li>
+            </ul>
+          </div>
+
+          {/* Engine Infra Specs */}
+          <div>
+            <h4 style={{ fontSize: '0.95rem', fontWeight: '700', color: '#ffffff', marginBottom: '1rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              Spatial Engine
+            </h4>
+            <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.6rem', fontSize: '0.88rem', color: '#a2c7bb' }}>
+              <li>FastAPI Async Core</li>
+              <li>PostGIS 15 Spatial DB</li>
+              <li>Apache Kafka Event Streaming</li>
+              <li>GraphHopper Motorcycle Routing</li>
+            </ul>
+          </div>
+
+          {/* Support Contact */}
+          <div>
+            <h4 style={{ fontSize: '0.95rem', fontWeight: '700', color: '#ffffff', marginBottom: '1rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              Rider Support
+            </h4>
+            <p style={{ fontSize: '0.88rem', color: '#a2c7bb', lineHeight: 1.6 }}>
+              24/7 Global SOS Emergency Network & Telemetry Dispatch.
+            </p>
+            <div style={{ marginTop: '0.8rem', fontSize: '0.88rem', color: '#51a396', fontWeight: '600' }}>
+              support@ridersync.app
+            </div>
+          </div>
+
+        </div>
+
+        {/* Bottom copyright line */}
+        <div style={{ maxWidth: '1280px', margin: '0 auto', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', fontSize: '0.8rem', color: '#7a9690' }}>
+          <div>© 2026 RiderSync World Platform. All Rights Reserved.</div>
+          <div style={{ display: 'flex', gap: '1.5rem' }}>
+            <span>Privacy Policy</span>
+            <span>Terms of Service</span>
+            <span>Spatial Telemetry API</span>
+          </div>
+        </div>
+      </footer>
 
       {/* Auth Modal */}
       <AuthModal
@@ -116,3 +194,5 @@ export default function App() {
     </div>
   );
 }
+
+

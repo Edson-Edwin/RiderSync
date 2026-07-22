@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { MapPin, Navigation, Search, Route, Compass, Clock, Map, CheckCircle } from 'lucide-react';
+import { MapPin, Navigation, Search, Route, Compass, CheckCircle } from 'lucide-react';
 import { apiFetch } from '../api';
 
 export default function GeospatialExplorer() {
@@ -69,18 +69,18 @@ export default function GeospatialExplorer() {
       {/* Header Bar */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
-          <h2 style={{ fontSize: '2.2rem', fontWeight: '900', textTransform: 'uppercase', letterSpacing: '-0.02em' }}>
-            🗺️ OPEN GEOSPATIAL INFRASTRUCTURE (PHASE 2)
+          <h2 style={{ fontSize: '2.2rem', fontWeight: '700', color: 'var(--text-main)', letterSpacing: '-0.02em', fontFamily: 'var(--font-display)' }}>
+            World Geospatial Infrastructure
           </h2>
           <p style={{ color: 'var(--text-sub)', fontSize: '0.95rem' }}>Self-hosted OSM PostGIS spatial engine, GraphHopper motorcycle routing & Photon geocoding.</p>
         </div>
-        <span style={{ fontSize: '0.85rem', background: 'rgba(0, 242, 254, 0.15)', border: '1px solid var(--accent-cyan)', color: 'var(--accent-cyan)', padding: '0.4rem 1rem', borderRadius: '30px', fontWeight: '800' }}>
+        <span style={{ fontSize: '0.85rem', background: '#e6f2f0', border: '1px solid rgba(10, 92, 83, 0.2)', color: 'var(--accent-teal)', padding: '0.45rem 1.1rem', borderRadius: '30px', fontWeight: '700' }}>
           POSTGIS SPATIAL CORE ACTIVE
         </span>
       </div>
 
       {error && (
-        <div style={{ background: 'rgba(255,0,60,0.15)', border: '1px solid var(--accent-crimson)', color: '#ff4d6d', padding: '0.9rem 1.2rem', borderRadius: '12px', marginBottom: '1.5rem' }}>
+        <div style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#dc2626', padding: '0.9rem 1.2rem', borderRadius: '14px', marginBottom: '1.5rem' }}>
           ⚠️ {error}
         </div>
       )}
@@ -88,9 +88,9 @@ export default function GeospatialExplorer() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '2rem' }}>
         
         {/* Search & Waypoint Controls */}
-        <div className="glass-panel" style={{ padding: '2rem' }}>
-          <h3 style={{ fontSize: '1.3rem', fontWeight: '800', marginBottom: '1.2rem', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <Search size={20} color="var(--accent-cyan)" /> Address Search & Geocoding
+        <div className="glass-panel" style={{ padding: '2rem', background: '#ffffff', borderRadius: '24px' }}>
+          <h3 style={{ fontSize: '1.25rem', fontWeight: '700', marginBottom: '1.2rem', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <Search size={20} color="var(--accent-teal)" /> Address Search & Geocoding
           </h3>
 
           {/* Autocomplete Search Form */}
@@ -98,28 +98,28 @@ export default function GeospatialExplorer() {
             <input
               type="text"
               className="input-faang"
-              placeholder="Search address or city name..."
+              placeholder="Search world address or city..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <button type="submit" className="btn-cyan" disabled={searching} style={{ padding: '0.8rem 1.2rem' }}>
+            <button type="submit" className="btn-epic-pill" disabled={searching} style={{ padding: '0.6rem 1.2rem' }}>
               {searching ? '...' : 'Search'}
             </button>
           </form>
 
           {/* Search Results Autocomplete Dropdown */}
           {searchResults.length > 0 && (
-            <div style={{ background: 'rgba(10, 14, 23, 0.95)', border: '1px solid var(--border-cyan)', borderRadius: '12px', padding: '0.8rem', marginBottom: '1.5rem' }}>
+            <div style={{ background: '#f7f8f3', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '0.8rem', marginBottom: '1.5rem' }}>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-sub)', fontWeight: '700', marginBottom: '0.5rem' }}>SELECT DESTINATION:</div>
               {searchResults.map((item, idx) => (
-                <div key={idx} style={{ padding: '0.6rem', borderRadius: '8px', borderBottom: '1px solid rgba(255,255,255,0.05)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div key={idx} style={{ padding: '0.6rem', borderRadius: '8px', borderBottom: '1px solid rgba(10,92,83,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
-                    <div style={{ fontWeight: '700', fontSize: '0.9rem', color: '#fff' }}>{item.name}</div>
+                    <div style={{ fontWeight: '700', fontSize: '0.9rem', color: 'var(--text-main)' }}>{item.name}</div>
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-sub)' }}>{item.city || item.country} • {item.latitude.toFixed(4)}, {item.longitude.toFixed(4)}</div>
                   </div>
                   <div style={{ display: 'flex', gap: '0.4rem' }}>
-                    <button onClick={() => selectSearchResult(item, 'origin')} className="btn-glass" style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}>Start</button>
-                    <button onClick={() => selectSearchResult(item, 'destination')} className="btn-crimson" style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}>End</button>
+                    <button onClick={() => selectSearchResult(item, 'origin')} className="btn-epic-outline" style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}>Start</button>
+                    <button onClick={() => selectSearchResult(item, 'destination')} className="btn-epic-pill" style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}>End</button>
                   </div>
                 </div>
               ))}
@@ -127,35 +127,35 @@ export default function GeospatialExplorer() {
           )}
 
           {/* Current Waypoints Summary */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', background: 'rgba(10, 14, 23, 0.6)', padding: '1.2rem', borderRadius: '14px', border: '1px solid var(--border-color)', marginBottom: '1.5rem' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', background: '#f7f8f3', padding: '1.2rem', borderRadius: '16px', border: '1px solid var(--border-color)', marginBottom: '1.5rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
-              <MapPin size={20} color="#10b981" />
+              <MapPin size={20} color="var(--accent-teal)" />
               <div>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block' }}>ORIGIN WAYPOINT</span>
-                <strong style={{ color: '#fff', fontSize: '0.95rem' }}>{origin.name}</strong>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', fontWeight: '600' }}>ORIGIN WAYPOINT</span>
+                <strong style={{ color: 'var(--text-main)', fontSize: '0.95rem' }}>{origin.name}</strong>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-sub)' }}>{origin.lat.toFixed(4)}, {origin.lon.toFixed(4)}</div>
               </div>
             </div>
 
             <div style={{ borderTop: '1px border-dashed var(--border-color)', paddingTop: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
-              <MapPin size={20} color="var(--accent-crimson)" />
+              <MapPin size={20} color="#d97706" />
               <div>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block' }}>DESTINATION WAYPOINT</span>
-                <strong style={{ color: '#fff', fontSize: '0.95rem' }}>{destination.name}</strong>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', fontWeight: '600' }}>DESTINATION WAYPOINT</span>
+                <strong style={{ color: 'var(--text-main)', fontSize: '0.95rem' }}>{destination.name}</strong>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-sub)' }}>{destination.lat.toFixed(4)}, {destination.lon.toFixed(4)}</div>
               </div>
             </div>
           </div>
 
-          <button onClick={handleCalculateRoute} className="btn-crimson" disabled={calculating} style={{ width: '100%', justifyContent: 'center' }}>
+          <button onClick={handleCalculateRoute} className="btn-epic-pill" disabled={calculating} style={{ width: '100%', justifyContent: 'center' }}>
             <Route size={18} /> {calculating ? 'Calculating Route...' : 'Calculate Motorcycle Route'}
           </button>
         </div>
 
         {/* Route Results & Turn-by-Turn Panel */}
-        <div className="glass-panel" style={{ padding: '2rem' }}>
-          <h3 style={{ fontSize: '1.3rem', fontWeight: '800', marginBottom: '1.2rem', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <Compass size={20} color="var(--accent-cyan)" /> Navigation & ETA Breakdown
+        <div className="glass-panel" style={{ padding: '2rem', background: '#ffffff', borderRadius: '24px' }}>
+          <h3 style={{ fontSize: '1.25rem', fontWeight: '700', marginBottom: '1.2rem', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <Compass size={20} color="var(--accent-teal)" /> Navigation & ETA Breakdown
           </h3>
 
           {!routeResult ? (
@@ -168,16 +168,16 @@ export default function GeospatialExplorer() {
               
               {/* Distance & ETA Cards */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.5rem' }}>
-                <div style={{ background: 'rgba(10, 14, 23, 0.8)', padding: '1.2rem', borderRadius: '14px', border: '1px solid var(--border-cyan)' }}>
+                <div style={{ background: '#f7f8f3', padding: '1.2rem', borderRadius: '16px', border: '1px solid var(--border-color)' }}>
                   <span style={{ fontSize: '0.75rem', color: 'var(--text-sub)', fontWeight: '700' }}>TOTAL DISTANCE</span>
-                  <div style={{ fontSize: '1.8rem', fontWeight: '900', color: 'var(--accent-cyan)', fontFamily: 'var(--font-display)' }}>
+                  <div style={{ fontSize: '1.8rem', fontWeight: '800', color: 'var(--accent-teal)', fontFamily: 'var(--font-display)' }}>
                     {(routeResult.distance_meters / 1000).toFixed(1)} <span style={{ fontSize: '1rem' }}>km</span>
                   </div>
                 </div>
 
-                <div style={{ background: 'rgba(10, 14, 23, 0.8)', padding: '1.2rem', borderRadius: '14px', border: '1px solid var(--border-crimson)' }}>
+                <div style={{ background: '#f7f8f3', padding: '1.2rem', borderRadius: '16px', border: '1px solid var(--border-color)' }}>
                   <span style={{ fontSize: '0.75rem', color: 'var(--text-sub)', fontWeight: '700' }}>ESTIMATED TIME (ETA)</span>
-                  <div style={{ fontSize: '1.8rem', fontWeight: '900', color: 'var(--accent-crimson)', fontFamily: 'var(--font-display)' }}>
+                  <div style={{ fontSize: '1.8rem', fontWeight: '800', color: '#d97706', fontFamily: 'var(--font-display)' }}>
                     {routeResult.eta_formatted}
                   </div>
                 </div>
@@ -188,13 +188,13 @@ export default function GeospatialExplorer() {
               </div>
 
               {/* Instructions List */}
-              <h4 style={{ fontSize: '1rem', fontWeight: '800', marginBottom: '0.8rem', textTransform: 'uppercase' }}>Turn-by-Turn Directions</h4>
+              <h4 style={{ fontSize: '0.95rem', fontWeight: '700', marginBottom: '0.8rem', textTransform: 'uppercase', color: 'var(--text-main)' }}>Turn-by-Turn Directions</h4>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', maxHeight: '240px', overflowY: 'auto', paddingRight: '0.4rem' }}>
                 {routeResult.instructions.map((inst, idx) => (
-                  <div key={idx} style={{ background: 'rgba(10, 14, 23, 0.5)', padding: '0.8rem 1rem', borderRadius: '10px', border: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div key={idx} style={{ background: '#f7f8f3', padding: '0.8rem 1rem', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                      <CheckCircle size={16} color="var(--accent-cyan)" />
-                      <span style={{ fontSize: '0.9rem', color: '#fff' }}>{inst.text}</span>
+                      <CheckCircle size={16} color="var(--accent-teal)" />
+                      <span style={{ fontSize: '0.9rem', color: 'var(--text-main)' }}>{inst.text}</span>
                     </div>
                     <span style={{ fontSize: '0.8rem', color: 'var(--text-sub)', fontWeight: '700' }}>{(inst.distance_meters / 1000).toFixed(1)} km</span>
                   </div>
@@ -210,3 +210,4 @@ export default function GeospatialExplorer() {
     </div>
   );
 }
+
