@@ -9,13 +9,13 @@ class RoutingClient:
         self.base_url = base_url
 
     async def calculate_route(self, waypoints: List[Waypoint], vehicle_profile: str = "motorcycle") -> RouteResponse:
-        # Format GraphHopper query parameters: point=lat,lon&point=lat,lon
-        params = [("profile", vehicle_profile), ("points_encoded", "false")]
-        for wp in waypoints:
-            params.append(("point", f"{wp.latitude},{wp.longitude}"))
-
+        # 1. Try Local GraphHopper Routing Engine (http://localhost:8989)
         try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
+            params = [("profile", vehicle_profile), ("points_encoded", "false")]
+            for wp in waypoints:
+                params.append(("point", f"{wp.latitude},{wp.longitude}"))
+
+            async with httpx.AsyncClient(timeout=4.0) as client:
                 res = await client.get(f"{self.base_url}/route", params=params)
                 if res.status_code == 200:
                     data = res.json()
@@ -43,12 +43,63 @@ class RoutingClient:
                         vehicle_profile=vehicle_profile,
                         geometry=GeoJSONGeometry(coordinates=coords),
                         instructions=instructions,
-                        engine="GraphHopper (OSM PostGIS)"
+                        engine="GraphHopper Local OSM Engine"
                     )
         except Exception:
             pass
 
-        # Fallback Great-Circle Spatial Interpolation Engine
+        # 2. Try OpenStreetMap OSRM Public Road-Routing Engine (Road-following polyline & real turns)
+        try:
+            # Format: lon1,lat1;lon2,lat2
+            pts_str = ";".join([f"{wp.longitude},{wp.latitude}" for wp in waypoints])
+            osrm_url = f"https://router.project-osrm.org/route/v1/driving/{pts_str}?overview=full&geometries=geojson&steps=true"
+
+            async with httpx.AsyncClient(timeout=6.0) as client:
+                res = await client.get(osrm_url)
+                if res.status_code == 200:
+                    data = res.json()
+                    if data.get("code") == "Ok" and len(data.get("routes", [])) > 0:
+                        route = data["routes"][0]
+                        coords = route["geometry"]["coordinates"]  # [[lon, lat], ...]
+                        dist = route["distance"]
+                        time_sec = int(route["duration"])
+
+                        instructions = []
+                        for leg in route.get("legs", []):
+                            for step in leg.get("steps", []):
+                                name = step.get("name", "")
+                                maneuver_type = step.get("maneuver", {}).get("type", "turn")
+                                modifier = step.get("maneuver", {}).get("modifier", "")
+
+                                text = f"{maneuver_type.capitalize()} {modifier} onto {name}" if name else f"{maneuver_type.capitalize()} {modifier}".strip()
+                                if not text or text == "Turn":
+                                    text = "Continue on road"
+
+                                instructions.append(
+                                    RouteInstruction(
+                                        text=text,
+                                        distance_meters=round(step.get("distance", 0), 1),
+                                        time_seconds=int(step.get("duration", 0))
+                                    )
+                                )
+
+                        mins = time_sec // 60
+                        hrs = mins // 60
+                        eta_str = f"{hrs}h {mins % 60}m" if hrs > 0 else f"{mins} mins"
+
+                        return RouteResponse(
+                            distance_meters=round(dist, 2),
+                            duration_seconds=time_sec,
+                            eta_formatted=eta_str,
+                            vehicle_profile=vehicle_profile,
+                            geometry=GeoJSONGeometry(coordinates=coords),
+                            instructions=instructions if instructions else [RouteInstruction(text="Follow road network to destination", distance_meters=dist, time_seconds=time_sec)],
+                            engine="OpenStreetMap OSRM Road Engine"
+                        )
+        except Exception:
+            pass
+
+        # 3. Fallback Great-Circle Geodesic Straight-Line Interpolator
         total_dist = 0.0
         all_coords = []
         instructions = []
@@ -60,7 +111,6 @@ class RoutingClient:
             total_dist += segment_dist
 
             interp = interpolate_points((w1.latitude, w1.longitude), (w2.latitude, w2.longitude), num_points=12)
-            # GeoJSON requires [lon, lat] order
             geojson_interp = [[pt[1], pt[0]] for pt in interp]
 
             if i > 0:

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { ChevronRight, Globe, Shield, Zap, Database, Server, Compass, MapPin, Users, Award } from 'lucide-react';
 
-export default function HeroSection({ onGetStarted, onShowTelemetry }) {
+export default function HeroSection({ onGetStarted, onOpenMap, onShowTelemetry }) {
   const [selectedWorldRegion, setSelectedWorldRegion] = useState('americas');
 
   const worldRoutes = [
@@ -99,12 +99,16 @@ export default function HeroSection({ onGetStarted, onShowTelemetry }) {
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, delay: 0.2 }}
+          style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}
         >
-          <button onClick={onGetStarted} className="btn-epic-pill">
-            <span>Start Riding</span>
+          <button onClick={onOpenMap} className="btn-epic-pill">
+            <span>Explore Open Map</span>
             <div className="icon-circle">
               <ChevronRight size={16} />
             </div>
+          </button>
+          <button onClick={onGetStarted} className="btn-epic-outline">
+            Join Platform
           </button>
         </motion.div>
       </section>

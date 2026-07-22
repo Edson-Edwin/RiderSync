@@ -62,9 +62,11 @@ export default function App() {
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg-main)' }}>
       
-      {/* Top Navbar - Contains ONLY brand logo & Start Riding button as requested */}
+      {/* Top Navbar */}
       <Navbar
         user={user}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
         onLogout={handleLogout}
         onOpenAuth={() => setShowAuthModal(true)}
       />
@@ -74,6 +76,7 @@ export default function App() {
         {activeTab === 'hero' && (
           <>
             <HeroSection
+              onOpenMap={() => setActiveTab('maps')}
               onGetStarted={() => {
                 if (user) {
                   setActiveTab('garage');
