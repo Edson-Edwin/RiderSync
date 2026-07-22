@@ -62,14 +62,16 @@ export default function App() {
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg-main)' }}>
       
-      {/* Top Navbar */}
-      <Navbar
-        user={user}
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        onLogout={handleLogout}
-        onOpenAuth={() => setShowAuthModal(true)}
-      />
+      {/* Top Navbar - Hidden in full-screen Route Explorer map mode */}
+      {activeTab !== 'maps' && (
+        <Navbar
+          user={user}
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          onLogout={handleLogout}
+          onOpenAuth={() => setShowAuthModal(true)}
+        />
+      )}
 
       {/* Main Content Area */}
       <main>
@@ -97,9 +99,7 @@ export default function App() {
         )}
 
         {activeTab === 'maps' && (
-          <div style={{ maxWidth: '1280px', margin: '2rem auto', padding: '0 2.5rem' }}>
-            <GeospatialExplorer />
-          </div>
+          <GeospatialExplorer onBackToHome={() => setActiveTab('hero')} />
         )}
         {user && activeTab === 'garage' && (
           <div style={{ maxWidth: '1280px', margin: '2rem auto', padding: '0 2.5rem' }}>
@@ -121,8 +121,9 @@ export default function App() {
         )}
       </main>
 
-      {/* World RiderSync Footer */}
-      <footer style={{ background: '#23493c', color: '#ffffff', padding: '4rem 2.5rem 3rem 2.5rem', marginTop: '4rem', borderTop: '1px solid rgba(255, 255, 255, 0.1)' }}>
+      {/* World RiderSync Footer - Hidden in full-screen Route Explorer map mode */}
+      {activeTab !== 'maps' && (
+        <footer style={{ background: '#23493c', color: '#ffffff', padding: '4rem 2.5rem 3rem 2.5rem', marginTop: '4rem', borderTop: '1px solid rgba(255, 255, 255, 0.1)' }}>
         <div style={{ maxWidth: '1280px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '2.5rem', marginBottom: '3rem' }}>
           
           {/* Brand Info */}

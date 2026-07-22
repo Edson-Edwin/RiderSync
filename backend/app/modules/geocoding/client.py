@@ -7,10 +7,10 @@ class GeocodingClient:
     def __init__(self, base_url: str = settings.PHOTON_URL):
         self.base_url = base_url
 
-    async def search(self, query: str, limit: int = 5) -> GeocodeSearchResponse:
-        # 1. Try Photon Geocoder API
+    async def search(self, query: str, limit: int = 8) -> GeocodeSearchResponse:
+        # 1. Try Local Photon Geocoder API
         try:
-            async with httpx.AsyncClient(timeout=4.0) as client:
+            async with httpx.AsyncClient(timeout=3.0) as client:
                 res = await client.get(f"{self.base_url}/api", params={"q": query, "limit": limit})
                 if res.status_code == 200:
                     data = res.json()
@@ -18,9 +18,11 @@ class GeocodingClient:
                     for feat in data.get("features", []):
                         props = feat.get("properties", {})
                         coords = feat.get("geometry", {}).get("coordinates", [0.0, 0.0])
+                        name_parts = [props.get("name"), props.get("street"), props.get("city"), props.get("state"), props.get("country")]
+                        display_name = ", ".join([p for p in name_parts if p]) or query
                         results.append(
                             GeocodeItem(
-                                name=props.get("name") or props.get("street") or query,
+                                name=display_name,
                                 country=props.get("country"),
                                 city=props.get("city") or props.get("state"),
                                 postcode=props.get("postcode"),
@@ -29,48 +31,57 @@ class GeocodingClient:
                                 longitude=coords[0],
                             )
                         )
-                    return GeocodeSearchResponse(query=query, results=results, engine="Photon (OSM PostGIS)")
+                    if len(results) > 0:
+                        return GeocodeSearchResponse(query=query, results=results, engine="Photon (OSM PostGIS)")
         except Exception:
             pass
 
-        # 2. Fallback Nominatim / OSM Geocoder
+        # 2. Try OpenStreetMap Nominatim Global Engine (Covers all world locations, hostels, streets, colleges)
         try:
             headers = {"User-Agent": "RiderSync/1.0 (contact@ridersync.org)"}
-            async with httpx.AsyncClient(timeout=4.0, headers=headers) as client:
-                res = await client.get("https://nominatim.openstreetmap.org/search", params={"q": query, "format": "json", "limit": limit})
+            async with httpx.AsyncClient(timeout=5.0, headers=headers) as client:
+                res = await client.get(
+                    "https://nominatim.openstreetmap.org/search",
+                    params={"q": query, "format": "json", "limit": limit, "addressdetails": 1}
+                )
                 if res.status_code == 200:
                     data = res.json()
                     results = []
                     for item in data:
+                        display = item.get("display_name", "")
+                        parts = [p.strip() for p in display.split(",")]
+                        short_name = ", ".join(parts[:3]) if len(parts) >= 3 else display
+                        address = item.get("address", {})
+
                         results.append(
                             GeocodeItem(
-                                name=item.get("display_name", "").split(",")[0],
-                                country=item.get("display_name", "").split(",")[-1].strip(),
-                                city=item.get("display_name", "").split(",")[1].strip() if len(item.get("display_name", "").split(",")) > 1 else None,
-                                postcode=None,
-                                street=None,
+                                name=short_name,
+                                country=address.get("country"),
+                                city=address.get("city") or address.get("town") or address.get("state"),
+                                postcode=address.get("postcode"),
+                                street=address.get("road"),
                                 latitude=float(item.get("lat", 0.0)),
                                 longitude=float(item.get("lon", 0.0)),
                             )
                         )
-                    return GeocodeSearchResponse(query=query, results=results, engine="Nominatim OSM")
+                    if len(results) > 0:
+                        return GeocodeSearchResponse(query=query, results=results, engine="Nominatim OpenStreetMap Global")
         except Exception:
             pass
 
-        # Demo fallback result if network is isolated
+        # 3. Fallback result
         return GeocodeSearchResponse(
             query=query,
             results=[
                 GeocodeItem(
                     name=f"Location '{query}'",
-                    country="United States",
-                    city="San Francisco",
-                    street="Market St",
-                    latitude=37.7749,
-                    longitude=-122.4194
+                    country="Location",
+                    city=query,
+                    latitude=9.52,
+                    longitude=76.82
                 )
             ],
-            engine="RiderSync Geocoding Core"
+            engine="RiderSync Spatial Core"
         )
 
     async def reverse(self, lat: float, lon: float) -> GeocodeItem:
@@ -80,8 +91,11 @@ class GeocodingClient:
                 res = await client.get("https://nominatim.openstreetmap.org/reverse", params={"lat": lat, "lon": lon, "format": "json"})
                 if res.status_code == 200:
                     data = res.json()
+                    display = data.get("display_name", "")
+                    parts = [p.strip() for p in display.split(",")]
+                    short_name = ", ".join(parts[:3]) if len(parts) >= 3 else display
                     return GeocodeItem(
-                        name=data.get("display_name", f"Position {lat:.4f}, {lon:.4f}"),
+                        name=short_name,
                         country=data.get("address", {}).get("country"),
                         city=data.get("address", {}).get("city") or data.get("address", {}).get("town"),
                         postcode=data.get("address", {}).get("postcode"),
@@ -93,7 +107,7 @@ class GeocodingClient:
             pass
 
         return GeocodeItem(
-            name=f"Location at {lat:.4f}, {lon:.4f}",
+            name=f"Point ({lat:.4f}, {lon:.4f})",
             latitude=lat,
             longitude=lon
         )
