@@ -18,6 +18,8 @@ import JoinRideInput from './rides/JoinRideInput';
 import { useRideLeadership } from '../hooks/useRideLeadership';
 import { applyLeadership, canLeadRide, rideRole } from '../lib/rideRoles';
 import { rideVisibility } from './rides/RideVisibilityField';
+import { BriefingSummary } from './rides/RideBriefing';
+import { pendingAdmission, admissionMessage, joinLabel } from '../lib/rideBriefing';
 import RideRollCallPanel from './rides/RideRollCallPanel';
 import RideLeadershipPanel from './rides/RideLeadershipPanel';
 import RideDetailsPane from './rides/RideDetailsPane';
@@ -151,6 +153,10 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const viewerRole = rideRole(selectedRide, user?.id);
+  const admission = useQuery({
+    queryKey: ['rides', 'membership', user?.id, openRideId], queryFn: ({ signal }) => RidesAPI.membership(openRideId, { signal }),
+    enabled: Boolean(user?.id && openRideId), refetchInterval: 5000, refetchOnWindowFocus: 'always',
+  });
   const rollCall = useQuery({
     queryKey: ['rides', 'roll-call', user?.id, openRideId], queryFn: ({ signal }) => RidesAPI.rollCall(openRideId, { signal }),
     enabled: Boolean(viewerRole), refetchInterval: 5000, refetchOnWindowFocus: 'always', refetchOnReconnect: 'always', retry: false,
@@ -197,11 +203,12 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const { data: invitations = [] } = useQuery({
     queryKey: ['invitations', user?.id],
     queryFn: RidesAPI.listMyInvitations,
-    staleTime: 30000,
-    enabled: !!user && activeTab === 'invitations'
+    staleTime: 5000, refetchInterval: activeTab === 'invitations' ? 5000 : 15000,
+    enabled: !!user
   });
 
   const invitationPages = useCollectionPage(invitations, 12);
+  const ownRequests = useMemo(() => new Map(invitations.filter(entry => pendingAdmission(entry.status)).map(entry => [entry.ride_id, entry])), [invitations]);
 
   // Load ride from URL param on mount/change
   useEffect(() => {
@@ -250,10 +257,11 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const respondInvitationMutation = useMutation({
     mutationFn: ({ invitationId, status }) => {
       const invitation = invitations.find(item => item.id === invitationId);
+      if (status === 'cancelled') return RidesAPI.leave(invitation.ride_id);
       return RidesAPI.respondToInvitation({ rideId: invitation.ride_id, userId: user.id }, status);
     },
-    onSuccess: (_, variables) => {
-      setSuccessMsg(`Invitation ${variables.status}!`);
+    onSuccess: (response, variables) => {
+      setSuccessMsg(admissionMessage(response?.status) || (variables.status === 'cancelled' ? 'Your join request was cancelled.' : `Invitation ${variables.status}!`));
       queryClient.invalidateQueries({ queryKey: ['invitations'] });
       queryClient.invalidateQueries({ queryKey: ['rides'] });
       queryClient.invalidateQueries({ queryKey: ['my_rides'] });
@@ -263,8 +271,10 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
 
   const joinMutation = useMutation({
     mutationFn: (rideId) => RidesAPI.join(rideId),
-    onSuccess: (_, rideId) => {
-      setSuccessMsg('You joined this ride successfully!');
+    onSuccess: (participant, rideId) => {
+      setSuccessMsg(admissionMessage(participant?.status) || 'You joined this ride successfully!');
+      queryClient.invalidateQueries({ queryKey: ['invitations'] });
+      if (participant?.status) queryClient.setQueryData(['rides', 'membership', user.id, rideId], { status: participant.status, member: participant.status === 'ACCEPTED' });
       queryClient.invalidateQueries({ queryKey: ['rides'] });
       queryClient.invalidateQueries({ queryKey: ['my_rides'] });
       handleSelectRide(rideId);
@@ -275,7 +285,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const leaveMutation = useMutation({
     mutationFn: (rideId) => RidesAPI.leave(rideId),
     onSuccess: (_, rideId) => {
-      setSuccessMsg('You exited this ride.');
+      queryClient.invalidateQueries({ queryKey: ['invitations'] });
+      setSuccessMsg(pendingAdmission(admission.data?.status) ? 'Your join request was cancelled.' : 'You exited this ride.');
       queryClient.invalidateQueries({ queryKey: ['rides'] });
       queryClient.invalidateQueries({ queryKey: ['my_rides'] });
       setSelectedRide(null);
@@ -454,7 +465,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                 <Plus size={15} /> {activeTab === 'create' ? 'View rides list' : 'Plan a ride'}
               </button>
               <button type="button" onClick={() => setActiveTab('invitations')}>
-                <Send size={14} /> Invites ({invitations.length})
+                <Send size={14} /> Invites & requests ({invitations.length})
               </button>
             </div>
           </div>
@@ -500,7 +511,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
         {(showJoinModal || initialJoinCode) && (
           <div className="ride-alert" style={{ background: '#fff', borderColor: 'var(--ride-border)', marginBottom: 20 }}>
             <JoinRideInput
-              initialJoinCode={initialJoinCode}
+              initialJoinCode={initialJoinCode} viewerId={user?.id} onAdmissionChanged={() => queryClient.invalidateQueries({ queryKey: ['invitations'] })}
               onJoinSuccess={(ride) => {
                 setSuccessMsg(`Joined "${ride.title || 'ride'}" successfully.`);
                 queryClient.invalidateQueries({ queryKey: ['rides'] });
@@ -625,6 +636,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                     if (!ride) return <SkeletonReveal key={index} loading skeleton={<RideRowSkeleton />} />;
                     const completed = isCompletedStatus(ride.status);
                     const alreadyJoined = myRideIds.has(ride.id) || ride.creator_id === user?.id;
+                    const application = ownRequests.get(ride.id);
                     const joiningThis = joinMutation.isPending && joinMutation.variables === ride.id;
                     const timeStatusText = completed ? 'Completed' : getRelativeTimeStatus(ride.scheduled_at);
 
@@ -648,6 +660,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                           <h3>{ride.title}</h3>
                           <p><MapPin size={13} style={{ flexShrink: 0 }} /> {rideLocation(ride)}</p>
                           <p style={{ fontSize: 12, color: '#9ca3af', marginBottom: 4 }}>{ride.departure_mode === 'IMMEDIATE' ? 'Immediate departure' : formatRideDate(ride.scheduled_at)}</p>
+                          <BriefingSummary compact value={ride.briefing} />
+                          {application && <p>{admissionMessage(application.status)}{application.queue_position ? ' Your position is ' + application.queue_position + '.' : ''}</p>}
                           <RideMeta ride={ride} />
                         </div>
                         
@@ -659,14 +673,14 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                             disabled={joiningThis}
                             onClick={(e) => {
                               e.stopPropagation();
-                              if (alreadyJoined || completed) {
+                              if (alreadyJoined || completed || application || ride.status === 'ACTIVE') {
                                 handleSelectRide(ride.id, e.currentTarget);
                               } else {
                                 joinMutation.mutate(ride.id);
                               }
                             }}
                           >
-                            {joiningThis ? '...' : (alreadyJoined ? 'VIEW' : 'JOIN')}
+                            {joiningThis ? '...' : (application ? 'VIEW REQUEST' : alreadyJoined || completed || ride.status === 'ACTIVE' ? 'VIEW' : joinLabel(ride, 'Join').toUpperCase())}
                           </button>
                         </div>
                       </div>
@@ -756,6 +770,12 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
         detents={[0.55, 0.94]} className="ride-details-sheet"
         onCloseAutoFocus={event => { event.preventDefault(); const target = detailsFocus.current?.isConnected ? detailsFocus.current : document.getElementById('ride-dashboard-heading'); target?.focus({ preventScroll: true }); }}>
         {selectedRide && <RideDetailsPane key={selectedRide.id}
+          admission={admission.data} onSaveBriefing={async (patch, revision) => {
+            try {
+              const result = await RidesAPI.updateBriefing(selectedRide.id, patch, revision);
+              queryClient.setQueryData(['rides', 'detail', user.id, selectedRide.id], result);
+            } finally { await queryClient.invalidateQueries({ queryKey: ['rides'] }); }
+          }}
           rollCallPanel={<RideRollCallPanel ride={selectedRide} userId={user.id} query={rollCall} />}
           selectedRide={selectedRide} user={user} liveLocations={liveLocations} offRouteAlert={offRouteAlert}
           onDeleteRide={handleDeleteRide} onOpenMapWithRide={onOpenMapWithRide}
@@ -797,7 +817,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
         <div className="modal-overlay" style={{ alignItems: 'flex-start', overflowY: 'auto' }}>
           <div className="ride-dashboard-card ride-invites-panel" style={{ maxWidth: 720, width: '100%', margin: '48px auto', padding: 28 }}>
             <div className="ride-panel-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-              <h2 style={{ fontSize: 20, fontWeight: 800, margin: 0, color: '#111827' }}>Pending Ride Invitations</h2>
+              <h2 style={{ fontSize: 20, fontWeight: 800, margin: 0, color: '#111827' }}>Invitations and join requests</h2>
               <button type="button" className="ride-secondary-button" onClick={() => setActiveTab('browse')}>
                 Back to Dashboard
               </button>
@@ -806,7 +826,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
               <div className="ride-empty-state" style={{ textAlign: 'center', padding: 40 }}>
                 <Send size={40} style={{ color: '#9ca3af', marginBottom: 12 }} />
                 <h3 style={{ fontSize: 16, fontWeight: 700, color: '#111827' }}>You're all caught up!</h3>
-                <p style={{ fontSize: 14, color: '#6b7280' }}>No pending invitations at the moment.</p>
+                <p style={{ fontSize: 14, color: '#6b7280' }}>You have no pending invitations or join requests.</p>
               </div>
             ) : (
               <div className="ride-invite-list" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -814,9 +834,11 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                   <div key={inv.id} className="ride-invite-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 16, border: '1px solid #e5e7eb', borderRadius: 12 }}>
                     <div>
                       <h3 style={{ fontSize: 15, fontWeight: 700, margin: 0, color: '#111827' }}>{inv.ride_title || 'Group Ride'}</h3>
-                      <p style={{ fontSize: 13, color: '#6b7280', margin: '2px 0 0' }}>Invited by: {inv.inviter_name || 'Ride Leader'}</p>
+                      <p style={{ fontSize: 13, color: '#6b7280', margin: '2px 0 0' }}>{pendingAdmission(inv.status) ? admissionMessage(inv.status) + (inv.queue_position ? ' Your position is ' + inv.queue_position + '.' : '') : 'Invited by ' + (inv.inviter_name || 'Ride Leader')}</p>
                     </div>
                     <div className="ride-invite-actions" style={{ display: 'flex', gap: 8 }}>
+                      {pendingAdmission(inv.status) ? <button type="button" className="ride-secondary-button"
+                        disabled={respondInvitationMutation.isPending} onClick={() => respondInvitationMutation.mutate({ invitationId: inv.id, status: 'cancelled' })}>Cancel join request</button> : <>
                       <button
                         type="button"
                         className="ride-primary-button"
@@ -833,6 +855,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                       >
                         Decline
                       </button>
+                      </>}
                     </div>
                   </div>
                 ))}

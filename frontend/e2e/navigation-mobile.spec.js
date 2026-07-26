@@ -194,6 +194,23 @@ test('an owner can change ride visibility in either direction and route-only edi
   expect(state.ride.privacy).toBe('PUBLIC');
 });
 
+test('the shared-route editor updates one repeated stop plan and preserves the other', async ({ page }) => {
+  const state = await install(page);
+  const [start, stop, end] = state.ride.waypoints;
+  state.ride.waypoints = [start, { ...stop, id: 'first', stop_plan: { kind: 'FUEL', dwell_minutes: 10 } },
+    { ...stop, id: 'repeat', sequence_order: 2, stop_plan: { kind: 'MEAL', dwell_minutes: 30 } }, { ...end, sequence_order: 3 }];
+  await page.goto('/maps/ride-one');
+  await page.getByRole('button', { name: 'Edit shared ride route' }).click();
+  await page.getByRole('button', { name: 'Plan checkpoint 2' }).click();
+  await page.getByLabel('Planned stop time (minutes)').fill('45');
+  await page.getByLabel('Facilities').fill('Drinking water');
+  await page.getByRole('button', { name: 'Publish route to all riders' }).click();
+  await expect(page.getByText('Route saved.', { exact: true })).toBeVisible();
+  expect(state.saved.waypoints[1]).toMatchObject({ id: 'first', stop_plan: { kind: 'FUEL', dwell_minutes: 10 } });
+  expect(state.saved.waypoints[2]).toMatchObject({ id: 'repeat', stop_plan: { kind: 'MEAL', dwell_minutes: 45, facilities: 'Drinking water' } });
+  await expect(page.getByText('Meal · 45 min · Drinking water', { exact: true })).toBeVisible();
+});
+
 test('a co-leader publishes route-only changes and loses edit access after revocation', async ({ page }) => {
   const state = await install(page, { leader: false });
   let role = 'CO_LEADER';

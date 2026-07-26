@@ -36,11 +36,12 @@ class ApiService {
       RideModel.fromJson(await ApiClient.post('/rides', body: payload));
   static Future<Map<String, dynamic>> joinRide(String id) async =>
       Map<String, dynamic>.from(await ApiClient.post('/rides/$id/join'));
-  static Future<RideModel> joinByCode(String code) async {
-    final result = await ApiClient.post(
-        '/rides/join-by-code/${Uri.encodeComponent(code.trim())}');
-    return getRide(result['ride_id']);
-  }
+  static Future<RideModel> previewByCode(String code) async =>
+      RideModel.fromJson(await ApiClient.get(
+          '/rides/code/${Uri.encodeComponent(code.trim())}'));
+  static Future<Map<String, dynamic>> joinByCode(String code) async =>
+      Map<String, dynamic>.from(await ApiClient.post(
+          '/rides/join-by-code/${Uri.encodeComponent(code.trim())}'));
 
   static Future<void> leaveRide(String id) async =>
       ApiClient.post('/rides/$id/leave');

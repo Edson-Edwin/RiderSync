@@ -14,7 +14,22 @@ public interface RideParticipantRepository extends JpaRepository<RideParticipant
     List<UUID> findAcceptedRideIds(@org.springframework.data.repository.query.Param("userId") UUID userId, @org.springframework.data.repository.query.Param("ids") List<UUID> ids);
 
     List<RideParticipant> findByRideId(UUID rideId);
-    long countByRideId(UUID rideId);
+    @org.springframework.data.jpa.repository.Query(value="SELECT rides_schema.occupied_seats(:rideId)", nativeQuery=true)
+    long countByRideId(@org.springframework.data.repository.query.Param("rideId") UUID rideId);
+    @org.springframework.data.jpa.repository.Query(value="""
+        SELECT count(*) FROM rides_schema.ride_participants p
+        JOIN rides_schema.ride_participants me ON me.ride_id=p.ride_id AND me.user_id=:userId
+        WHERE p.ride_id=:rideId AND p.status='WAITLISTED' AND p.queue_order<=me.queue_order
+        """,nativeQuery=true)
+    long queuePosition(@org.springframework.data.repository.query.Param("rideId") UUID rideId,
+                       @org.springframework.data.repository.query.Param("userId") UUID userId);
+    @org.springframework.data.jpa.repository.Query(value="""
+        SELECT me.ride_id,count(*) FROM rides_schema.ride_participants me JOIN rides_schema.ride_participants p
+        ON me.ride_id=p.ride_id AND p.queue_order<=me.queue_order AND p.status='WAITLISTED'
+        WHERE me.user_id=:userId AND me.status='WAITLISTED' GROUP BY me.ride_id
+        """,nativeQuery=true)
+    List<Object[]> waitingPositions(@org.springframework.data.repository.query.Param("userId") UUID userId);
+
     List<RideParticipant> findByUserId(UUID userId);
     Optional<RideParticipant> findByRideIdAndUserId(UUID rideId, UUID userId);
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)

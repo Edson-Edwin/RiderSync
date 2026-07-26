@@ -114,6 +114,7 @@ void main() {
     String? submittedCode;
     ApiClient.client = MockClient((req) async {
       final path = req.url.path;
+      if (path.contains('/rides/code/')) return response(ride);
       if (req.method == 'POST' && path.contains('/join-by-code/')) {
         submittedCode = req.url.pathSegments.last;
         return response({'ride_id': ride['id']});
@@ -135,6 +136,8 @@ void main() {
     expect(keyboard.autocorrect, isFalse);
     expect(keyboard.enableSuggestions, isFalse);
     await tester.enterText(input, 'aB3xY7kQ');
+    await tester.tap(find.text('Preview ride'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Join ride'));
     await tester.pumpAndSettle();
     expect(submittedCode, 'aB3xY7kQ');
@@ -369,7 +372,40 @@ void main() {
     for (final name in ['Cafe', 'Hill', 'Cafe', 'Tea']) {
       await add(name);
     }
+    await action(4, 'Edit stop plan');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Planned minutes'),
+      '1441',
+    );
+    await tap(find.text('Save stop'));
+    expect(find.text('Enter 0 to 1440 whole minutes.'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Planned minutes'),
+      '20',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Facilities'),
+      'Drinking water',
+    );
+    await tap(find.text('Save stop'));
     await tap(find.text('Leave now'));
+    await tap(find.text('Ride briefing (optional)'));
+    await tap(find.text('Add ride briefing'));
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Rider limit (including owner)'),
+      '0',
+    );
+    await tap(find.text('Save briefing'));
+    expect(find.text('Enter a positive whole number.'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Rider limit (including owner)'),
+      '12',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Required gear'),
+      'Gloves',
+    );
+    await tap(find.text('Save briefing'));
     await tap(find.text('Create ride'));
     expect(find.textContaining('Review the route order.'), findsOneWidget);
     await action(4, 'Move later');
@@ -380,6 +416,16 @@ void main() {
     expect(attempts.length, 2);
     final first = attempts.first['waypoints'] as List;
     final revised = attempts.last['waypoints'] as List;
+    expect(attempts.last['briefing'], {
+      'participant_cap': 12,
+      'required_gear': 'Gloves',
+    });
+    expect(first[3]['stop_plan'], {
+      'dwell_minutes': 20,
+      'facilities': 'Drinking water',
+    });
+    expect(revised[3]['stop_plan'], first[3]['stop_plan']);
+    expect(revised[1]['stop_plan'], isNull);
     expect(first.map((w) => w['location_name']),
         ['Kochi', 'Cafe', 'Hill', 'Cafe', 'Tea', 'Cherai']);
     expect(revised.map((w) => w['location_name']),

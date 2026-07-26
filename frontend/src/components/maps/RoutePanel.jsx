@@ -1,3 +1,5 @@
+import { StopPlanFields } from '../rides/RideBriefing';
+import { stopSummary } from '../../lib/rideBriefing';
 import RideVisibilityField from '../rides/RideVisibilityField';
 import useReducedMotion from '../../hooks/useReducedMotion';
 import React from 'react';
@@ -28,7 +30,7 @@ const RoutePanel = React.memo(({
   isPanelCollapsed,
   setIsPanelCollapsed,
   routeResult,
-  waypoints,
+  waypoints, onStopPlan,
   onChangeWaypointName,
   activeInputIndex,
   setActiveInputIndex,
@@ -152,6 +154,8 @@ const RoutePanel = React.memo(({
                     )}
                   </div>
 
+                    {!isStart && !isEnd && editable && onStopPlan && <StopPlanFields index={idx} value={wp.stop_plan} onChange={plan => onStopPlan(idx, plan)} />}
+                    {!editable && stopSummary(wp.stop_plan) && <p>{stopSummary(wp.stop_plan)}</p>}
                     {isFocused && searchResults.length > 0 && (
                       <div className="map-search-results" aria-label="Location search results"
                         style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, zIndex: 1300, background: '#ffffff', borderRadius: '14px', border: '1px solid rgba(10, 92, 83, 0.2)', boxShadow: '0 12px 32px rgba(15, 23, 42, 0.2)', padding: '0.5rem', maxHeight: '200px', overflowY: 'auto' }}

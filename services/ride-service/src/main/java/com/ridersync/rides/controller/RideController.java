@@ -33,6 +33,7 @@ public class RideController {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, String>> unreadableRideField(HttpMessageNotReadableException ex) {
+        if (ex.getMostSpecificCause() instanceof RideFieldException invalid) return invalidRideField(invalid);
         if (ex.getCause() instanceof JsonMappingException mapping) {
             for (var field : mapping.getPath()) {
                 if ("sequence_order".equals(field.getFieldName())) {
@@ -95,6 +96,15 @@ public class RideController {
         return ResponseEntity.ok(rideService.updateRide(id, userId, request));
     }
 
+    public record BriefingPatch(@jakarta.validation.constraints.NotNull java.time.ZonedDateTime expectedUpdatedAt,
+                                @jakarta.validation.constraints.NotNull com.fasterxml.jackson.databind.JsonNode briefing) {}
+
+    @org.springframework.web.bind.annotation.PatchMapping("/{id}/briefing")
+    public ResponseEntity<RideDto.RideResponse> updateBriefing(@PathVariable UUID id, @AuthenticationPrincipal UUID userId,
+                                                              @Valid @RequestBody BriefingPatch request) {
+        return ResponseEntity.ok(rideService.updateBriefing(id,userId,request.expectedUpdatedAt(),request.briefing()));
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteRide(@PathVariable UUID id, @AuthenticationPrincipal UUID userId, org.springframework.security.core.Authentication authentication) {
         boolean isAdmin = authentication != null && authentication.getAuthorities().stream()
@@ -153,11 +163,7 @@ public class RideController {
         if (userId == null) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Authentication required");
         }
-        RideDto.RideResponse ride = rideService.getRideById(id, userId);
-        if (!"PUBLIC".equalsIgnoreCase(ride.getPrivacy()) && !rideService.isRideMember(id, userId)) {
-            throw new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Only ride members can view participants");
-        }
-        return ResponseEntity.ok(rideService.getRideParticipants(id));
+        return ResponseEntity.ok(rideService.getRideParticipants(id,userId));
     }
 
     @GetMapping("/{id}/tracking-members")

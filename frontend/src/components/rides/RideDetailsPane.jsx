@@ -5,6 +5,8 @@ import { useLiveTracking } from '../../context/LiveTrackingContext';
 import { TrackingAPI } from '../../api';
 import { rideVisibility } from './RideVisibilityField';
 import { canLeadRide, participantId, rideRole, roleLabel } from '../../lib/rideRoles';
+import { BriefingSummary, ManageRideBriefing } from './RideBriefing';
+import { admissionMessage, joinLabel, pendingAdmission, stopSummary } from '../../lib/rideBriefing';
 import UserAvatar from '../core/UserAvatar';
 import './RideDetailsPane.css';
 
@@ -23,7 +25,7 @@ const durationLabel = minutes => {
 
 export default function RideDetailsPane({ selectedRide, user, liveLocations = EMPTY, onDeleteRide, onOpenMapWithRide,
   onShowInviteModal, offRouteAlert, onClearOffRouteAlert, onSuccessMsg, onJoinRide, onLeaveRide,
-  joining = false, leaving = false, actionError = '', membershipKnown = false, rollCallPanel, children }) {
+  joining = false, leaving = false, actionError = '', membershipKnown = false, admission, onSaveBriefing, rollCallPanel, children }) {
   const { isTracking, trackingRideId, startTracking, stopTracking, sharingStatus, sharingError } = useLiveTracking();
   const [activeTelemetryUsers, setActiveTelemetryUsers] = useState(new Set());
   const [notice, setNotice] = useState('');
@@ -33,7 +35,8 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
   const isCreator = Boolean(user?.id) && String(user.id) === creatorId;
   const memberRole = rideRole(selectedRide, user?.id);
   const isLeader = canLeadRide(memberRole);
-  const isMember = Boolean(memberRole) || membershipKnown;
+  const pendingSeat = pendingAdmission(admission?.status);
+  const isMember = !pendingSeat && (Boolean(memberRole) || membershipKnown || admission?.member === true);
   const sharing = isTracking && trackingRideId === selectedRide?.id;
 
   useEffect(() => {
@@ -75,7 +78,7 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
   const unique = new Map();
   participants.forEach(participant => { const id = participantId(participant); if (id && !unique.has(id)) unique.set(id, participant); });
   if (creatorId && !unique.has(creatorId)) unique.set(creatorId, { user_id: creatorId, full_name: selectedRide.creator_name || (isCreator ? displayName(user) : 'Ride leader'), status: 'ACCEPTED' });
-  const riders = [...unique.values()].sort((a, b) => Number(participantId(b) === creatorId) - Number(participantId(a) === creatorId));
+  const riders = [...unique.values()].filter(person => !person.status || ['ACCEPTED', 'JOINED', 'ACTIVE'].includes(String(person.status).toUpperCase())).sort((a, b) => Number(participantId(b) === creatorId) - Number(participantId(a) === creatorId));
   const count = Math.max(riders.length, Number(selectedRide.participant_count || selectedRide.participantCount || 0));
   const visibility = rideVisibility(selectedRide.privacy);
   const privateRide = visibility === 'PRIVATE';
@@ -93,11 +96,13 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
     <div className="ride-details-actions" aria-label="Ride actions">
       {onOpenMapWithRide ? <button type="button" onClick={() => onOpenMapWithRide(selectedRide)}><Navigation size={16} />View Map</button> : <Link to={`/maps/${selectedRide.id}`}><Navigation size={16} />View Map</Link>}
       {isMember && <Link to={`/rides/${selectedRide.id}/chat`}><MessageCircle size={16} />Ride group chat</Link>}
-      {user?.id && publicRide && !isCreator && !isMember && !finished && onJoinRide && <button type="button" disabled={joining} onClick={() => onJoinRide(selectedRide.id)}>{joining ? 'Joining…' : 'Join Ride'}</button>}
+      {user?.id && publicRide && !isCreator && !isMember && !pendingSeat && !finished && selectedRide.status !== 'ACTIVE' && onJoinRide && <button type="button" disabled={joining} onClick={() => onJoinRide(selectedRide.id)}>{joining ? 'Joining…' : joinLabel(selectedRide, 'Join Ride')}</button>}
       {!isCreator && isMember && onLeaveRide && <button type="button" disabled={leaving} onClick={() => onLeaveRide(selectedRide.id)}>{leaving ? 'Leaving…' : 'Exit Ride'}</button>}
       {isLeader && !finished && onShowInviteModal && <button type="button" onClick={event => onShowInviteModal(true, event.currentTarget)}><UserPlus size={16} />Invite</button>}
       {isCreator && onDeleteRide && <button type="button" onClick={event => onDeleteRide(selectedRide.id, event)}><Trash2 size={16} />Delete Ride</button>}
     </div>
+    {pendingSeat && <div className="ride-details-notice"><p role="status">{admissionMessage(admission.status)}{admission.queue_position ? ' Your position is ' + admission.queue_position + '.' : ''}</p>
+      {onLeaveRide && <button type="button" disabled={leaving} onClick={() => onLeaveRide(selectedRide.id)}>Cancel join request</button>}</div>}
     {actionError && <p className="ride-details-notice" role="alert">{actionError}</p>}
     {notice && <p className="ride-details-notice" role="status">{notice}</p>}
     {selectedRide.description && <p className="ride-details-description">{selectedRide.description}</p>}
@@ -109,12 +114,16 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
       <div><dt>Status</dt><dd>{String(selectedRide.status || 'Scheduled').replaceAll('_', ' ')}</dd></div>
       <div><dt>Vehicle</dt><dd>{selectedRide.vehicle_profile || selectedRide.vehicleProfile || 'Motorcycle'}</dd></div>
     </dl>
+    {(selectedRide.briefing || (isCreator && onSaveBriefing)) && <section className="ride-details-section" aria-label="Ride briefing">
+      <h3>Ride briefing</h3><BriefingSummary value={selectedRide.briefing} />
+      {isCreator && onSaveBriefing && ['PLANNED', 'PUBLISHED'].includes(selectedRide.status) && <ManageRideBriefing ride={selectedRide} onSave={onSaveBriefing} />}
+    </section>}
     {isMember && rollCallPanel}
     <section className="ride-details-section" aria-label="Ride route">
       <h3>Route · {waypoints.length} stops</h3>
       {waypoints.length ? <ol className="ride-details-route">{waypoints.map((waypoint, index) => <li key={waypoint.id || index}>
         <span className="ride-details-pin" aria-hidden="true"><MapPin size={14} /></span>
-        <div><strong>{waypoint.location_name || waypoint.locationName || waypoint.name || `Stop ${index + 1}`}</strong><span>{index === 0 ? 'Start Location' : index === waypoints.length - 1 ? 'Destination' : `Stopover #${index}`}</span></div>
+        <div><strong>{waypoint.location_name || waypoint.locationName || waypoint.name || `Stop ${index + 1}`}</strong><span>{index === 0 ? 'Start Location' : index === waypoints.length - 1 ? 'Destination' : `Stopover #${index}`}</span>{stopSummary(waypoint.stop_plan) && <span>{stopSummary(waypoint.stop_plan)}</span>}</div>
       </li>)}</ol> : <p>No route stops have been added yet.</p>}
     </section>
     <section className="ride-details-section" aria-label="Ride participants">

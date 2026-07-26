@@ -111,6 +111,13 @@ export default function RideLeadershipPanel({ ride, userId, leadership, rollCall
             `${label} for ${name(participantId(person))}?`, () => RidesAPI.respondToInvitation({ rideId, userId: participantId(person) }, status))}>{label}</button>;
         })}
       </div>)}
+      {canLead && isStarting && [...byId.values()].filter(p => ['REQUESTED', 'WAITLISTED'].includes(p.status)).map(person => <div key={participantId(person)} className="ride-leadership-row">
+        <strong>{name(participantId(person))} · {person.status === 'REQUESTED' ? 'Awaiting approval' : 'Waitlisted'}</strong>
+        {person.status === 'REQUESTED' && <button type="button" disabled={!canAct} onClick={e => ask(e, 'Approve request', 'Approve ' + name(participantId(person)) + '? If the ride is full, they join the waitlist.',
+          () => RidesAPI.respondToInvitation({ rideId, userId: participantId(person) }, 'accepted'))}>Approve request</button>}
+        <button type="button" disabled={!canAct} onClick={e => ask(e, 'Decline request', 'Decline this place for ' + name(participantId(person)) + '?',
+          () => RidesAPI.respondToInvitation({ rideId, userId: participantId(person) }, 'rejected'), true)}>Decline request</button>
+      </div>)}
       {isOwner && editable && (eligible.length ? <fieldset><legend>Manage a rider</legend>
         <label>Accepted rider<select value={selected ? target : ''} onChange={e => setTarget(e.target.value)}>
           <option value="">Choose rider</option>{eligible.map(p => <option key={participantId(p)} value={participantId(p)}>{name(participantId(p))}</option>)}</select></label>

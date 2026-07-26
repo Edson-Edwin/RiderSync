@@ -192,6 +192,42 @@ class RideRoutingTransactionIntegrationTest {
         assertItinerary(routed.getLast(), service.getRideById(saved.getId(), member).getWaypoints());
     }
 
+    @Test void stopPlansFollowEachVisitAcrossSharedEditsAndCanBeCleared() throws Exception {
+        UUID owner = UUID.randomUUID();
+        when(graphHopper.calculateRoute(anyList())).thenAnswer(call -> route());
+        var request = request();
+        var first = new RideDto.WaypointRequest(1, "Same cafe", 9.5, 76.5, true);
+        var second = first.atPosition(2);
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        first.readStopPlan(json.readTree("{\"kind\":\"FUEL\",\"dwell_minutes\":0}"));
+        second.readStopPlan(json.readTree("{\"kind\":\"MEAL\",\"dwell_minutes\":45,\"facilities\":\"  Cafe and toilets  \"}"));
+        var start = request.getWaypoints().getFirst();
+        var end = request.getWaypoints().getLast().atPosition(3);
+        request.setWaypoints(List.of(start, first, second, end));
+        var ride = service.createRide(owner, request);
+        var preview = service.getRideByJoinCode(ride.getJoinCode()).getWaypoints();
+        assertNull(preview.getFirst().getStopPlan());
+        assertEquals("Cafe and toilets", preview.get(2).getStopPlan().facilities());
+
+        var moveSecond = new RideDto.WaypointRequest(1, "Renamed lunch", 9.5, 76.5, true);
+        moveSecond.setId(preview.get(2).getId());
+        var firstLegacy = new RideDto.WaypointRequest(2, "Same cafe", 9.5, 76.5, true);
+        request.setWaypoints(List.of(start, moveSecond, firstLegacy, end));
+        var updated = service.updateRide(ride.getId(), owner, request);
+        assertEquals("MEAL", updated.getWaypoints().get(1).getStopPlan().kind());
+        assertEquals(0, updated.getWaypoints().get(2).getStopPlan().dwellMinutes());
+        moveSecond.setId(updated.getWaypoints().get(1).getId());
+        moveSecond.readStopPlan(json.nullNode());
+        service.updateRide(ride.getId(), owner, request);
+        var reloaded = service.getRideByJoinCode(ride.getJoinCode()).getWaypoints();
+        assertNull(reloaded.get(1).getStopPlan());
+        assertEquals("FUEL", reloaded.get(2).getStopPlan().kind());
+
+        moveSecond.setId(UUID.randomUUID());
+        assertEquals("waypoints.id", assertThrows(RideFieldException.class,
+                () -> service.updateRide(ride.getId(), owner, request)).getField());
+    }
+
     private void assertItinerary(List<String> names, List<RideDto.WaypointResponse> stops) {
         assertEquals(names, stops.stream().map(RideDto.WaypointResponse::getLocationName).toList());
         assertEquals(stops.size(), stops.stream().map(RideDto.WaypointResponse::getId).distinct().count());

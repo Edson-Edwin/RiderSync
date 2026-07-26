@@ -1,5 +1,7 @@
 import { Dialog, DialogTrigger, DialogClose, DialogContent } from '../arc/dialog/dialog';
 import '../core/DecisionDialog.css';
+import { BriefingEditor, BriefingSummary, StopPlanFields } from './RideBriefing';
+import { prepareBriefing, stopPlanError, stopPlanPayload, stopSummary } from '../../lib/rideBriefing';
 import RideDepartureFields from './RideDepartureFields';
 import RideVisibilityField, { rideVisibility } from './RideVisibilityField';
 import { initialRideDeparture, rideDeparture } from './rideDeparture';
@@ -30,6 +32,8 @@ export default function CreateRideForm({
 
   const [departure, setDeparture] = useState(initialRideDeparture);
   const schedule = rideDeparture(departure);
+  const [briefing, setBriefing] = useState({});
+  const prepared = prepareBriefing(briefing, schedule.scheduled_at);
   useRefreshAt(reviewOpen ? Date.parse(schedule.scheduled_at) : NaN);
 
   const validateStep1 = () => {
@@ -44,9 +48,9 @@ export default function CreateRideForm({
       return false;
     }
     const { error } = rideDeparture(departure);
-    if (error) {
-      setReviewError(error);
-      if (onError) onError(error);
+    if (error || prepared.error) {
+      setReviewError(error || prepared.error);
+      if (onError) onError(error || prepared.error);
       return false;
     }
     setReviewError('');
@@ -64,7 +68,7 @@ export default function CreateRideForm({
   ]);
   const [creating, setCreating] = useState(false);
   const unnamedStop = waypoints.findIndex(point => !point.name.trim());
-  const waypointError = unnamedStop < 0 ? '' : `Enter a place for route stop ${unnamedStop + 1}.`;
+  const waypointError = unnamedStop < 0 ? stopPlanError(waypoints) : `Enter a place for route stop ${unnamedStop + 1}.`;
 
   const handleAddWaypoint = () => {
     const stop = { id: uuidv4(), name: '', latitude: null, longitude: null };
@@ -104,6 +108,7 @@ export default function CreateRideForm({
           location_name: wp.name,
           latitude: lat,
           longitude: lon,
+          ...stopPlanPayload(wp.stop_plan),
           is_stopover: index > 0 && index < waypoints.length - 1
         };
       }));
@@ -112,6 +117,8 @@ export default function CreateRideForm({
       const { departure_mode, scheduled_at, error } = rideDeparture(departure);
       if (error) throw new Error(error);
 
+      const latestBriefing = prepareBriefing(briefing, scheduled_at);
+      if (latestBriefing.error) throw new Error(latestBriefing.error);
       const payload = {
         title,
         description,
@@ -120,6 +127,7 @@ export default function CreateRideForm({
         image_url: imageUrl,
         departure_mode,
         scheduled_at,
+        ...(Object.keys(latestBriefing.data).length ? { briefing: latestBriefing.data } : {}),
         waypoints: processedWaypoints
       };
 
@@ -268,6 +276,7 @@ export default function CreateRideForm({
 
 
             {/* Row 3: Vehicle Profile & Visibility */}
+            <BriefingEditor value={briefing} onChange={setBriefing} />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '16px' }}>
               <div>
                 <label htmlFor="vehicleProfile" style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
@@ -496,7 +505,7 @@ export default function CreateRideForm({
                   const label = isStart ? 'START' : isEnd ? 'FINISH' : `STOP ${idx}`;
 
                   return (
-                    <div key={wp.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', background: '#f9fafb', padding: '9px 12px', borderRadius: '9px', border: '1px solid #e5e7eb' }}>
+                    <div key={wp.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', background: '#f9fafb', padding: '9px 12px', borderRadius: '9px', border: '1px solid #e5e7eb' }}>
                       <span style={{ fontSize: '10px', fontWeight: 800, letterSpacing: '0.06em', background: '#111827', color: '#ffffff', padding: '3px 7px', borderRadius: '5px' }}>
                         {label}
                       </span>
@@ -515,6 +524,7 @@ export default function CreateRideForm({
                             onClick={() => setWaypoints(points => moveCheckpoint(points, idx, 1))}><ArrowDown size={15} /></button>
                           <button type="button" aria-label={`Remove checkpoint ${idx}`}
                             onClick={() => setWaypoints(points => points.filter(point => point.id !== wp.id))}><Trash2 size={15} /></button>
+                          <StopPlanFields index={idx} value={wp.stop_plan} onChange={value => handleUpdateWaypoint(idx, 'stop_plan', value)} />
                         </>
                       )}
                     </div>
@@ -539,6 +549,7 @@ export default function CreateRideForm({
                       vehicleProfile,
                       privacy,
                       imageUrl,
+                      briefing,
                       ...departure,
                       waypoints
                     });
@@ -584,8 +595,9 @@ export default function CreateRideForm({
           <div><dt>Departure · your local time</dt><dd>{departure.departure_mode === 'IMMEDIATE' ? 'Leave now' : new Date(schedule.scheduled_at).toLocaleString()}</dd></div>
           <div><dt>Vehicle & visibility</dt><dd>{vehicleProfile} · {privacy === 'PRIVATE' ? 'Private · invitation or join code' : privacy === 'PUBLIC' ? 'Public · open to community' : 'Choose visibility'}</dd></div>
           {description && <div><dt>Description</dt><dd>{description}</dd></div>}
-          <div><dt>Route · {waypoints.length} stops</dt><dd><ol className="decision-route">{waypoints.map(waypoint => <li key={waypoint.id}>{waypoint.name || 'Unnamed stop'}</li>)}</ol></dd></div>
+          <div><dt>Route · {waypoints.length} stops</dt><dd><ol className="decision-route">{waypoints.map(waypoint => <li key={waypoint.id}>{waypoint.name || 'Unnamed stop'}{stopSummary(waypoint.stop_plan) && ' · ' + stopSummary(waypoint.stop_plan)}</li>)}</ol></dd></div>
         </dl>
+        <BriefingSummary value={prepared.data} />
         {(reviewError || schedule.error || waypointError) && <p role="alert" className="decision-error">{reviewError || schedule.error || waypointError}</p>}
         <div className="decision-actions">
           <DialogClose asChild><button type="button" className="decision-secondary" disabled={creating} onClick={() => { if (schedule.error) setCreateStep(1); else if (waypointError) setCreateStep(2); }}>Back to editing</button></DialogClose>

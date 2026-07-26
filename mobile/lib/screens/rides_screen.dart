@@ -6,6 +6,9 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/ride_card.dart';
+import '../models/ride_model.dart';
+import '../models/ride_briefing.dart';
+import '../widgets/ride_briefing_fields.dart';
 import 'create_ride_screen.dart';
 import 'ride_details_screen.dart';
 import 'invitations_screen.dart';
@@ -34,13 +37,16 @@ class _RidesScreenState extends ConsumerState<RidesScreen> {
   void _create() => Navigator.push(
       context, MaterialPageRoute(builder: (_) => const CreateRideScreen()));
   Future<void> _joinCode() async {
-    final ride = await showDialog(
+    final entry = await showDialog<({RideModel ride, String? status})>(
         context: context, builder: (_) => const _JoinCodeDialog());
-    if (ride != null && mounted) {
+    if (entry != null && mounted) {
       ref.invalidate(ridesProvider);
       ref.invalidate(dashboardStatsProvider);
-      Navigator.push(context,
-          MaterialPageRoute(builder: (_) => RideDetailsScreen(ride: ride)));
+      Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (_) => RideDetailsScreen(
+                  ride: entry.ride, admissionStatus: entry.status)));
     }
   }
 
@@ -361,6 +367,7 @@ class _JoinCodeDialog extends StatefulWidget {
 
 class _JoinCodeDialogState extends State<_JoinCodeDialog> {
   final _code = TextEditingController();
+  RideModel? _preview;
   bool _busy = false;
   String? _error;
   @override
@@ -379,8 +386,25 @@ class _JoinCodeDialogState extends State<_JoinCodeDialog> {
       _error = null;
     });
     try {
-      final ride = await ApiService.joinByCode(_code.text);
-      if (mounted) Navigator.pop(context, ride);
+      final preview = _preview;
+      if (preview == null) {
+        final ride = await ApiService.previewByCode(_code.text);
+        if (mounted) setState(() => _preview = ride);
+      } else {
+        final result = await ApiService.joinByCode(_code.text);
+        if (result['ride_id'] != preview.id) {
+          throw Exception('The ride code changed. Reopen the preview.');
+        }
+        final status = result['status'];
+        if (mounted) {
+          Navigator.pop(context, (
+            ride: preview,
+            status: ['REQUESTED', 'WAITLISTED'].contains(status)
+                ? status as String
+                : null
+          ));
+        }
+      }
     } catch (e) {
       if (mounted) setState(() => _error = friendlyError(e));
     } finally {
@@ -397,6 +421,9 @@ class _JoinCodeDialogState extends State<_JoinCodeDialog> {
             const SizedBox(height: 16),
             TextField(
                 controller: _code,
+                onChanged: (_) {
+                  if (_preview != null) setState(() => _preview = null);
+                },
                 enabled: !_busy,
                 autofocus: true,
                 textInputAction: TextInputAction.go,
@@ -406,7 +433,16 @@ class _JoinCodeDialogState extends State<_JoinCodeDialog> {
                 autocorrect: false,
                 enableSuggestions: false,
                 decoration:
-                    InputDecoration(labelText: 'Ride code', errorText: _error))
+                    InputDecoration(labelText: 'Ride code', errorText: _error)),
+            if (_preview != null) ...[
+              Text(_preview!.title,
+                  style: Theme.of(context).textTheme.titleMedium),
+              if (_preview!.briefing.isNotEmpty)
+                BriefingSummary(_preview!.briefing),
+              for (final p
+                  in _preview!.waypoints.where((p) => p.stopPlan.isNotEmpty))
+                Text('${p.name} · ${stopPlanSummary(p.stopPlan)}'),
+            ]
           ]),
           actions: [
             TextButton(
@@ -414,6 +450,13 @@ class _JoinCodeDialogState extends State<_JoinCodeDialog> {
                 child: const Text('Cancel')),
             FilledButton(
                 onPressed: _busy ? null : _join,
-                child: Text(_busy ? 'Joining…' : 'Join ride'))
+                child: Text(_busy
+                    ? 'Please wait…'
+                    : _preview == null
+                        ? 'Preview ride'
+                        : _preview!.briefing['approval_policy'] ==
+                                'APPROVAL_REQUIRED'
+                            ? 'Request to join'
+                            : 'Join ride'))
           ]);
 }

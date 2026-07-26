@@ -1,10 +1,16 @@
 class WaypointModel {
+  final String? id;
+  final bool? isStopover;
+  final Map<String, dynamic> stopPlan;
   final int order;
   final String name;
   final double latitude;
   final double longitude;
 
   WaypointModel({
+    this.id,
+    this.isStopover,
+    this.stopPlan = const {},
     required this.order,
     required this.name,
     required this.latitude,
@@ -13,6 +19,9 @@ class WaypointModel {
 
   factory WaypointModel.fromJson(Map<String, dynamic> json) {
     return WaypointModel(
+      id: json['id']?.toString(),
+      isStopover: json['is_stopover'],
+      stopPlan: Map<String, dynamic>.from(json['stop_plan'] ?? {}),
       order: json['sequence_order'] ?? json['order'] ?? 0,
       name: json['location_name'] ?? json['name'] ?? '',
       latitude: (json['latitude'] as num).toDouble(),
@@ -22,6 +31,9 @@ class WaypointModel {
 
   Map<String, dynamic> toJson() {
     return {
+      if (id != null) 'id': id,
+      if (isStopover != null) 'is_stopover': isStopover,
+      if (stopPlan.isNotEmpty) 'stop_plan': stopPlan,
       'sequence_order': order,
       'location_name': name,
       'latitude': latitude,
@@ -41,7 +53,8 @@ class RideModel {
   final double distanceMeters;
   final int durationSeconds;
   final bool? isPrivate;
-  final String? secretCode;
+  final String? secretCode, updatedAt;
+  final Map<String, dynamic> briefing;
 
   // UI related / inferred fields
   final DateTime? date;
@@ -63,6 +76,8 @@ class RideModel {
     this.durationSeconds = 0,
     this.isPrivate,
     this.secretCode,
+    this.updatedAt,
+    this.briefing = const {},
     this.date,
     this.departureMode,
     this.difficulty = 'Medium',
@@ -101,6 +116,9 @@ class RideModel {
           : json['is_private'] is bool
               ? json['is_private'] as bool
               : null,
+      updatedAt: json['updated_at'],
+      briefing: Map<String, dynamic>.from(json['briefing'] ?? {})
+        ..removeWhere((_, value) => value == null),
       secretCode: json['join_code'] ?? json['secret_code'],
       departureMode: json['departure_mode'] as String?,
       date: DateTime.tryParse(
@@ -125,6 +143,8 @@ class RideModel {
       'duration_seconds': durationSeconds,
       'is_private': isPrivate,
       'secret_code': secretCode,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (briefing.isNotEmpty) 'briefing': briefing,
       if (departureMode != null) 'departure_mode': departureMode,
       if (date != null) 'date': date!.toIso8601String(),
       'difficulty': difficulty,

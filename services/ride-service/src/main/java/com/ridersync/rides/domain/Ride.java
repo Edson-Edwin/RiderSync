@@ -68,6 +68,10 @@ public class Ride {
     @Column(name = "updated_at")
     private ZonedDateTime updatedAt;
 
+    @jakarta.persistence.Embedded
+    private RideBriefing briefing = new RideBriefing();
+    public RideBriefing getBriefing() { return briefing; }
+
     public Ride() {}
 
     public Ride(UUID id, UUID creatorId, String title, String description, String status, String privacy, String joinCode, Double totalDistanceKm, Double estimatedDurationMin, String startLocationName, String endLocationName, String vehicleProfile, String imageUrl, ZonedDateTime scheduledAt, ZonedDateTime createdAt, ZonedDateTime updatedAt) {

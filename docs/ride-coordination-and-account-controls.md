@@ -17,6 +17,14 @@
 - Account export includes the profile, garage, emergency contacts and recent security/support records. Cross-service ride/chat/event/booking export is a support request. Deletion creates a tracked review request; it does not automatically erase cross-service records. Administrators must transfer responsibilities before requesting deletion.
 - Public privacy, terms, cancellation, support and location-sharing pages describe these implemented behaviors. Business retention rules and legal review remain operator responsibilities.
 
+## Ride briefings and places
+
+An organizer can publish experience level, group pace, terrain, estimated return, pillion policy and required gear. These fields are optional. The return time is the organizer's estimate. Each intermediate stop can also specify fuel, meal or rest, planned minutes and available facilities. Two visits to the same place can have different plans.
+
+A participant cap counts the owner. An open ride admits riders until all places are taken. A ride that requires approval keeps applicants pending until the owner or a co-leader approves them. Approved applicants who cannot fit join the waitlist. An open place goes to the earliest eligible applicant. A rider can check their own position or cancel. Increasing the cap can admit waiting riders immediately. Switching from approval-required to open joining processes outstanding requests.
+
+An owner can revise the briefing before the ride starts. The service rejects a cap below the current number of participants. Existing rides start with open admission and unlimited places. Deploy the ride service with migrations V16 and V17 before the web and mobile clients.
+
 ## Ride leadership
 
 Before departure, the owner can open ride details and offer a role to a friend who has joined the ride. A club can appoint several co-leaders and one sweep. The sweep rides at the back and can report a gap in group chat. A co-leader who accepts before departure can manage the ride if the owner's phone loses signal.

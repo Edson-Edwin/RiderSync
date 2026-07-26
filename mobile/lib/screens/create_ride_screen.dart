@@ -7,6 +7,14 @@ import '../providers/app_providers.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/place_picker.dart';
 import 'ride_details_screen.dart';
+import '../widgets/ride_briefing_fields.dart';
+import '../models/ride_briefing.dart';
+
+class _DraftStop {
+  GeocodingResult place;
+  Map<String, dynamic> plan = {};
+  _DraftStop(this.place);
+}
 
 class CreateRideScreen extends ConsumerStatefulWidget {
   final GeocodingResult? start, destination;
@@ -21,7 +29,8 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
   final _form = GlobalKey<FormState>();
   final _title = TextEditingController(),
       _description = TextEditingController();
-  final List<GeocodingResult> _stops = [];
+  final List<_DraftStop> _stops = [];
+  Map<String, dynamic> _briefing = {};
   DateTime? _date;
   bool _private = false, _busy = false, _immediate = false;
   final _departureField = GlobalKey();
@@ -46,8 +55,8 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.start != null) _stops.add(widget.start!);
-    if (widget.destination != null) _stops.add(widget.destination!);
+    if (widget.start != null) _stops.add(_DraftStop(widget.start!));
+    if (widget.destination != null) _stops.add(_DraftStop(widget.destination!));
   }
 
   @override
@@ -68,17 +77,18 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
     if (place == null || !mounted) return;
     setState(() {
       if (index != null) {
-        _stops[index] = place;
+        _stops[index].place = place;
       } else if (_stops.length < 2) {
-        _stops.add(place);
+        _stops.add(_DraftStop(place));
       } else {
-        _stops.insert(_stops.length - 1, place);
+        _stops.insert(_stops.length - 1, _DraftStop(place));
       }
     });
   }
 
   Widget _stopTile(int index) {
-    final stop = _stops[index];
+    final draft = _stops[index];
+    final stop = draft.place;
     final first = index == 0;
     final last = index == _stops.length - 1;
     final role = first
@@ -91,7 +101,11 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
             leading: CircleAvatar(radius: 16, child: Text('${index + 1}')),
             title: Text(stop.title),
             subtitle: Text(
-                [role, if (stop.subtitle.isNotEmpty) stop.subtitle].join(' · '),
+                [
+                  role,
+                  if (draft.plan.isNotEmpty) stopPlanSummary(draft.plan),
+                  if (stop.subtitle.isNotEmpty) stop.subtitle
+                ].join(' · '),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis),
             onTap: _busy ? null : () => _chooseStop(role, index: index),
@@ -104,7 +118,14 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
                 : PopupMenuButton<String>(
                     tooltip: 'Edit stop ${index + 1}',
                     enabled: !_busy,
-                    onSelected: (action) {
+                    onSelected: (action) async {
+                      if (action == 'plan') {
+                        final plan = await editStopPlan(context, draft.plan);
+                        if (plan != null && mounted) {
+                          setState(() => draft.plan = plan);
+                        }
+                        return;
+                      }
                       setState(() {
                         final visit = _stops.removeAt(index);
                         if (action == 'earlier') {
@@ -115,6 +136,8 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
                       });
                     },
                     itemBuilder: (_) => [
+                          const PopupMenuItem(
+                              value: 'plan', child: Text('Edit stop plan')),
                           if (index > 1)
                             const PopupMenuItem(
                                 value: 'earlier', child: Text('Move earlier')),
@@ -171,6 +194,12 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
       _showDepartureError(error);
       return;
     }
+    final briefingError =
+        returnTimeError(_briefing, _immediate ? widget.now() : _date!);
+    if (briefingError != null) {
+      setState(() => _error = briefingError);
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -183,16 +212,18 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
         'vehicle_profile': _vehicle,
         'departure_mode': _immediate ? 'IMMEDIATE' : 'SCHEDULED',
         if (!_immediate) 'scheduled_at': _date!.toUtc().toIso8601String(),
-        'start_location_name': _stops.first.title,
-        'end_location_name': _stops.last.title,
+        if (_briefing.isNotEmpty) 'briefing': _briefing,
+        'start_location_name': _stops.first.place.title,
+        'end_location_name': _stops.last.place.title,
         'waypoints': _stops
             .asMap()
             .entries
             .map((e) => {
                   'sequence_order': e.key,
-                  'location_name': e.value.title,
-                  'latitude': e.value.location.latitude,
-                  'longitude': e.value.location.longitude,
+                  'location_name': e.value.place.title,
+                  'latitude': e.value.place.location.latitude,
+                  'longitude': e.value.place.location.longitude,
+                  if (e.value.plan.isNotEmpty) 'stop_plan': e.value.plan,
                   'is_stopover': e.key > 0 && e.key < _stops.length - 1
                 })
             .toList()
@@ -338,6 +369,33 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
                         value: _private,
                         onChanged:
                             _busy ? null : (v) => setState(() => _private = v)),
+                    ExpansionTile(
+                        title: const Text('Ride briefing (optional)'),
+                        children: [
+                          if (_briefing.isNotEmpty) BriefingSummary(_briefing),
+                          OutlinedButton(
+                              onPressed: _busy
+                                  ? null
+                                  : () async {
+                                      final briefing = await Navigator.push<
+                                              Map<String, dynamic>>(
+                                          context,
+                                          MaterialPageRoute(
+                                              builder: (_) => BriefingEditor(
+                                                  original: _briefing,
+                                                  now: widget.now,
+                                                  departure: _immediate
+                                                      ? widget.now()
+                                                      : _date ??
+                                                          widget.now())));
+                                      if (mounted && briefing != null) {
+                                        setState(() => _briefing = briefing);
+                                      }
+                                    },
+                              child: Text(_briefing.isEmpty
+                                  ? 'Add ride briefing'
+                                  : 'Edit ride briefing')),
+                        ]),
                     if (_error != null)
                       Padding(
                           padding: const EdgeInsets.symmetric(vertical: 12),

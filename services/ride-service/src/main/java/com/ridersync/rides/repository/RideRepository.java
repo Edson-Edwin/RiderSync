@@ -16,10 +16,10 @@ import java.util.UUID;
 public interface RideRepository extends JpaRepository<Ride, UUID> {
     interface MembershipView {
         UUID getRideId(); UUID getCreatorId(); UUID getUserId();
-        String getRole(); String getStatus();
+        String getRole(); String getStatus(); String getPrivacy();
     }
 
-    @Query("SELECT r.id AS rideId, r.creatorId AS creatorId, p.userId AS userId, p.role AS role, p.status AS status " +
+    @Query("SELECT r.id AS rideId, r.creatorId AS creatorId, r.privacy AS privacy, p.userId AS userId, p.role AS role, p.status AS status " +
            "FROM Ride r LEFT JOIN RideParticipant p ON p.rideId=r.id AND p.userId=:userId WHERE r.id=:rideId")
     Optional<MembershipView> findMembership(@Param("rideId") UUID rideId, @Param("userId") UUID userId);
 
@@ -76,7 +76,7 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
      * Returns a list of [rideId, count] object arrays to populate the participantCount field
      * without issuing N individual queries.
      */
-    @Query("SELECT p.rideId, COUNT(p) FROM RideParticipant p WHERE p.rideId IN :rideIds AND p.status = 'ACCEPTED' GROUP BY p.rideId")
+    @Query(value="SELECT id,rides_schema.occupied_seats(id) FROM rides_schema.rides WHERE id IN (:rideIds)", nativeQuery=true)
     List<Object[]> countParticipantsByRideIds(@Param("rideIds") List<UUID> rideIds);
 
     /**

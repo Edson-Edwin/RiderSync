@@ -1,5 +1,9 @@
 package com.ridersync.rides.dto;
 
+import com.ridersync.rides.domain.StopPlan;
+import com.ridersync.rides.service.RideFieldException;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -44,6 +48,61 @@ public class RideDto {
         private Double longitude;
         private Boolean isStopover = false;
 
+        private UUID id;
+        private StopPlan stopPlan;
+        private boolean stopPlanSupplied;
+
+        public UUID getId() { return id; }
+        public void setId(UUID id) { this.id = id; }
+        public StopPlan getStopPlan() { return stopPlan; }
+        public boolean suppliesStopPlan() { return stopPlanSupplied; }
+
+        @JsonSetter("stop_plan")
+        public void readStopPlan(JsonNode raw) {
+            stopPlanSupplied = true;
+            if (raw == null || raw.isNull()) {
+                stopPlan = null;
+                return;
+            }
+            if (!raw.isObject()) throw new RideFieldException("waypoints.stop_plan", "Provide a stop plan as an object.");
+            var keys = raw.fieldNames();
+            while (keys.hasNext()) {
+                if (!List.of("kind", "dwell_minutes", "facilities").contains(keys.next()))
+                    throw new RideFieldException("waypoints.stop_plan", "Use kind, dwell_minutes or facilities for a stop plan.");
+            }
+            JsonNode kind = raw.path("kind"), dwell = raw.path("dwell_minutes"), facilities = raw.path("facilities");
+            String category = null, amenities = null;
+            Integer minutes = null;
+            if (!kind.isMissingNode() && !kind.isNull()) {
+                if (!kind.isTextual() || !List.of("FUEL", "MEAL", "REST").contains(kind.textValue()))
+                    throw new RideFieldException("waypoints.stop_plan.kind", "Choose a fuel, meal or rest stop.");
+                category = kind.textValue();
+            }
+            if (!dwell.isMissingNode() && !dwell.isNull()) {
+                if (!dwell.isIntegralNumber() || !dwell.canConvertToInt() || dwell.intValue() < 0 || dwell.intValue() > 1440)
+                    throw new RideFieldException("waypoints.stop_plan.dwell_minutes", "Use a whole number of minutes from 0 to 1440.");
+                minutes = dwell.intValue();
+            }
+            if (!facilities.isMissingNode() && !facilities.isNull()) {
+                if (!facilities.isTextual() || facilities.textValue().strip().length() > 200)
+                    throw new RideFieldException("waypoints.stop_plan.facilities", "Describe the facilities in at most 200 characters.");
+                if (!facilities.textValue().isBlank()) amenities = facilities.textValue().strip();
+            }
+            stopPlan = category == null && minutes == null && amenities == null ? null : new StopPlan(category, minutes, amenities);
+        }
+
+        public WaypointRequest atPosition(int index) {
+            var visit = new WaypointRequest(index, locationName, latitude, longitude, isStopover);
+            visit.id = id;
+            visit.stopPlan = stopPlan;
+            visit.stopPlanSupplied = stopPlanSupplied;
+            return visit;
+        }
+
+        public void inheritStopPlan(StopPlan previous) {
+            if (!stopPlanSupplied) stopPlan = previous;
+        }
+
         public WaypointRequest() {}
 
         public WaypointRequest(Integer sequenceOrder, String locationName, Double latitude, Double longitude, Boolean isStopover) {
@@ -73,6 +132,9 @@ public class RideDto {
     public interface Create {}
 
     public static class CreateRideRequest {
+        private com.fasterxml.jackson.databind.JsonNode briefing;
+        public com.fasterxml.jackson.databind.JsonNode getBriefing() { return briefing; }
+        public void setBriefing(com.fasterxml.jackson.databind.JsonNode briefing) { this.briefing = briefing; }
         public static final String INVALID_PRIVACY = "Choose PUBLIC or PRIVATE for ride privacy.";
         private ZonedDateTime expectedUpdatedAt;
         public ZonedDateTime getExpectedUpdatedAt() { return expectedUpdatedAt; }
@@ -158,6 +220,9 @@ public class RideDto {
         private Double longitude;
         private Boolean isStopover;
 
+        private StopPlan stopPlan;
+        public StopPlan getStopPlan() { return stopPlan; }
+
         public WaypointResponse() {}
 
         public WaypointResponse(UUID id, Integer sequenceOrder, String locationName, Double latitude, Double longitude, Boolean isStopover) {
@@ -197,6 +262,9 @@ public class RideDto {
             private Double longitude;
             private Boolean isStopover;
 
+            private StopPlan stopPlan;
+            public WaypointResponseBuilder stopPlan(StopPlan plan) { this.stopPlan = plan; return this; }
+
             public WaypointResponseBuilder id(UUID id) { this.id = id; return this; }
             public WaypointResponseBuilder sequenceOrder(Integer sequenceOrder) { this.sequenceOrder = sequenceOrder; return this; }
             public WaypointResponseBuilder locationName(String locationName) { this.locationName = locationName; return this; }
@@ -205,12 +273,17 @@ public class RideDto {
             public WaypointResponseBuilder isStopover(Boolean isStopover) { this.isStopover = isStopover; return this; }
 
             public WaypointResponse build() {
-                return new WaypointResponse(id, sequenceOrder, locationName, latitude, longitude, isStopover);
+                var result = new WaypointResponse(id, sequenceOrder, locationName, latitude, longitude, isStopover);
+                result.stopPlan = stopPlan;
+                return result;
             }
         }
     }
 
     public static class RideResponse {
+        private com.ridersync.rides.domain.RideBriefing briefing;
+        public void setBriefing(com.ridersync.rides.domain.RideBriefing value) { briefing = value; }
+        public com.ridersync.rides.domain.RideBriefing getBriefing() { return briefing; }
         private UUID id;
         private UUID creatorId;
         private String title;
@@ -359,6 +432,12 @@ public class RideDto {
     }
 
     public static class RidePreviewResponse {
+        private com.ridersync.rides.domain.RideBriefing briefing;
+        private int participantCount;
+        public void setBriefing(com.ridersync.rides.domain.RideBriefing value) { briefing = value; }
+        public com.ridersync.rides.domain.RideBriefing getBriefing() { return briefing; }
+        public int getParticipantCount() { return participantCount; }
+        public void setParticipantCount(int count) { participantCount = count; }
         private UUID id;
         private String title;
         private String description;
@@ -387,6 +466,9 @@ public class RideDto {
     }
 
     public static class RideMembershipResponse {
+        private Long queuePosition;
+        public Long getQueuePosition() { return queuePosition; }
+        public void setQueuePosition(Long value) { queuePosition = value; }
         private UUID rideId;
         private UUID userId;
         private String role;
@@ -497,6 +579,9 @@ public class RideDto {
     }
 
     public static class InvitationResponse {
+        private Long queuePosition;
+        public Long getQueuePosition() { return queuePosition; }
+        public void setQueuePosition(Long value) { queuePosition=value; }
         private UUID id;
         private UUID rideId;
         private String rideTitle;

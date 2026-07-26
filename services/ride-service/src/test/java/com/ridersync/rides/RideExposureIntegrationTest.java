@@ -552,4 +552,125 @@ public class RideExposureIntegrationTest {
         assertThat(call(HttpMethod.POST,ordinary+"/start",owner,null).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(call(HttpMethod.POST,ordinary+"/end",owner,null).getStatusCode()).isEqualTo(HttpStatus.OK);
     }
+    @Autowired com.fasterxml.jackson.databind.ObjectMapper mapper;
+
+    private ResponseEntity<JsonNode> patchBriefing(String path, UUID actor, String updated, Object fields) throws Exception {
+        var request=java.net.http.HttpRequest.newBuilder(java.net.URI.create(restTemplate.getRootUri()+"/api/v1/rides"+path+"/briefing"))
+                .header("Authorization",headers(actor).getFirst("Authorization")).header("Content-Type","application/json")
+                .method("PATCH",java.net.http.HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(Map.of("expected_updated_at",updated,"briefing",fields)))).build();
+        var reply=java.net.http.HttpClient.newHttpClient().send(request,java.net.http.HttpResponse.BodyHandlers.ofString());
+        return ResponseEntity.status(reply.statusCode()).body(mapper.readTree(reply.body()));
+    }
+
+    @Test void structuredBriefingsPersistOnListsAndPrivatePreviewsAndRejectInvalidOrStaleEdits() throws Exception {
+        UUID owner=UUID.randomUUID(), stranger=UUID.randomUUID();
+        var req=draft("Beginner breakfast loop");
+        String future=java.time.OffsetDateTime.now(java.time.ZoneOffset.ofHoursMinutes(5,30)).plusDays(3).withNano(0).toString();
+        String later=java.time.OffsetDateTime.parse(future).plusHours(4).toString();
+        req.put("scheduled_at",future);
+        for(var bad : List.of(Map.of("experience_level","FAST"),Map.of("pace_policy","RACE"),Map.of("terrain",""),Map.of("participant_cap",0),
+                Map.of("participant_cap",2.5),Map.of("approval_policy","AUTO"),Map.of("pillion_policy","MAYBE"),Map.of("required_gear","x".repeat(301)),
+                Map.of("estimated_return_at",future),Map.of("estimated_return_at","2031-01-01T10:00:00"),Map.of("unknown",true))) {
+            req.put("briefing",bad);
+            assertThat(call(HttpMethod.POST,"",owner,req).getStatusCode()).as(bad.toString()).isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+        when(router.calculateRoute(anyList())).thenReturn(new GraphHopperClient.RouteCalculationResult(12,20));
+        req.put("briefing",Map.of("experience_level","NEW_RIDER_FRIENDLY","pace_policy","REGROUP_AT_STOPS","terrain","MIXED","estimated_return_at",later,
+                "participant_cap",4,"approval_policy","APPROVAL_REQUIRED","pillion_policy","WELCOME","required_gear","Helmet and gloves"));
+        var created=call(HttpMethod.POST,"",owner,req);
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.OK);
+        var original=created.getBody();
+        String path="/"+original.path("id").asText(), stamp=original.path("updated_at").asText();
+        var publicDetails=call(HttpMethod.GET,path,stranger,null).getBody();
+        assertThat(publicDetails.path("briefing")).isEqualTo(original.path("briefing"));
+        assertThat(call(HttpMethod.GET,"?search=breakfast",stranger,null).getBody().toString()).contains("REGROUP_AT_STOPS");
+        assertThat(patchBriefing(path,stranger,stamp,Map.of("terrain","PAVED")).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        var patch=new java.util.HashMap<String,Object>();
+        patch.put("required_gear",null); patch.put("terrain","PAVED");
+        var edited=patchBriefing(path,owner,stamp,patch);
+        assertThat(edited.getStatusCode()).as(edited.toString()).isEqualTo(HttpStatus.OK);
+        assertThat(edited.getBody().path("briefing").path("required_gear").isNull()).isTrue();
+        assertThat(edited.getBody().path("briefing").path("participant_cap").asInt()).isEqualTo(4);
+        assertThat(patchBriefing(path,owner,stamp,Map.of("participant_cap",5)).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        req.put("privacy","PRIVATE");
+        var privateRide=call(HttpMethod.POST,"",owner,req).getBody();
+        String code=privateRide.path("join_code").asText();
+        var preview=call(HttpMethod.GET,"/code/"+code,stranger,null);
+        assertThat(preview.getBody().path("briefing")).isEqualTo(privateRide.path("briefing"));
+        assertThat(preview.getBody().path("participant_count").asInt()).isEqualTo(1);
+        assertThat(preview.getBody().has("join_code")).isFalse();
+    }
+
+    @Test void concurrentPublicJoinsRespectCapAndPromoteInQueueOrderOnRelease() throws Exception {
+        UUID owner=UUID.randomUUID(), a=UUID.randomUUID(), b=UUID.randomUUID(), c=UUID.randomUUID(), stranger=UUID.randomUUID();
+        String path=rideWithMembers(owner);
+        UUID ride=UUID.fromString(path.substring(1));
+        db.update("UPDATE rides_schema.rides SET privacy='PUBLIC',participant_cap=2 WHERE id=?",ride);
+        var users=List.of(a,b,c);
+        var futures=users.stream().map(user -> CompletableFuture.supplyAsync(()->call(HttpMethod.POST,path+"/join",user,null))).toList();
+        var replies=new java.util.HashMap<UUID,String>();
+        for(int i=0;i<futures.size();i++) {
+            var reply=futures.get(i).get(8,TimeUnit.SECONDS);
+            assertThat(reply.getStatusCode()).isEqualTo(HttpStatus.OK);
+            replies.put(users.get(i),reply.getBody().path("status").asText());
+        }
+        assertThat(replies.values()).containsExactlyInAnyOrder("ACCEPTED","WAITLISTED","WAITLISTED");
+        UUID admitted=replies.keySet().stream().filter(u -> replies.get(u).equals("ACCEPTED")).findFirst().orElseThrow();
+        var queue=new java.util.TreeMap<Integer,UUID>();
+        for(var user:users) if (!user.equals(admitted)) {
+            var membership=call(HttpMethod.GET,path+"/membership",user,null).getBody();
+            assertThat(membership.path("member").asBoolean()).isFalse();
+            queue.put(membership.path("queue_position").asInt(),user);
+            assertThat(call(HttpMethod.GET,path+"/participants",user,null).getBody()).hasSize(2);
+            assertThat(call(HttpMethod.POST,path+"/join",user,null).getBody().path("status").asText()).isEqualTo("WAITLISTED");
+        }
+        assertThat(queue.keySet()).containsExactly(1,2);
+        assertThat(call(HttpMethod.GET,path+"/participants",admitted,null).getBody()).hasSize(2);
+        assertThat(call(HttpMethod.GET,path+"/participants",owner,null).getBody()).hasSize(4);
+        assertThat(call(HttpMethod.GET,path+"/participants",stranger,null).getBody()).hasSize(2);
+        var details=call(HttpMethod.GET,path,owner,null).getBody();
+        assertThat(details.path("participant_count").asInt()).isEqualTo(2);
+        assertThat(patchBriefing(path,owner,details.path("updated_at").asText(),Map.of("participant_cap",1)).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(call(HttpMethod.POST,path+"/leave",admitted,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.GET,path+"/membership",queue.get(1),null).getBody().path("status").asText()).isEqualTo("ACCEPTED");
+        assertThat(call(HttpMethod.GET,path+"/membership",queue.get(2),null).getBody().path("queue_position").asInt()).isEqualTo(1);
+        var cleared=new java.util.HashMap<String,Object>(); cleared.put("participant_cap",null);
+        var uncapped=patchBriefing(path,owner,details.path("updated_at").asText(),cleared);
+        assertThat(uncapped.getStatusCode()).as(uncapped.toString()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.GET,path+"/membership",queue.get(2),null).getBody().path("status").asText()).isEqualTo("ACCEPTED");
+        assertThat(db.queryForObject("SELECT count(*) FROM rides_schema.ride_outbox WHERE aggregate_key=? AND payload::json->>'userId'=?",Integer.class,ride.toString(),queue.get(2).toString())).isEqualTo(1);
+    }
+
+    @Test void privateRequestsInvitationsAndWaitlistedRidersRespectIdentityApprovalAndCapacity() throws Exception {
+        UUID owner=UUID.randomUUID(), coleader=UUID.randomUUID(), applicant=UUID.randomUUID(), friend=UUID.randomUUID(), late=UUID.randomUUID();
+        String path=rideWithMembers(owner,coleader);
+        UUID ride=UUID.fromString(path.substring(1));
+        String code=UUID.randomUUID().toString().substring(0,8);
+        db.update("UPDATE rides_schema.rides SET join_code=?,participant_cap=2,approval_policy='APPROVAL_REQUIRED' WHERE id=?",code,ride);
+        db.update("UPDATE rides_schema.ride_participants SET role='CO_LEADER' WHERE ride_id=? AND user_id=?",ride,coleader);
+        assertThat(call(HttpMethod.POST,path+"/join",applicant,null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.POST,"/join-by-code/"+code,applicant,null).getBody().path("status").asText()).isEqualTo("REQUESTED");
+        var own=call(HttpMethod.GET,"/invitations/me",applicant,null).getBody();
+        assertThat(own.get(0).path("ride_id").asText()).isEqualTo(ride.toString());
+        assertThat(own.get(0).path("status").asText()).isEqualTo("REQUESTED");
+        assertThat(call(HttpMethod.POST,path+"/participants/"+applicant+"/accept",applicant,null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.POST,path+"/participants/"+applicant+"/accept",friend,null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        var approved=call(HttpMethod.POST,path+"/participants/"+applicant+"/accept",coleader,null);
+        assertThat(approved.getBody().path("status").asText()).isEqualTo("WAITLISTED");
+        when(auth.getUserByEmail("invite@example.com")).thenReturn(Map.of("id",friend.toString()));
+        assertThat(call(HttpMethod.POST,path+"/invite",owner,Map.of("email","invite@example.com")).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.POST,path+"/participants/"+friend+"/accept",friend,null).getBody().path("status").asText()).isEqualTo("WAITLISTED");
+        assertThat(call(HttpMethod.GET,"/invitations/me",friend,null).getBody().get(0).path("queue_position").asInt()).isEqualTo(2);
+        assertThat(call(HttpMethod.GET,path,friend,null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.GET,path+"/participants",friend,null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.POST,"/join-by-code/"+code,late,null).getBody().path("status").asText()).isEqualTo("REQUESTED");
+        assertThat(call(HttpMethod.DELETE,path+"/participants/"+coleader,owner,null).getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(call(HttpMethod.GET,path+"/membership",applicant,null).getBody().path("status").asText()).isEqualTo("ACCEPTED");
+        var result=patchBriefing(path,owner,call(HttpMethod.GET,path,owner,null).getBody().path("updated_at").asText(),Map.of("approval_policy","OPEN","participant_cap",3));
+        assertThat(result.getStatusCode()).as(result.toString()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.GET,path+"/membership",friend,null).getBody().path("status").asText()).isEqualTo("ACCEPTED");
+        assertThat(call(HttpMethod.GET,path+"/membership",late,null).getBody().path("status").asText()).isEqualTo("WAITLISTED");
+        assertThat(call(HttpMethod.POST,path+"/leave",late,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.GET,"/invitations/me",late,null).getBody()).isEmpty();
+    }
 }

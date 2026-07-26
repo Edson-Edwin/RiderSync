@@ -13,6 +13,8 @@ import { CheckCircle2, X } from 'lucide-react';
 import RideTools, { RiderDetails } from './RideTools';
 import MapCanvas from './MapCanvas';
 import { canLeadRide, rideRole } from '../../lib/rideRoles';
+import { BriefingEditor, BriefingSummary } from '../rides/RideBriefing';
+import { prepareBriefing, stopPlanError, stopPlanPayload, stopSummary } from '../../lib/rideBriefing';
 import RoutePanel from './RoutePanel';
 import TelemetryOverlay from './TelemetryOverlay';
 
@@ -75,7 +77,8 @@ export default function GeospatialExplorer({
     return [{ id: '1', name: '', lat: null, lon: null }, { id: '2', name: '', lat: null, lon: null }];
   });
   const missingLocation = waypoints.findIndex(point => point.lat == null || point.lon == null);
-  const waypointError = waypoints.length < 2 ? 'Choose a starting point and destination.' : missingLocation >= 0 ? `Choose a map location for route stop ${missingLocation + 1}.` : '';
+  const briefing = prepareBriefing(rideDraft?.briefing || {}, schedule.scheduled_at);
+  const waypointError = waypoints.length < 2 ? 'Choose a starting point and destination.' : missingLocation >= 0 ? `Choose a map location for route stop ${missingLocation + 1}.` : stopPlanError(waypoints);
   const draftActive = Boolean(rideDraft);
   useEffect(() => {
     if (draftActive) onChangeRideDraft({ mapWaypoints: waypoints });
@@ -270,7 +273,8 @@ export default function GeospatialExplorer({
         } : {}),
         expected_updated_at: editRevision.current,
         start_location_name: waypoints[0].name, end_location_name: waypoints.at(-1).name,
-        waypoints: waypoints.map((w, i) => ({ sequence_order: i, location_name: w.name, latitude: w.lat, longitude: w.lon, is_stopover: i > 0 && i < waypoints.length - 1 })),
+        waypoints: waypoints.map((w, i) => ({ ...(rideToLoad.waypoints?.some(saved => saved.id && String(saved.id) === w.id) ? { id: w.id } : {}),
+          ...stopPlanPayload(w.stop_plan), sequence_order: i, location_name: w.name, latitude: w.lat, longitude: w.lon, is_stopover: i > 0 && i < waypoints.length - 1 })),
       });
       onRideUpdated?.(updated);
       setEditing(false);
@@ -321,10 +325,12 @@ export default function GeospatialExplorer({
     try {
       if (waypointError) throw new Error(waypointError);
       if (!draftVisibility) throw new Error(visibilityError);
+      if (briefing.error) throw new Error(briefing.error);
       const { departure_mode, scheduled_at, error } = rideDeparture(initialRideDeparture(rideDraft));
       if (error) throw new Error(error);
       const payload = {
         title: rideDraft.title,
+        ...(Object.keys(briefing.data).length ? { briefing: briefing.data } : {}),
         departure_mode,
         scheduled_at,
         description: rideDraft.description || '',
@@ -332,6 +338,7 @@ export default function GeospatialExplorer({
         privacy: draftVisibility,
         vehicle_profile: rideDraft.vehicleProfile || 'motorcycle',
         waypoints: waypoints.map((w, idx) => ({
+          ...stopPlanPayload(w.stop_plan),
           sequence_order: idx,
           location_name: w.name || `Waypoint ${idx + 1}`,
           latitude: w.lat,
@@ -349,7 +356,7 @@ export default function GeospatialExplorer({
       publishingPending.current = false;
       setPublishingRide(false);
     }
-  }, [rideDraft, waypoints, onRideCreatedSuccess, draftVisibility, visibilityError, waypointError]);
+  }, [rideDraft, waypoints, onRideCreatedSuccess, draftVisibility, visibilityError, waypointError, briefing]);
 
   const handleMapInit = React.useCallback((map) => {
     mapRef.current = map;
@@ -482,6 +489,7 @@ export default function GeospatialExplorer({
           setIsPanelCollapsed={setIsPanelCollapsed}
           routeResult={routeResult}
           waypoints={waypoints}
+          onStopPlan={(index, plan) => setWaypoints(points => points.map((point, i) => i === index ? { ...point, stop_plan: plan } : point))}
           onChangeWaypointName={(index, name) => {
             const updated = waypoints.map((point, i) => i === index ? { ...point, name, lat: null, lon: null } : point);
             setWaypoints(updated);
@@ -509,7 +517,7 @@ export default function GeospatialExplorer({
       <DecisionDialog open={showReviewModal && Boolean(rideDraft)} onOpenChange={setShowReviewModal}
         title="Review Ride Details" description="Review the ride information and selected map route before publishing to riders."
         confirmLabel={publishingRide ? 'Publishing…' : 'Publish Ride'} cancelLabel="Edit Route on Map"
-        onConfirm={handlePublishDraftRideFromMap} busy={publishingRide} confirmDisabled={Boolean(schedule.error || visibilityError || waypointError)} error={publishError || visibilityError || schedule.error || waypointError} returnFocusRef={reviewFocus}>
+        onConfirm={handlePublishDraftRideFromMap} busy={publishingRide} confirmDisabled={Boolean(schedule.error || visibilityError || waypointError || briefing.error)} error={publishError || visibilityError || schedule.error || waypointError || briefing.error} returnFocusRef={reviewFocus}>
         {rideDraft && <>
           {(rideDraft.imageUrl || rideDraft.image_url) && <img src={rideDraft.imageUrl || rideDraft.image_url} alt="Ride cover" style={{ width: '100%', maxHeight: 180, objectFit: 'cover', borderRadius: 16, marginBottom: 16 }} />}
           <dl className="decision-summary">
@@ -519,9 +527,11 @@ export default function GeospatialExplorer({
             <div><dt>Route distance & time</dt><dd>{routeResult ? `${(routeResult.distance_meters / 1000).toFixed(1)} km · ${routeResult.eta_formatted}` : 'Route not calculated'}</dd></div>
             {rideDraft.description && <div><dt>Description</dt><dd>{rideDraft.description}</dd></div>}
             <div><dt>Selected map route</dt><dd><ol className="decision-route">{waypoints.map((waypoint, index) => <li key={waypoint.id}>
-              {waypoint.name || `Waypoint ${index + 1}`}<br /><small>{waypoint.lat == null || waypoint.lon == null ? 'Location required' : `${Number(waypoint.lat).toFixed(4)}, ${Number(waypoint.lon).toFixed(4)}`}</small>
+              {waypoint.name || `Waypoint ${index + 1}`}{stopSummary(waypoint.stop_plan) && ' · ' + stopSummary(waypoint.stop_plan)}<br /><small>{waypoint.lat == null || waypoint.lon == null ? 'Location required' : `${Number(waypoint.lat).toFixed(4)}, ${Number(waypoint.lon).toFixed(4)}`}</small>
             </li>)}</ol></dd></div>
           </dl>
+          <BriefingSummary value={briefing.data} />
+          <BriefingEditor value={rideDraft?.briefing} onChange={value => onChangeRideDraft?.({ briefing: value })} />
           <RideVisibilityField value={draftVisibility} disabled={publishingRide} onChange={privacy => {
             onChangeRideDraft({ privacy });
             setPublishError('');

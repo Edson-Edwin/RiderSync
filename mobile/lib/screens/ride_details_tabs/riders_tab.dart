@@ -140,9 +140,18 @@ class _RidersTabState extends State<RidersTab> {
       }
       await _write(
           () => ApiClient.delete('$_base/participants/$id'), 'Rider removed');
-    } else if (action == 'approve') {
-      await _write(() => ApiClient.post('$_base/participants/$id/accept'),
-          'Rider approved');
+    } else if (action == 'approve' || action == 'decline') {
+      if (action == 'decline' &&
+          !await _confirm(
+              'Decline $name?',
+              'Their request or waitlist position will be released.',
+              'Decline request')) {
+        return;
+      }
+      await _write(
+          () => ApiClient.post(
+              '$_base/participants/$id/${action == 'approve' ? 'accept' : 'reject'}'),
+          action == 'approve' ? 'Approval recorded' : 'Request declined');
     } else if (action == 'revoke') {
       if (!await _confirm('Revoke ${_roleLabel(person['role'])} role?',
           '$name will remain on the ride as a rider.', 'Revoke role')) {
@@ -310,8 +319,14 @@ class _RidersTabState extends State<RidersTab> {
                   final hasOffer =
                       offers.any((o) => o['user_id'] == p['user_id']);
                   final actions = <String, String>{
-                    if (operator && planned && p['status'] == 'INVITED')
+                    if (operator &&
+                        planned &&
+                        ['INVITED', 'REQUESTED'].contains(p['status']))
                       'approve': 'Approve rider',
+                    if (operator &&
+                        planned &&
+                        ['REQUESTED', 'WAITLISTED'].contains(p['status']))
+                      'decline': 'Decline request',
                     if (owner && !isRideOwner) ...{
                       if (rolesOpen && accepted && !hasOffer) ...{
                         if (role != 'CO_LEADER')
@@ -323,7 +338,8 @@ class _RidersTabState extends State<RidersTab> {
                           accepted &&
                           ['CO_LEADER', 'SWEEP'].contains(role))
                         'revoke': 'Revoke role',
-                      'remove': 'Remove rider'
+                      if (!['REQUESTED', 'WAITLISTED'].contains(p['status']))
+                        'remove': 'Remove rider'
                     }
                   };
                   return ListTile(

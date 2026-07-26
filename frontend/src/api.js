@@ -394,6 +394,10 @@ export const RidesAPI = {
     return await apiFetch(`/rides/${rideId}/participants`);
   },
 
+  membership: (id, options) => apiFetch(`/rides/${id}/membership`, options),
+  updateBriefing: (id, briefing, revision) => apiFetch(`/rides/${id}/briefing`, {
+    method: 'PATCH', body: JSON.stringify({ expected_updated_at: revision, briefing }),
+  }),
   rollCall: (id, options) => apiFetch(`/rides/${id}/roll-call`, options),
   recordRollCall: (id, payload) => apiFetch(`/rides/${id}/roll-call/actions`, { method: 'POST', body: JSON.stringify(payload) }),
   leadership: (id, options) => apiFetch(`/rides/${id}/leadership`, options),

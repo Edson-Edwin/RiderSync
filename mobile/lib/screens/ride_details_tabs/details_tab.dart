@@ -3,11 +3,15 @@ import '../../models/ride_model.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_ui.dart';
 import '../ride_roll_call_screen.dart';
+import '../../models/ride_briefing.dart';
+import '../../widgets/ride_briefing_fields.dart';
 
 class DetailsTab extends StatelessWidget {
   final RideModel ride;
   final String? memberId;
-  const DetailsTab({super.key, required this.ride, this.memberId});
+  final VoidCallback? onEditBriefing;
+  const DetailsTab(
+      {super.key, required this.ride, this.memberId, this.onEditBriefing});
   @override
   Widget build(BuildContext context) =>
       ListView(padding: const EdgeInsets.all(24), children: [
@@ -32,6 +36,15 @@ class DetailsTab extends StatelessWidget {
                 ? ride.description!
                 : 'Your organizer hasn’t added a description yet.',
             style: const TextStyle(color: AppTheme.muted, height: 1.6)),
+        if (ride.briefing.isNotEmpty || onEditBriefing != null) ...[
+          const SizedBox(height: 16),
+          Text('Ride briefing', style: Theme.of(context).textTheme.titleLarge),
+          if (ride.briefing.isNotEmpty) BriefingSummary(ride.briefing),
+          if (onEditBriefing != null)
+            TextButton(
+                onPressed: onEditBriefing,
+                child: const Text('Edit ride briefing')),
+        ],
         const SizedBox(height: 24),
         Card(
             child: Column(children: [
@@ -72,6 +85,10 @@ class DetailsTab extends StatelessWidget {
                   ? 'Meeting point'
                   : entry.key == ride.waypoints.length - 1
                       ? 'Destination'
-                      : 'Stopover')),
+                      : [
+                          'Stopover',
+                          if (entry.value.stopPlan.isNotEmpty)
+                            stopPlanSummary(entry.value.stopPlan)
+                        ].join(' · '))),
       ]);
 }

@@ -121,6 +121,7 @@ export function normalizeWaypoints(ride, { keepUnplaced = false } = {}) {
     )
     .map((w, i) => ({
       id: String(w.id || i),
+      ...(w.stop_plan !== undefined ? { stop_plan: w.stop_plan } : w.stopPlan !== undefined ? { stop_plan: w.stopPlan } : {}),
       name: w.locationName || w.location_name || w.name || `Stop ${i + 1}`,
       lat: Number(w.latitude ?? w.lat ?? NaN),
       lon: Number(w.longitude ?? w.lon ?? w.lng ?? NaN),
