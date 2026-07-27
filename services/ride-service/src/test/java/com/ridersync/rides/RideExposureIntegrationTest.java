@@ -673,4 +673,110 @@ public class RideExposureIntegrationTest {
         assertThat(call(HttpMethod.POST,path+"/leave",late,null).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(call(HttpMethod.GET,"/invitations/me",late,null).getBody()).isEmpty();
     }
+    private ResponseEntity<JsonNode> rejoinAction(String path, UUID actor, String action, long revision, Map<String,?> fields) {
+        var body=new java.util.HashMap<String,Object>(fields);
+        body.put("action",action); body.put("revision",revision);
+        return call(HttpMethod.POST,path+"/rejoin/actions",actor,body);
+    }
+
+    private JsonNode planFor(JsonNode state, UUID rider) {
+        for(var plan: state.path("plans")) if (rider.toString().equals(plan.path("user_id").asText())) return plan;
+        throw new AssertionError("No rejoin plan for "+rider);
+    }
+
+    private UUID savedStop(String path, int sequence, String name, double lat, double lon) {
+        UUID id=UUID.randomUUID();
+        db.update("INSERT INTO rides_schema.waypoints(id,ride_id,sequence_order,location_name,latitude,longitude) VALUES (?,?,?,?,?,?)",
+                id,UUID.fromString(path.substring(1)),sequence,name,lat,lon);
+        return id;
+    }
+
+    @Test void separateRidersAgreeOnlyToTheCurrentFixedStopAndOfflineAcknowledgmentCannotReviveIt() throws Exception {
+        UUID owner=UUID.randomUUID(), lead=UUID.randomUUID(), a=UUID.randomUUID(), b=UUID.randomUUID(), stranger=UUID.randomUUID();
+        String path=rideWithMembers(owner,lead,a,b);
+        UUID ride=UUID.fromString(path.substring(1)), start=savedStop(path,0,"Meet at gate",12.2,77.1), next=savedStop(path,1,"Rest stop",12.4,77.5);
+        db.update("UPDATE rides_schema.ride_participants SET role='CO_LEADER' WHERE ride_id=? AND user_id=?",ride,lead);
+        assertThat(rejoinAction(path,a,"REQUEST",0,Map.of()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(call(HttpMethod.POST,path+"/start",owner,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.POST,path+"/join",stranger,null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(call(HttpMethod.GET,path+"/rejoin",stranger,null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(restTemplate.getForEntity("/api/v1/rides"+path+"/rejoin",JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(rejoinAction(path,a,"PROPOSE",0,Map.of("user_id",a,"waypoint_id",start)).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        var request=rejoinAction(path,a,"REQUEST",0,Map.of("note","I missed departure")).getBody();
+        assertThat(planFor(request,a).path("latitude").isNull()).isTrue();
+        long seen=request.path("revision").asLong();
+        assertThat(rejoinAction(path,lead,"PROPOSE",seen,Map.of("user_ids",List.of(a,stranger),"waypoint_id",start)).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(planFor(call(HttpMethod.GET,path+"/rejoin",owner,null).getBody(),a).path("status").asText()).isEqualTo("REQUESTED");
+        var proposal=rejoinAction(path,lead,"PROPOSE",seen,Map.of("user_ids",List.of(a,b),"waypoint_id",start,"note","Wait at the fixed gate")).getBody();
+        assertThat(proposal.path("candidates")).hasSize(2);
+        assertThat(proposal.path("plans")).hasSize(2);
+        assertThat(planFor(proposal,b).path("longitude").asDouble()).isEqualTo(77.1);
+        assertThat(call(HttpMethod.GET,path+"/rejoin",a,null).getBody().path("plans")).hasSize(1);
+        assertThat(rejoinAction(path,owner,"ACCEPT",proposal.path("revision").asLong(),Map.of("user_id",a)).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        long shared=proposal.path("revision").asLong();
+        var r1=CompletableFuture.supplyAsync(()->rejoinAction(path,a,"ACCEPT",shared,Map.of()));
+        var r2=CompletableFuture.supplyAsync(()->rejoinAction(path,b,"DECLINE",shared,Map.of("note","I will stay here")));
+        var first=r1.get(8,TimeUnit.SECONDS); var second=r2.get(8,TimeUnit.SECONDS);
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(second.getStatusCode()).isEqualTo(HttpStatus.OK);
+        var agreed=planFor(first.getBody(),a);
+        assertThat(agreed.path("proposed_at")).isEqualTo(planFor(proposal,a).path("proposed_at"));
+        assertThat(agreed.path("note").asText()).isEqualTo("Wait at the fixed gate");
+        assertThat(planFor(second.getBody(),b).path("response_note").asText()).isEqualTo("I will stay here");
+        var revised=rejoinAction(path,owner,"PROPOSE",agreed.path("revision").asLong(),Map.of("user_id",a,"waypoint_id",next)).getBody();
+        var current=planFor(revised,a);
+        assertThat(current.path("status").asText()).isEqualTo("PROPOSED");
+        assertThat(current.path("id")).isEqualTo(agreed.path("id"));
+        assertThat(current.path("stop_name").asText()).isEqualTo("Rest stop");
+        assertThat(rejoinAction(path,a,"ARRIVE",agreed.path("revision").asLong(),Map.of()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(rejoinAction(path,a,"ACCEPT",shared,Map.of()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(rejoinAction(path,a,"ARRIVE",current.path("revision").asLong(),Map.of()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        var accepted=rejoinAction(path,a,"ACCEPT",current.path("revision").asLong(),Map.of()).getBody();
+        var arrived=rejoinAction(path,a,"ARRIVE",accepted.path("revision").asLong(),Map.of()).getBody();
+        assertThat(planFor(arrived,a).path("status").asText()).isEqualTo("ARRIVED");
+        var fresh=rejoinAction(path,a,"REQUEST",arrived.path("revision").asLong(),Map.of()).getBody();
+        assertThat(planFor(fresh,a).path("id")).isNotEqualTo(agreed.path("id"));
+        assertThat(rejoinAction(path,a,"CANCEL",fresh.path("revision").asLong(),Map.of()).getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test void rejoinDestinationSurvivesEquivalentRouteReplacementButNeverFollowsAMovedStop() {
+        UUID owner=UUID.randomUUID(), rider=UUID.randomUUID(), co=UUID.randomUUID();
+        String path=rideWithMembers(owner,rider,co);
+        UUID ride=UUID.fromString(path.substring(1)), stop=savedStop(path,0,"Start",9.9,76.2);
+        savedStop(path,1,"Finish",10.0,76.3);
+        db.update("UPDATE rides_schema.ride_participants SET role='CO_LEADER' WHERE ride_id=? AND user_id=?",ride,co);
+        call(HttpMethod.POST,path+"/start",owner,null);
+        String foreignRide=rideWithMembers(owner);
+        UUID foreignPoint=savedStop(foreignRide,0,"Other ride",20,70);
+        assertThat(rejoinAction(path,co,"PROPOSE",0,Map.of("user_id",rider,"waypoint_id",foreignPoint)).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        var offer=rejoinAction(path,co,"PROPOSE",0,Map.of("user_id",rider,"waypoint_id",stop)).getBody();
+        var agreed=rejoinAction(path,rider,"ACCEPT",offer.path("revision").asLong(),Map.of()).getBody();
+        long agreedRevision=agreed.path("revision").asLong();
+        when(router.calculateRoute(anyList())).thenReturn(new GraphHopperClient.RouteCalculationResult(12,20));
+        var edit=draft("Club ride");
+        assertThat(call(HttpMethod.PUT,path,owner,edit).getStatusCode()).isEqualTo(HttpStatus.OK);
+        var same=call(HttpMethod.GET,path+"/rejoin",rider,null).getBody();
+        assertThat(planFor(same,rider).path("status").asText()).isEqualTo("ACCEPTED");
+        assertThat(same.path("revision").asLong()).isEqualTo(agreedRevision);
+        edit.put("waypoints",List.of(Map.of("sequence_order",0,"location_name","Moved start","latitude",9.95,"longitude",76.25),
+                Map.of("sequence_order",1,"location_name","Finish","latitude",10.0,"longitude",76.3)));
+        assertThat(call(HttpMethod.PUT,path,owner,edit).getStatusCode()).isEqualTo(HttpStatus.OK);
+        var cancelled=call(HttpMethod.GET,path+"/rejoin",rider,null).getBody();
+        assertThat(planFor(cancelled,rider).path("status").asText()).isEqualTo("CANCELLED");
+        assertThat(planFor(cancelled,rider).path("latitude").asDouble()).isEqualTo(9.9);
+        assertThat(rejoinAction(path,rider,"ARRIVE",agreedRevision,Map.of()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        String replacement=cancelled.path("candidates").get(0).path("id").asText();
+        db.update("UPDATE rides_schema.ride_participants SET role='RIDER' WHERE ride_id=? AND user_id=?",ride,co);
+        assertThat(rejoinAction(path,co,"PROPOSE",cancelled.path("revision").asLong(),Map.of("user_id",rider,"waypoint_id",replacement)).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        var pending=rejoinAction(path,owner,"PROPOSE",cancelled.path("revision").asLong(),Map.of("user_ids",List.of(rider,co),"waypoint_id",replacement)).getBody();
+        assertThat(pending.path("plans")).hasSize(2);
+        assertThat(call(HttpMethod.DELETE,path+"/participants/"+rider,owner,null).getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(call(HttpMethod.GET,path+"/rejoin",rider,null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(planFor(call(HttpMethod.GET,path+"/rejoin",owner,null).getBody(),rider).path("status").asText()).isEqualTo("CANCELLED");
+        assertThat(call(HttpMethod.POST,path+"/end",owner,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        var closed=call(HttpMethod.GET,path+"/rejoin",co,null).getBody();
+        assertThat(closed.path("ride_status").asText()).isEqualTo("COMPLETED");
+        assertThat(planFor(closed,co).path("status").asText()).isEqualTo("CANCELLED");
+        assertThat(rejoinAction(path,co,"ACCEPT",closed.path("revision").asLong(),Map.of()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    }
 }

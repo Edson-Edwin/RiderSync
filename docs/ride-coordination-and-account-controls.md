@@ -49,6 +49,16 @@ Deploy the ride service with Flyway V14 and deploy the chat service before relea
 
 The owner, co-leaders and sweep can also run attendance at departure, regroup stops and the finish. [Roll-call guide and club pilot](ride-roll-call.md)
 
+## Rejoining an active ride
+
+A participant who missed departure or became separated can request a meeting point from ride details. The owner or a co-leader chooses a named stop on the shared itinerary. The affected rider reviews the fixed destination and can accept or decline it. When the organizer changes the stop, the rider must review the new proposal and accept it before navigating. Marking arrival is an explicit action.
+
+Riders can request directions to their accepted stop. The starting point is a recent reading from their own device. Any displayed travel time is a routing estimate and can change with traffic, weather, or a stop. The plan supplies the agreed destination without requiring riders to chase a moving group.
+
+After losing signal, reopen the plan and check the latest stop before continuing. An external navigation app may keep displaying a destination that was already opened there. After changing or cancelling an agreement, the organizer should check that the affected rider has received the update. Regroup acknowledgments and roll-call attendance are recorded separately.
+
+Deploy the ride service with Flyway V18 before releasing the web and mobile regroup screens. An accepted participant can use the feature after departure, including someone who missed the start. Ride registration and capacity rules still apply.
+
 ## Deployment order
 
 1. Back up the database. Deploy auth, ride, rental, chat and realtime services before the frontend. Flyway applies auth V8, rental V8 and ride V9. Chat's idempotent schema initialization adds message metadata, pins and reactions. No manual SQL is needed when these service migrations are enabled.

@@ -25,7 +25,7 @@ const durationLabel = minutes => {
 
 export default function RideDetailsPane({ selectedRide, user, liveLocations = EMPTY, onDeleteRide, onOpenMapWithRide,
   onShowInviteModal, offRouteAlert, onClearOffRouteAlert, onSuccessMsg, onJoinRide, onLeaveRide,
-  joining = false, leaving = false, actionError = '', membershipKnown = false, admission, onSaveBriefing, rollCallPanel, children }) {
+  joining = false, leaving = false, actionError = '', membershipKnown = false, admission, onSaveBriefing, rejoinPanel, rollCallPanel, children }) {
   const { isTracking, trackingRideId, startTracking, stopTracking, sharingStatus, sharingError } = useLiveTracking();
   const [activeTelemetryUsers, setActiveTelemetryUsers] = useState(new Set());
   const [notice, setNotice] = useState('');
@@ -118,6 +118,7 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
       <h3>Ride briefing</h3><BriefingSummary value={selectedRide.briefing} />
       {isCreator && onSaveBriefing && ['PLANNED', 'PUBLISHED'].includes(selectedRide.status) && <ManageRideBriefing ride={selectedRide} onSave={onSaveBriefing} />}
     </section>}
+    {isMember && rejoinPanel}
     {isMember && rollCallPanel}
     <section className="ride-details-section" aria-label="Ride route">
       <h3>Route · {waypoints.length} stops</h3>

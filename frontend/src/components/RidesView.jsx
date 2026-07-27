@@ -20,6 +20,7 @@ import { applyLeadership, canLeadRide, rideRole } from '../lib/rideRoles';
 import { rideVisibility } from './rides/RideVisibilityField';
 import { BriefingSummary } from './rides/RideBriefing';
 import { pendingAdmission, admissionMessage, joinLabel } from '../lib/rideBriefing';
+import RideRejoinPanel from './rides/RideRejoinPanel';
 import RideRollCallPanel from './rides/RideRollCallPanel';
 import RideLeadershipPanel from './rides/RideLeadershipPanel';
 import RideDetailsPane from './rides/RideDetailsPane';
@@ -776,6 +777,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
               queryClient.setQueryData(['rides', 'detail', user.id, selectedRide.id], result);
             } finally { await queryClient.invalidateQueries({ queryKey: ['rides'] }); }
           }}
+          rejoinPanel={selectedRide.status === 'ACTIVE' && viewerRole && <RideRejoinPanel ride={selectedRide} userId={user.id} />}
           rollCallPanel={<RideRollCallPanel ride={selectedRide} userId={user.id} query={rollCall} />}
           selectedRide={selectedRide} user={user} liveLocations={liveLocations} offRouteAlert={offRouteAlert}
           onDeleteRide={handleDeleteRide} onOpenMapWithRide={onOpenMapWithRide}

@@ -398,6 +398,8 @@ export const RidesAPI = {
   updateBriefing: (id, briefing, revision) => apiFetch(`/rides/${id}/briefing`, {
     method: 'PATCH', body: JSON.stringify({ expected_updated_at: revision, briefing }),
   }),
+  rejoin: (id, options) => apiFetch(`/rides/${id}/rejoin`, options),
+  rejoinAction: (id, payload) => apiFetch(`/rides/${id}/rejoin/actions`, { method: 'POST', body: JSON.stringify(payload) }),
   rollCall: (id, options) => apiFetch(`/rides/${id}/roll-call`, options),
   recordRollCall: (id, payload) => apiFetch(`/rides/${id}/roll-call/actions`, { method: 'POST', body: JSON.stringify(payload) }),
   leadership: (id, options) => apiFetch(`/rides/${id}/leadership`, options),
@@ -705,6 +707,9 @@ export function useAddEmergencyContactMutation() {
 }
 
 export const RoutingAPI = {
+  rejoinEstimate: (origin, destination, vehicleProfile, signal) => apiFetch('/routing/calculate-route', {
+    method: 'POST', body: JSON.stringify({ vehicle_profile: vehicleProfile, waypoints: [origin, destination] }), signal,
+  }),
   geocode: async (query, options = {}) => {
     return await apiFetch(`/geocoding/search?q=${encodeURIComponent(query)}`, options);
   }

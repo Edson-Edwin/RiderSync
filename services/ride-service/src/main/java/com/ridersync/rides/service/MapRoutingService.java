@@ -18,6 +18,7 @@ import java.util.concurrent.Semaphore;
 @Service
 public class MapRoutingService {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(MapRoutingService.class);
+    private static final Set<String> MOTORCYCLE_CLASSES = Set.of("cruiser", "adventure", "scooter");
     public record Point(Double latitude, Double longitude) {}
     public record Request(List<Point> waypoints,
             @com.fasterxml.jackson.annotation.JsonProperty("vehicle_profile") String vehicleProfile) {}
@@ -57,6 +58,7 @@ public class MapRoutingService {
             validateCoordinate(point.latitude(), point.longitude());
         }
         String profile = Objects.requireNonNullElse(request.vehicleProfile(), "motorcycle");
+        if (MOTORCYCLE_CLASSES.contains(profile)) profile = "motorcycle";
         String hostedProfile = switch (profile) {
             case "motorcycle", "car", "driving" -> "driving-car";
             case "bike" -> "cycling-regular";

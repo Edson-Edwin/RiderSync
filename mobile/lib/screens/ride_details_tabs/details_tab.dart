@@ -3,6 +3,7 @@ import '../../models/ride_model.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_ui.dart';
 import '../ride_roll_call_screen.dart';
+import '../ride_rejoin_screen.dart';
 import '../../models/ride_briefing.dart';
 import '../../widgets/ride_briefing_fields.dart';
 
@@ -15,6 +16,19 @@ class DetailsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       ListView(padding: const EdgeInsets.all(24), children: [
+        if (memberId != null && ride.status == 'ACTIVE')
+          Card(
+              child: ListTile(
+                  leading: const Icon(Icons.flag_outlined),
+                  title: const Text('Regroup at a stop'),
+                  subtitle: const Text(
+                      'Agree on a fixed meeting point with your ride leaders.'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => RideRejoinScreen(
+                              ride: ride, userId: memberId!))))),
         if (memberId != null)
           Card(
               child: ListTile(
