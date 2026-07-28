@@ -168,3 +168,10 @@ Before a release, review the generated screenshots against the current web desig
 Exercise actual GPS while moving, background/foreground transitions, denied and permanently denied location permissions, poor connectivity, and battery restrictions on physical hardware. Verify live map tiles, geocoding, route accuracy, provider keys/quotas, media selection/camera permissions, notification delivery, and any external dialer/navigation handoff in the intended environment. Local fixture responses cannot establish those behaviors.
 
 This workflow does not run iOS builds or native iOS UI tests. iOS signing, permissions, navigation, accessibility, and device behavior need a separate macOS/device lane. Production rollout also needs endpoint/signing configuration and any enabled payment-provider flow checked separately. Track those results alongside the automated reports; do not describe unexecuted or unsupported flows as fully verified.
+
+### Offline ride pack on a physical Android phone (#39)
+
+1. With a test rider signed in, save a ride with two named stops. Include one test contact and leave a second one unselected.
+2. Enable airplane mode and turn Wi-Fi off. Force-stop RiderSync from Android Settings, then reopen it from the launcher. Open the saved pack and check stop order, coordinates, briefing and the selected contact. Check that the excluded contact is absent.
+3. While the phone is offline, change a stop using the organizer’s account on another device. Reconnect the phone and check for changes. The saved copy should retain the original stop until the rider reviews and accepts the update.
+4. Sign out and sign in as a different test rider. Confirm the previous rider’s pack is gone. Record the app revision, phone model, OS version and pass/fail for each step. Use fictional contacts and omit private route details from the issue.

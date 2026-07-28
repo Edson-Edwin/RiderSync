@@ -77,6 +77,9 @@ void main() {
       () async {
     final s = await OfflinePackStorage.open(ApiClient.baseUrl);
     await s.write('ride', 'local');
+    await s.write('next-ride', 'second local pack');
+    const vault = FlutterSecureStorage();
+    await vault.write(key: 'unrelated_setting', value: 'keep');
     expect(await (await OfflinePackStorage.open('another-backend')).list(),
         isEmpty);
     await SecureStorage.saveTokens(accessToken: token('friend'));
@@ -84,6 +87,7 @@ void main() {
         isEmpty);
     await expectLater(s.write('ride', 'stale'), throwsFormatException);
     await SecureStorage.clearTokens();
+    expect(await vault.read(key: 'unrelated_setting'), 'keep');
     expect(
         (await const FlutterSecureStorage().readAll())
             .keys

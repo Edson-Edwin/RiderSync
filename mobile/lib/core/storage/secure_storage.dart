@@ -41,7 +41,7 @@ class SecureStorage {
 // from other secrets; the API origin and JWT subject partition rider accounts.
 class OfflinePackStorage {
   static const _namespace = 'ridersync_pack_v1_';
-  static Future<void> _queue = Future.value();
+  static Future<void>? _queue;
   final String _prefix;
   final int _generation;
   OfflinePackStorage._(this._prefix, this._generation);
@@ -69,8 +69,16 @@ class OfflinePackStorage {
   }
 
   static Future<T> _serialized<T>(Future<T> Function() operation) {
-    final result = _queue.then((_) => operation());
-    _queue = result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    final previous = _queue;
+    final result = previous == null
+        ? Future.microtask(operation)
+        : previous.then((_) => operation());
+    final done =
+        result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _queue = done;
+    done.then((_) {
+      if (identical(_queue, done)) _queue = null;
+    });
     return result;
   }
 
@@ -111,7 +119,8 @@ class OfflinePackStorage {
   static Future<void> clear() => _serialized(() async {
         final keys = (await SecureStorage._storage.readAll())
             .keys
-            .where((k) => k.startsWith(_namespace));
+            .where((k) => k.startsWith(_namespace))
+            .toList();
         for (final key in keys) {
           await SecureStorage._storage.delete(key: key);
         }
