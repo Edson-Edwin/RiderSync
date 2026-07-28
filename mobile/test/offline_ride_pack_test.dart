@@ -148,11 +148,13 @@ void main() {
     await t.tap(find.text('Review updated pack'));
     await t.pumpAndSettle();
     expect(find.textContaining('2. Fort Kochi'), findsOneWidget);
-    await t.ensureVisible(find.text('Replace saved pack'));
+    await t.scrollUntilVisible(find.text('Replace saved pack'), 240,
+        scrollable: find.byType(Scrollable));
     await t.tap(find.text('Replace saved pack'));
     await t.pumpAndSettle();
     expect((await store.read('ride'))!, contains('Fort Kochi'));
-    await t.ensureVisible(find.text('Delete offline pack'));
+    await t.scrollUntilVisible(find.text('Delete offline pack'), 240,
+        scrollable: find.byType(Scrollable));
     await t.tap(find.text('Delete offline pack'));
     await t.pumpAndSettle();
     await t.tap(find.text('Delete'));
