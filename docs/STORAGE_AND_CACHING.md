@@ -52,6 +52,14 @@ and live positions are not persisted by this work. Live ride GPS retains its sep
 high-accuracy watch, upload path, realtime clock, stream, and recovery behavior. It does
 not read the nearby-discovery fix. Chat and booking mutation paths are unchanged.
 
+## Offline ride packs
+
+An accepted rider can prepare a pack from ride details while connected, select which contacts to carry, and check coverage and size before saving. The pack includes the ordered stop coordinates, stop notes and organizer briefing. The diagram connects saved waypoints in order. Street maps, turn guidance and live rider positions require other services. Calling a saved number requires phone service.
+
+On the web, open the downloaded HTML file from Downloads after losing signal. All of its contents are in the file. Returning to ride details checks the current itinerary and selected contacts against the last download. The browser records a version digest, download time and selected contact IDs for the signed-in rider. **Forget download record** clears that receipt. Delete the downloaded file separately, especially on a shared device. An organizer cannot recall an exported copy.
+
+On mobile, open **Offline ride packs** from Rides to read the saved copy after restarting. Saved packs use account- and server-scoped secure storage. A connected check compares the latest plan with the saved copy before the rider chooses whether to replace it. Deleting the pack or signing out removes the native copy. The device can learn of a membership revocation when it reconnects.
+
 ## Validation
 
 - Unit tests cover TTL reuse/expiry, concurrent request deduplication, cancellation,

@@ -7,6 +7,7 @@ import { rideVisibility } from './RideVisibilityField';
 import { canLeadRide, participantId, rideRole, roleLabel } from '../../lib/rideRoles';
 import { BriefingSummary, ManageRideBriefing } from './RideBriefing';
 import { admissionMessage, joinLabel, pendingAdmission, stopSummary } from '../../lib/rideBriefing';
+import OfflineRidePack from './OfflineRidePack';
 import UserAvatar from '../core/UserAvatar';
 import './RideDetailsPane.css';
 
@@ -118,6 +119,7 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
       <h3>Ride briefing</h3><BriefingSummary value={selectedRide.briefing} />
       {isCreator && onSaveBriefing && ['PLANNED', 'PUBLISHED'].includes(selectedRide.status) && <ManageRideBriefing ride={selectedRide} onSave={onSaveBriefing} />}
     </section>}
+    {isMember && user?.id && <OfflineRidePack key={user.id + ':' + selectedRide.id} ride={selectedRide} userId={user.id} />}
     {isMember && rejoinPanel}
     {isMember && rollCallPanel}
     <section className="ride-details-section" aria-label="Ride route">

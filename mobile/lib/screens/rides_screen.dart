@@ -10,6 +10,7 @@ import '../models/ride_model.dart';
 import '../models/ride_briefing.dart';
 import '../widgets/ride_briefing_fields.dart';
 import 'create_ride_screen.dart';
+import 'offline_ride_packs_screen.dart';
 import 'ride_details_screen.dart';
 import 'invitations_screen.dart';
 
@@ -109,6 +110,15 @@ class _RidesScreenState extends ConsumerState<RidesScreen> {
                             fontSize: 13, height: 1.55, color: AppTheme.muted)),
                     const SizedBox(height: 4),
                     Wrap(spacing: 12, children: [
+                      TextButton.icon(
+                          onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) =>
+                                      const OfflineRidePacksScreen())),
+                          icon:
+                              const Icon(Icons.offline_pin_outlined, size: 17),
+                          label: const Text('Offline ride packs')),
                       TextButton.icon(
                           onPressed: _create,
                           style: TextButton.styleFrom(

@@ -4,6 +4,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/app_ui.dart';
 import '../ride_roll_call_screen.dart';
 import '../ride_rejoin_screen.dart';
+import '../offline_ride_packs_screen.dart';
 import '../../models/ride_briefing.dart';
 import '../../widgets/ride_briefing_fields.dart';
 
@@ -42,6 +43,16 @@ class DetailsTab extends StatelessWidget {
                 MaterialPageRoute(
                     builder: (_) =>
                         RideRollCallScreen(ride: ride, userId: memberId!))),
+          )),
+        if (memberId != null)
+          Card(
+              child: ListTile(
+            leading: const Icon(Icons.offline_pin_outlined),
+            title: const Text('Prepare offline ride pack'),
+            onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => OfflineRidePackScreen(rideId: ride.id))),
           )),
         Text('The plan', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 12),
