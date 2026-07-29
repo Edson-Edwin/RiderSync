@@ -6,7 +6,7 @@ import { TrackingAPI } from '../api';
 
 vi.mock('../api', () => ({ TrackingAPI: { postLocation: vi.fn(), broadcastStop: vi.fn(), createHistoryWriter: vi.fn(() => ({ close: vi.fn() })) } }));
 const wrapper = ({ children }) => <LiveTrackingProvider>{children}</LiveTrackingProvider>;
-const position = latitude => ({ coords: { latitude, longitude: 76, heading: 0, speed: 0 } });
+const position = (latitude, timestamp = Date.now()) => ({ timestamp, coords: { latitude, longitude: 76, heading: 0, speed: 0 } });
 
 describe('ride location sharing', () => {
   it('reports when stopping on this device could not remove the retained server location', async () => {
@@ -35,7 +35,7 @@ describe('ride location sharing', () => {
     const { result, unmount } = renderHook(useLiveTracking, { wrapper });
     act(() => result.current.startTracking('ride-one'));
     const update = navigator.geolocation.watchPosition.mock.calls[0][0];
-    act(() => { update(position(9)); update(position(10)); update(position(11)); });
+    act(() => { update(position(9, Date.now() - 2)); update(position(10, Date.now() - 1)); update(position(11)); });
     expect(TrackingAPI.postLocation).toHaveBeenCalledTimes(1);
     expect(result.current.myLatestLocation.lat).toBe(11);
     await act(async () => { complete({}); await Promise.resolve(); });
@@ -146,11 +146,38 @@ describe('ride location sharing', () => {
     const { result, unmount } = renderHook(useLiveTracking, { wrapper });
     act(() => result.current.startTracking('ride-one'));
     expect(navigator.geolocation.watchPosition.mock.calls[0][2]).toMatchObject({ enableHighAccuracy: true, maximumAge: 0 });
-    await act(async () => navigator.geolocation.watchPosition.mock.calls[0][0]({ ...position(9.123456789012), timestamp: 2000 }));
-    await act(async () => navigator.geolocation.getCurrentPosition.mock.calls[0][0]({ ...position(8), timestamp: 1000 }));
+    await act(async () => navigator.geolocation.watchPosition.mock.calls[0][0]({ ...position(9.123456789012), timestamp: Date.now() - 1000 }));
+    await act(async () => navigator.geolocation.getCurrentPosition.mock.calls[0][0]({ ...position(8), timestamp: Date.now() - 2000 }));
     expect(result.current.myLatestLocation.lat).toBe(9.123456789012);
     expect(TrackingAPI.postLocation).toHaveBeenCalledTimes(1);
     unmount();
   });
 
+  it('preserves fix age when the browser clock and native GPS epoch differ', async () => {
+    const nativeNow = performance.timeOrigin + performance.now();
+    vi.setSystemTime(new Date(nativeNow + 600000));
+    const { result, unmount } = renderHook(useLiveTracking, { wrapper });
+    act(() => result.current.startTracking('ride-one'));
+    await act(async () => navigator.geolocation.watchPosition.mock.calls[0][0](position(9, performance.timeOrigin + performance.now() - 2000)));
+    expect(TrackingAPI.postLocation).toHaveBeenCalledOnce();
+    const sent = Date.parse(TrackingAPI.postLocation.mock.calls[0][1].timestamp);
+    expect(Math.abs(Date.now() - sent - 2000)).toBeLessThan(2);
+    unmount();
+  });
+
+  it('keeps the measured timestamp, rejects equal and stale fixes and ages a quiet connection', async () => {
+    const { result, unmount } = renderHook(useLiveTracking, { wrapper });
+    act(() => result.current.startTracking('ride-one'));
+    const receive = navigator.geolocation.watchPosition.mock.calls[0][0];
+    const timestamp = Date.now() - 4000;
+    await act(async () => receive(position(9, timestamp)));
+    await act(async () => receive(position(10, timestamp)));
+    await act(async () => receive(position(11, Date.now() - 60000)));
+    expect(TrackingAPI.postLocation).toHaveBeenCalledTimes(1);
+    expect(TrackingAPI.postLocation.mock.calls[0][1].timestamp).toBe(new Date(timestamp).toISOString());
+    await act(async () => vi.advanceTimersByTimeAsync(30000));
+    expect(result.current.sharingStatus).toBe('locating');
+    expect(TrackingAPI.postLocation).toHaveBeenCalledTimes(1);
+    unmount();
+  });
 });

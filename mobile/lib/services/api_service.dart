@@ -66,14 +66,18 @@ class ApiService {
       required double latitude,
       required double longitude,
       double speedKmh = 0,
-      double heading = 0}) async {
+      double heading = 0,
+      DateTime? measuredAt}) async {
+    if (speedKmh != -1 && measuredAt == null) {
+      throw const FormatException('A location measurement time is required.');
+    }
     await ApiClient.post('/ws/broadcast', body: {
       'ride_id': rideId,
       'latitude': latitude,
       'longitude': longitude,
       'speed_kmh': speedKmh,
       'heading': heading,
-      'timestamp': DateTime.now().toUtc().toIso8601String()
+      'timestamp': (measuredAt ?? DateTime.now()).toUtc().toIso8601String()
     });
   }
 

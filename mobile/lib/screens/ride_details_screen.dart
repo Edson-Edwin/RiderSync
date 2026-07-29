@@ -135,7 +135,13 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
       }
       if (action == 'end' || action == 'leave') {
         final tracking = ref.read(liveTrackingProvider);
-        if (tracking.ride?.id == _ride.id) await tracking.stop();
+        if (tracking.displayedRide?.id == _ride.id) {
+          if (action == 'leave') {
+            tracking.revokeAccess();
+          } else {
+            await tracking.stop();
+          }
+        }
       }
       if (!mounted) return;
       ref.invalidate(ridesProvider);

@@ -11,6 +11,19 @@ import '../widgets/ride_map.dart';
 import '../theme/app_theme.dart';
 import '../core/errors/exceptions.dart';
 
+double receivedFixAgeSeconds(
+    dynamic point, Duration sinceResponse, DateTime now) {
+  final serverAge = point['age_seconds'];
+  // Prefer the backend's time base when the two riders' clocks differ.
+  if (serverAge is num && serverAge.isFinite) {
+    return (serverAge < 0 ? 0 : serverAge).toDouble() +
+        sinceResponse.inMilliseconds / 1000;
+  }
+  final stamp = DateTime.tryParse(point['timestamp']?.toString() ?? '');
+  if (stamp == null || stamp.isAfter(now)) return double.infinity;
+  return now.difference(stamp).inMilliseconds / 1000;
+}
+
 class LiveTrackingScreen extends ConsumerStatefulWidget {
   final RideModel ride;
   const LiveTrackingScreen({super.key, required this.ride});
@@ -52,7 +65,12 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
   }
 
   Future<void> _refresh() async {
-    if (_fetching || !_active) return;
+    if (!_active) return;
+    if (_fetching) {
+      if (mounted)
+        setState(() {}); // Age the last snapshot while this fetch is pending.
+      return;
+    }
     _fetching = true;
     try {
       final result = await ApiService.liveLocations(widget.ride.id);
@@ -70,6 +88,14 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
       if (mounted) {
         setState(() {
           _error = friendlyError(e);
+          if (e is UnauthorizedException ||
+              (e is ServerException &&
+                  [401, 403, 404].contains(e.statusCode))) {
+            _riders = [];
+            final tracking = ref.read(liveTrackingProvider);
+            if (tracking.displayedRide?.id == widget.ride.id)
+              tracking.revokeAccess();
+          }
           // Keep an honest last fix on a network outage; permission failures
           // must clear private positions rather than retaining cached access.
           final transient = e is NetworkException ||
@@ -105,12 +131,18 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
     return null;
   }
 
-  bool _offline(dynamic p) =>
-      p['offline'] == true ||
-      _clock.elapsedMilliseconds - _lastResponse > 30000;
-  double _ageSeconds(dynamic p) =>
-      (p['age_seconds'] as num? ?? 0).toDouble() +
-      (_clock.elapsedMilliseconds - _lastResponse) / 1000;
+  bool _offline(dynamic p) => p['offline'] == true || _ageSeconds(p) > 30;
+  double _ageSeconds(dynamic p) => receivedFixAgeSeconds(
+      p,
+      Duration(milliseconds: _clock.elapsedMilliseconds - _lastResponse),
+      DateTime.now());
+  bool _delayed(dynamic p) => !_offline(p) && _ageSeconds(p) > 15;
+
+  String _markerLabel(dynamic p) {
+    final age = _ageSeconds(p).floor();
+    final ageText = age >= 60 ? '${age ~/ 60} min ago' : '$age s ago';
+    return '${_name(p)} · ${_offline(p) ? 'Last known' : _delayed(p) ? 'Delayed' : 'Live'} · $ageText';
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -132,17 +164,23 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
     final sharing = tracking.ride?.id == widget.ride.id;
     final visibleLocations =
         _locations.where((p) => _ageSeconds(p) <= 86400).toList();
-    final markers = visibleLocations
+    final paused = tracking.pausedRide?.id == widget.ride.id;
+    final stopped = visibleLocations.where((p) => p['speed_kmh'] == -1).length;
+    final positions =
+        visibleLocations.where((p) => (p['speed_kmh'] as num? ?? 0) >= 0);
+    final delayed = positions.where(_delayed).length;
+    final offline = positions.where(_offline).length;
+    final live = positions.length - delayed - offline;
+    final markers = positions
         .where((p) =>
             p['latitude'] is num &&
             p['longitude'] is num &&
-            (p['speed_kmh'] as num? ?? 0) >= 0)
+            (p['latitude'] as num).abs() <= 90 &&
+            (p['longitude'] as num).abs() <= 180)
         .map((p) => placeMarker(
             LatLng((p['latitude'] as num).toDouble(),
                 (p['longitude'] as num).toDouble()),
-            _offline(p)
-                ? '${_name(p)} · Offline · last known location'
-                : _name(p),
+            _markerLabel(p),
             rider: true,
             userId: p['user_id']?.toString(),
             avatarUrl: _avatar(p),
@@ -191,7 +229,7 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
                               child: Text(
                                   _loading
                                       ? 'Finding your group…'
-                                      : '${visibleLocations.where((p) => !_offline(p) && (p['speed_kmh'] as num? ?? 0) >= 0).length} live · ${visibleLocations.where((p) => _offline(p) && (p['speed_kmh'] as num? ?? 0) >= 0).length} last known',
+                                      : '$live live · $delayed delayed · $offline last known · $stopped stopped',
                                   style: const TextStyle(
                                       fontWeight: FontWeight.w600))),
                           IconButton(
@@ -211,9 +249,10 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
                             style: Theme.of(context).textTheme.titleLarge),
                         const SizedBox(height: 8),
                         const Text(
-                            'Only ride members can see your location. Sharing pauses when the app goes into the background.',
+                            'Share your GPS with accepted members of this ride while RiderSync is open. Locking your screen or switching apps pauses updates. Returning requires sharing again.',
                             style:
                                 TextStyle(color: AppTheme.muted, fontSize: 12)),
+                        if (sharing || paused) Text(tracking.sharingLabel),
                         if (_error != null || tracking.error != null)
                           Padding(
                               padding: const EdgeInsets.symmetric(vertical: 10),
@@ -239,7 +278,14 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
                                 ? 'Getting your location…'
                                 : sharing
                                     ? 'Stop sharing location'
-                                    : 'Share my location'))
+                                    : paused
+                                        ? 'Share again'
+                                        : 'Share my location')),
+                        if (paused)
+                          TextButton(
+                              onPressed: () => tracking.stop(),
+                              child:
+                                  const Text('Stop and remove last location'))
                       ]))),
         ]));
   }

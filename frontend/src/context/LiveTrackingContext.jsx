@@ -1,6 +1,9 @@
 import React, { createContext, useContext, useState, useRef, useCallback, useEffect } from 'react';
 import { TrackingAPI } from '../api';
 
+const MAX_FIX_AGE = 30000;
+const fresh = measured => performance.now() - measured <= MAX_FIX_AGE;
+
 const LiveTrackingContext = createContext(null);
 
 export const LiveTrackingProvider = ({ children }) => {
@@ -41,18 +44,21 @@ export const LiveTrackingProvider = ({ children }) => {
     }
   }, [releaseSession]);
 
-  const sendLatest = useCallback(async (session, location) => {
+  const sendLatest = useCallback(async (session, location, measured) => {
     if (sessionRef.current !== session || session.rideId === 'solo') return;
-    session.pending = location;
+    session.pending = { location, measured };
     if (session.sending) return;
     session.sending = true;
     try {
       while (sessionRef.current === session && session.pending) {
         const latest = session.pending;
         session.pending = null;
+        if (!fresh(latest.measured)) continue;
         try {
-          await TrackingAPI.postLocation(session.rideId, latest, { signal: session.abort.signal, historyWriter: session.historyWriter });
-          if (sessionRef.current === session) { session.failed = false; setSharingStatus('sharing'); setSharingError(''); }
+          // Keep the GPS age if the wall clock changes while a fix is queued for upload.
+          const timestamp = new Date(Date.now() - (performance.now() - latest.measured)).toISOString();
+          await TrackingAPI.postLocation(session.rideId, { ...latest.location, timestamp }, { signal: session.abort.signal, historyWriter: session.historyWriter });
+          if (sessionRef.current === session && fresh(latest.measured)) { session.failed = false; setSharingStatus('sharing'); setSharingError(''); }
         } catch (error) {
           if (sessionRef.current !== session) return;
           session.failed = true;
@@ -60,7 +66,7 @@ export const LiveTrackingProvider = ({ children }) => {
           setSharingStatus('reconnecting');
           const reason = error.status ? `HTTP ${error.status}: ${error.message}` : error.message;
           setSharingError(`Your GPS is visible on this device, but sharing failed. ${reason}. Retrying automatically.`);
-          if ([401, 403].includes(error.status) || /Session expired|Unauthorized|403|401/.test(error.message)) {
+          if ([401, 403, 404].includes(error.status) || /Session expired|Unauthorized|403|401/.test(error.message)) {
             await stopTracking();
             if (!sessionRef.current) {
               setSharingStatus('error');
@@ -89,7 +95,12 @@ export const LiveTrackingProvider = ({ children }) => {
       if (sessionRef.current !== session) return;
       // Obtain a fresh fix for stationary riders too. Re-labelling an old GPS
       // fix as "now" would conceal a lost GPS signal or a backgrounded device.
-      if (session.failed && session.last) void sendLatest(session, session.last);
+      if (session.last && !fresh(session.measured)) {
+        setSharingStatus('locating');
+        setSharingError('Waiting for a fresh GPS fix. Other riders may see your last known position.');
+      } else if (session.failed && session.last) {
+        void sendLatest(session, session.last, session.measured);
+      }
       session.requestFix?.();
     }, 15000);
     const receivePosition = (position) => {
@@ -98,10 +109,20 @@ export const LiveTrackingProvider = ({ children }) => {
       const longitude = position.coords.longitude;
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return;
       const receivedAt = performance.now(), wallTime = Date.now();
+      const sourceTime = position.timestamp;
+      if (!Number.isFinite(sourceTime)) return;
+      // Native geolocation may still use the monotonic epoch after a device
+      // wall-clock adjustment. Translate a verified age onto the JS clock
+      // before the API converts it to server time.
+      let age = wallTime - sourceTime;
+      if (age < 0 || age > MAX_FIX_AGE) age = performance.timeOrigin + receivedAt - sourceTime;
+      if (!Number.isFinite(age) || age < 0 || age > MAX_FIX_AGE) return;
+      const measured = receivedAt - age;
       const clockChanged = session.fixClock && Math.abs(wallTime - session.fixClock.wall - (receivedAt - session.fixClock.monotonic)) > 2000;
-      const sourceTime = Number.isFinite(position.timestamp) ? position.timestamp : null;
-      if (!clockChanged && sourceTime !== null && session.sourceTime != null && sourceTime < session.sourceTime) return;
+      if (session.sourceTime === sourceTime || (!clockChanged && session.sourceTime > sourceTime)) return;
+      if (clockChanged && measured <= session.measured) return;
       session.sourceTime = sourceTime;
+      session.measured = measured;
       session.fixClock = { wall: wallTime, monotonic: receivedAt };
       const speed = Math.max(0, (position.coords.speed || 0) * 3.6);
       let heading = position.coords.heading;
@@ -112,9 +133,9 @@ export const LiveTrackingProvider = ({ children }) => {
           heading = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
         } else heading = 0;
       }
-      session.last = { latitude, longitude, speed_kmh: speed, heading, accuracy: position.coords.accuracy, timestamp: new Date().toISOString() };
-      setMyLatestLocation({ lat: latitude, lon: longitude, speed, heading, accuracy: position.coords.accuracy, receivedAt, sourceTime });
-      void sendLatest(session, session.last);
+      session.last = { latitude, longitude, speed_kmh: speed, heading, accuracy: position.coords.accuracy };
+      setMyLatestLocation({ lat: latitude, lon: longitude, speed, heading, accuracy: position.coords.accuracy, receivedAt: measured, sourceTime });
+      void sendLatest(session, session.last, measured);
     };
     const locationError = (error) => {
       if (sessionRef.current !== session) return;

@@ -31,7 +31,8 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: Column(children: [
-          if (ref.watch(liveTrackingProvider).sharing)
+          if (ref.watch(liveTrackingProvider).displayedRide
+              case final trackedRide?)
             SafeArea(
                 bottom: false,
                 child: Material(
@@ -39,9 +40,9 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
                     child: ListTile(
                         dense: true,
                         leading: const Icon(Icons.sensors),
-                        title: const Text("You’re sharing your location"),
-                        subtitle:
-                            Text(ref.watch(liveTrackingProvider).ride!.title),
+                        title:
+                            Text(ref.watch(liveTrackingProvider).sharingLabel),
+                        subtitle: Text(trackedRide.title),
                         trailing: TextButton(
                             onPressed: () =>
                                 ref.read(liveTrackingProvider).stop(),
@@ -49,10 +50,8 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
                         onTap: () => Navigator.push(
                             context,
                             MaterialPageRoute(
-                                builder: (_) => LiveTrackingScreen(
-                                    ride: ref
-                                        .read(liveTrackingProvider)
-                                        .ride!)))))),
+                                builder: (_) =>
+                                    LiveTrackingScreen(ride: trackedRide)))))),
           Expanded(
               child: IndexedStack(
                   index: _index,

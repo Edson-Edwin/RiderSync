@@ -151,7 +151,8 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     const userId = String(rawUserId);
     const ride = rideToLoadRef.current;
     if (ride?.participantsLoaded && userId !== String(userRef.current?.id) && userId !== String(ride.creator_id || ride.creatorId) && !ride.participants?.some(p => String(p.user_id || p.userId) === userId && p.status === 'ACCEPTED')) return;
-    const timestamp = Date.parse(loc.timestamp || loc.recorded_at || '') || Date.now();
+    const timestamp = Date.parse(loc.timestamp || loc.recorded_at || '');
+    if (!Number.isFinite(timestamp)) return;
     const previous = lastTimestampRef.current[userId];
     const lat = Number(loc.latitude);
     const lon = Number(loc.longitude);
@@ -273,6 +274,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     const controller = new AbortController();
     let fetching = false;
     let streamOpen = false;
+    let denied = false;
     // Reconcile independently of SSE: proxies, a sleeping service or a browser
     // resuming from the background must not leave this viewer permanently blind.
     const fetchLiveLocations = async () => {
@@ -282,6 +284,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       try {
         const locs = await TrackingAPI.getLiveLocations(rideId, { signal: controller.signal, timeout: 8000 });
         if (!disposed && locs && Array.isArray(locs) && mapRef.current) {
+          denied = false;
           const present = new Set(locs.map(loc => String(loc.user_id || loc.userId)));
           locs.forEach((loc) => {
             renderRiderMarkerOnMap(mapRef.current, loc);
@@ -299,7 +302,17 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       } catch (err) {
         if (!disposed) {
           setConnectionStatus('reconnecting');
-          setConnectionError(err.status === 403 ? 'Accepted ride membership is required to see riders.' : 'Rider updates are delayed. Retrying automatically.');
+          if ([401, 403, 404].includes(err.status)) {
+            denied = true;
+            Object.keys(liveRiderMarkersRef.current).forEach(removeRiderMarker);
+            lastUpdatedRef.current = {};
+            lastReceivedRef.current = {};
+            lastTimestampRef.current = {};
+            detailsRef.current = {};
+            setSelectedRider(null);
+            updateRiderCount();
+          }
+          setConnectionError(denied ? 'Accepted ride membership is required to see riders.' : 'Rider updates are delayed. Retrying automatically.');
         }
       } finally {
         fetching = false;
@@ -313,7 +326,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     try {
       eventSource = TrackingAPI.createWebSocket(rideId);
       eventSource.onopen = () => {
-        if (disposed) return;
+        if (disposed || denied) return;
         streamOpen = true;
         setConnectionStatus('live');
         setConnectionError('');
@@ -323,7 +336,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       eventSource.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          if (!disposed && data && mapRef.current) {
+          if (!disposed && !denied && data && mapRef.current) {
             renderRiderMarkerOnMap(mapRef.current, data);
             setConnectionStatus('live');
             setConnectionError('');

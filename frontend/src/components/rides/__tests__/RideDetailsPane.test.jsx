@@ -1,6 +1,6 @@
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import RideDetailsPane from '../RideDetailsPane';
 import { TrackingAPI } from '../../../api';
@@ -21,7 +21,7 @@ const load = props => render(<MemoryRouter><RideDetailsPane selectedRide={ride} 
 
 it('preserves map, chat, invite, deletion, route order and unique participants', () => {
   const map = vi.fn(), invite = vi.fn(), remove = vi.fn();
-  const view = load({ onOpenMapWithRide: map, onShowInviteModal: invite, onDeleteRide: remove, liveLocations: [{ user_id: 'other' }] });
+  const view = load({ onOpenMapWithRide: map, onShowInviteModal: invite, onDeleteRide: remove, liveLocations: [{ user_id: 'other', timestamp: new Date().toISOString(), age_seconds: 0 }] });
   fireEvent.click(screen.getByRole('button', { name: 'View Map' })); expect(map).toHaveBeenCalledWith(ride);
   expect(screen.getByRole('link', { name: 'Ride group chat' })).toHaveAttribute('href', '/rides/ride-one/chat');
   fireEvent.click(screen.getByRole('button', { name: 'Invite' })); expect(invite).toHaveBeenCalledWith(true, expect.any(HTMLButtonElement));
@@ -114,4 +114,18 @@ it('copies a shareable install and join URL preserving the code supplied by the 
   fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
   expect(await screen.findByRole('status')).toHaveTextContent('Invite link copied');
   expect(clipboard.writeText).toHaveBeenCalledWith(`${window.location.origin}/join/aB3xY7kQ`);
+});
+
+it('ages a quiet rider and ignores delayed updates after a stop', () => {
+  vi.useFakeTimers();
+  const stamp = new Date().toISOString();
+  const view = load({ liveLocations: [{ user_id: 'other', timestamp: stamp, age_seconds: 20 }] });
+  try {
+    expect(screen.getByRole('img', { name: 'Location delayed' })).toBeVisible();
+    act(() => vi.advanceTimersByTime(15000));
+    expect(screen.getByRole('img', { name: 'Last known location' })).toBeVisible();
+    act(() => stream.onmessage({ data: JSON.stringify({ user_id: 'other', timestamp: stamp, speed_kmh: -1 }) }));
+    act(() => stream.onmessage({ data: JSON.stringify({ user_id: 'other', timestamp: stamp, age_seconds: 0 }) }));
+    expect(screen.getByRole('img', { name: 'Stopped sharing' })).toBeVisible();
+  } finally { view.unmount(); vi.useRealTimers(); }
 });

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import '../core/errors/exceptions.dart';
+import '../core/storage/secure_storage.dart';
 import '../models/ride_model.dart';
 import 'api_service.dart';
 import 'location_service.dart';
@@ -12,93 +14,155 @@ final liveTrackingProvider = ChangeNotifierProvider<LiveTrackingController>(
 /// Foreground sharing: one GPS subscription, one request and one newest point.
 class LiveTrackingController extends ChangeNotifier
     with WidgetsBindingObserver {
-  RideModel? ride;
+  RideModel? ride, pausedRide;
   String? error;
   bool busy = false;
   StreamSubscription<Position>? _gps;
-  Timer? _heartbeat;
-  Position? _last, _pending;
-  Future<void>? _sending;
+  Timer? _ageTimer;
+  Position? _pending;
+  DateTime? _lastMeasured, lastDelivered;
+  Future<void>? _sending, _stopping;
   int _generation = 0;
+  int? _session;
   bool _disposed = false;
   final Future<Position> Function() _currentPosition;
   final Stream<Position> Function() _positionStream;
-  LiveTrackingController(
-      {Future<Position> Function()? currentPosition,
-      Stream<Position> Function()? positionStream})
-      : _currentPosition = currentPosition ?? LocationService.current,
+  final DateTime Function() _now;
+  LiveTrackingController({
+    Future<Position> Function()? currentPosition,
+    Stream<Position> Function()? positionStream,
+    DateTime Function() now = DateTime.now,
+  })  : _currentPosition = currentPosition ?? LocationService.current,
+        _now = now,
         _positionStream = positionStream ??
             (() => Geolocator.getPositionStream(
                 locationSettings: const LocationSettings(
                     accuracy: LocationAccuracy.high, distanceFilter: 5))) {
     WidgetsBinding.instance.addObserver(this);
   }
+
   bool get sharing => ride != null;
+  RideModel? get displayedRide => ride ?? pausedRide;
+  bool get delayed =>
+      sharing &&
+      (lastDelivered == null ||
+          _now().difference(lastDelivered!) > const Duration(seconds: 30));
+  String get sharingLabel => !sharing
+      ? 'Location sharing paused'
+      : delayed || error != null
+          ? 'Location delivery delayed'
+          : 'You’re sharing your location';
   void _changed() {
     if (!_disposed) notifyListeners();
   }
 
+  bool _fresh(Position point) {
+    final age = _now().difference(point.timestamp);
+    return !age.isNegative &&
+        age <= const Duration(seconds: 30) &&
+        point.latitude.isFinite &&
+        point.latitude.abs() <= 90 &&
+        point.longitude.isFinite &&
+        point.longitude.abs() <= 180;
+  }
+
+  Future<void> _publish(String id, Position point) =>
+      ApiService.sendLiveLocation(
+          rideId: id,
+          latitude: point.latitude,
+          longitude: point.longitude,
+          measuredAt: point.timestamp,
+          speedKmh:
+              point.speed.isFinite && point.speed > 0 ? point.speed * 3.6 : 0,
+          heading: point.heading.isFinite && point.heading >= 0
+              ? point.heading % 360
+              : 0);
+
   Future<void> start(RideModel selected) async {
-    if (busy) return;
+    if (busy || _disposed) return;
     busy = true;
-    final stopping = stop();
-    // Capture cancellation before awaiting a previous slow upload. A later
-    // stop/background event must also cancel this pending replacement ride.
+    final resume = pausedRide?.id == selected.id && !sharing;
+    final stopping = stop(notifyServer: !resume);
     final generation = _generation;
-    await stopping;
-    if (generation != _generation || _disposed) {
-      busy = false;
-      _changed();
-      return;
-    }
-    error = null;
-    _changed();
     try {
-      final position = await _currentPosition();
+      await stopping;
+      if (generation != _generation || _disposed) return;
+      if (pausedRide != null && !resume)
+        return; // Resolve the previous marker before switching rides.
+      final session = SecureStorage.sessionGeneration;
+      error = null;
+      _changed();
+      final point = await _currentPosition();
       if (generation != _generation || _disposed) return;
       final membership = await ApiService.membership(selected.id);
-      if (membership['member'] != true) {
-        throw Exception('Join this ride before sharing your location.');
-      }
       if (generation != _generation || _disposed) return;
-      await ApiService.sendLiveLocation(
-          rideId: selected.id,
-          latitude: position.latitude,
-          longitude: position.longitude,
-          speedKmh: _speed(position),
-          heading: _heading(position));
-      if (generation != _generation || _disposed) {
-        await ApiService.sendLiveLocation(
-            rideId: selected.id, latitude: 0, longitude: 0, speedKmh: -1);
-        return;
+      if (membership['member'] != true ||
+          (membership['status'] != null &&
+              membership['status'] != 'ACCEPTED')) {
+        throw ServerException(
+            'Join this ride before sharing your location.', 403);
       }
+      if (!_fresh(point))
+        throw Exception(
+            'A fresh location is unavailable. Try again with a clear GPS signal.');
+      if (session != SecureStorage.sessionGeneration) return;
+      _session = session;
+      pausedRide = null;
+      // Register the first upload before awaiting it, so Stop can order a
+      // removal after the in-flight measurement even during initialization.
       ride = selected;
-      _last = position;
-      _gps = _positionStream().listen((position) {
-        _last = position;
-        _queue(position);
-      }, onError: (Object e) {
-        error = 'GPS is unavailable. Sharing paused.';
-        unawaited(stop(notifyServer: false));
+      _lastMeasured = point.timestamp;
+      final first = _publish(selected.id, point);
+      _sending = first;
+      await first;
+      if (generation != _generation || _disposed) return;
+      _sending = null;
+      lastDelivered = point.timestamp;
+      _gps = _positionStream().listen(_queue, onError: (Object e) {
+        if (generation == _generation) {
+          unawaited(_pause(
+              'GPS is unavailable. Share again after restoring location access.'));
+        }
+      }, onDone: () {
+        if (generation == _generation) {
+          unawaited(_pause('GPS updates ended. Share again to restart.'));
+        }
       });
-      _heartbeat = Timer.periodic(const Duration(seconds: 15), (_) {
-        if (_last != null) _queue(_last!);
-      });
+      // Update the sender's status as the fix ages. This timer never transmits.
+      _ageTimer = Timer.periodic(const Duration(seconds: 5), (_) => _changed());
     } catch (e) {
-      error = e.toString().replaceFirst(RegExp(r'^\w*Exception:\s*'), '');
+      if (generation == _generation) {
+        _sending = null;
+        if (_denied(e)) pausedRide = null;
+        if (ride != null) {
+          // A lost HTTP reply can still mean the server received the point.
+          // Preserve the Stop action unless access was explicitly denied.
+          if (!_denied(e)) pausedRide = ride;
+          ride = null;
+        }
+        error = e.toString().replaceFirst(RegExp(r'^\w*Exception:\s*'), '');
+      }
     } finally {
       busy = false;
       _changed();
     }
   }
 
-  double _speed(Position p) =>
-      p.speed.isFinite && p.speed > 0 ? p.speed * 3.6 : 0;
-  double _heading(Position p) =>
-      p.heading.isFinite && p.heading >= 0 ? p.heading % 360 : 0;
-  void _queue(Position position) {
-    if (ride == null || _disposed) return;
-    _pending = position;
+  bool _denied(Object e) =>
+      e is UnauthorizedException ||
+      (e is ServerException && [401, 403, 404].contains(e.statusCode));
+  void _queue(Position point) {
+    if (_session != SecureStorage.sessionGeneration) {
+      revokeAccess();
+      return;
+    }
+    if (!sharing ||
+        !_fresh(point) ||
+        _disposed ||
+        (_lastMeasured != null && !point.timestamp.isAfter(_lastMeasured!)))
+      return;
+    _lastMeasured = point.timestamp;
+    _pending = point;
     _sending ??= _drain().whenComplete(() => _sending = null);
   }
 
@@ -107,53 +171,93 @@ class LiveTrackingController extends ChangeNotifier
     while (_pending != null && ride != null && generation == _generation) {
       final point = _pending!;
       _pending = null;
+      if (!_fresh(point)) continue;
       try {
-        await ApiService.sendLiveLocation(
-            rideId: ride!.id,
-            latitude: point.latitude,
-            longitude: point.longitude,
-            speedKmh: _speed(point),
-            heading: _heading(point));
+        await _publish(ride!.id, point);
+        if (generation != _generation) return;
+        lastDelivered = point.timestamp;
         error = null;
       } catch (e) {
-        error =
-            'Location could not be delivered. Retrying with your next position.';
+        if (generation != _generation) return;
+        if (_denied(e)) {
+          revokeAccess();
+          return;
+        }
+        error = 'Location could not be delivered. Waiting for a new GPS fix.';
       }
       _changed();
     }
   }
 
-  Future<void> stop({bool notifyServer = true}) async {
-    ++_generation;
-    final previous = ride;
+  void revokeAccess() {
+    error = 'Sharing stopped because you no longer have access to this ride.';
+    pausedRide = null;
+    unawaited(stop(notifyServer: false));
+  }
+
+  Future<void> _pause(String reason) {
+    pausedRide ??= ride;
+    error = reason;
+    return stop(notifyServer: false);
+  }
+
+  Future<void> stop({bool notifyServer = true}) {
+    final generation = ++_generation;
+    final previous = displayedRide;
     ride = null;
-    _pending = null;
-    _heartbeat?.cancel();
-    _heartbeat = null;
-    await _gps?.cancel();
-    _gps = null;
-    _changed();
-    // Finish any older position before sending the stop tombstone.
-    await _sending;
-    if (previous != null && notifyServer) {
-      try {
-        await ApiService.sendLiveLocation(
-            rideId: previous.id, latitude: 0, longitude: 0, speedKmh: -1);
-      } catch (_) {
-        error =
-            'Sharing stopped on this device. Removal could not be confirmed; the last position may remain visible in grey for up to 24 hours if the server is unreachable.';
-        _changed();
-      }
+    if (notifyServer) {
+      pausedRide = null;
+      error = null;
     }
+    _pending = null;
+    _lastMeasured = null;
+    lastDelivered = null;
+    _ageTimer?.cancel();
+    _ageTimer = null;
+    final subscription = _gps;
+    _gps = null;
+    final sending = _sending;
+    final earlier = _stopping;
+    _changed();
+    final stopping = () async {
+      await subscription?.cancel();
+      await earlier;
+      try {
+        await sending;
+      } catch (_) {
+        // A failed upload does not prevent a Stop tombstone.
+      }
+      if (identical(_sending, sending)) _sending = null;
+      if (previous != null &&
+          notifyServer &&
+          _session == SecureStorage.sessionGeneration) {
+        try {
+          await ApiService.sendLiveLocation(
+              rideId: previous.id, latitude: 0, longitude: 0, speedKmh: -1);
+        } catch (_) {
+          if (generation == _generation &&
+              _session == SecureStorage.sessionGeneration) {
+            pausedRide = previous;
+            error =
+                'Sharing stopped on this device. Removal was unconfirmed. Retry Stop when connected; the last fix may remain visible for up to 24 hours.';
+            _changed();
+          }
+        }
+      }
+    }();
+    _stopping = stopping;
+    return stopping;
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
-      // Pausing is a disconnection, not an explicit stop-sharing request.
-      // Keep the last measured position for the ride's grey offline marker.
-      unawaited(stop(notifyServer: false));
+      if (sharing || busy) {
+        unawaited(_pause(
+            'Location sharing paused in the background. Share again to resume.'));
+      }
     }
   }
 

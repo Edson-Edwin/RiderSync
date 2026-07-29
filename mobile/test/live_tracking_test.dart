@@ -9,11 +9,12 @@ import 'package:geolocator/geolocator.dart';
 import 'package:roadsync_mobile/core/network/api_client.dart';
 import 'package:roadsync_mobile/models/ride_model.dart';
 import 'package:roadsync_mobile/services/live_tracking_controller.dart';
+import 'package:roadsync_mobile/screens/live_tracking_screen.dart';
 
-Position point(double latitude) => Position(
+Position point(double latitude, {DateTime? measuredAt}) => Position(
     latitude: latitude,
     longitude: 76,
-    timestamp: DateTime.now(),
+    timestamp: measuredAt ?? DateTime.now(),
     accuracy: 5,
     altitude: 0,
     heading: 90,
@@ -27,6 +28,65 @@ void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({'access_token': 'token'});
     ApiClient.setBaseUrl('http://localhost/api/v1');
+  });
+  test(
+      'receiver uses server age plus elapsed time even with a wrong device clock',
+      () {
+    final now = DateTime.utc(2026, 11, 20);
+    expect(
+        receivedFixAgeSeconds(
+            {'age_seconds': 24}, const Duration(seconds: 9), now),
+        33);
+    expect(
+        receivedFixAgeSeconds({
+          'timestamp':
+              now.subtract(const Duration(seconds: 40)).toIso8601String()
+        }, Duration.zero, now),
+        40);
+    expect(receivedFixAgeSeconds({}, Duration.zero, now), double.infinity);
+  });
+
+  test(
+      'only new fresh GPS samples are sent with the time measured; a revoked upload stops collection',
+      () async {
+    var now = DateTime.utc(2026, 11, 20);
+    final positions = StreamController<Position>();
+    final sent = <Map<String, dynamic>>[];
+    var revoked = false;
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('membership'))
+        return http.Response('{"member":true}', 200);
+      sent.add(jsonDecode(request.body));
+      return http.Response('{}', revoked ? 403 : 200);
+    });
+    final measured = now.subtract(const Duration(seconds: 2));
+    final tracker = LiveTrackingController(
+        now: () => now,
+        currentPosition: () async => point(9, measuredAt: measured),
+        positionStream: () => positions.stream);
+    await tracker.start(ride);
+    expect(sent.single['timestamp'], measured.toIso8601String());
+    now = now.add(const Duration(seconds: 40));
+    expect(tracker.delayed, isTrue);
+    for (final time in [
+      measured,
+      now.subtract(const Duration(seconds: 32)),
+      now.add(const Duration(minutes: 2))
+    ]) {
+      positions.add(point(10, measuredAt: time));
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(sent.length, 1);
+    revoked = true;
+    positions.add(point(10, measuredAt: now));
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(sent.length, 2);
+    expect(tracker.sharing, isFalse);
+    expect(positions.hasListener, isFalse);
+    expect(tracker.error, contains('no longer have access'));
+    tracker.dispose();
+    await positions.close();
+    ApiClient.client.close();
   });
   test(
       'sharing publishes real position and converts speed, stop cancels GPS and sends tombstone',
@@ -146,16 +206,24 @@ void main() {
       sent.add(jsonDecode(r.body));
       return http.Response('{}', 200);
     });
+    final positions = StreamController<Position>();
     final tracker = LiveTrackingController(
         currentPosition: () async => point(9),
-        positionStream: () => const Stream.empty());
+        positionStream: () => positions.stream);
     await tracker.start(ride);
     tracker.didChangeAppLifecycleState(AppLifecycleState.paused);
     await Future<void>.delayed(const Duration(milliseconds: 10));
     expect(tracker.sharing, false);
     expect(sent.where((message) => message['speed_kmh'] == -1), isEmpty);
     expect(sent.last['latitude'], 9);
+    expect(tracker.pausedRide?.id, ride.id);
+    tracker.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    expect(tracker.sharing, isFalse);
+    await tracker.stop();
+    expect(sent.last['speed_kmh'], -1);
+    expect(tracker.displayedRide, isNull);
     tracker.dispose();
+    await positions.close();
     ApiClient.client.close();
   });
   test(

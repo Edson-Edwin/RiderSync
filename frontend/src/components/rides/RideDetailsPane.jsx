@@ -24,11 +24,34 @@ const durationLabel = minutes => {
   return total >= 60 ? `${Math.floor(total / 60)}h ${total % 60}m` : `${total} min`;
 };
 
+function applyTelemetry(previous, locations, now) {
+  const next = new Map(previous);
+  for (const location of locations) {
+    const id = String(location?.user_id || location?.userId || '');
+    const stamp = Date.parse(location?.timestamp || location?.recorded_at || '');
+    if (!id || !Number.isFinite(stamp)) continue;
+    const old = next.get(id);
+    const stopped = (location.speed_kmh ?? location.speedKmh) === -1;
+    if (old && (stamp < old.stamp || (stamp === old.stamp && (old.stopped || (!stopped && !location.offline))))) continue;
+    const age = Number.isFinite(location.age_seconds) ? Math.max(0, location.age_seconds * 1000) : Math.max(0, Date.now() - stamp);
+    next.set(id, { stamp, measured: now - age, stopped, offline: Boolean(location.offline) });
+  }
+  return next;
+}
+
+function presenceLabel(fix, now) {
+  if (!fix || now - fix.measured >= 86400000) return 'No location available';
+  if (fix.stopped) return 'Stopped sharing';
+  if (fix.offline || now - fix.measured >= 30000) return 'Last known location';
+  return now - fix.measured >= 15000 ? 'Location delayed' : 'Location available';
+}
+
 export default function RideDetailsPane({ selectedRide, user, liveLocations = EMPTY, onDeleteRide, onOpenMapWithRide,
   onShowInviteModal, offRouteAlert, onClearOffRouteAlert, onSuccessMsg, onJoinRide, onLeaveRide,
   joining = false, leaving = false, actionError = '', membershipKnown = false, admission, onSaveBriefing, rejoinPanel, rollCallPanel, children }) {
   const { isTracking, trackingRideId, startTracking, stopTracking, sharingStatus, sharingError } = useLiveTracking();
-  const [activeTelemetryUsers, setActiveTelemetryUsers] = useState(new Set());
+  const [telemetry, setTelemetry] = useState(new Map());
+  const [now, setNow] = useState(() => performance.now());
   const [notice, setNotice] = useState('');
   const autoStarted = useRef(null);
   const creatorId = String(selectedRide?.creator_id || selectedRide?.creatorId || '');
@@ -41,28 +64,30 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
   const sharing = isTracking && trackingRideId === selectedRide?.id;
 
   useEffect(() => {
-    const locations = Array.isArray(liveLocations) ? liveLocations : EMPTY;
-    setActiveTelemetryUsers(new Set(locations.filter(location => location.speed_kmh !== -1).map(location => String(location.user_id || location.userId)).filter(id => id && id !== 'undefined')));
-  }, [liveLocations]);
+    setTelemetry(new Map());
+  }, [selectedRide?.id, isMember]);
   useEffect(() => {
-    if (!selectedRide?.id) return;
+    if (isMember && Array.isArray(liveLocations) && liveLocations.length) {
+      setTelemetry(previous => applyTelemetry(previous, liveLocations, performance.now()));
+    }
+  }, [liveLocations, selectedRide?.id, isMember]);
+  useEffect(() => {
+    if (!selectedRide?.id || !isMember) return;
     let stream;
+    let current = true;
     try {
       stream = TrackingAPI.createWebSocket(selectedRide.id);
       stream.onmessage = event => {
+        if (!current) return;
         try {
-          const data = JSON.parse(event.data), id = String(data.user_id || data.userId || '');
-          if (!id) return;
-          setActiveTelemetryUsers(previous => {
-            const next = new Set(previous);
-            if (data.speed_kmh === -1) next.delete(id); else next.add(id);
-            return next;
-          });
+          const data = JSON.parse(event.data);
+          setTelemetry(previous => applyTelemetry(previous, [data], performance.now()));
         } catch { /* Ignore malformed stream events. */ }
       };
     } catch { /* The snapshot remains available while live updates recover. */ }
-    return () => stream?.close();
-  }, [selectedRide?.id]);
+    const timer = setInterval(() => setNow(performance.now()), 5000);
+    return () => { current = false; clearInterval(timer); stream?.close(); };
+  }, [selectedRide?.id, isMember]);
   useEffect(() => {
     if (isMember && selectedRide?.id && autoStarted.current !== selectedRide.id) {
       if (!isTracking || trackingRideId !== selectedRide.id) startTracking(selectedRide.id);
@@ -138,10 +163,10 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
       </div>
       <ul className="ride-details-riders">{riders.map(participant => {
           const id = participantId(participant), role = rideRole(selectedRide, id, [participant]);
-          const locationAvailable = activeTelemetryUsers.has(id) || (id === String(user?.id) && sharing && sharingStatus === 'sharing');
+          const locationLabel = id === String(user?.id) && sharing && sharingStatus === 'sharing' ? 'Location available' : presenceLabel(telemetry.get(id), now);
           return <li key={id}><span className="ride-details-avatar"><UserAvatar user={id === String(user?.id) ? user : participant} /></span>
             <div><strong>{displayName(participant) || 'Rider'}</strong><span>{role === 'OWNER' ? 'Ride Leader' : roleLabel(role)}{participant.status && participant.status !== 'ACCEPTED' ? ` · ${participant.status}` : ''}</span></div>
-            <span role="img" aria-label={locationAvailable ? 'Location available' : 'No location available'} title={locationAvailable ? 'Location available' : 'No location available'}>{locationAvailable ? <Wifi size={18} /> : <WifiOff size={18} />}</span>
+            <span role="img" aria-label={locationLabel} title={locationLabel}>{locationLabel === 'Location available' ? <Wifi size={18} /> : <WifiOff size={18} />}</span>
           </li>;
       })}</ul>
     </section>

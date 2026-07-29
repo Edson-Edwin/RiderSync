@@ -253,3 +253,30 @@ Native screenshots and sanitized accessibility snapshots are in
 `mobile/build/device-review/`. The optional `android_ui.py --serial DEVICE`
 helper supports app-scoped `inspect`, `tap LABEL`, `type TEXT`, `swipe up/down`
 and `capture NAME`; it refuses to act when another app covers RiderSync.
+
+## Foreground location sharing
+
+In the mobile app, open **Ride together** and tap **Share my location**. Accepted members of that ride can see the GPS positions you send. Sharing uses foreground location permission. Covering RiderSync with another app, locking the screen, or losing the GPS stream pauses sharing. Reopen the app and tap **Share again** to resume. Restarting the app requires a new sharing action. **Stop** ends updates on the device and requests removal of the last marker; if delivery fails the app offers a retry.
+
+Only newly measured locations up to 30 seconds old are sent, with their measurement time. A receiver uses the server-reported fix age. At over 15 seconds it shows a delayed fix, and after 30 seconds it shows a last-known fix. A failed network read also marks existing positions as last known. Stopped riders have no marker. The service retains last-known points for up to 24 hours and filters riders who have lost membership. The foreground contract also applies when using a navigation app alongside RiderSync.
+
+### Physical ride validation
+
+| Device and role | Build and OS | Ride duration | Battery start → end | Mobile data used | Result |
+| --- | --- | --- | --- | --- | --- |
+| Physical Android sender, iPhone receiver | Pending | Unmeasured | Unmeasured | Unmeasured | Awaiting field ride |
+| Physical iPhone sender, Android receiver | Pending | Unmeasured | Unmeasured | Unmeasured | Awaiting field ride |
+
+Use two consenting riders on a multi-hour outdoor ride. A passenger or a stopped rider should record observations. Record the app revision, phone model, OS build, battery-saver setting, elapsed time, charge percentage, and per-app cellular bytes at departure and finish. Run the same route with sharing off for a comparison. Keep individual coordinates, phone numbers and private route details out of the public results.
+
+| Scenario | Evidence to record on both phones |
+| --- | --- |
+| Foreground, stationary, then moving | Wall-clock time of each actual fix, delivery status and receiver marker age |
+| Screen lock, then unlock | Time of lock, transition to delayed/last known, explicit resume and first new measurement |
+| Switch to navigation or take a call | Lifecycle pause, receiver’s last-known marker, visibility of the stop and resume actions |
+| Lose GPS or mobile coverage, then restore | Last received measurement, stale interval and time of first fresh delivered fix |
+| Battery saver enabled | Changes to fix cadence, battery and data use |
+| Stop, leave the ride, or revoke membership | Local collection stops; visible marker is removed or the sender sees an unconfirmed-removal warning |
+| Reboot and reopen | No automatic restart of sharing; a fresh consent action starts the next session |
+
+Until these measurements are available, battery consumption, cellular usage and real-phone behavior across these interruptions remain unverified. See [issue #40](https://github.com/Edson-Edwin/RiderSync/issues/40).
