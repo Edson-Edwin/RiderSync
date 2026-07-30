@@ -280,3 +280,11 @@ Use two consenting riders on a multi-hour outdoor ride. A passenger or a stopped
 | Reboot and reopen | No automatic restart of sharing; a fresh consent action starts the next session |
 
 Until these measurements are available, battery consumption, cellular usage and real-phone behavior across these interruptions remain unverified. See [issue #40](https://github.com/Edson-Edwin/RiderSync/issues/40).
+
+### Manual help requests
+
+Open **Safety contacts → Manual help request**. Select the people you want to contact and review the request. Add GPS only if you want its coordinates, measurement time and accuracy included in the SMS. RiderSync sends the incident service the chosen contact IDs and a retry key. The GPS fix stays on the device until you choose to share the reviewed message.
+
+Open an SMS for each selected contact and send it using your messaging app. An opened composer confirms only the handoff to that app. Acknowledgment is recorded when the recipient follows their individual, expiring link and confirms. Reopen the request to refresh statuses, cancel an accidental request, or mark it resolved. Tell recipients directly about a cancellation if they already got an SMS.
+
+Set the release Dart define `PUBLIC_WEB_ORIGIN` to the deployed HTTPS origin that serves `/sos/respond`. For example, pass `--dart-define=PUBLIC_WEB_ORIGIN=https://your-web-host.example` alongside the deployment's API settings, substituting its actual public web host. Native builds without a configured origin, and devices without data, offer untracked SMS and phone dialing. Saved ride-pack contacts remain usable offline; check their phone numbers before use. SMS and voice calls depend on cellular service.

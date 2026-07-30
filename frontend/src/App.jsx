@@ -23,6 +23,8 @@ import StoragePolicy from './components/StoragePolicy';
 const HeroSection = lazy(() => import('./components/HeroSection'));
 const MapLoader = lazy(() => import('./components/maps/MapLoader'));
 const GarageView = lazy(() => import('./components/GarageView'));
+const SosSender = lazy(() => import('./components/SosSender'));
+const SosResponse = lazy(() => import('./components/SosResponse'));
 const EmergencyContactsView = lazy(() => import('./components/EmergencyContactsView'));
 const ProfileView = lazy(() => import('./components/ProfileView'));
 const RideChatPage = lazy(() => import('./components/rides/RideChatPage'));
@@ -329,6 +331,10 @@ function InnerApp() {
             </ProtectedRoute>
           } />
 
+          <Route path="/sos" element={user?.id ? <SosSender key={user.id} userId={user.id} /> :
+            <div className="page-container-responsive"><h1>Request help</h1><p><a href="tel:112">Call 112 in India</a></p>
+              <p>Sign in to request help from your saved safety contacts.</p>
+              <button type="button" disabled={loading} onClick={() => setShowAuthModal(true)}>Sign in</button></div>} />
           <Route path="/contacts" element={
             <ProtectedRoute>
               <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
@@ -391,6 +397,9 @@ const queryClient = new QueryClient({
 });
 
 export default function App() {
+  if (/^\/sos\/respond\/?$/.test(window.location.pathname)) {
+    return <Suspense fallback={<GlobalLoader />}><SosResponse /></Suspense>;
+  }
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>

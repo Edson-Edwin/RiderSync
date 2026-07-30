@@ -1,0 +1,196 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:roadsync_mobile/core/network/api_client.dart';
+import 'package:roadsync_mobile/services/manual_sos_service.dart';
+import 'package:roadsync_mobile/screens/manual_sos_screen.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final now = DateTime.utc(2026, 11, 20, 12);
+  const receiptPath = '/sos/respond#A_single-use-token_12345';
+  final origin = Uri.parse('https://club.example');
+
+  test(
+      'ack links use only the configured HTTPS origin and fixed fragment route',
+      () {
+    expect(sosPublicOrigin('https://club.example/'), isNotNull);
+    for (final s in [
+      '',
+      'http://club.example',
+      'https://u:p@club.example',
+      'https://club.example/else'
+    ]) {
+      expect(sosPublicOrigin(s), isNull);
+    }
+    expect(sosAckLink(origin, receiptPath).toString(),
+        'https://club.example$receiptPath');
+    for (final s in [
+      '//other.example/sos/respond#abc',
+      'https://other.example',
+      '/sos/respond?token=secret',
+      '/sos/respond#'
+    ]) {
+      expect(sosAckLink(origin, s), isNull);
+    }
+    expect(sosAckLink(null, receiptPath), isNull);
+  });
+
+  test(
+      'SMS contains only chosen GPS and recipient link; stale/invalid fixes stay out',
+      () {
+    final measured = now.subtract(const Duration(seconds: 8));
+    final fresh = SosFix(9.3, 76.4, 4.5, measured);
+    final link = sosAckLink(origin, receiptPath);
+    final text = sosMessage(now: now, fix: fresh, acknowledgment: link);
+    expect(text, contains('9.30000, 76.40000'));
+    expect(text, contains('±5 m'));
+    expect(text, contains(measured.toIso8601String()));
+    expect(text, contains('8s before review'));
+    expect(sosComposer('+91 9123456780', text).queryParameters['body'], text);
+    for (final fix in [
+      null,
+      SosFix(9, 76, 1, now.subtract(const Duration(minutes: 1))),
+      SosFix(99, 76, 2, now),
+      SosFix(9, 76, 0, now),
+      SosFix(9, 76, 3, now.add(const Duration(seconds: 1)))
+    ]) {
+      final plain = sosMessage(now: now, fix: fix);
+      expect(plain, isNot(contains('GPS')));
+      expect(plain, isNot(contains('respond')));
+    }
+    expect(() => sosComposer('bad', text), throwsFormatException);
+  });
+
+  test(
+      'pending draft retries end after 24 hours and reject missing or future creation times',
+      () {
+    final draft = {'created_at': now.toIso8601String()};
+    expect(recentSosDraft(draft, now.add(const Duration(hours: 23))), true);
+    expect(recentSosDraft(draft, now.add(const Duration(hours: 24))), false);
+    expect(
+        recentSosDraft(draft, now.subtract(const Duration(seconds: 1))), false);
+    expect(recentSosDraft({}, now), false);
+  });
+
+  testWidgets(
+      'offline SMS is explicitly untracked, shows the chosen recipient and cancels without a send',
+      (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    ApiClient.setBaseUrl('https://api.example/api/v1');
+    final original = ApiClient.client;
+    addTearDown(() {
+      ApiClient.client.close();
+      ApiClient.client = original;
+    });
+    final requests = <String>[];
+    ApiClient.client = MockClient((req) async {
+      requests.add(req.method);
+      throw http.ClientException('offline');
+    });
+    await t.pumpWidget(const MaterialApp(home: ManualSosScreen()));
+    await t.pumpAndSettle();
+    expect(find.text('Untracked SMS or call'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '+91 9123456780');
+    final review = find.text('Review untracked SMS');
+    await t.ensureVisible(review);
+    await t.tap(review);
+    await t.pumpAndSettle();
+    expect(find.text('Review SMS to +919123456780'), findsOneWidget);
+    expect(find.text('I need help. Please call me as soon as you can.'),
+        findsOneWidget);
+    await t.tap(find.text('Go back'));
+    await t.pumpAndSettle();
+    expect(requests, everyElement('GET'));
+    await t.pumpWidget(const SizedBox());
+  });
+
+  test(
+      'uncertain creation reuses account-scoped request; status, recipient attempts and closure are distinct',
+      () async {
+    final claims = base64UrlEncode(utf8.encode(jsonEncode({'sub': 'rider'})));
+    FlutterSecureStorage.setMockInitialValues({'access_token': 'h.$claims.s'});
+    ApiClient.setBaseUrl('https://api.example/api/v1');
+    final original = ApiClient.client;
+    addTearDown(() {
+      ApiClient.client.close();
+      ApiClient.client = original;
+    });
+    final creates = <Map<String, dynamic>>[];
+    var recipientStatus = 'REQUESTED', status = 'OPEN', exists = false;
+    final expiry = now.add(const Duration(hours: 1));
+    Map<String, dynamic> incident() => {
+          'id': 'incident',
+          'status': status,
+          'expires_at': expiry.toIso8601String(),
+          'recipients': [
+            {
+              'id': 'receipt',
+              'contact_id': 'contact',
+              'name': 'Anu',
+              'phone_number': '+919123456780',
+              'status': recipientStatus,
+              'ack_path': receiptPath
+            }
+          ]
+        };
+    ApiClient.client = MockClient((request) async {
+      final path = request.url.path;
+      if (path.endsWith('/sos') && request.method == 'GET') {
+        return exists
+            ? http.Response(jsonEncode(incident()), 200)
+            : http.Response('', 204);
+      }
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      if (path.endsWith('/sos')) {
+        creates.add(body);
+        exists = true;
+        if (creates.length == 1) throw http.ClientException('lost response');
+      } else if (path.endsWith('/recipients/receipt/attempt')) {
+        recipientStatus = body['status'];
+      } else if (path.endsWith('/incident/close')) {
+        status = body['status'];
+      } else {
+        fail('Unexpected path $path');
+      }
+      return http.Response(jsonEncode(incident()), 200);
+    });
+    expect(await ManualSosService.latest(), isNull);
+    await expectLater(ManualSosService.create({'contact'}), throwsException);
+    expect((await ManualSosService.pending())!['contact_ids'], ['contact']);
+    await expectLater(
+        ManualSosService.create({'other'}), throwsFormatException);
+    final prepared = await ManualSosService.create({'contact'});
+    expect(creates.length, 2);
+    expect(creates.first, creates.last);
+    expect(creates.first.keys.toSet(), {'request_id', 'contact_ids'});
+    expect(
+        creates.first['request_id'],
+        matches(RegExp(
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')));
+    expect(await ManualSosService.pending(), isNull);
+    expect(prepared.active(now), true);
+    expect(prepared.active(expiry), false);
+    expect(
+        (await ManualSosService.attempt(
+                'incident', 'receipt', 'COMPOSER_FAILED'))
+            .recipients
+            .single
+            .status,
+        'COMPOSER_FAILED');
+    expect(
+        (await ManualSosService.attempt(
+                'incident', 'receipt', 'COMPOSER_OPENED'))
+            .recipients
+            .single
+            .status,
+        'COMPOSER_OPENED');
+    expect((await ManualSosService.close('incident', 'CANCELLED')).active(now),
+        false);
+    expect((await ManualSosService.latest())!.status, 'CANCELLED');
+  });
+}

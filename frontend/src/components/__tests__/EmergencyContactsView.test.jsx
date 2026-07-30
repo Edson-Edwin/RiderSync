@@ -77,7 +77,7 @@ it('withholds dialing for a malformed saved number and keeps a rejected edit ava
   render(<EmergencyContactsView />);
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'Edit' }));
-  expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  expect(document.querySelector('a[href^="tel:"]')).toBeNull();
   const number = screen.getByLabelText('Phone Number *');
   await user.click(screen.getByRole('button', { name: /Update Contact/ }));
   expect(number).toHaveAccessibleDescription(/complete phone number/);
