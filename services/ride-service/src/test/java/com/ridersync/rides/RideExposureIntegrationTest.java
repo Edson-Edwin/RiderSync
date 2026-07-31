@@ -779,4 +779,60 @@ public class RideExposureIntegrationTest {
         assertThat(planFor(closed,co).path("status").asText()).isEqualTo("CANCELLED");
         assertThat(rejoinAction(path,co,"ACCEPT",closed.path("revision").asLong(),Map.of()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     }
+
+    @Test void exactFamilyPointRequiresAnActiveInviteAndNeverRevivesAfterMembershipLoss() {
+        UUID source=UUID.randomUUID(), viewer=UUID.randomUUID(), stranger=UUID.randomUUID(), key=UUID.randomUUID();
+        String ridePath=rideWithMembers(UUID.randomUUID(),source,stranger);
+        UUID ride=UUID.fromString(ridePath.substring(1));
+        db.update("UPDATE rides_schema.rides SET status='ACTIVE' WHERE id=?",ride);
+        String email="Family+Ride@example.com";
+        Map<String,Object> person=Map.of("id",viewer.toString(),"email",email,"is_active",true,"is_verified",true);
+        Map<String,Object> rider=Map.of("id",source.toString(),"full_name","Club rider","is_active",true,"is_verified",true);
+        when(auth.getUserByEmail(email)).thenReturn(person);
+        when(auth.getUsersBatch(anyList())).thenReturn(List.of(person,rider));
+
+        String ownerPath=ridePath+"/family-sharing";
+        var body=Map.of("request_id",key,"viewer_emails",List.of(email),"duration_minutes",15);
+        var created=call(HttpMethod.POST,ownerPath,source,body);
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(created.getBody().get("viewers").get(0).get("id").asText()).isEqualTo(viewer.toString());
+        assertThat(call(HttpMethod.POST,ownerPath,source,body).getBody()).isEqualTo(created.getBody());
+        assertThat(call(HttpMethod.POST,ownerPath,source,Map.of("request_id",key,"viewer_emails",List.of(email),"duration_minutes",30))
+                .getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        UUID session=UUID.fromString(created.getBody().get("id").asText());
+        String share="/family-shares/"+session, report=ownerPath+"/"+session+"/point";
+        assertThat(restTemplate.getForEntity("/api/v1/rides"+share,JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(call(HttpMethod.GET,share,stranger,null).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(call(HttpMethod.GET,share,viewer,null).getBody().get("point").isNull()).isTrue();
+        var fix=Map.of("latitude",9.99,"longitude",76.21,"measured_at",java.time.Instant.now().toString());
+        assertThat(call(HttpMethod.PUT,report,source,fix).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        var visible=call(HttpMethod.GET,share,viewer,null);
+        assertThat(visible.getHeaders().getCacheControl()).contains("no-store");
+        assertThat(visible.getBody().get("rider_name").asText()).isEqualTo("Club rider");
+        assertThat(visible.getBody().get("point").get("latitude").asDouble()).isEqualTo(9.99);
+        var list=call(HttpMethod.GET,"/family-shares",viewer,null).getBody();
+        assertThat(list.size()).isOne();
+        assertThat(list.toString()).doesNotContain("latitude","longitude","email");
+        assertThat(db.queryForObject("SELECT count(*) FROM rides_schema.ride_location_snapshots WHERE ride_id=?",Integer.class,ride)).isZero();
+
+        when(auth.getUsersBatch(anyList())).thenReturn(List.of(rider)); // revoked/deleted external account
+        assertThat(call(HttpMethod.GET,share,viewer,null).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        when(auth.getUsersBatch(anyList())).thenReturn(List.of(person,rider));
+        db.update("UPDATE rides_schema.family_share_sessions SET measured_at=now()-interval '40 seconds' WHERE id=?",session);
+        assertThat(call(HttpMethod.GET,share,viewer,null).getBody().get("point").isNull()).isTrue();
+        var late=Map.of("latitude",1,"longitude",2,"measured_at",java.time.Instant.now().minusSeconds(60).toString());
+        assertThat(call(HttpMethod.PUT,report,source,late).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+
+        db.update("DELETE FROM rides_schema.ride_participants WHERE ride_id=? AND user_id=?",ride,source);
+        db.update("INSERT INTO rides_schema.ride_participants(ride_id,user_id,status) VALUES(?,?,'ACCEPTED')",ride,source);
+        assertThat(call(HttpMethod.GET,share,viewer,null).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(call(HttpMethod.POST,ownerPath,source,body).getStatusCode()).isEqualTo(HttpStatus.GONE);
+        assertThat(call(HttpMethod.GET,ownerPath,source,null).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+
+        body=Map.of("request_id",UUID.randomUUID(),"viewer_emails",List.of(email),"duration_minutes",15);
+        var next=call(HttpMethod.POST,ownerPath,source,body).getBody().get("id").asText();
+        assertThat(call(HttpMethod.DELETE,ownerPath+"/"+next+"/viewers/"+viewer,source,null).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(call(HttpMethod.GET,"/family-shares/"+next,viewer,null).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(call(HttpMethod.GET,ownerPath,source,null).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    }
 }

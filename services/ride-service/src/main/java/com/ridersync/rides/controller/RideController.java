@@ -270,6 +270,7 @@ public class RideController {
         if (!rideService.isRideMember(id, userId)) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Only ride members can view live location snapshots");
         }
-        return ResponseEntity.ok(rideService.getRideLocationSnapshots(id, userId));
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(rideService.getRideLocationSnapshots(id, userId));
     }
 }

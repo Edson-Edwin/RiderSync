@@ -49,6 +49,12 @@ public class PlatformAccountDeletion {
         // check succeeded just before deletion. The existing ride FK then cascades.
         List<UUID> ownedRides = installed("rides_schema.rides") ? db.queryForList(
                 "SELECT id FROM rides_schema.rides WHERE creator_id=? ORDER BY id FOR UPDATE", UUID.class, id) : List.of();
+        // Some deployments install the ride schema before the auth schema and
+        // therefore have no cross-schema foreign keys on family sharing.
+        if (installed("rides_schema.family_share_sessions")) {
+            db.update("DELETE FROM rides_schema.family_share_sessions WHERE source_id=?", id);
+            db.update("DELETE FROM rides_schema.family_share_viewers WHERE viewer_id=?", id);
+        }
         rentals(id,orphan);
         events(id,orphan);
         chat(id, ownedRides);

@@ -57,12 +57,13 @@ const TelemetryOverlay = React.memo(({
           </button>
           <button type="button" className={`map-live-details-toggle${sharingError || connectionError ? " has-error" : ""}`} aria-label="Live sharing details" aria-expanded={statusExpanded} aria-controls={statusId} onClick={() => setStatusExpanded(value => !value)}>{sharingError || connectionError ? "Issue" : "Details"}</button>
           </div>
+          {isLiveGpsTracking && <p>Audience: accepted ride members {isNavigating && <button type="button" onClick={toggleLiveGpsTracking}>Stop sharing</button>}</p>}
           <div id={statusId} className="map-live-details">
           <div style={{ marginTop: 4 }}>
             {connectionError || (connectionStatus === 'live' ? 'Receiving live rider updates' : connectionStatus === 'refreshing' ? 'Refreshing rider positions every 10 seconds' : 'Connecting to rider updates…')}
           </div>
           <div style={{ marginTop: 4, color: sharingError ? '#b45309' : '#475569' }}>
-            {sharingError || (sharingStatus === 'sharing' ? 'Your location is shared with this ride' : isLiveGpsTracking ? 'Waiting to share your GPS location…' : 'Your location sharing is off')}
+            {sharingError || (sharingStatus === 'sharing' ? 'Your location is shared with this ride' : isLiveGpsTracking ? 'Waiting to share your GPS location…' : 'Ride-group sharing is off')}
           </div>
           </div>
         </div>
@@ -193,7 +194,8 @@ const TelemetryOverlay = React.memo(({
           <button
             className={`fab-circle-btn ${isLiveGpsTracking && (!hasRide || sharingStatus === 'sharing') ? 'primary' : ''}`}
             onClick={toggleLiveGpsTracking}
-            title="My GPS Location"
+            aria-label={isLiveGpsTracking ? 'Stop GPS' : hasRide ? 'Share GPS with ride members' : 'Use local GPS'}
+            title={isLiveGpsTracking ? 'Stop GPS' : hasRide ? 'Share GPS with ride members' : 'Use local GPS'}
           >
             <Radio size={20} className={isLiveGpsTracking ? 'animate-pulse' : ''} />
           </button>

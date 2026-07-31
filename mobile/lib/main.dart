@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'features/auth/presentation/sign_in_screen.dart';
 import 'screens/main_navigation_screen.dart';
+import 'screens/family_sharing_screen.dart';
 import 'features/auth/domain/auth_provider.dart';
 import 'theme/app_theme.dart';
 
@@ -18,6 +19,7 @@ class RiderSyncApp extends ConsumerWidget {
     final ready = ref.watch(authReadyProvider);
     return MaterialApp(
         title: 'RiderSync',
+        navigatorObservers: authenticated ? [familyRouteObserver] : const [],
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
         // Changing the navigator key clears protected routes when a session ends.

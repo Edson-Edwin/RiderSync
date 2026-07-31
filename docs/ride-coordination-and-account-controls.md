@@ -76,3 +76,15 @@ Java integration tests use isolated PostgreSQL/Redis containers; Go tests includ
 The existing `RIDERSYNC_LIVE_E2E` full-gateway flow is opt-in and requires a seeded local gateway and email/OTP fixtures. It must not be represented as passing when skipped. Test results and CI outcome are reported with the commit rather than hard-coded here.
 
 Playwright is pinned to 1.63.0 because Linux WebKit r2370 in 1.64.1 can stall backdrop-filter rendering (https://github.com/microsoft/playwright/issues/43426). Re-evaluate the pin against a stable fixed browser release rather than relaxing browser assertions.
+
+## Family location, group tracking, and saved routes
+
+An accepted rider on an active ride can invite up to five existing, verified accounts by email to see their exact live position for 15, 30 or 60 minutes. The viewer signs in with the invited account. A forwarded page address grants no access. Each new measurement replaces the previous family point. A family invitation gives access to one rider and never reveals the ride roster, itinerary, other riders or a history of movement.
+
+| Data | Visibility and retention |
+| --- | --- |
+| Family GPS point | A viewer can read it for up to 30 seconds from measurement and never past the invitation expiry. Stopping, removing the final viewer, leaving the ride or ending the ride clears it. A cleanup job runs every 30 seconds to erase stale measurements. If a stop cannot reach the service, the latest fix still ages out. |
+| Family invitations | Riders can revoke one viewer or end the session. Rejoining a ride does not reinstate an ended session. Coordinate-free request records are eligible for deletion 24 hours after the original expiry. |
+| Group tracking | The group feed uses a separate sharing action and can retain a last-known position for up to 24 hours. The ride service stores at most one backup measurement per rider per ride. Only its owner can retrieve it while the ride is active and the measurement is under 24 hours old. An hourly cleanup removes expired backup measurements. |
+| SOS and SMS | Optional coordinates are included in the rider's reviewed message. The incident service receives contact IDs, stores the selected contact details and acknowledgment status, and expires links after 24 hours. Hourly cleanup removes the incident and recipients once the link has been expired for 24 hours. Sent SMS copies remain on the phones that hold them. |
+| Offline itineraries | These contain the planned stops and contacts selected by the rider. Family points are excluded. The person holding a downloaded HTML file controls its deletion. If a home's location is sensitive, use a public meeting point when preparing a plan for download. |

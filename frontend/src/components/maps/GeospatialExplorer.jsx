@@ -199,7 +199,7 @@ export default function GeospatialExplorer({
 
   useEffect(() => {
     myTelemetryRef.current = myLatestLocation;
-    if (myLatestLocation && mapRef.current && (!rideToLoad?.id || trackingRideId === rideToLoad.id)) {
+    if (myLatestLocation && mapRef.current && (!rideToLoad?.id || trackingRideId === rideToLoad.id || trackingRideId === 'solo')) {
       renderGoogleMapsTorchMarker(mapRef.current, myLatestLocation);
 
       // Auto center if navigating
@@ -221,36 +221,17 @@ export default function GeospatialExplorer({
     const map = mapRef.current, restore = () => { if (routeResult) renderRouteOnMap(routeResult, map, isNavigating); };
     map.on('style.load', restore); return () => map.off('style.load', restore);
   }, [mapLoaded, routeResult, renderRouteOnMap, isNavigating]);
-  const autoStartedTracking = useRef(null);
-
-  useEffect(() => {
-    if (mapLoaded && rideToLoad?.id && autoStartedTracking.current !== rideToLoad.id) {
-      if (!isTracking || trackingRideId !== rideToLoad.id) {
-        startTracking(rideToLoad.id);
-      }
-      autoStartedTracking.current = rideToLoad.id;
-    }
-  }, [mapLoaded, rideToLoad, isTracking, trackingRideId, startTracking]);
-
+  const sharingHere = isTracking && trackingRideId === (rideToLoad?.id || 'solo');
   const toggleLiveGpsTracking = React.useCallback(() => {
-    if (isTracking && trackingRideId === rideToLoad?.id) {
-      stopTracking();
-      // DO NOT reset autoStartedTracking.current, otherwise the useEffect will immediately restart it!
-    } else {
-      if (rideToLoad?.id) {
-        startTracking(rideToLoad.id);
-        autoStartedTracking.current = rideToLoad.id;
-      } else {
-        startTracking("solo");
-      }
-    }
-  }, [isTracking, trackingRideId, rideToLoad, startTracking, stopTracking]);
+    if (sharingHere) stopTracking();
+    else startTracking(rideToLoad?.id || 'solo');
+  }, [sharingHere, rideToLoad?.id, startTracking, stopTracking]);
 
   const handleStartNavigation = React.useCallback(async () => {
     if (editing) { setRouteNotice('Save or cancel your route edits before navigating.'); return; }
-    if (!(isTracking && trackingRideId === rideToLoad?.id)) toggleLiveGpsTracking();
+    if (!isTracking) startTracking('solo');
     if (await navigation.start()) setIsPanelCollapsed(true);
-  }, [editing, isTracking, trackingRideId, rideToLoad?.id, toggleLiveGpsTracking, navigation.start]);
+  }, [editing, isTracking, startTracking, navigation.start]);
 
   const handleStopNavigation = React.useCallback(() => {
     navigation.stop(); setIsPanelCollapsed(false);
@@ -447,13 +428,13 @@ export default function GeospatialExplorer({
         showInstructionsList={showInstructionsList}
         setShowInstructionsList={setShowInstructionsList}
         handleStopNavigation={handleStopNavigation}
-        isLiveGpsTracking={isTracking}
+        isLiveGpsTracking={sharingHere}
         hasRide={Boolean(rideToLoad?.id)}
         otherRiderCount={otherRiderCount}
         offlineRiderCount={offlineRiderCount}
         connectionStatus={connectionStatus}
         connectionError={connectionError}
-        sharingStatus={sharingStatus}
+        sharingStatus={sharingHere ? sharingStatus : 'idle'}
         sharingError={sharingError}
         fitAllRiders={fitAllRiders}
         toggleLiveGpsTracking={toggleLiveGpsTracking}

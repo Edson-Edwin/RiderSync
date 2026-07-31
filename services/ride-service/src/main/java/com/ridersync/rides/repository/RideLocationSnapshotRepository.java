@@ -29,7 +29,13 @@ public interface RideLocationSnapshotRepository extends JpaRepository<RideLocati
             @org.springframework.data.repository.query.Param("speed") double speed,
             @org.springframework.data.repository.query.Param("heading") double heading,
             @org.springframework.data.repository.query.Param("observed") java.time.ZonedDateTime observedAt);
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query("delete from RideLocationSnapshot s where s.observedAt < :cutoff")
+    int deleteObservedBefore(@org.springframework.data.repository.query.Param("cutoff") java.time.ZonedDateTime cutoff);
+
     List<RideLocationSnapshot> findByRideId(UUID rideId);
     Optional<RideLocationSnapshot> findByRideIdAndUserId(UUID rideId, UUID userId);
+    Optional<RideLocationSnapshot> findByRideIdAndUserIdAndObservedAtAfter(
+            UUID rideId, UUID userId, java.time.ZonedDateTime cutoff);
     void deleteByRideIdAndUserId(UUID rideId, UUID userId);
 }

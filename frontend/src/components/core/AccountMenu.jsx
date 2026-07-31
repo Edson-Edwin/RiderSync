@@ -20,6 +20,7 @@ export default function AccountMenu({ user, open, onOpenChange, onSignOut }) {
       items={[
         { label: 'Profile', icon: <UserRound size={16} />, onSelect: () => navigate('/profile') },
         { label: 'Account security', icon: <ShieldCheck size={16} />, onSelect: () => navigate('/profile#account-security') },
+        { label: 'Shared locations', icon: <ShieldCheck size={16} />, onSelect: () => navigate('/shared-locations') },
         { label: 'SOS · Request help', icon: <ShieldCheck size={16} />, onSelect: () => navigate('/sos') },
         { label: 'My Garage', icon: <Bike size={16} />, onSelect: () => navigate('/garage') },
         { label: 'My Tickets', icon: <Ticket size={16} />, onSelect: () => navigate('/my-tickets') },

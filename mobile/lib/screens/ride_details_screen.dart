@@ -16,6 +16,7 @@ import 'ride_details_tabs/route_tab.dart';
 import 'ride_details_tabs/riders_tab.dart';
 import 'ride_details_tabs/discussion_tab.dart';
 import 'live_tracking_screen.dart';
+import 'family_sharing_screen.dart';
 
 class RideDetailsScreen extends ConsumerStatefulWidget {
   final RideModel ride;
@@ -410,6 +411,19 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              if (member && _ride.status == 'ACTIVE')
+                                OutlinedButton.icon(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                                builder: (_) =>
+                                                    FamilySharingScreen(
+                                                        rideId: _ride.id))),
+                                    icon: const Icon(Icons.family_restroom),
+                                    label:
+                                        const Text('Family location sharing')),
                               if (_membership == null)
                                 OutlinedButton(
                                     onPressed: _busy ? null : _refresh,

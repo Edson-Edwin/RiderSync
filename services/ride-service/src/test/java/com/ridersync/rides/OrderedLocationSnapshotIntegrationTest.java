@@ -68,6 +68,24 @@ class OrderedLocationSnapshotIntegrationTest {
         assertEquals("ACCEPTED",service.getMembership(legacy.getId(),user).getStatus());
     }
 
+    @Test @org.springframework.transaction.annotation.Transactional
+    void backgroundSnapshotReadsArePersonalAndExpire() {
+        UUID owner = UUID.randomUUID(), friend = UUID.randomUUID();
+        UUID ride = acceptedRide(owner);
+        participants.save(com.ridersync.rides.domain.RideParticipant.builder()
+                .rideId(ride).userId(friend).role("RIDER").status("ACCEPTED").build());
+        service.saveLocationSnapshot(ride, owner, 10.0, 76.0, 0.0, 0.0);
+        assertTrue(service.getRideLocationSnapshots(ride, friend).isEmpty());
+        assertEquals(1, service.getRideLocationSnapshots(ride, owner).size());
+
+        snapshots.upsertLatest(UUID.randomUUID(), ride, friend, 9.0, 75.0, 0.0, 0.0,
+                java.time.ZonedDateTime.now().minusHours(25));
+        assertTrue(service.getRideLocationSnapshots(ride, friend).isEmpty());
+        service.purgeExpiredLocationSnapshots();
+        assertTrue(snapshots.findByRideIdAndUserId(ride, friend).isEmpty());
+        assertTrue(snapshots.findByRideIdAndUserId(ride, owner).isPresent());
+    }
+
     @Test void lateRequestsCannotRewindSnapshotsAndCoordinatesStayExact() throws Exception {
         UUID user = UUID.randomUUID();
         UUID ride = acceptedRide(user);

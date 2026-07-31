@@ -129,3 +129,13 @@ it('ages a quiet rider and ignores delayed updates after a stop', () => {
     expect(screen.getByRole('img', { name: 'Stopped sharing' })).toBeVisible();
   } finally { view.unmount(); vi.useRealTimers(); }
 });
+
+it('opens an active ride with sharing off and only publishes after the rider chooses an audience', () => {
+  tracking.isTracking = false;
+  tracking.trackingRideId = null;
+  load({ selectedRide: { ...ride, status: 'ACTIVE' } });
+  expect(tracking.startTracking).not.toHaveBeenCalled();
+  expect(screen.getByRole('link', { name: 'Manage private family sharing' })).toHaveAttribute('href', '/rides/ride-one/family-sharing');
+  fireEvent.click(screen.getByRole('button', { name: 'Share with ride members' }));
+  expect(tracking.startTracking).toHaveBeenCalledWith('ride-one');
+});

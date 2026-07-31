@@ -13,7 +13,15 @@ const pages = {
         "RiderSync stores the profile details you provide, your garage and emergency contacts, authentication records, and activity needed to operate rides, chats, events and rentals. Passwords are stored as hashes. Authenticator setup secrets are encrypted; recovery codes are stored as hashes.",
       ],
       [
-        "Location and maps",
+        "Family location invitations",
+        "During an active ride, choose the verified accounts that may see your exact position and when sharing should end. Each viewer signs in with their invited account. They see your latest measurement for up to 30 seconds. A family invitation gives access to one rider and no travel history. You can remove a viewer or stop the session. While disconnected, an earlier measurement can remain visible until it expires.",
+      ],
+      [
+        "Saved plans and help requests",
+        "An offline ride pack contains the planned stops and any contacts you selected. Downloaded files stay with whoever saved them until they delete them. Family location updates are excluded. A manual SOS can include a location in your own SMS. RiderSync keeps the acknowledgment records for about two days. Copies of sent messages remain on the recipients’ phones.",
+      ],
+      [
+        "Group location and maps",
         "When you allow location access and enable ride sharing, your coordinates and available speed, heading and accuracy are sent to RiderSync and shown to accepted members of that ride. Your last shared position may remain visible in grey for up to 24 hours after updates stop. A confirmed stop-sharing request removes it. Map, place-search and routing providers receive the map requests or coordinates needed to provide their services. Opening external directions shares the selected destination with that provider.",
       ],
       [

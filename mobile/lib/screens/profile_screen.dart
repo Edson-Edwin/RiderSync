@@ -13,6 +13,7 @@ import '../widgets/app_ui.dart';
 import '../widgets/entity_form.dart';
 import '../widgets/rider_avatar.dart';
 import 'garage_screen.dart';
+import 'family_sharing_screen.dart';
 import 'emergency_sos_screen.dart';
 import 'invitations_screen.dart';
 import 'messages_screen.dart';
@@ -180,6 +181,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   'Your garage',
                   'Motorcycles ready for the road',
                   () => _open(const GarageScreen())),
+              const Divider(height: 1, indent: 56),
+              _row(
+                  Icons.location_on_outlined,
+                  'Location shared with me',
+                  'See rides shared with your account',
+                  () => _open(const FamilyInboxScreen())),
               const Divider(height: 1, indent: 56),
               _row(
                   Icons.mail_outline,

@@ -775,14 +775,23 @@ public class RideService {
 
     @Transactional(readOnly = true)
     public List<RideLocationSnapshot> getRideLocationSnapshots(UUID rideId, UUID userId) {
-        rideRepository.findById(rideId)
+        Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
-
         if (!isActiveRideMember(rideId, userId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "User is not a valid participant of this ride");
         }
+        if (!"ACTIVE".equalsIgnoreCase(ride.getStatus())) return List.of();
+        // A membership permits live group features. It does not grant access to
+        // another rider's stored measurement after that rider stops sharing.
+        return locationSnapshotRepository.findByRideIdAndUserIdAndObservedAtAfter(
+                        rideId, userId, java.time.ZonedDateTime.now(clock).minusHours(24))
+                .stream().toList();
+    }
 
-        return locationSnapshotRepository.findByRideId(rideId);
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 3600000, initialDelay = 60000)
+    @Transactional
+    public void purgeExpiredLocationSnapshots() {
+        locationSnapshotRepository.deleteObservedBefore(java.time.ZonedDateTime.now(clock).minusHours(24));
     }
 
     private boolean isActiveRideMember(UUID rideId, UUID userId) {

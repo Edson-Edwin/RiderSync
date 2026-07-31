@@ -1,10 +1,10 @@
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../core/network/api_client.dart';
+import '../core/network/request_id.dart';
 import '../core/storage/secure_storage.dart';
 import '../models/contact_phone.dart';
 
@@ -139,15 +139,6 @@ class ManualSosService {
         ])))}';
   }
 
-  static String _uuid() {
-    final random = Random.secure();
-    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
-    bytes[6] = 0x40 | (bytes[6] & 15);
-    bytes[8] = 0x80 | (bytes[8] & 63);
-    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
-  }
-
   static Future<Map<String, dynamic>?> pending() async {
     final raw = await _storage.read(key: await _draftKey());
     if (raw == null) return null;
@@ -176,7 +167,7 @@ class ManualSosService {
     final now = DateTime.now().toUtc();
     final draft = previous == null
         ? {
-            'request_id': _uuid(),
+            'request_id': newRequestId(),
             'contact_ids': selected,
             'created_at': now.toIso8601String()
           }

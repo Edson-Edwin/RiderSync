@@ -41,6 +41,7 @@ class LiveTrackingController extends ChangeNotifier
     WidgetsBinding.instance.addObserver(this);
   }
 
+  Future<void> waitForStop() async => await _stopping;
   bool get sharing => ride != null;
   RideModel? get displayedRide => ride ?? pausedRide;
   bool get delayed =>

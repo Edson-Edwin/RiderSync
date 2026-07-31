@@ -11,6 +11,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { LiveTrackingProvider } from './context/LiveTrackingContext';
 import Navbar from './components/Navbar';
 import Footer from './components/core/Footer';
+import { FamilySharingInbox, FamilySharingIndicator, FamilySharingOwner } from './components/FamilySharing';
 import AuthModal from './components/AuthModal';
 import { RidesAPI } from './api';
 import { useOwnerStatusQuery } from './rentApi';
@@ -166,6 +167,8 @@ function InnerApp() {
   useChatDelivery(user?.id);
   const navigate = useNavigate();
   const sharedEvent = useMatch('/events/:id');
+  const sharedInbox = useMatch('/shared-locations');
+  const privateSharing = useMatch('/rides/:rideId/family-sharing');
   const renterBooking = useMatch('/rent/bookings/:bookingId');
   const ownerBooking = useMatch('/rental-owner/bookings/:bookingId');
   const [pendingJoinCode, setPendingJoinCode] = useState(() => validJoinCode(readBrowserStorage('sessionStorage', 'pendingJoinCode')));
@@ -331,6 +334,10 @@ function InnerApp() {
             </ProtectedRoute>
           } />
 
+          <Route path="/shared-locations" element={user?.id ? <FamilySharingInbox key={user.id} userId={user.id} /> :
+            <div className="page-container-responsive"><h1>Shared locations</h1><p>Sign in with the account the rider invited.</p><button type="button" disabled={loading} onClick={() => setShowAuthModal(true)}>Sign in</button></div>} />
+          <Route path="/rides/:rideId/family-sharing" element={user?.id ? <FamilySharingOwner key={`${user.id}-${privateSharing?.params.rideId}`} userId={user.id} /> :
+            <div className="page-container-responsive"><h1>Private family sharing</h1><button type="button" disabled={loading} onClick={() => setShowAuthModal(true)}>Sign in</button></div>} />
           <Route path="/sos" element={user?.id ? <SosSender key={user.id} userId={user.id} /> :
             <div className="page-container-responsive"><h1>Request help</h1><p><a href="tel:112">Call 112 in India</a></p>
               <p>Sign in to request help from your saved safety contacts.</p>
@@ -365,6 +372,7 @@ function InnerApp() {
         </Suspense>
       </main>
 
+      <FamilySharingIndicator userId={user?.id} />
       {!isMapRoute && <Footer ownerStatus={ownerStatus} onOpenPreferences={openPreferences} />}
 
       <AuthModal
@@ -375,7 +383,7 @@ function InnerApp() {
           handleAuthSuccess(authenticatedUser);
           if (isNewRegistration) {
             navigate('/setup-profile');
-          } else if (!renterBooking && !ownerBooking && (!sharedEvent || sharedEvent.params.id === 'create')) {
+          } else if (!sharedInbox && !privateSharing && !renterBooking && !ownerBooking && (!sharedEvent || sharedEvent.params.id === 'create')) {
             navigate('/rides');
           }
         }}

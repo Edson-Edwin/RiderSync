@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useRef, useCallback, useEffect } from 'react';
 import { TrackingAPI } from '../api';
+import useFamilyLocation from '../hooks/useFamilyLocation';
 
 const MAX_FIX_AGE = 30000;
 const fresh = measured => performance.now() - measured <= MAX_FIX_AGE;
@@ -13,6 +14,8 @@ export const LiveTrackingProvider = ({ children }) => {
   const [sharingStatus, setSharingStatus] = useState('idle');
   const [sharingError, setSharingError] = useState('');
   const sessionRef = useRef(null);
+  const family = useFamilyLocation(sessionRef);
+  const familyRef = family.sessionRef;
 
   const releaseSession = useCallback((session) => {
     if (!session) return;
@@ -80,11 +83,15 @@ export const LiveTrackingProvider = ({ children }) => {
   }, [stopTracking]);
 
   const startTracking = useCallback((rideId) => {
+    if (rideId !== 'solo' && familyRef.current) {
+      setSharingError('Stop private family sharing before sharing with the ride group.');
+      return;
+    }
     if (!navigator.geolocation) { alert('Geolocation is not supported by your browser.'); return; }
     if (sessionRef.current?.rideId === rideId) return;
     if (sessionRef.current) void stopTracking();
     const session = { rideId, abort: new AbortController(), watch: null, heartbeat: null, last: null, pending: null, sending: false };
-    session.historyWriter = TrackingAPI.createHistoryWriter({ signal: session.abort.signal });
+    if (rideId !== 'solo') session.historyWriter = TrackingAPI.createHistoryWriter({ signal: session.abort.signal });
     sessionRef.current = session;
     setIsTracking(true);
     setTrackingRideId(rideId);
@@ -158,7 +165,7 @@ export const LiveTrackingProvider = ({ children }) => {
     };
     session.watch = navigator.geolocation.watchPosition(receivePosition, locationError, gpsOptions);
     session.requestFix();
-  }, [stopTracking, sendLatest]);
+  }, [stopTracking, sendLatest, familyRef]);
 
   useEffect(() => {
     const logout = () => { void stopTracking(); };
@@ -183,7 +190,7 @@ export const LiveTrackingProvider = ({ children }) => {
     if (session && session.rideId !== 'solo') void TrackingAPI.broadcastStop(session.rideId).catch(() => {});
   }, [releaseSession]);
 
-  return <LiveTrackingContext.Provider value={{ isTracking, trackingRideId, myLatestLocation, sharingStatus, sharingError, startTracking, stopTracking }}>{children}</LiveTrackingContext.Provider>;
+  return <LiveTrackingContext.Provider value={{ family, isTracking, trackingRideId, myLatestLocation, sharingStatus, sharingError, startTracking, stopTracking }}>{children}</LiveTrackingContext.Provider>;
 };
 
 export const useLiveTracking = () => useContext(LiveTrackingContext);
