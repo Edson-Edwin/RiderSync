@@ -95,7 +95,8 @@ class RideServiceTest {
                 graphHopperClient,
                 eventPublisher,
                 optimizerService,
-                authServiceClient, org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class), java.time.Clock.systemUTC()
+                authServiceClient, org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class), java.time.Clock.systemUTC(),
+                org.mockito.Mockito.mock(RideDraftService.class)
         );
     }
 

@@ -28,6 +28,8 @@ import RiderAvatars from './rides/RiderAvatars';
 import SkeletonReveal from './core/SkeletonReveal';
 import RideRowSkeleton from './rides/RideRowSkeleton';
 import CreateRideForm from './rides/CreateRideForm';
+import { useAccountRideDraft } from './rides/AccountRideDraft';
+import { duplicateRideDraft } from '../lib/accountRideDraft';
 import { useAuth } from '../context/AuthContext';
 
 const FALLBACK_IMAGES = [
@@ -106,12 +108,16 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const { user, setShowAuthModal } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const draftEditor = useAccountRideDraft();
+  const [duplicate, setDuplicate] = useState(null);
+  const [duplicating, setDuplicating] = useState(false);
+  const duplicateFocus = React.useRef(null);
   
   const [deleteRideId, setDeleteRideId] = useState(null);
   const deleteFocus = React.useRef(null);
   const detailsFocus = React.useRef(null);
   const inviteFocus = React.useRef(null);
-  const [activeTab, setActiveTab] = useState('browse'); // 'browse' or 'create' or 'invitations'
+  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).has('draft') ? 'create' : 'browse'); // 'browse' or 'create' or 'invitations'
   const [listTab, setListTab] = useState('upcoming'); // 'upcoming', 'mine', 'history'
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -327,6 +333,27 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     setError('');
     deleteRideMutation.reset();
     setDeleteRideId(rideId);
+  };
+
+  const prepareDuplicate = async (ride, trigger) => {
+    duplicateFocus.current = trigger;
+    try {
+      await draftEditor.load();
+      await draftEditor.flush();
+      const snapshot = draftEditor.snapshot();
+      setDuplicate({ source: ride, revision: snapshot.revision, replacing: Boolean(snapshot.draft), error: '' });
+    } catch (err) { setError(err.message || 'Review your account draft before duplicating this ride.'); }
+  };
+  const confirmDuplicate = async () => {
+    if (!duplicate || duplicating) return;
+    setDuplicating(true);
+    try {
+      await draftEditor.replace(duplicateRideDraft(duplicate.source), duplicate.revision);
+      ++detailsRequest.current;
+      setDuplicate(null); setSelectedRide(null); setActiveTab('create'); setError('');
+      navigate('/rides?draft=1', { replace: true });
+    } catch (err) { setDuplicate(previous => previous && { ...previous, error: err.message }); }
+    finally { setDuplicating(false); }
   };
 
   const handleRideCreated = (createdRide) => {
@@ -766,7 +793,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
       </div>
 
       <BottomSheet open={Boolean(selectedRide)} onOpenChange={open => {
-        if (!open && !showInviteModal && deleteRideId === null) { ++detailsRequest.current; setSelectedRide(null); navigate('/rides'); }
+        if (!open && !showInviteModal && !duplicate && deleteRideId === null) { ++detailsRequest.current; setSelectedRide(null); navigate('/rides'); }
       }} title={selectedRide?.title || 'Ride details'} description="Ride details" closeLabel="Close ride details"
         detents={[0.55, 0.94]} className="ride-details-sheet"
         onCloseAutoFocus={event => { event.preventDefault(); const target = detailsFocus.current?.isConnected ? detailsFocus.current : document.getElementById('ride-dashboard-heading'); target?.focus({ preventScroll: true }); }}>
@@ -780,7 +807,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
           rejoinPanel={selectedRide.status === 'ACTIVE' && viewerRole && <RideRejoinPanel ride={selectedRide} userId={user.id} />}
           rollCallPanel={<RideRollCallPanel ride={selectedRide} userId={user.id} query={rollCall} />}
           selectedRide={selectedRide} user={user} liveLocations={liveLocations} offRouteAlert={offRouteAlert}
-          onDeleteRide={handleDeleteRide} onOpenMapWithRide={onOpenMapWithRide}
+          onDuplicateRide={draftEditor ? prepareDuplicate : undefined} onDeleteRide={handleDeleteRide} onOpenMapWithRide={onOpenMapWithRide}
           onShowInviteModal={(next, trigger) => { if (next) inviteFocus.current = trigger || document.activeElement; inviteMutation.reset(); setShowInviteModal(next); }}
           onClearOffRouteAlert={() => setOffRouteAlert(null)} onSuccessMsg={setSuccessMsg}
           onJoinRide={rideId => { if (!joinMutation.isPending) { setError(''); joinMutation.mutate(rideId); } }}
@@ -791,6 +818,11 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
         </RideDetailsPane>}
       </BottomSheet>
 
+      <DecisionDialog open={Boolean(duplicate)} onOpenChange={open => { if (!open) setDuplicate(null); }}
+        title={duplicate?.replacing ? 'Replace your existing draft?' : 'Duplicate as a private draft?'}
+        description="Copy the route and ride settings. Choose a new departure and review the private draft before publishing. Participants, invitations, notes and cover images are cleared."
+        confirmLabel={duplicate?.replacing ? 'Replace draft and review' : 'Create private draft and review'}
+        busy={duplicating} error={duplicate?.error} returnFocusRef={duplicateFocus} onConfirm={confirmDuplicate} />
       <DecisionDialog open={deleteRideId !== null} onOpenChange={open => { if (!open) setDeleteRideId(null); }}
         className="ride-monochrome" title="Delete this group ride?" description="This permanently removes the ride for its riders. This cannot be undone."
         confirmLabel={deleteRideMutation.isPending ? 'Deleting…' : 'Delete ride'} destructive

@@ -17,6 +17,7 @@ import 'ride_details_tabs/riders_tab.dart';
 import 'ride_details_tabs/discussion_tab.dart';
 import 'live_tracking_screen.dart';
 import 'family_sharing_screen.dart';
+import 'create_ride_screen.dart';
 
 class RideDetailsScreen extends ConsumerStatefulWidget {
   final RideModel ride;
@@ -288,6 +289,38 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                   tooltip: 'Refresh ride',
                   onPressed: _busy ? null : _refresh,
                   icon: const Icon(Icons.refresh)),
+              if (owner)
+                IconButton(
+                    tooltip: 'Duplicate as private draft',
+                    icon: const Icon(Icons.copy_outlined),
+                    onPressed: _busy
+                        ? null
+                        : () async {
+                            final use = await showDialog<bool>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                        title: const Text(
+                                            'Reuse this route as a private draft?'),
+                                        content: Text(
+                                            'Copy “${_ride.title}” and its ordered places. Review stop names for private addresses. Dates, descriptions, free-text stop notes, gear, photos, codes, contacts and invitations are cleared.'),
+                                        actions: [
+                                          TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(ctx, false),
+                                              child: const Text('Cancel')),
+                                          FilledButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(ctx, true),
+                                              child: const Text(
+                                                  'Review private draft'))
+                                        ]));
+                            if (use == true && mounted)
+                              Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) =>
+                                          CreateRideScreen(template: _ride)));
+                          }),
               if (member && _error == null && !owner)
                 PopupMenuButton<String>(
                     onSelected: (action) {

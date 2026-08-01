@@ -296,3 +296,11 @@ An accepted rider on an active ride can open **Family location sharing**, choose
 The owner's screen requests new foreground fixes while open. Leaving it, locking the phone, or losing GPS/upload access stops collection. Reopening it shows any remaining server grant without restarting GPS. Use **Remove** for one viewer or **Stop for everyone**. If Stop cannot reach the server, the phone stops measuring immediately and shows that removal is unconfirmed. Reopen the owner's screen when connected and retry. After an abrupt app kill, the server stops showing the last point 30 seconds after its measurement. The grant expires at the originally selected time.
 
 The viewer sees the latest valid measurement, with its time, while the account can refresh access. Switching apps, changing accounts, an unsuccessful refresh or local expiry clears displayed coordinates. The app does not save family points to offline packs or export personal GPS tracks. To keep home private, start sharing after departure and stop before returning. Coordinates a recipient has already seen or recorded remain with them.
+
+## Ride planner drafts
+
+The planner saves one unfinished ride per signed-in account and reports whether the account has acknowledged the latest edit. An encrypted device copy keeps pending changes, including partially typed stops and briefing fields, for the same rider after sign-in. The device can queue a discard while offline. The planner presents conflicting account and phone versions before replacing either.
+
+Publishing is a separate action. An interrupted publication keeps its original request identifier so **Retry previous publication** can retrieve the ride already created. Reopening a draft never publishes, sends invitations or enables tracking. An interrupted cover upload requires a new upload on the web or an explicit removal in the mobile planner.
+
+The ride owner's **Duplicate as private draft** action reuses the title, vehicle, ordered stops and structured briefing choices. The new draft has no departure or return time and excludes photos, private notes and invitation data. Review the stop names for addresses before publishing.

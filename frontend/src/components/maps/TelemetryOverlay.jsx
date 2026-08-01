@@ -98,7 +98,7 @@ const TelemetryOverlay = React.memo(({
                 onClick={onCancelRideDraft}
                 style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', border: 'none', padding: '0.6rem 1rem', borderRadius: '10px', fontSize: '0.85rem', fontWeight: '700', cursor: 'pointer' }}
               >
-                Cancel
+                Back to form
               </button>
             )}
             <button

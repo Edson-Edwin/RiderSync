@@ -32,11 +32,13 @@ class BriefingEditor extends StatefulWidget {
   final Future<({Map<String, dynamic> briefing, DateTime departure})>
       Function()? reload;
   final Future<void> Function(Map<String, dynamic> draft)? onSave;
+  final ValueChanged<Map<String, dynamic>>? onDraft;
   const BriefingEditor(
       {super.key,
       required this.original,
       required this.departure,
       this.onSave,
+      this.onDraft,
       this.reload,
       this.now = DateTime.now});
   @override
@@ -59,6 +61,14 @@ class _BriefingEditorState extends State<BriefingEditor> {
     _cap.dispose();
     _gear.dispose();
     super.dispose();
+  }
+
+  void _draftChanged() {
+    widget.onDraft?.call({
+      ..._draft,
+      'participant_cap': _cap.text,
+      'required_gear': _gear.text
+    }..removeWhere((k, v) => v == null || v == ''));
   }
 
   Future<void> _returnTime() async {
@@ -88,6 +98,7 @@ class _BriefingEditorState extends State<BriefingEditor> {
         _error = returnTimeError(_draft, _departure);
       }
     });
+    _draftChanged();
   }
 
   Future<void> _save() async {
@@ -184,10 +195,14 @@ class _BriefingEditorState extends State<BriefingEditor> {
                               ],
                               onChanged: _busy
                                   ? null
-                                  : (v) => setState(() => _draft[field.key] =
-                                      (v ?? '').isEmpty ? null : v))),
+                                  : (v) {
+                                      setState(() => _draft[field.key] =
+                                          (v ?? '').isEmpty ? null : v);
+                                      _draftChanged();
+                                    })),
                     TextFormField(
                         controller: _cap,
+                        onChanged: (_) => _draftChanged(),
                         enabled: !_busy,
                         keyboardType: TextInputType.number,
                         decoration: const InputDecoration(
@@ -206,6 +221,7 @@ class _BriefingEditorState extends State<BriefingEditor> {
                         }),
                     TextFormField(
                         controller: _gear,
+                        onChanged: (_) => _draftChanged(),
                         enabled: !_busy,
                         maxLength: 300,
                         validator: (v) => (v ?? '').trim().length > 300
@@ -229,6 +245,7 @@ class _BriefingEditorState extends State<BriefingEditor> {
                                     ? null
                                     : () => setState(() {
                                           _draft.remove('estimated_return_at');
+                                          _draftChanged();
                                           _error = null;
                                         }),
                                 icon: const Icon(Icons.close))),
@@ -246,11 +263,17 @@ class _BriefingEditorState extends State<BriefingEditor> {
 }
 
 Future<Map<String, dynamic>?> editStopPlan(
-    BuildContext context, Map<String, dynamic> original) {
+    BuildContext context, Map<String, dynamic> original,
+    {ValueChanged<Map<String, dynamic>>? onDraft}) {
   final form = GlobalKey<FormState>();
   String kind = original['kind'] ?? '',
       dwell = original['dwell_minutes']?.toString() ?? '',
       facilities = original['facilities'] ?? '';
+  void changed() => onDraft?.call({
+        if (kind.isNotEmpty) 'kind': kind,
+        if (dwell.isNotEmpty) 'dwell_minutes': dwell,
+        if (facilities.isNotEmpty) 'facilities': facilities
+      });
   return showDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -269,13 +292,19 @@ Future<Map<String, dynamic>?> editStopPlan(
                           for (final k in stopKinds.entries)
                             DropdownMenuItem(value: k.key, child: Text(k.value))
                         ],
-                        onChanged: (v) => kind = v ?? ''),
+                        onChanged: (v) {
+                          kind = v ?? '';
+                          changed();
+                        }),
                     TextFormField(
                         initialValue: dwell,
                         decoration:
                             const InputDecoration(labelText: 'Planned minutes'),
                         keyboardType: TextInputType.number,
-                        onChanged: (v) => dwell = v.trim(),
+                        onChanged: (v) {
+                          dwell = v;
+                          changed();
+                        },
                         validator: (v) {
                           final raw = (v ?? '').trim();
                           if (raw.isEmpty) return null;
@@ -295,7 +324,10 @@ Future<Map<String, dynamic>?> editStopPlan(
                         validator: (v) => (v ?? '').trim().length > 200
                             ? 'Use at most 200 characters.'
                             : null,
-                        onChanged: (v) => facilities = v.trim()),
+                        onChanged: (v) {
+                          facilities = v;
+                          changed();
+                        }),
                   ])),
               actions: [
                 TextButton(
@@ -307,7 +339,7 @@ Future<Map<String, dynamic>?> editStopPlan(
                         Navigator.pop(ctx, <String, dynamic>{
                           if (kind.isNotEmpty) 'kind': kind,
                           if (dwell.isNotEmpty)
-                            'dwell_minutes': int.parse(dwell),
+                            'dwell_minutes': int.parse(dwell.trim()),
                           if (facilities.isNotEmpty) 'facilities': facilities
                         });
                       }

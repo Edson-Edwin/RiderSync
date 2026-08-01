@@ -30,6 +30,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/v1/rides/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/geocoding/**").permitAll()
+                        .requestMatchers("/api/v1/rides/me/draft").authenticated()
                         .requestMatchers("/api/v1/rides/family-shares", "/api/v1/rides/family-shares/**",
                                 "/api/v1/rides/*/family-sharing", "/api/v1/rides/*/family-sharing/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/rides", "/api/v1/rides/**").permitAll()

@@ -37,6 +37,7 @@ import com.ridersync.rides.util.Base58Encoder;
 public class RideService {
 
     private final Clock clock;
+    private final RideDraftService drafts;
     private final RideRepository rideRepository;
     private final WaypointRepository waypointRepository;
     private final RideParticipantRepository participantRepository;
@@ -48,7 +49,8 @@ public class RideService {
     private final org.springframework.transaction.support.TransactionTemplate readTransactions;
     private final org.springframework.transaction.support.TransactionTemplate writeTransactions;
 
-    public RideService(RideRepository rideRepository, WaypointRepository waypointRepository, RideParticipantRepository participantRepository, RideLocationSnapshotRepository locationSnapshotRepository, GraphHopperClient graphHopperClient, RideEventPublisher eventPublisher, JspritOptimizerService optimizerService, AuthServiceClient authServiceClient, org.springframework.transaction.PlatformTransactionManager transactionManager, Clock clock) {
+    public RideService(RideRepository rideRepository, WaypointRepository waypointRepository, RideParticipantRepository participantRepository, RideLocationSnapshotRepository locationSnapshotRepository, GraphHopperClient graphHopperClient, RideEventPublisher eventPublisher, JspritOptimizerService optimizerService, AuthServiceClient authServiceClient, org.springframework.transaction.PlatformTransactionManager transactionManager, Clock clock, RideDraftService drafts) {
+        this.drafts = drafts;
         this.clock = clock;
         this.rideRepository = rideRepository;
         this.waypointRepository = waypointRepository;
@@ -65,11 +67,35 @@ public class RideService {
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public RideDto.RideResponse createRide(UUID creatorId, RideDto.CreateRideRequest request) {
+        return createRide(creatorId,request,null,null);
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public RideDto.RideResponse createRide(UUID creatorId, RideDto.CreateRideRequest request, Long draftRevision, UUID draftRequestId) {
+        if ((draftRevision == null) != (draftRequestId == null) || (draftRevision != null && draftRevision <= 0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide a saved draft revision and publication request ID together.");
+        }
+        if (draftRevision != null) {
+            var previous = writeTransactions.execute(tx -> {
+                var id = drafts.checkPublication(creatorId,draftRevision,draftRequestId);
+                return id == null ? null : getRideById(id,creatorId);
+            });
+            if (previous != null) return previous;
+            RideDraftFields.validateImageUrl(request.getImageUrl());
+        }
         validateDeparture(request, null, true);
         new com.ridersync.rides.domain.RideBriefing().apply(request.getBriefing(),request.getScheduledAt(),clock);
         var itinerary = orderedWaypoints(request.getWaypoints(), null);
         var routeResult = graphHopperClient.calculateRoute(itinerary);
-        return writeTransactions.execute(tx -> persistNewRide(creatorId, request, itinerary, routeResult));
+        return writeTransactions.execute(tx -> {
+            if (draftRevision != null) {
+                var existing = drafts.checkPublication(creatorId,draftRevision,draftRequestId);
+                if (existing != null) return getRideById(existing,creatorId);
+            }
+            var ride = persistNewRide(creatorId,request,itinerary,routeResult);
+            if (draftRevision != null) drafts.finishPublication(creatorId,draftRevision,draftRequestId,ride.getId());
+            return ride;
+        });
     }
 
     private List<RideDto.WaypointRequest> orderedWaypoints(List<RideDto.WaypointRequest> submitted, List<Waypoint> previous) {

@@ -42,7 +42,7 @@ String stopPlanSummary(Map<String, dynamic> plan) => [
 
 String? returnTimeError(Map<String, dynamic> briefing, DateTime departure) {
   final value = briefing['estimated_return_at'];
-  if (value == null) return null;
+  if (value == null || value == '') return null;
   final at = DateTime.tryParse(value);
   return at != null && at.isAfter(departure)
       ? null

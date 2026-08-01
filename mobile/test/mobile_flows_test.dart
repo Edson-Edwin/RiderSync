@@ -36,8 +36,13 @@ final ride = {
 };
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  int draftRevision = 0;
+  Map<String, dynamic>? draftBody;
   setUp(() {
-    FlutterSecureStorage.setMockInitialValues({'access_token': 'access'});
+    draftRevision = 0;
+    draftBody = null;
+    FlutterSecureStorage.setMockInitialValues(
+        {'access_token': 'test.eyJzdWIiOiJtZSJ9.test'});
     ApiClient.setBaseUrl('http://localhost/api/v1');
   });
   tearDown(() {
@@ -46,6 +51,18 @@ void main() {
   });
   http.Response response(Object data) => http.Response(jsonEncode(data), 200);
   Future<http.Response> defaults(http.Request req) async {
+    if (req.url.path.endsWith('/rides/me/draft')) {
+      if (req.method == 'PUT') {
+        draftRevision++;
+        draftBody = jsonDecode(req.body)['draft'];
+      }
+      if (req.method == 'DELETE') {
+        draftRevision++;
+        draftBody = null;
+      }
+      return response(
+          {'revision': draftRevision, 'draft': draftBody, 'updated_at': null});
+    }
     if (req.url.path.endsWith('/users/me')) {
       return response({
         'id': 'me',
@@ -141,7 +158,8 @@ void main() {
     await tester.tap(find.text('Join ride'));
     await tester.pumpAndSettle();
     expect(submittedCode, 'aB3xY7kQ');
-    final details = tester.widget<RideDetailsScreen>(find.byType(RideDetailsScreen));
+    final details =
+        tester.widget<RideDetailsScreen>(find.byType(RideDetailsScreen));
     expect(details.ride.id, ride['id']);
     expect(tester.takeException(), isNull);
   });

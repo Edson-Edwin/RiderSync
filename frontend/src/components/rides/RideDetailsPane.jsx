@@ -46,7 +46,7 @@ function presenceLabel(fix, now) {
   return now - fix.measured >= 15000 ? 'Location delayed' : 'Location available';
 }
 
-export default function RideDetailsPane({ selectedRide, user, liveLocations = EMPTY, onDeleteRide, onOpenMapWithRide,
+export default function RideDetailsPane({ selectedRide, user, liveLocations = EMPTY, onDuplicateRide, onDeleteRide, onOpenMapWithRide,
   onShowInviteModal, offRouteAlert, onClearOffRouteAlert, onSuccessMsg, onJoinRide, onLeaveRide,
   joining = false, leaving = false, actionError = '', membershipKnown = false, admission, onSaveBriefing, rejoinPanel, rollCallPanel, children }) {
   const { isTracking, trackingRideId, startTracking, stopTracking, sharingStatus, sharingError } = useLiveTracking();
@@ -118,6 +118,7 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
       {user?.id && publicRide && !isCreator && !isMember && !pendingSeat && !finished && selectedRide.status !== 'ACTIVE' && onJoinRide && <button type="button" disabled={joining} onClick={() => onJoinRide(selectedRide.id)}>{joining ? 'Joining…' : joinLabel(selectedRide, 'Join Ride')}</button>}
       {!isCreator && isMember && onLeaveRide && <button type="button" disabled={leaving} onClick={() => onLeaveRide(selectedRide.id)}>{leaving ? 'Leaving…' : 'Exit Ride'}</button>}
       {isLeader && !finished && onShowInviteModal && <button type="button" onClick={event => onShowInviteModal(true, event.currentTarget)}><UserPlus size={16} />Invite</button>}
+      {isCreator && onDuplicateRide && <button type="button" onClick={event => onDuplicateRide(selectedRide, event.currentTarget)}>Duplicate as private draft</button>}
       {isCreator && onDeleteRide && <button type="button" onClick={event => onDeleteRide(selectedRide.id, event)}><Trash2 size={16} />Delete Ride</button>}
     </div>
     {pendingSeat && <div className="ride-details-notice"><p role="status">{admissionMessage(admission.status)}{admission.queue_position ? ' Your position is ' + admission.queue_position + '.' : ''}</p>

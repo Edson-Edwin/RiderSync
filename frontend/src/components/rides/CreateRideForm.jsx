@@ -4,35 +4,68 @@ import { BriefingEditor, BriefingSummary, StopPlanFields } from './RideBriefing'
 import { prepareBriefing, stopPlanError, stopPlanPayload, stopSummary } from '../../lib/rideBriefing';
 import RideDepartureFields from './RideDepartureFields';
 import RideVisibilityField, { rideVisibility } from './RideVisibilityField';
-import { initialRideDeparture, rideDeparture } from './rideDeparture';
+import { rideDeparture } from './rideDeparture';
 import { v4 as uuidv4 } from 'uuid';
 import { moveCheckpoint } from '../../lib/navigation';
 import { useRefreshAt } from '../../hooks/useRefreshAt';
 import { uploadImage } from '../../lib/uploadImage';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapPin, Compass, ArrowUp, ArrowDown, Trash2, Shield, Plus, Check, Calendar, Clock, Navigation, CheckCircle2, Upload, ImageIcon } from 'lucide-react';
 import { RidesAPI, RoutingAPI } from '../../api';
 
-export default function CreateRideForm({
+import { draftCoverUrl, draftDeparture, formPatch, newRideDraft } from '../../lib/accountRideDraft';
+import { DraftBoundary, DraftControls, useAccountRideDraft } from './AccountRideDraft';
+
+export default function CreateRideForm(props) {
+  const editor = useAccountRideDraft();
+  return editor ? <DraftBoundary editor={editor}>{state => <CreateRideEditor key={state.epoch} {...props} editor={editor} draftState={state} />}</DraftBoundary> : <CreateRideEditor {...props} />;
+}
+
+function CreateRideEditor({
+  editor, draftState,
   onStartMapRideDraft,
   onRideCreated,
   onCancel,
   onError
 }) {
-  const [createStep, setCreateStep] = useState(1); // Details and route stay in the full form.
+  const [initial] = useState(() => {
+    const draft = newRideDraft();
+    if (!editor) draft.waypoints = [
+      { id: 'start', name: 'Kollam, Kerala, India', latitude: 8.8932, longitude: 76.5864 },
+      { id: 'finish', name: 'Vagamon Heights, Kerala, India', latitude: 9.6865, longitude: 76.9060 },
+    ];
+    return draft;
+  });
+  const [local, setLocal] = useState(initial);
+  const value = editor ? draftState.draft || initial : local;
+  const change = fields => {
+    const apply = current => formPatch(current || initial, typeof fields === 'function' ? fields(current || initial) : fields);
+    if (editor) editor.edit(apply); else setLocal(apply);
+  };
+  const { title, description, privacy, vehicle_profile: vehicleProfile, briefing, waypoints, step: createStep,
+    image_url: imageUrl, send_invites: sendInvitesOnCreation } = value;
+  const setTitle = title => change({ title }), setDescription = description => change({ description });
+  const setPrivacy = privacy => change({ privacy }), setVehicleProfile = vehicle_profile => change({ vehicle_profile });
+  const setCreateStep = step => change({ step }), setBriefing = briefing => change({ briefing });
+  const setWaypoints = updater => change(d => ({ waypoints: typeof updater === 'function' ? updater(d.waypoints) : updater }));
+  const [coverInput, setCoverInput] = useState(value.image_url);
+  const setImageUrl = image_url => { setCoverInput(image_url); change({ image_url, cover_upload_pending: false }); };
+  const editCover = text => {
+    setCoverInput(text);
+    const url = draftCoverUrl(text);
+    change({ image_url: url, cover_upload_pending: Boolean(text.trim() && !url) });
+  };
+  const setSendInvitesOnCreation = send_invites => change({ send_invites });
+  const departure = draftDeparture(value);
+  const setDeparture = d => change({ departure_mode: d.departure_mode, departure_date: d.rideDate, departure_time: d.rideTime });
+  const uploadVersion = useRef(0);
+  useEffect(() => () => { uploadVersion.current++; }, []);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewError, setReviewError] = useState('');
   const publishing = useRef(false);
   const reviewFocus = useRef(null);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [privacy, setPrivacy] = useState('PUBLIC');
-  const [vehicleProfile, setVehicleProfile] = useState('motorcycle');
-
-  const [departure, setDeparture] = useState(initialRideDeparture);
   const schedule = rideDeparture(departure);
-  const [briefing, setBriefing] = useState({});
   const prepared = prepareBriefing(briefing, schedule.scheduled_at);
   useRefreshAt(reviewOpen ? Date.parse(schedule.scheduled_at) : NaN);
 
@@ -58,14 +91,7 @@ export default function CreateRideForm({
     return true;
   };
 
-  const [imageUrl, setImageUrl] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
-  const [sendInvitesOnCreation, setSendInvitesOnCreation] = useState(true);
-
-  const [waypoints, setWaypoints] = useState([
-    { id: 'start', name: 'Kollam, Kerala, India', latitude: 8.8932, longitude: 76.5864 },
-    { id: 'finish', name: 'Vagamon Heights, Kerala, India', latitude: 9.6865, longitude: 76.9060 }
-  ]);
   const [creating, setCreating] = useState(false);
   const unnamedStop = waypoints.findIndex(point => !point.name.trim());
   const waypointError = unnamedStop < 0 ? stopPlanError(waypoints) : `Enter a place for route stop ${unnamedStop + 1}.`;
@@ -77,13 +103,17 @@ export default function CreateRideForm({
 
   const handleUpdateWaypoint = (index, field, value) => {
     const updated = [...waypoints];
-    updated[index] = { ...updated[index], [field]: field === 'latitude' || field === 'longitude' ? parseFloat(value) || 0 : value };
+    updated[index] = { ...updated[index], [field]: value };
+    if (field === 'name' && value !== waypoints[index].name) {
+      updated[index].latitude = null;
+      updated[index].longitude = null;
+    }
     setWaypoints(updated);
   };
 
   const handleCreateRide = async (e) => {
     if (e) e.preventDefault();
-    if (publishing.current || uploadingImage || waypointError || !validateStep1()) return;
+    if (publishing.current || uploadingImage || value.cover_upload_pending || waypointError || !validateStep1()) return;
     publishing.current = true;
     setCreating(true);
 
@@ -131,7 +161,7 @@ export default function CreateRideForm({
         waypoints: processedWaypoints
       };
 
-      const created = await RidesAPI.create(payload);
+      const created = editor ? await editor.publish(payload) : await RidesAPI.create(payload);
 
       setReviewOpen(false);
       if (onRideCreated) onRideCreated(created);
@@ -150,6 +180,8 @@ export default function CreateRideForm({
     <Dialog open={reviewOpen} onOpenChange={next => { if (!creating && (!next || validateStep1())) setReviewOpen(next); }}>
     <div style={{ padding: '24px 28px', background: '#ffffff', borderRadius: '16px' }}>
 
+      {editor && <DraftControls editor={editor} state={draftState} />}
+      {value.cover_upload_pending && !uploadingImage && <p role="alert">Cover incomplete. Reselect the image, enter a complete HTTPS image URL, or <button type="button" onClick={() => setImageUrl('')}>Remove cover and continue</button>.</p>}
       {/* Header bar matching mockup */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', paddingBottom: '16px', marginBottom: '20px', borderBottom: '1px solid #f0f1f3', flexWrap: 'wrap', gap: '12px' }}>
         <div>
@@ -254,6 +286,7 @@ export default function CreateRideForm({
                   type="text"
                   required
                   value={title}
+                  maxLength={512}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g. Sunday Morning Mountain Pass Group Cruise"
                   style={{
@@ -337,10 +370,16 @@ export default function CreateRideForm({
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (!file) return;
+                      const version = ++uploadVersion.current;
+                      change({ cover_upload_pending: true });
                       setUploadingImage(true);
-                      try { setImageUrl(await uploadImage(file)); }
-                      catch (err) { onError?.(err.message); }
-                      finally { setUploadingImage(false); }
+                      try {
+                        if (editor) await editor.flush();
+                        const url = draftCoverUrl(await uploadImage(file));
+                        if (!url) throw Error('The upload did not return a usable cover. Reselect the image or remove it.');
+                        if (uploadVersion.current === version) setImageUrl(url);
+                      } catch (err) { if (uploadVersion.current === version) onError?.(err.message); }
+                      finally { if (uploadVersion.current === version) setUploadingImage(false); }
                     }}
                   />
                 </label>
@@ -349,8 +388,9 @@ export default function CreateRideForm({
                   <input
                     type="url"
                     placeholder="Or paste cover image URL (https://...)"
-                    value={imageUrl}
-                    onChange={(e) => setImageUrl(e.target.value)}
+                    maxLength={2048}
+                    value={coverInput}
+                    onChange={(e) => { uploadVersion.current++; setUploadingImage(false); editCover(e.target.value); }}
                     style={{
                       width: '100%',
                       boxSizing: 'border-box',
@@ -388,6 +428,7 @@ export default function CreateRideForm({
               <textarea
                 rows={2}
                 value={description}
+                maxLength={10000}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Describe meeting point instructions, gas stops, gear recommendations..."
                 style={{
@@ -491,6 +532,7 @@ export default function CreateRideForm({
                 <button
                   type="button"
                   disabled={waypoints.length >= 25}
+                  disabled={waypoints.length >= 25}
                   onClick={handleAddWaypoint}
                   style={{ fontSize: '12px', fontWeight: 700, color: '#111827', background: '#f3f4f6', border: 'none', padding: '5px 10px', borderRadius: '7px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                 >
@@ -511,6 +553,7 @@ export default function CreateRideForm({
                       </span>
                       <input
                         type="text"
+                        maxLength={512}
                         value={wp.name}
                         onChange={(e) => handleUpdateWaypoint(idx, 'name', e.target.value)}
                         placeholder={isStart ? 'Search starting point...' : isEnd ? 'Search destination...' : `Stopover ${idx}`}
@@ -541,8 +584,11 @@ export default function CreateRideForm({
               </div>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   if (onStartMapRideDraft) {
+                    if (editor) {
+                      try { await editor.flush(); } catch (err) { onError?.(err.message); return; }
+                    }
                     onStartMapRideDraft({
                       title,
                       description,
@@ -601,7 +647,7 @@ export default function CreateRideForm({
         {(reviewError || schedule.error || waypointError) && <p role="alert" className="decision-error">{reviewError || schedule.error || waypointError}</p>}
         <div className="decision-actions">
           <DialogClose asChild><button type="button" className="decision-secondary" disabled={creating} onClick={() => { if (schedule.error) setCreateStep(1); else if (waypointError) setCreateStep(2); }}>Back to editing</button></DialogClose>
-          <button type="button" className="decision-primary" onClick={handleCreateRide} disabled={creating || uploadingImage || Boolean(schedule.error || waypointError)}>{creating ? 'Publishing…' : 'Publish Ride'}</button>
+          <button type="button" className="decision-primary" onClick={handleCreateRide} disabled={creating || uploadingImage || value.cover_upload_pending || draftState?.status === 'conflict' || Boolean(schedule.error || waypointError)}>{creating ? 'Publishing…' : 'Publish Ride'}</button>
         </div>
       </DialogContent>
     </Dialog>

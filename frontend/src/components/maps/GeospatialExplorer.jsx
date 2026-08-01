@@ -34,6 +34,7 @@ export default function GeospatialExplorer({
   rideDraft = null,
   onChangeRideDraft,
   onCancelRideDraft = null,
+  publishAccountDraft, draftPublishBlocked = false,
   onRideCreatedSuccess = null
 }) {
   const [publishingRide, setPublishingRide] = useState(false);
@@ -120,7 +121,7 @@ export default function GeospatialExplorer({
   }, [rideToLoad?.updatedAt, rideToLoad?.updated_at, rideToLoad?.id, mapLoaded, editing]);
 
   useEffect(() => {
-    if (navigator.geolocation) {
+    if (!draftActive && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const lat = pos.coords.latitude;
@@ -136,7 +137,7 @@ export default function GeospatialExplorer({
         { timeout: 5000, maximumAge: 60000, enableHighAccuracy: true }
       );
     }
-  }, [rideToLoad?.id, renderGoogleMapsTorchMarker]);
+  }, [draftActive, rideToLoad?.id, renderGoogleMapsTorchMarker]);
 
   const updateWaypointMarkers = React.useCallback((map, wps) => {
     waypointMarkersRef.current.forEach((m) => m.remove());
@@ -299,7 +300,7 @@ export default function GeospatialExplorer({
   }, [isNavigating, updateWaypointMarkers, handleCalculateRoute]);
 
   const handlePublishDraftRideFromMap = React.useCallback(async () => {
-    if (!rideDraft || !rideDraft.title || publishingPending.current) return;
+    if (!rideDraft || !rideDraft.title?.trim() || publishingPending.current || draftPublishBlocked) return;
     publishingPending.current = true;
     setPublishingRide(true);
     setPublishError('');
@@ -328,7 +329,7 @@ export default function GeospatialExplorer({
         }))
       };
 
-      const created = await RidesAPI.create(payload);
+      const created = publishAccountDraft ? await publishAccountDraft(payload) : await RidesAPI.create(payload);
       setShowReviewModal(false);
       if (onRideCreatedSuccess) onRideCreatedSuccess(created);
     } catch (err) {
@@ -337,7 +338,7 @@ export default function GeospatialExplorer({
       publishingPending.current = false;
       setPublishingRide(false);
     }
-  }, [rideDraft, waypoints, onRideCreatedSuccess, draftVisibility, visibilityError, waypointError, briefing]);
+  }, [rideDraft, waypoints, onRideCreatedSuccess, publishAccountDraft, draftPublishBlocked, draftVisibility, visibilityError, waypointError, briefing]);
 
   const handleMapInit = React.useCallback((map) => {
     mapRef.current = map;
@@ -498,7 +499,7 @@ export default function GeospatialExplorer({
       <DecisionDialog open={showReviewModal && Boolean(rideDraft)} onOpenChange={setShowReviewModal}
         title="Review Ride Details" description="Review the ride information and selected map route before publishing to riders."
         confirmLabel={publishingRide ? 'Publishing…' : 'Publish Ride'} cancelLabel="Edit Route on Map"
-        onConfirm={handlePublishDraftRideFromMap} busy={publishingRide} confirmDisabled={Boolean(schedule.error || visibilityError || waypointError || briefing.error)} error={publishError || visibilityError || schedule.error || waypointError || briefing.error} returnFocusRef={reviewFocus}>
+        onConfirm={handlePublishDraftRideFromMap} busy={publishingRide} confirmDisabled={Boolean(draftPublishBlocked || !rideDraft?.title?.trim() || schedule.error || visibilityError || waypointError || briefing.error)} error={publishError || visibilityError || schedule.error || waypointError || briefing.error} returnFocusRef={reviewFocus}>
         {rideDraft && <>
           {(rideDraft.imageUrl || rideDraft.image_url) && <img src={rideDraft.imageUrl || rideDraft.image_url} alt="Ride cover" style={{ width: '100%', maxHeight: 180, objectFit: 'cover', borderRadius: 16, marginBottom: 16 }} />}
           <dl className="decision-summary">

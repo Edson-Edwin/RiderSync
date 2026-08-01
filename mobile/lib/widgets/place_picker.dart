@@ -3,16 +3,21 @@ import 'package:flutter/material.dart';
 import '../services/geocoding_service.dart';
 import 'app_ui.dart';
 
-Future<GeocodingResult?> pickPlace(BuildContext context, String title) =>
+Future<GeocodingResult?> pickPlace(BuildContext context, String title,
+        {String initialQuery = '', ValueChanged<String>? onQuery}) =>
     showModalBottomSheet<GeocodingResult>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
-        builder: (_) => PlacePicker(title: title));
+        builder: (_) => PlacePicker(
+            title: title, initialQuery: initialQuery, onQuery: onQuery));
 
 class PlacePicker extends StatefulWidget {
   final String title;
-  const PlacePicker({super.key, required this.title});
+  final String initialQuery;
+  final ValueChanged<String>? onQuery;
+  const PlacePicker(
+      {super.key, required this.title, this.initialQuery = '', this.onQuery});
   @override
   State<PlacePicker> createState() => _PlacePickerState();
 }
@@ -23,6 +28,14 @@ class _PlacePickerState extends State<PlacePicker> {
   bool _loading = false;
   String? _error;
   String _query = '';
+  late final TextEditingController _input;
+  @override
+  void initState() {
+    super.initState();
+    _input = TextEditingController(text: widget.initialQuery);
+    if (widget.initialQuery.isNotEmpty) _search(widget.initialQuery);
+  }
+
   List<GeocodingResult> _results = [];
   void _search(String query) {
     _query = query.trim();
@@ -51,6 +64,7 @@ class _PlacePickerState extends State<PlacePicker> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _input.dispose();
     super.dispose();
   }
 
@@ -66,7 +80,11 @@ class _PlacePickerState extends State<PlacePicker> {
             const SizedBox(height: 16),
             TextField(
                 autofocus: true,
-                onChanged: _search,
+                controller: _input,
+                onChanged: (s) {
+                  widget.onQuery?.call(s);
+                  _search(s);
+                },
                 decoration: const InputDecoration(
                     hintText: 'Search a town or place',
                     prefixIcon: Icon(Icons.search))),

@@ -142,6 +142,72 @@ public class RideExposureIntegrationTest {
                 Map.of("sequence_order", 1, "location_name", "Finish", "latitude", 10.0, "longitude", 76.3))));
     }
 
+    @Test void privateDraftPreservesPartialInputsAndRejectsStaleDevicesAndUnknownFields() {
+        UUID owner = UUID.randomUUID(), other = UUID.randomUUID();
+        String path = "/me/draft";
+        assertThat(restTemplate.getForEntity("/api/v1/rides" + path, String.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        var empty = call(HttpMethod.GET, path, owner, null);
+        assertThat(empty.getBody().get("revision").longValue()).isZero();
+        assertThat(empty.getBody().get("draft").isNull()).isTrue();
+        assertThat(empty.getBody().get("updated_at").isNull()).isTrue();
+        var stops = List.of(Map.of("id","home","name","Home"), Map.of("id","via","name","Tea","latitude",9.0),
+                Map.of("id","return","name","Home"));
+        var input = Map.of("expected_revision",0,"draft",Map.of("waypoints",stops,"departure_date","2026-",
+                "briefing",Map.of("participant_cap","-"),"cover_upload_pending",true));
+        var saved = call(HttpMethod.PUT,path,owner,input);
+        assertThat(saved.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(saved.getHeaders().getCacheControl()).contains("no-store");
+        assertThat(saved.getBody().at("/draft/waypoints/1/name").asText()).isEqualTo("Tea");
+        assertThat(saved.getBody().at("/draft/waypoints/2/name").asText()).isEqualTo("Home");
+        assertThat(saved.getBody().at("/draft/departure_date").asText()).isEqualTo("2026-");
+        assertThat(call(HttpMethod.GET,path,other,null).getBody().get("draft").isNull()).isTrue();
+        assertThat(call(HttpMethod.PUT,path,owner,input).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(call(HttpMethod.POST,"?draft_revision=1&draft_request_id=" + UUID.randomUUID(),owner,draft("Interrupted cover"))
+                .getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        for (var invalid : List.of(Map.of("creator_id",other),Map.of("briefing",Map.of("token","bad")),
+                Map.of("waypoints",List.of(Map.of("longitude",181))),Map.of("image_url","data:image/png;base64,abc"))) {
+            assertThat(call(HttpMethod.PUT,path,owner,Map.of("expected_revision",1,"draft",invalid)).getStatusCode())
+                    .isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+        assertThat(call(HttpMethod.DELETE,path + "?expected_revision=0",owner,null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        var discarded = call(HttpMethod.DELETE,path + "?expected_revision=1",owner,null);
+        assertThat(discarded.getBody().get("draft").isNull()).isTrue();
+        assertThat(discarded.getBody().get("revision").longValue()).isEqualTo(2L);
+        assertThat(call(HttpMethod.PUT,path,owner,input).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(call(HttpMethod.POST,"?draft_revision=&draft_request_id=",owner,draft("Empty guard")).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        verifyNoInteractions(router);
+    }
+
+    @Test void syncedDraftSupportsPastedHttpsPhotosAndRiderSyncMediaWithoutCredentials() {
+        UUID owner = UUID.randomUUID();
+        String path = "/me/draft";
+        String uploaded = "/api/v1/media/files/0123456789abcdef0123456789abcdef.webp";
+        long revision = 0;
+        for (String url : List.of("https://images.example.in/trips/tea-ride.jpg?width=1200&crop=centre#view", uploaded,
+                "http://localhost:8000" + uploaded)) {
+            var save = call(HttpMethod.PUT,path,owner,Map.of("expected_revision",revision,
+                    "draft",Map.of("title","Ride home", "image_url",url)));
+            assertThat(save.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(save.getBody().at("/draft/image_url").asText()).isEqualTo(url);
+            revision++;
+        }
+        for (String url : List.of("https://rider:secret@images.example.in/cover", "https://rider@images.example.in/cover",
+                "data:image/png;base64,abc","blob:https://images.example.in/photo","//images.example.in/cover","https://")) {
+            assertThat(call(HttpMethod.PUT,path,owner,Map.of("expected_revision",revision,"draft",Map.of("image_url",url)))
+                    .getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+        var unsafe = draft("Unsafe photo");
+        unsafe.put("image_url","data:image/png;base64,abc");
+        assertThat(call(HttpMethod.POST,"?draft_revision=" + revision + "&draft_request_id=" + UUID.randomUUID(),owner,unsafe)
+                .getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        var pending = call(HttpMethod.PUT,path,owner,Map.of("expected_revision",revision,
+                "draft",Map.of("title","Keep the edited title","cover_upload_pending",true,"image_url","")));
+        assertThat(pending.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(pending.getBody().at("/draft/title").asText()).isEqualTo("Keep the edited title");
+        verifyNoInteractions(router);
+    }
+
     @Test void invalidWaypointPositionRejectsCreateAndReplacementBeforeRouting() {
         UUID leader = UUID.randomUUID();
         Ride saved = rideRepository.save(Ride.builder().creatorId(leader).title("Original route").privacy("PRIVATE").build());

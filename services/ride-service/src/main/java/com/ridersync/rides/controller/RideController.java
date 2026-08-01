@@ -58,8 +58,18 @@ public class RideController {
     @PostMapping
     public ResponseEntity<RideDto.RideResponse> createRide(
             @AuthenticationPrincipal UUID userId,
+            jakarta.servlet.http.HttpServletRequest http,
+            @RequestParam(name = "draft_revision",required = false) Long draftRevision,
+            @RequestParam(name = "draft_request_id",required = false) UUID draftRequestId,
             @org.springframework.validation.annotation.Validated({jakarta.validation.groups.Default.class, RideDto.Create.class}) @RequestBody RideDto.CreateRideRequest request) {
-        return ResponseEntity.ok(rideService.createRide(userId, request));
+        if (!http.getParameterMap().containsKey("draft_revision") && !http.getParameterMap().containsKey("draft_request_id")) {
+            return ResponseEntity.ok(rideService.createRide(userId, request));
+        }
+        if (draftRevision == null || draftRequestId == null) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Provide both draft publication parameters.");
+        }
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(rideService.createRide(userId, request, draftRevision, draftRequestId));
     }
 
     @GetMapping

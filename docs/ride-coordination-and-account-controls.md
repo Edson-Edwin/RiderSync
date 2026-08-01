@@ -88,3 +88,11 @@ An accepted rider on an active ride can invite up to five existing, verified acc
 | Group tracking | The group feed uses a separate sharing action and can retain a last-known position for up to 24 hours. The ride service stores at most one backup measurement per rider per ride. Only its owner can retrieve it while the ride is active and the measurement is under 24 hours old. An hourly cleanup removes expired backup measurements. |
 | SOS and SMS | Optional coordinates are included in the rider's reviewed message. The incident service receives contact IDs, stores the selected contact details and acknowledgment status, and expires links after 24 hours. Hourly cleanup removes the incident and recipients once the link has been expired for 24 hours. Sent SMS copies remain on the phones that hold them. |
 | Offline itineraries | These contain the planned stops and contacts selected by the rider. Family points are excluded. The person holding a downloaded HTML file controls its deletion. If a home's location is sensitive, use a public meeting point when preparing a plan for download. |
+
+## Account ride draft
+
+The web and mobile planners share one unpublished draft per rider account. Wait for the saved status before switching devices. The draft can contain unfinished stop names, empty coordinates and partially entered dates. Opening it does not publish a ride, contact participants or start GPS sharing.
+
+If another device changes the draft first, the planner stops saving and offers a way to review the account copy. Discarding removes the draft contents. The server keeps its revision so an offline device cannot silently restore the discarded version. A completed cover upload can sync between devices. After an interrupted upload, select the file again or remove the cover.
+
+Owners can copy their own ride into a private draft. Review the stops and choose a fresh departure before publishing. Participants, join codes, old departure and return times, and personal notes do not carry over. Publishing uses the saved revision and a request identifier so retrying after a lost response returns the previously created ride.

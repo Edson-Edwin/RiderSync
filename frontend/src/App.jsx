@@ -1,6 +1,6 @@
 import HelpCenter from './components/HelpCenter';
-import { v4 as uuidv4 } from 'uuid';
-import { rideMapDraftKey, saveRideMapDraft } from './lib/rideMapDraft';
+import { rideMapDraftKey } from './lib/rideMapDraft';
+import { AccountRideDraftProvider } from './components/rides/AccountRideDraft';
 import { importWithAssetRecovery } from './lib/importWithAssetRecovery';
 import { readBrowserStorage, writeBrowserStorage } from './lib/browserStorage';
 import React, { useCallback, useEffect, useState, Suspense, lazy } from 'react';
@@ -110,8 +110,9 @@ function MapRouteWrapper() {
   const { rideId } = useParams();
   const { state } = useLocation();
   const { user } = useAuth();
-  const draftKey = rideId ? null : rideMapDraftKey(user.id, state?.rideDraftId);
-  return <MapLoader key={draftKey || `${user.id}:${rideId || 'map'}`} draftKey={draftKey} />;
+  const legacyKey = !rideId && rideMapDraftKey(user.id, state?.rideDraftId);
+  const editingDraft = !rideId && (legacyKey || new URLSearchParams(window.location.search).has('draft'));
+  return <MapLoader key={`${user.id}:${rideId || (editingDraft ? 'draft' : 'map')}`} editingDraft={editingDraft} legacyKey={legacyKey} />;
 }
 
 class MapErrorBoundary extends React.Component {
@@ -235,11 +236,7 @@ function InnerApp() {
                   initialJoinCode={pendingJoinCode}
                   onClearJoinCode={() => rememberInvite(null)}
                   onOpenMapWithRide={ride => navigate(`/maps/${ride.id}`)}
-                  onStartMapRideDraft={draft => {
-                    const rideDraftId = uuidv4();
-                    saveRideMapDraft(rideMapDraftKey(user.id, rideDraftId), draft);
-                    navigate('/maps', { state: { rideDraftId } });
-                  }}
+                  onStartMapRideDraft={() => navigate('/maps?draft=1')}
                 />
               </div>
             </ProtectedRoute>
@@ -404,6 +401,11 @@ const queryClient = new QueryClient({
   },
 });
 
+function AccountApp() {
+  const { user } = useAuth();
+  return <AccountRideDraftProvider key={user?.id || 'guest'} userId={user?.id}><InnerApp /></AccountRideDraftProvider>;
+}
+
 export default function App() {
   if (/^\/sos\/respond\/?$/.test(window.location.pathname)) {
     return <Suspense fallback={<GlobalLoader />}><SosResponse /></Suspense>;
@@ -414,7 +416,7 @@ export default function App() {
         <LiveTrackingProvider>
           <BrowserRouter>
             <StoragePreferencesProvider>
-              <InnerApp />
+              <AccountApp />
             </StoragePreferencesProvider>
           </BrowserRouter>
         </LiveTrackingProvider>

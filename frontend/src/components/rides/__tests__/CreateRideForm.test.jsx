@@ -104,7 +104,8 @@ describe('CreateRideForm', () => {
     fireEvent.click(screen.getByRole('button', { name: /Next: Review Ride/i }));
     const expected = ['Bangalore', 'Cafe', 'Fuel', 'Cafe', 'Nandi Hills'];
     expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(expected);
-    RoutingAPI.geocode.mockResolvedValueOnce({ results: [{ latitude: 9, longitude: 76 }] })
+    RoutingAPI.geocode.mockResolvedValueOnce({ results: [{ latitude: 12, longitude: 77 }] })
+      .mockResolvedValueOnce({ results: [{ latitude: 9, longitude: 76 }] })
       .mockResolvedValueOnce({ results: [{ latitude: 10, longitude: 77 }] })
       .mockResolvedValueOnce({ results: [{ latitude: 9, longitude: 76 }] });
     fireEvent.click(screen.getByRole('button', { name: 'Publish Ride' }));
