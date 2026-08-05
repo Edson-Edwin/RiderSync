@@ -1,10 +1,11 @@
 from datetime import datetime, timedelta, timezone
 from typing import Union
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Response
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.core.security import get_password_hash, verify_password, create_access_token, generate_reset_token
 from app.core.dependencies import get_db, get_current_active_user
 from app.modules.users.models import User
@@ -21,8 +22,25 @@ from app.modules.users.schemas import UserResponse
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
+
+def _set_auth_cookie(response: Response, token: str):
+    response.set_cookie(
+        key="ridersync_token",
+        value=token,
+        httponly=True,
+        samesite="lax",
+        secure=(settings.ENVIRONMENT.lower() == "production"),
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        path="/"
+    )
+
+
 @router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
-async def register(user_in: UserRegister, db: AsyncSession = Depends(get_db)):
+async def register(
+    user_in: UserRegister,
+    response: Response,
+    db: AsyncSession = Depends(get_db)
+):
     # Check if user already exists
     result = await db.execute(select(User).where(User.email == user_in.email))
     if result.scalar_one_or_none():
@@ -44,14 +62,16 @@ async def register(user_in: UserRegister, db: AsyncSession = Depends(get_db)):
     await db.commit()
     await db.refresh(user)
 
-    # Create access token
+    # Create access token and set HttpOnly cookie
     access_token = create_access_token(data={"sub": str(user.id)})
+    _set_auth_cookie(response, access_token)
     return Token(access_token=access_token, token_type="bearer", user=UserResponse.model_validate(user))
 
 
 @router.post("/login", response_model=Token)
 async def login(
     login_data: UserLogin,
+    response: Response,
     db: AsyncSession = Depends(get_db)
 ):
     result = await db.execute(select(User).where(User.email == login_data.email))
@@ -71,11 +91,13 @@ async def login(
         )
 
     access_token = create_access_token(data={"sub": str(user.id)})
+    _set_auth_cookie(response, access_token)
     return Token(access_token=access_token, token_type="bearer", user=UserResponse.model_validate(user))
 
 
 @router.post("/token", response_model=Token)
 async def login_oauth2(
+    response: Response,
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: AsyncSession = Depends(get_db)
 ):
@@ -96,7 +118,15 @@ async def login_oauth2(
         )
 
     access_token = create_access_token(data={"sub": str(user.id)})
+    _set_auth_cookie(response, access_token)
     return Token(access_token=access_token, token_type="bearer", user=UserResponse.model_validate(user))
+
+
+@router.post("/logout", response_model=MessageResponse)
+async def logout(response: Response):
+    """Clear HttpOnly authentication cookie."""
+    response.delete_cookie(key="ridersync_token", path="/")
+    return MessageResponse(message="Successfully logged out.")
 
 
 

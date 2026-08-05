@@ -7,11 +7,14 @@ import AuthModal from './components/AuthModal';
 import GarageView from './components/GarageView';
 import EmergencyContactsView from './components/EmergencyContactsView';
 import ProfileView from './components/ProfileView';
+import RidesView from './components/RidesView';
 import { AuthAPI, UserAPI } from './api';
 
 export default function App() {
   const [user, setUser] = useState(null);
-  const [activeTab, setActiveTab] = useState('hero'); // 'hero' | 'maps' | 'garage' | 'contacts' | 'profile'
+  const [activeTab, setActiveTab] = useState('hero'); // 'hero' | 'maps' | 'garage' | 'contacts' | 'profile' | 'rides'
+  const [selectedRideForMap, setSelectedRideForMap] = useState(null);
+  const [rideDraft, setRideDraft] = useState(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -45,7 +48,7 @@ export default function App() {
 
   const handleAuthSuccess = (authenticatedUser) => {
     setUser(authenticatedUser);
-    setActiveTab('garage');
+    setActiveTab('rides');
   };
 
   if (loading) {
@@ -62,19 +65,17 @@ export default function App() {
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg-main)' }}>
       
-      {/* Top Navbar - Hidden in full-screen Route Explorer map mode */}
-      {activeTab !== 'maps' && (
-        <Navbar
-          user={user}
-          activeTab={activeTab}
-          onSelectTab={setActiveTab}
-          onLogout={handleLogout}
-          onOpenAuth={() => setShowAuthModal(true)}
-        />
-      )}
+      {/* Top Navbar & Mobile Navigation Bar */}
+      <Navbar
+        user={user}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        onLogout={handleLogout}
+        onOpenAuth={() => setShowAuthModal(true)}
+      />
 
       {/* Main Content Area */}
-      <main>
+      <main className="app-main-content">
         {activeTab === 'hero' && (
           <>
             <HeroSection
@@ -92,27 +93,52 @@ export default function App() {
               }}
             />
 
-            <div id="telemetry-section" style={{ maxWidth: '1280px', margin: '0 auto 4rem auto', padding: '0 2.5rem' }}>
+            <div id="telemetry-section" className="page-container-responsive" style={{ maxWidth: '1280px', marginBottom: '4rem' }}>
               <LiveTelemetryWidget />
             </div>
           </>
         )}
 
         {activeTab === 'maps' && (
-          <GeospatialExplorer onBackToHome={() => setActiveTab('hero')} />
+          <GeospatialExplorer
+            onBackToHome={() => setActiveTab('hero')}
+            rideToLoad={selectedRideForMap}
+            rideDraft={rideDraft}
+            onCancelRideDraft={() => setRideDraft(null)}
+            onRideCreatedSuccess={(createdRide) => {
+              setRideDraft(null);
+              setSelectedRideForMap(createdRide);
+              setActiveTab('rides');
+            }}
+          />
+        )}
+        {activeTab === 'rides' && (
+          <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
+            <RidesView
+              user={user}
+              onOpenMapWithRide={(ride) => {
+                setSelectedRideForMap(ride);
+                setActiveTab('maps');
+              }}
+              onStartMapRideDraft={(draft) => {
+                setRideDraft(draft);
+                setActiveTab('maps');
+              }}
+            />
+          </div>
         )}
         {user && activeTab === 'garage' && (
-          <div style={{ maxWidth: '1280px', margin: '2rem auto', padding: '0 2.5rem' }}>
+          <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
             <GarageView />
           </div>
         )}
         {user && activeTab === 'contacts' && (
-          <div style={{ maxWidth: '1280px', margin: '2rem auto', padding: '0 2.5rem' }}>
+          <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
             <EmergencyContactsView />
           </div>
         )}
         {user && activeTab === 'profile' && (
-          <div style={{ maxWidth: '1280px', margin: '2rem auto', padding: '0 2.5rem' }}>
+          <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
             <ProfileView
               user={user}
               onProfileUpdated={(updatedUser) => setUser(updatedUser)}

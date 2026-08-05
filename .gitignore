@@ -38,7 +38,7 @@ mobile/.flutter-plugins
 .idea/
 *.swp
 *.swo
-
+*.puml
 # Docker volume mounts / runtime & OSM data
 postgres_data/
 redis_data/

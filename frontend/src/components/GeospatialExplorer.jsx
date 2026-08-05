@@ -3,72 +3,200 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
   ArrowLeft, MapPin, Navigation, Search, Route, Compass, CheckCircle, 
   Layers, Sun, Moon, Mountain, Globe, Crosshair, Box, ChevronDown, ChevronUp,
-  GraduationCap, Hotel, Palmtree, Train, Plane, Building2, X, Sparkles
+  X, Sparkles, Plus, Trash2, Zap, Radio, ChevronUp as UpIcon, ChevronDown as DownIcon, Target, Play, Square,
+  Fuel, Wrench, Utensils, Hospital, CreditCard, ShoppingBag, GraduationCap, Hotel, Palmtree, Train, Plane, Building2,
+  Volume2, VolumeX, List, Activity, Bike, Eye
 } from 'lucide-react';
 import maplibregl from 'maplibre-gl';
-import { apiFetch } from '../api';
+import { apiFetch, RidesAPI, TrackingAPI } from '../api';
 
-export default function GeospatialExplorer({ onBackToHome }) {
+export default function GeospatialExplorer({ 
+  onBackToHome, 
+  rideToLoad = null, 
+  rideDraft = null, 
+  onCancelRideDraft = null, 
+  onRideCreatedSuccess = null 
+}) {
+  const [publishingRide, setPublishingRide] = useState(false);
+  const [publishError, setPublishError] = useState('');
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
-  const originMarkerRef = useRef(null);
-  const destMarkerRef = useRef(null);
+  const waypointMarkersRef = useRef([]);
+  const liveRiderMarkersRef = useRef({});
+  const overpassMarkersRef = useRef([]);
   const clickPopupRef = useRef(null);
-  const searchInputRef = useRef(null);
+  const watchIdRef = useRef(null);
 
-  // Full-screen Map State
+  // Full-screen Map Style State (Streets, Hybrid, Satellite, Night, Terrain, Biker Trail)
   const [mapStyle, setMapStyle] = useState('streets');
   const [is3D, setIs3D] = useState(false);
   const [isPanelCollapsed, setIsPanelCollapsed] = useState(false);
+  const [showLayerModal, setShowLayerModal] = useState(false);
 
-  // Search & Real-Time Autocomplete
-  const [query, setQuery] = useState('');
+  // Google Maps Full-Screen Navigation Mode & Voice State
+  const [isNavigating, setIsNavigating] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [activePoiCategory, setActivePoiCategory] = useState(null); // 'fuel', 'mechanic', 'food', 'hospital', 'atm', 'hotel', 'shop'
+  const [poiScanning, setPoiScanning] = useState(false);
+  const [nearbyPoiCount, setNearbyPoiCount] = useState(0);
+
+  // Multi-Stop Waypoints State
+  const [waypoints, setWaypoints] = useState([
+    { id: '1', name: 'Kollam, Kerala', lat: 8.8932, lon: 76.5864 },
+    { id: '2', name: 'Vagamon Heights', lat: 9.6865, lon: 76.9060 }
+  ]);
+
+  // Focused Waypoint for Autocomplete Search
+  const [activeInputIndex, setActiveInputIndex] = useState(null);
+  const [activeQuery, setActiveQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
-  const [isSearchFocused, setIsSearchFocused] = useState(false);
 
-  // Waypoints (Default: Kollam to Amal Jyothi College)
-  const [origin, setOrigin] = useState({ name: 'Kollam, Kerala', lat: 8.8932, lon: 76.5864 });
-  const [destination, setDestination] = useState({ name: 'Amal Jyothi College, Kanjirappally', lat: 9.5283, lon: 76.8227 });
+  // Real GPS Live Location Tracking State
+  const [isLiveGpsTracking, setIsLiveGpsTracking] = useState(false);
+  const [myTelemetry, setMyTelemetry] = useState(null); // { lat, lon, heading, speed }
+  const lastCoordsRef = useRef(null);
 
   // Route Calculation State
   const [calculating, setCalculating] = useState(false);
   const [routeResult, setRouteResult] = useState(null);
   const [error, setError] = useState(null);
+  const [showInstructionsList, setShowInstructionsList] = useState(false);
 
-  // Curated Popular Local & Global Riding Destinations
-  const presetSpots = [
-    { name: 'Amal Jyothi College', lat: 9.5283, lon: 76.8227, category: 'college' },
-    { name: 'Amal Jyothi Hostel', lat: 9.5285, lon: 76.8231, category: 'hostel' },
-    { name: 'Kollam Beach', lat: 8.8845, lon: 76.5772, category: 'beach' },
-    { name: 'Munnar Tea Hills', lat: 10.0889, lon: 77.0595, category: 'mountain' },
-    { name: 'Vagamon Heights', lat: 9.6865, lon: 76.9060, category: 'mountain' },
-    { name: 'Fort Kochi Beach', lat: 9.9658, lon: 76.2423, category: 'beach' }
-  ];
+  // Load ride waypoints if passed from RidesView and fit map bounds accurately
+  useEffect(() => {
+    if (rideToLoad && rideToLoad.waypoints && rideToLoad.waypoints.length > 0) {
+      const loadedWps = rideToLoad.waypoints.map((wp, idx) => ({
+        id: String(idx + 1),
+        name: wp.name || `Stop ${idx + 1}`,
+        lat: wp.latitude,
+        lon: wp.longitude
+      }));
+      setWaypoints(loadedWps);
 
-  // Helper for Category Icons
-  const getCategoryIcon = (cat) => {
-    switch (cat) {
-      case 'college':
-        return <GraduationCap size={16} color="#0284c7" />;
-      case 'hostel':
-        return <Hotel size={16} color="#d97706" />;
-      case 'beach':
-        return <Palmtree size={16} color="#059669" />;
-      case 'mountain':
-        return <Mountain size={16} color="#7c3aed" />;
-      case 'station':
-        return <Train size={16} color="#dc2626" />;
-      case 'airport':
-        return <Plane size={16} color="#2563eb" />;
-      default:
-        return <Building2 size={16} color="#0a5c53" />;
+      if (mapRef.current) {
+        updateWaypointMarkers(mapRef.current, loadedWps);
+        // Note: handleCalculateRoute would be called here
+        
+        // Fit map bounds to loaded ride's actual waypoints
+        const bounds = new maplibregl.LngLatBounds();
+        loadedWps.forEach((w) => bounds.extend([w.lon, w.lat]));
+        mapRef.current.fitBounds(bounds, { padding: 80, maxZoom: 14 });
+      }
+    }
+  }, [rideToLoad]);
+
+  // Real-Time Live Telemetry Polling for Active Ride Participants
+  useEffect(() => {
+    if (!rideToLoad || !rideToLoad.id) return;
+
+    const fetchLiveLocations = async () => {
+      try {
+        const locs = await TrackingAPI.getLiveLocations(rideToLoad.id);
+        if (locs && Array.isArray(locs) && mapRef.current) {
+          locs.forEach((loc) => {
+            renderRiderMarkerOnMap(mapRef.current, loc);
+          });
+        }
+      } catch (err) {
+        console.warn('Live telemetry polling:', err.message);
+      }
+    };
+
+    fetchLiveLocations();
+    const interval = setInterval(fetchLiveLocations, 2000);
+    return () => clearInterval(interval);
+  }, [rideToLoad]);
+
+  // Auto-center map on device GPS if no ride is loaded
+  useEffect(() => {
+    if (navigator.geolocation && !rideToLoad && !rideDraft) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+          if (mapRef.current) {
+            mapRef.current.easeTo({ center: [lon, lat], zoom: 12.5 });
+          }
+        },
+        () => {},
+        { timeout: 3500 }
+      );
+    }
+  }, [rideToLoad, rideDraft]);
+
+  const renderRiderMarkerOnMap = (map, loc) => {
+    if (!map || !loc || !loc.user_id || !loc.latitude || !loc.longitude) return;
+    const userId = loc.user_id;
+    const heading = loc.heading || 0;
+
+    let marker = liveRiderMarkersRef.current[userId];
+    if (!marker) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'gmaps-rider-wrapper';
+      wrapper.innerHTML = `
+        <div class="gmaps-torch-beam" style="transform: rotate(${heading}deg);"></div>
+        <div class="gmaps-pulse-halo"></div>
+        <div class="gmaps-rider-dot">
+          <span class="gmaps-direction-arrow" style="transform: rotate(${heading}deg);">▲</span>
+        </div>
+      `;
+
+      marker = new maplibregl.Marker({ element: wrapper })
+        .setLngLat([loc.longitude, loc.latitude])
+        .setPopup(new maplibregl.Popup().setHTML(`
+          <div style="font-family:sans-serif; padding:4px;">
+            <div style="font-weight:800; font-size:12px; color:#0f172a;">🏍️ Rider Live Location</div>
+            <div style="font-size:11px; color:#64748b; margin-top:2px;">Speed: ${loc.speed || 0} km/h</div>
+            <div style="font-size:11px; color:#64748b;">Pos: ${loc.latitude.toFixed(4)}, ${loc.longitude.toFixed(4)}</div>
+          </div>
+        `))
+        .addTo(map);
+
+      liveRiderMarkersRef.current[userId] = marker;
+    } else {
+      marker.setLngLat([loc.longitude, loc.latitude]);
+      const wrapper = marker.getElement();
+      const beam = wrapper.querySelector('.gmaps-torch-beam');
+      const arrow = wrapper.querySelector('.gmaps-direction-arrow');
+      if (beam) beam.style.transform = `rotate(${heading}deg)`;
+      if (arrow) arrow.style.transform = `rotate(${heading}deg)`;
     }
   };
 
-  // Real-Time Debounced Keystroke Autocomplete Search
+  const getCategoryIcon = (cat) => {
+    switch (cat) {
+      case 'fuel': return <Fuel size={16} color="#ef4444" />;
+      case 'mechanic': return <Wrench size={16} color="#3b82f6" />;
+      case 'food': return <Utensils size={16} color="#f59e0b" />;
+      case 'hospital': return <Hospital size={16} color="#ec4899" />;
+      case 'atm': return <CreditCard size={16} color="#10b981" />;
+      case 'shop': return <ShoppingBag size={16} color="#8b5cf6" />;
+      case 'college': return <GraduationCap size={16} color="#0284c7" />;
+      case 'hostel': return <Hotel size={16} color="#d97706" />;
+      case 'beach': return <Palmtree size={16} color="#059669" />;
+      case 'mountain': return <Mountain size={16} color="#7c3aed" />;
+      case 'station': return <Train size={16} color="#dc2626" />;
+      case 'airport': return <Plane size={16} color="#2563eb" />;
+      default: return <Building2 size={16} color="#0a5c53" />;
+    }
+  };
+
+  // Speak voice instruction
+  const speakInstruction = (text) => {
+    if (!voiceEnabled || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = 1.0;
+      utterance.pitch = 1.0;
+      window.speechSynthesis.speak(utterance);
+    } catch (_) {}
+  };
+
+  // Real-Time Debounced Autocomplete Search with Proximity Bias
   useEffect(() => {
-    if (!query || query.trim().length < 2) {
+    if (!activeQuery || activeQuery.trim().length < 2) {
       setSearchResults([]);
       setSearching(false);
       return;
@@ -77,17 +205,26 @@ export default function GeospatialExplorer({ onBackToHome }) {
     const timer = setTimeout(async () => {
       setSearching(true);
       try {
-        const res = await apiFetch(`/geocoding/search?q=${encodeURIComponent(query.trim())}`);
+        let latParam = '';
+        if (myTelemetry && myTelemetry.lat) {
+          latParam = `&lat=${myTelemetry.lat}&lon=${myTelemetry.lon}`;
+        } else if (mapRef.current) {
+          const center = mapRef.current.getCenter();
+          latParam = `&lat=${center.lat}&lon=${center.lng}`;
+        }
+        const res = await apiFetch(`/geocoding/search?q=${encodeURIComponent(activeQuery.trim())}${latParam}`);
         setSearchResults(res.results || []);
       } catch (err) {
         console.warn('Geocoding search error:', err.message);
       } finally {
         setSearching(false);
       }
-    }, 200);
+    }, 250);
 
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [activeQuery, myTelemetry]);
+
+
 
   // Map Style Layer Definitions
   const getStyleDefinition = (styleKey) => {
@@ -96,13 +233,50 @@ export default function GeospatialExplorer({ onBackToHome }) {
         return {
           version: 8,
           sources: {
-            'esri-sat': {
+            'google-sat': {
               type: 'raster',
-              tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-              tileSize: 256
+              tiles: [
+                'https://mt0.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
+                'https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
+                'https://mt2.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
+                'https://mt3.google.com/vt/lyrs=s&x={x}&y={y}&z={z}'
+              ],
+              tileSize: 256,
+              maxzoom: 20
             }
           },
-          layers: [{ id: 'sat-layer', type: 'raster', source: 'esri-sat' }]
+          layers: [{ id: 'sat-layer', type: 'raster', source: 'google-sat' }]
+        };
+      case 'hybrid':
+        return {
+          version: 8,
+          sources: {
+            'google-hybrid': {
+              type: 'raster',
+              tiles: [
+                'https://mt0.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
+                'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
+                'https://mt2.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
+                'https://mt3.google.com/vt/lyrs=y&x={x}&y={y}&z={z}'
+              ],
+              tileSize: 256,
+              maxzoom: 20
+            }
+          },
+          layers: [{ id: 'hybrid-layer', type: 'raster', source: 'google-hybrid' }]
+        };
+      case 'cyclosm':
+        return {
+          version: 8,
+          sources: {
+            'cyclosm-tiles': {
+              type: 'raster',
+              tiles: ['https://c.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png'],
+              tileSize: 256,
+              maxzoom: 18
+            }
+          },
+          layers: [{ id: 'cyclosm-layer', type: 'raster', source: 'cyclosm-tiles' }]
         };
       case 'dark':
         return 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
@@ -113,30 +287,11 @@ export default function GeospatialExplorer({ onBackToHome }) {
             'opentopo': {
               type: 'raster',
               tiles: ['https://tile.opentopomap.org/{z}/{x}/{y}.png'],
-              tileSize: 256
+              tileSize: 256,
+              maxzoom: 17
             }
           },
           layers: [{ id: 'topo-layer', type: 'raster', source: 'opentopo' }]
-        };
-      case 'hybrid':
-        return {
-          version: 8,
-          sources: {
-            'esri-sat': {
-              type: 'raster',
-              tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-              tileSize: 256
-            },
-            'carto-labels': {
-              type: 'raster',
-              tiles: ['https://basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png'],
-              tileSize: 256
-            }
-          },
-          layers: [
-            { id: 'sat-layer', type: 'raster', source: 'esri-sat' },
-            { id: 'labels-layer', type: 'raster', source: 'carto-labels' }
-          ]
         };
       case 'streets':
       default:
@@ -151,32 +306,25 @@ export default function GeospatialExplorer({ onBackToHome }) {
     const map = new maplibregl.Map({
       container: mapContainerRef.current,
       style: getStyleDefinition(mapStyle),
-      center: [(origin.lon + destination.lon) / 2, (origin.lat + destination.lat) / 2],
+      center: [76.7000, 9.2000],
       zoom: 9.5,
       pitch: is3D ? 55 : 0,
-      bearing: 0
+      bearing: 0,
+      trackResize: true,
+      maxTileCacheSize: 100,
+      fadeDuration: 0
     });
 
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
     mapRef.current = map;
 
     map.on('load', () => {
-      // Origin Marker (Green)
-      originMarkerRef.current = new maplibregl.Marker({ color: '#0a5c53' })
-        .setLngLat([origin.lon, origin.lat])
-        .setPopup(new maplibregl.Popup().setHTML(`<b>Start</b><br/>${origin.name}`))
-        .addTo(map);
+      updateWaypointMarkers(map, waypoints);
 
-      // Destination Marker (Amber)
-      destMarkerRef.current = new maplibregl.Marker({ color: '#d97706' })
-        .setLngLat([destination.lon, destination.lat])
-        .setPopup(new maplibregl.Popup().setHTML(`<b>Destination</b><br/>${destination.name}`))
-        .addTo(map);
-
-      // Click Map to drop pins
+      // Interactive Map Click Popups for Multi-Stop Selection
       map.on('click', async (e) => {
         const { lng, lat } = e.lngLat;
-        let placeName = `Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+        let placeName = `Point (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
 
         try {
           const rev = await apiFetch(`/geocoding/reverse?lat=${lat}&lon=${lng}`);
@@ -186,13 +334,15 @@ export default function GeospatialExplorer({ onBackToHome }) {
         if (clickPopupRef.current) clickPopupRef.current.remove();
 
         const popupNode = document.createElement('div');
-        popupNode.style.padding = '6px';
+        popupNode.style.padding = '8px';
         popupNode.style.textAlign = 'center';
+        popupNode.style.fontFamily = 'sans-serif';
         popupNode.innerHTML = `
-          <div style="font-size:12px; font-weight:700; color:#0f172a; margin-bottom:6px;">${placeName}</div>
-          <div style="display:flex; gap:6px; justify-content:center;">
-            <button id="btn-start-pin" style="background:#0a5c53; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; cursor:pointer;">Set Start</button>
-            <button id="btn-end-pin" style="background:#d97706; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; cursor:pointer;">Set End</button>
+          <div style="font-size:12px; font-weight:700; color:#0f172a; margin-bottom:8px;">${placeName}</div>
+          <div style="display:flex; gap:4px; justify-content:center; flex-wrap:wrap;">
+            <button id="btn-set-start" style="background:#0a5c53; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; cursor:pointer; font-weight:bold;">🟢 Start</button>
+            <button id="btn-add-stop" style="background:#0284c7; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; cursor:pointer; font-weight:bold;">🔵 + Stop</button>
+            <button id="btn-set-dest" style="background:#d97706; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; cursor:pointer; font-weight:bold;">🟠 Destination</button>
           </div>
         `;
 
@@ -204,140 +354,442 @@ export default function GeospatialExplorer({ onBackToHome }) {
         clickPopupRef.current = popup;
 
         setTimeout(() => {
-          document.getElementById('btn-start-pin')?.addEventListener('click', () => {
-            setOrigin({ name: placeName, lat, lon: lng });
+          document.getElementById('btn-set-start')?.addEventListener('click', () => {
+            const updated = [...waypoints];
+            updated[0] = { id: '1', name: placeName, lat, lon: lng };
+            setWaypoints(updated);
+            handleCalculateRoute(map, updated);
             popup.remove();
           });
-          document.getElementById('btn-end-pin')?.addEventListener('click', () => {
-            setDestination({ name: placeName, lat, lon: lng });
+
+          document.getElementById('btn-add-stop')?.addEventListener('click', () => {
+            const updated = [
+              ...waypoints.slice(0, waypoints.length - 1),
+              { id: String(Date.now()), name: placeName, lat, lon: lng },
+              waypoints[waypoints.length - 1]
+            ];
+            setWaypoints(updated);
+            handleCalculateRoute(map, updated);
+            popup.remove();
+          });
+
+          document.getElementById('btn-set-dest')?.addEventListener('click', () => {
+            const updated = [...waypoints];
+            updated[updated.length - 1] = { id: String(updated.length), name: placeName, lat, lon: lng };
+            setWaypoints(updated);
+            handleCalculateRoute(map, updated);
             popup.remove();
           });
         }, 80);
       });
 
-      // Initial route auto-calculation
-      handleCalculateRoute(map);
+      // Initial route calculation
+      handleCalculateRoute(map, waypoints);
     });
 
     return () => {
+      if (watchIdRef.current) navigator.geolocation.clearWatch(watchIdRef.current);
       map.remove();
     };
   }, []);
 
-  // Change Map Style Dynamically
-  const changeMapStyle = (newStyle) => {
-    setMapStyle(newStyle);
+  // Update Live Telemetry Torch Marker
+  useEffect(() => {
+    if (!mapRef.current || !myTelemetry) return;
+    renderGoogleMapsTorchMarker(mapRef.current, myTelemetry);
+  }, [myTelemetry]);
+
+  // OpenStreetMap Overpass API Live Nearby POI Scanner
+  const fetchNearbyOsmPois = async (categoryKey) => {
     if (!mapRef.current) return;
-    mapRef.current.setStyle(getStyleDefinition(newStyle));
+    
+    if (activePoiCategory === categoryKey) {
+      // Toggle off
+      setActivePoiCategory(null);
+      clearOverpassMarkers();
+      setNearbyPoiCount(0);
+      return;
+    }
 
-    mapRef.current.once('style.load', () => {
-      if (routeResult) {
-        renderRouteOnMap(routeResult, mapRef.current);
+    setActivePoiCategory(categoryKey);
+    setPoiScanning(true);
+    clearOverpassMarkers();
+
+    const bounds = mapRef.current.getBounds();
+    const south = bounds.getSouth();
+    const west = bounds.getWest();
+    const north = bounds.getNorth();
+    const east = bounds.getEast();
+
+    let tagQuery = 'node["amenity"="fuel"]';
+    if (categoryKey === 'mechanic') tagQuery = 'node["shop"="motorcycle"];node["craft"="mechanic"];node["shop"="car_repair"]';
+    else if (categoryKey === 'food') tagQuery = 'node["amenity"="restaurant"];node["amenity"="cafe"];node["shop"="bakery"]';
+    else if (categoryKey === 'hospital') tagQuery = 'node["amenity"="hospital"];node["amenity"="pharmacy"]';
+    else if (categoryKey === 'atm') tagQuery = 'node["amenity"="atm"];node["amenity"="bank"]';
+    else if (categoryKey === 'hotel') tagQuery = 'node["tourism"="hotel"];node["tourism"="guest_house"]';
+    else if (categoryKey === 'shop') tagQuery = 'node["shop"="supermarket"];node["shop"="convenience"]';
+
+    const overpassQl = `[out:json][timeout:15];(${tagQuery}(${south.toFixed(4)},${west.toFixed(4)},${north.toFixed(4)},${east.toFixed(4)}););out 40;`;
+    const url = `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(overpassQl)}`;
+
+    try {
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        const elements = data.elements || [];
+        setNearbyPoiCount(elements.length);
+
+        elements.forEach((node) => {
+          const lat = node.lat;
+          const lon = node.lon;
+          const tags = node.tags || {};
+          const name = tags.name || tags.operator || `${categoryKey.toUpperCase()} Spot`;
+
+          const markerNode = document.createElement('div');
+          markerNode.style.background = categoryKey === 'fuel' ? '#ef4444' : categoryKey === 'mechanic' ? '#3b82f6' : categoryKey === 'food' ? '#f59e0b' : '#10b981';
+          markerNode.style.color = '#ffffff';
+          markerNode.style.padding = '5px 8px';
+          markerNode.style.borderRadius = '12px';
+          markerNode.style.fontSize = '11px';
+          markerNode.style.fontWeight = '800';
+          markerNode.style.boxShadow = '0 4px 12px rgba(0,0,0,0.3)';
+          markerNode.style.display = 'flex';
+          markerNode.style.alignItems = 'center';
+          markerNode.style.gap = '4px';
+          markerNode.style.cursor = 'pointer';
+          markerNode.innerText = name.length > 16 ? name.substring(0, 16) + '...' : name;
+
+          const popupContent = document.createElement('div');
+          popupContent.style.padding = '8px';
+          popupContent.style.fontFamily = 'sans-serif';
+          popupContent.innerHTML = `
+            <div style="font-weight:800; font-size:12px; color:#0f172a; margin-bottom:4px;">${name}</div>
+            <div style="font-size:11px; color:#64748b; margin-bottom:8px;">📍 ${lat.toFixed(4)}, ${lon.toFixed(4)}</div>
+            <button id="btn-add-poi-stop" style="background:#0a5c53; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; width:100%;">+ Add to Route</button>
+          `;
+
+          const popup = new maplibregl.Popup().setDOMContent(popupContent);
+
+          const marker = new maplibregl.Marker({ element: markerNode })
+            .setLngLat([lon, lat])
+            .setPopup(popup)
+            .addTo(mapRef.current);
+
+          marker.getElement().addEventListener('click', () => {
+            setTimeout(() => {
+              document.getElementById('btn-add-poi-stop')?.addEventListener('click', () => {
+                const newStop = { id: String(Date.now()), name, lat, lon };
+                setWaypoints((prev) => [...prev.slice(0, prev.length - 1), newStop, prev[prev.length - 1]]);
+                popup.remove();
+              });
+            }, 80);
+          });
+
+          overpassMarkersRef.current.push(marker);
+        });
       }
-    });
-  };
-
-  // Toggle 3D Camera Angle
-  const toggle3D = () => {
-    const next3D = !is3D;
-    setIs3D(next3D);
-    if (mapRef.current) {
-      mapRef.current.easeTo({ pitch: next3D ? 60 : 0, duration: 800 });
+    } catch (err) {
+      console.warn('Overpass POI query error:', err.message);
+    } finally {
+      setPoiScanning(false);
     }
   };
 
-  // Locate User GPS Position
-  const handleLocateUser = () => {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(async (pos) => {
-      const lat = pos.coords.latitude;
-      const lon = pos.coords.longitude;
-      let placeName = `My GPS Location (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+  const clearOverpassMarkers = () => {
+    overpassMarkersRef.current.forEach((m) => m.remove());
+    overpassMarkersRef.current = [];
+  };
 
-      try {
-        const rev = await apiFetch(`/geocoding/reverse?lat=${lat}&lon=${lon}`);
-        if (rev && rev.name) placeName = rev.name;
-      } catch (_) {}
+  // Render Waypoint Markers on MapLibre
+  const updateWaypointMarkers = (map, wps) => {
+    waypointMarkersRef.current.forEach((m) => m.remove());
+    waypointMarkersRef.current = [];
 
-      setOrigin({ name: placeName, lat, lon });
-      if (mapRef.current) mapRef.current.flyTo({ center: [lon, lat], zoom: 14 });
+    wps.forEach((wp, idx) => {
+      const isStart = idx === 0;
+      const isEnd = idx === wps.length - 1;
+      const color = isStart ? '#0a5c53' : isEnd ? '#d97706' : '#0284c7';
+
+      const el = document.createElement('div');
+      el.style.background = color;
+      el.style.color = '#ffffff';
+      el.style.width = '28px';
+      el.style.height = '28px';
+      el.style.borderRadius = '50%';
+      el.style.display = 'flex';
+      el.style.alignItems = 'center';
+      el.style.justifyContent = 'center';
+      el.style.fontWeight = '800';
+      el.style.fontSize = '12px';
+      el.style.boxShadow = '0 4px 12px rgba(0,0,0,0.3)';
+      el.style.border = '2px solid #ffffff';
+      el.innerText = isStart ? 'S' : isEnd ? 'E' : String(idx);
+
+      const marker = new maplibregl.Marker({ element: el })
+        .setLngLat([wp.lon, wp.lat])
+        .setPopup(new maplibregl.Popup().setHTML(`<b>${isStart ? 'Starting Point' : isEnd ? 'Destination' : `Stop ${idx}`}</b><br/>${wp.name}`))
+        .addTo(map);
+
+      waypointMarkersRef.current.push(marker);
     });
   };
 
-  // Update Markers
-  useEffect(() => {
-    if (!mapRef.current) return;
-    if (originMarkerRef.current) originMarkerRef.current.setLngLat([origin.lon, origin.lat]);
-    if (destMarkerRef.current) destMarkerRef.current.setLngLat([destination.lon, destination.lat]);
-  }, [origin, destination]);
+  // Render Google Maps Style Torch / Beam Marker
+  const renderGoogleMapsTorchMarker = (map, telemetry) => {
+    const userId = 'my-live-gps';
+    let marker = liveRiderMarkersRef.current[userId];
+    const heading = telemetry.heading || 0;
 
-  const selectSearchResult = (item, target) => {
-    const loc = { name: item.name, lat: item.latitude, lon: item.longitude };
-    if (target === 'origin') setOrigin(loc);
-    else setDestination(loc);
+    if (!marker) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'gmaps-rider-wrapper';
+      wrapper.innerHTML = `
+        <div class="gmaps-torch-beam" style="transform: rotate(${heading}deg);"></div>
+        <div class="gmaps-pulse-halo"></div>
+        <div class="gmaps-rider-dot">
+          <span class="gmaps-direction-arrow" style="transform: rotate(${heading}deg);">▲</span>
+        </div>
+      `;
+
+      marker = new maplibregl.Marker({ element: wrapper })
+        .setLngLat([telemetry.lon, telemetry.lat])
+        .setPopup(new maplibregl.Popup().setHTML(`<b>My Live Telemetry</b><br/>Speed: ${telemetry.speed.toFixed(1)} km/h<br/>Heading: ${Math.round(heading)}°`))
+        .addTo(map);
+
+      liveRiderMarkersRef.current[userId] = marker;
+    } else {
+      marker.setLngLat([telemetry.lon, telemetry.lat]);
+      const wrapper = marker.getElement();
+      const beam = wrapper.querySelector('.gmaps-torch-beam');
+      const arrow = wrapper.querySelector('.gmaps-direction-arrow');
+      if (beam) beam.style.transform = `rotate(${heading}deg)`;
+      if (arrow) arrow.style.transform = `rotate(${heading}deg)`;
+    }
+  };
+
+  const handleGpsError = (err) => {
+    console.warn('GPS Error:', err.message);
+    setIsLiveGpsTracking(false);
+    if (err.code === 1) { // PERMISSION_DENIED
+      alert('⚠️ Location Access Denied by Browser!\n\nTo allow RiderSync to access your real device GPS:\n1. Click the site settings icon (🔒 lock or tune icon) next to your browser URL bar.\n2. Set Location permission to "Allow".\n3. Click "My GPS" or "Start Live GPS Telemetry" again.');
+    } else if (err.code === 2) { // POSITION_UNAVAILABLE
+      alert('⚠️ GPS Position Unavailable. Please verify device Location Services are turned ON.');
+    } else if (err.code === 3) { // TIMEOUT
+      alert('⚠️ GPS Location Request Timed Out. Retrying...');
+    }
+  };
+
+  // Real GPS Live Location Watcher
+  const toggleLiveGpsTracking = () => {
+    if (isLiveGpsTracking) {
+      if (watchIdRef.current) navigator.geolocation.clearWatch(watchIdRef.current);
+      setIsLiveGpsTracking(false);
+      setMyTelemetry(null);
+    } else {
+      if (!navigator.geolocation) {
+        alert('Geolocation is not supported by your browser.');
+        return;
+      }
+
+      setIsLiveGpsTracking(true);
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+          let speed = (pos.coords.speed || 0) * 3.6;
+          let heading = pos.coords.heading || 0;
+
+          if (!heading && lastCoordsRef.current) {
+            const dy = lat - lastCoordsRef.current.lat;
+            const dx = (lon - lastCoordsRef.current.lon) * Math.cos(lat * Math.PI / 180);
+            heading = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
+          }
+          lastCoordsRef.current = { lat, lon };
+
+          const telemetryData = { lat, lon, heading, speed };
+          setMyTelemetry(telemetryData);
+
+          if (mapRef.current) {
+            mapRef.current.easeTo({ center: [lon, lat], zoom: isNavigating ? 17 : 14.5, bearing: isNavigating ? heading : 0 });
+          }
+        },
+        handleGpsError,
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    }
+  };
+
+  // Start Google Maps Navigation Mode
+  const handleStartNavigation = () => {
+    setIsNavigating(true);
+    setIsPanelCollapsed(true);
+    if (!isLiveGpsTracking) toggleLiveGpsTracking();
+
+    const text = routeResult?.instructions[0]?.text || 'Navigation started. Head towards destination along route.';
+    speakInstruction(text);
+
+    if (mapRef.current) {
+      const startPoint = waypoints[0];
+      mapRef.current.flyTo({
+        center: [startPoint.lon, startPoint.lat],
+        zoom: 17,
+        pitch: 65,
+        bearing: myTelemetry?.heading || 0,
+        duration: 1200
+      });
+    }
+  };
+
+  const handleStopNavigation = () => {
+    setIsNavigating(false);
+    setIsPanelCollapsed(false);
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    if (mapRef.current) {
+      mapRef.current.easeTo({ pitch: 0, zoom: 11, bearing: 0 });
+    }
+  };
+
+  // Use My GPS Location as Start Location
+  const handleUseCurrentLocationAsStart = () => {
+    if (!navigator.geolocation) {
+      alert('Geolocation is not supported.');
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        let placeName = `My GPS Location (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+
+        try {
+          const rev = await apiFetch(`/geocoding/reverse?lat=${lat}&lon=${lon}`);
+          if (rev && rev.name) placeName = rev.name;
+        } catch (_) {}
+
+        const updated = [...waypoints];
+        updated[0] = { id: '1', name: placeName, lat, lon };
+        setWaypoints(updated);
+        updateWaypointMarkers(mapRef.current, updated);
+        handleCalculateRoute(mapRef.current, updated);
+
+        if (mapRef.current) {
+          mapRef.current.flyTo({ center: [lon, lat], zoom: 14 });
+        }
+      },
+      handleGpsError,
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  };
+
+  // Multi-Stop Waypoint Handlers
+  const handleAddStopover = () => {
+    const nextIdx = waypoints.length - 1;
+    const newStop = {
+      id: String(Date.now()),
+      name: `Stopover ${nextIdx}`,
+      lat: (waypoints[0].lat + waypoints[nextIdx].lat) / 2,
+      lon: (waypoints[0].lon + waypoints[nextIdx].lon) / 2
+    };
+    const updated = [...waypoints.slice(0, nextIdx), newStop, waypoints[nextIdx]];
+    setWaypoints(updated);
+    updateWaypointMarkers(mapRef.current, updated);
+    handleCalculateRoute(mapRef.current, updated);
+  };
+
+  const handleRemoveStopover = (index) => {
+    if (waypoints.length <= 2) {
+      alert('At least Origin and Destination are required.');
+      return;
+    }
+    const updated = waypoints.filter((_, i) => i !== index);
+    setWaypoints(updated);
+    updateWaypointMarkers(mapRef.current, updated);
+    handleCalculateRoute(mapRef.current, updated);
+  };
+
+  const handleMoveWaypoint = (index, direction) => {
+    const newIndex = index + direction;
+    if (newIndex < 0 || newIndex >= waypoints.length) return;
+    const copy = [...waypoints];
+    const temp = copy[index];
+    copy[index] = copy[newIndex];
+    copy[newIndex] = temp;
+    setWaypoints(copy);
+    updateWaypointMarkers(mapRef.current, copy);
+    handleCalculateRoute(mapRef.current, copy);
+  };
+
+  const handleSelectSearchResult = (item) => {
+    if (activeInputIndex === null) return;
+    const updated = [...waypoints];
+    updated[activeInputIndex] = {
+      ...updated[activeInputIndex],
+      name: item.name,
+      lat: item.latitude,
+      lon: item.longitude
+    };
+    setWaypoints(updated);
+    setActiveInputIndex(null);
+    setActiveQuery('');
     setSearchResults([]);
-    setQuery('');
-    setIsSearchFocused(false);
+
+    updateWaypointMarkers(mapRef.current, updated);
+    handleCalculateRoute(mapRef.current, updated);
 
     if (mapRef.current) {
       mapRef.current.flyTo({ center: [item.longitude, item.latitude], zoom: 13.5 });
     }
   };
 
-  // Render Polyline on Map
+  // Render Multi-Stop Polyline on MapLibre GL efficiently
   const renderRouteOnMap = (routeData, map = mapRef.current) => {
     if (!map || !routeData || !routeData.geometry) return;
 
-    if (map.getSource('route')) {
-      map.getSource('route').setData(routeData.geometry);
+    const applyLayers = () => {
+      if (map.getSource('route')) {
+        map.getSource('route').setData(routeData.geometry);
+      } else {
+        map.addSource('route', { type: 'geojson', data: routeData.geometry });
+
+        map.addLayer({
+          id: 'route-line-bg',
+          type: 'line',
+          source: 'route',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#0284c7', 'line-width': 10, 'line-opacity': 0.35 }
+        });
+
+        map.addLayer({
+          id: 'route-line',
+          type: 'line',
+          source: 'route',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#0a5c53', 'line-width': 5 }
+        });
+      }
+
+      if (!isNavigating) {
+        const bounds = new maplibregl.LngLatBounds();
+        routeData.geometry.coordinates.forEach((coord) => bounds.extend(coord));
+        map.fitBounds(bounds, { padding: 100, maxZoom: 14 });
+      }
+    };
+
+    if (map.isStyleLoaded()) {
+      applyLayers();
     } else {
-      map.addSource('route', {
-        type: 'geojson',
-        data: routeData.geometry,
-      });
-
-      // Outer glow line
-      map.addLayer({
-        id: 'route-line-bg',
-        type: 'line',
-        source: 'route',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: {
-          'line-color': '#0284c7',
-          'line-width': 10,
-          'line-opacity': 0.35,
-        },
-      });
-
-      // Core route line
-      map.addLayer({
-        id: 'route-line',
-        type: 'line',
-        source: 'route',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: {
-          'line-color': '#0a5c53',
-          'line-width': 5,
-        },
-      });
+      map.once('style.load', applyLayers);
     }
-
-    // Fit Bounds
-    const bounds = new maplibregl.LngLatBounds();
-    routeData.geometry.coordinates.forEach((coord) => bounds.extend(coord));
-    map.fitBounds(bounds, { padding: 100, maxZoom: 14 });
   };
 
-  // Route Calculation API Call
-  const handleCalculateRoute = async (targetMap = mapRef.current) => {
+  // Calculate Multi-Stop Route API Call
+  const handleCalculateRoute = async (targetMap = mapRef.current, wps = waypoints) => {
     setCalculating(true);
     setError(null);
     try {
       const payload = {
-        waypoints: [
-          { latitude: origin.lat, longitude: origin.lon },
-          { latitude: destination.lat, longitude: destination.lon },
-        ],
+        waypoints: wps.map((w) => ({ latitude: w.lat, longitude: w.lon })),
         vehicle_profile: 'motorcycle',
       };
       const res = await apiFetch('/routing/calculate-route', {
@@ -354,439 +806,459 @@ export default function GeospatialExplorer({ onBackToHome }) {
     }
   };
 
+  // Map Style & 3D Control
+  const changeMapStyle = (newStyle) => {
+    setMapStyle(newStyle);
+    if (!mapRef.current) return;
+    mapRef.current.setStyle(getStyleDefinition(newStyle));
+
+    mapRef.current.once('style.load', () => {
+      updateWaypointMarkers(mapRef.current, waypoints);
+      if (routeResult) renderRouteOnMap(routeResult, mapRef.current);
+    });
+  };
+
+  const toggle3D = () => {
+    const next3D = !is3D;
+    setIs3D(next3D);
+    if (mapRef.current) mapRef.current.easeTo({ pitch: next3D ? 60 : 0, duration: 800 });
+  };
+
+  const handlePublishDraftRideFromMap = async () => {
+    if (!rideDraft || !rideDraft.title) return;
+    setPublishingRide(true);
+    setPublishError('');
+    try {
+      const payload = {
+        title: rideDraft.title,
+        description: rideDraft.description || '',
+        vehicle_profile: rideDraft.vehicleProfile || 'motorcycle',
+        waypoints: waypoints.map((w, idx) => ({
+          order: idx,
+          name: w.name || `Waypoint ${idx + 1}`,
+          latitude: w.lat,
+          longitude: w.lon
+        }))
+      };
+      const created = await RidesAPI.create(payload);
+      if (onRideCreatedSuccess) {
+        onRideCreatedSuccess(created);
+      }
+    } catch (err) {
+      setPublishError(err.message || 'Failed to create ride');
+    } finally {
+      setPublishingRide(false);
+    }
+  };
+
   return (
     <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh', zIndex: 1000, overflow: 'hidden', background: '#0f172a' }}>
       
       {/* 100% Fullscreen Map Container */}
       <div ref={mapContainerRef} style={{ width: '100%', height: '100%' }} />
 
-      {/* Top Left: Arrow Back Button & Brand Badge */}
-      <div style={{ position: 'absolute', top: '1.2rem', left: '1.2rem', zIndex: 1100, display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
-        <button
-          onClick={onBackToHome}
-          title="Back to Home"
-          style={{
-            width: '46px',
-            height: '46px',
-            borderRadius: '50%',
-            background: 'rgba(255, 255, 255, 0.88)',
-            backdropFilter: 'blur(16px)',
-            border: '1px solid rgba(255, 255, 255, 0.5)',
-            boxShadow: '0 8px 24px rgba(10, 92, 83, 0.15)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'var(--accent-teal)',
-            cursor: 'pointer',
-            transition: 'transform 0.2s ease',
-          }}
-          onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.08)')}
-          onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
-        >
-          <ArrowLeft size={22} />
-        </button>
-
-        <div
-          style={{
-            background: 'rgba(255, 255, 255, 0.82)',
-            backdropFilter: 'blur(16px)',
-            padding: '0.5rem 1rem',
-            borderRadius: '30px',
-            border: '1px solid rgba(255, 255, 255, 0.4)',
-            boxShadow: '0 8px 24px rgba(10, 92, 83, 0.12)',
-            fontSize: '0.85rem',
-            fontWeight: '700',
-            color: 'var(--accent-teal)',
-            fontFamily: 'var(--font-display)',
-            textTransform: 'lowercase',
-          }}
-        >
-          ridersync route explorer
-        </div>
-      </div>
-
-      {/* Floating Semi-Transparent Glass Panel (Waypoints & High-Optimized Autocomplete) */}
-      <div
-        style={{
-          position: 'absolute',
-          top: '1.2rem',
-          left: '50%',
-          transform: 'translateX(-50%)',
-          zIndex: 1050,
-          width: 'calc(100% - 2.4rem)',
-          maxWidth: '580px',
-          background: 'rgba(255, 255, 255, 0.78)',
-          backdropFilter: 'blur(20px)',
-          WebkitBackdropFilter: 'blur(20px)',
-          border: '1px solid rgba(255, 255, 255, 0.5)',
-          borderRadius: '24px',
-          boxShadow: '0 12px 36px rgba(15, 23, 42, 0.16)',
-          padding: '1rem 1.2rem',
-          transition: 'all 0.3s ease',
-        }}
-      >
-        {/* Panel Header */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: isPanelCollapsed ? '0' : '0.8rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Navigation size={18} color="var(--accent-teal)" />
-            <span style={{ fontSize: '0.9rem', fontWeight: '800', color: 'var(--text-main)' }}>
-              Waypoints & Route Planner
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            {routeResult && (
-              <span style={{ fontSize: '0.75rem', fontWeight: '800', background: '#e6f2f0', color: 'var(--accent-teal)', padding: '0.2rem 0.6rem', borderRadius: '12px' }}>
-                {(routeResult.distance_meters / 1000).toFixed(1)} km • {routeResult.eta_formatted}
-              </span>
-            )}
-            <button
-              onClick={() => setIsPanelCollapsed(!isPanelCollapsed)}
-              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}
-            >
-              {isPanelCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
+      {/* Google Maps / Swiggy Style Horizontal POI Category Chips Bar */}
+      {!isNavigating && !rideDraft && (
+        <div style={{ position: 'absolute', top: '1rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1150, width: '92%', maxWidth: '580px' }}>
+          <div className="poi-chips-scroll">
+            <button className={`poi-chip-btn ${activePoiCategory === 'fuel' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('fuel')}>
+              <Fuel size={14} color={activePoiCategory === 'fuel' ? '#fff' : '#ef4444'} /> Fuel
+            </button>
+            <button className={`poi-chip-btn ${activePoiCategory === 'mechanic' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('mechanic')}>
+              <Wrench size={14} color={activePoiCategory === 'mechanic' ? '#fff' : '#3b82f6'} /> Mechanic
+            </button>
+            <button className={`poi-chip-btn ${activePoiCategory === 'food' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('food')}>
+              <Utensils size={14} color={activePoiCategory === 'food' ? '#fff' : '#f59e0b'} /> Food & Cafe
+            </button>
+            <button className={`poi-chip-btn ${activePoiCategory === 'hospital' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('hospital')}>
+              <Hospital size={14} color={activePoiCategory === 'hospital' ? '#fff' : '#ec4899'} /> Clinic
+            </button>
+            <button className={`poi-chip-btn ${activePoiCategory === 'atm' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('atm')}>
+              <CreditCard size={14} color={activePoiCategory === 'atm' ? '#fff' : '#10b981'} /> ATM
+            </button>
+            <button className={`poi-chip-btn ${activePoiCategory === 'hotel' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('hotel')}>
+              <Hotel size={14} color={activePoiCategory === 'hotel' ? '#fff' : '#d97706'} /> Stay
             </button>
           </div>
         </div>
+      )}
 
-        {/* Collapsible Panel Content */}
-        {!isPanelCollapsed && (
-          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
-            
-            {/* Real-Time Autocomplete Search Bar */}
-            <div style={{ position: 'relative', marginBottom: '0.8rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', background: 'rgba(255, 255, 255, 0.92)', borderRadius: '16px', border: '1px solid rgba(10, 92, 83, 0.2)', padding: '0.35rem 0.8rem', boxShadow: '0 4px 12px rgba(10, 92, 83, 0.05)' }}>
-                <Search size={17} color="var(--accent-teal)" style={{ marginRight: '0.5rem', flexShrink: 0 }} />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  placeholder="Type college, hostel, kitchen, beach or city..."
-                  value={query}
-                  onFocus={() => setIsSearchFocused(true)}
-                  onChange={(e) => setQuery(e.target.value)}
-                  style={{
-                    flex: 1,
-                    border: 'none',
-                    background: 'transparent',
-                    fontSize: '0.88rem',
-                    fontWeight: '600',
-                    color: 'var(--text-main)',
-                    outline: 'none',
-                  }}
-                />
-                {query && (
-                  <button
-                    onClick={() => { setQuery(''); setSearchResults([]); }}
-                    style={{ background: 'transparent', border: 'none', color: 'var(--text-sub)', cursor: 'pointer', padding: '0.2rem' }}
-                  >
-                    <X size={16} />
-                  </button>
-                )}
-                {searching && (
-                  <Sparkles size={16} color="var(--accent-teal)" style={{ animation: 'spin 1.5s linear infinite' }} />
-                )}
-              </div>
-
-              {/* Floating Real-Time Suggestion Dropdown */}
-              <AnimatePresence>
-                {(searchResults.length > 0 || (isSearchFocused && query.length >= 2 && !searching)) && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 8, scale: 0.98 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 8, scale: 0.98 }}
-                    style={{
-                      position: 'absolute',
-                      top: 'calc(100% + 6px)',
-                      left: 0,
-                      right: 0,
-                      zIndex: 1200,
-                      background: 'rgba(255, 255, 255, 0.96)',
-                      backdropFilter: 'blur(20px)',
-                      borderRadius: '16px',
-                      border: '1px solid rgba(10, 92, 83, 0.18)',
-                      boxShadow: '0 12px 32px rgba(15, 23, 42, 0.18)',
-                      padding: '0.6rem',
-                      maxHeight: '260px',
-                      overflowY: 'auto',
-                    }}
-                  >
-                    <div style={{ fontSize: '0.7rem', fontWeight: '700', color: 'var(--text-sub)', padding: '0.3rem 0.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span>INSTANT PLACE SUGGESTIONS</span>
-                      <span style={{ fontSize: '0.65rem', color: 'var(--accent-teal)' }}>{searchResults.length} places found</span>
-                    </div>
-
-                    {searchResults.map((item, idx) => (
-                      <div
-                        key={idx}
-                        style={{
-                          padding: '0.55rem 0.7rem',
-                          borderRadius: '10px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          transition: 'background 0.15s ease',
-                          cursor: 'pointer',
-                        }}
-                        onMouseEnter={(e) => (e.currentTarget.style.background = '#e6f2f0')}
-                        onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', overflow: 'hidden', paddingRight: '0.5rem' }}>
-                          <div style={{ padding: '0.4rem', borderRadius: '8px', background: 'rgba(10, 92, 83, 0.08)', flexShrink: 0 }}>
-                            {getCategoryIcon(item.category)}
-                          </div>
-                          <div style={{ overflow: 'hidden' }}>
-                            <div style={{ fontWeight: '700', fontSize: '0.85rem', color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {item.name}
-                            </div>
-                            <div style={{ fontSize: '0.72rem', color: 'var(--text-sub)' }}>
-                              {item.city || item.country || 'Location Landmark'}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div style={{ display: 'flex', gap: '0.3rem', flexShrink: 0 }}>
-                          <button
-                            onClick={() => selectSearchResult(item, 'origin')}
-                            className="btn-epic-outline"
-                            style={{ padding: '0.2rem 0.5rem', fontSize: '0.68rem', borderRadius: '8px' }}
-                          >
-                            Set Start
-                          </button>
-                          <button
-                            onClick={() => selectSearchResult(item, 'destination')}
-                            className="btn-epic-pill"
-                            style={{ padding: '0.2rem 0.5rem', fontSize: '0.68rem', borderRadius: '8px' }}
-                          >
-                            Set End
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </motion.div>
-                )}
-              </AnimatePresence>
+      {/* RIDE DRAFT CREATION TOP BANNER & PUBLISH BUTTON */}
+      {rideDraft && !isNavigating && (
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          style={{
+            position: 'absolute', top: '1.2rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1200,
+            width: '90%', maxWidth: '650px', background: 'rgba(15, 23, 42, 0.92)', backdropFilter: 'blur(20px)',
+            color: '#ffffff', borderRadius: '20px', padding: '1rem 1.4rem', border: '2px solid var(--accent-teal)',
+            boxShadow: '0 16px 40px rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem'
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '0.75rem', fontWeight: '800', color: 'var(--accent-teal)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              Group Ride Map Selector
             </div>
-
-            {/* Waypoint Locations Display */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginBottom: '0.8rem' }}>
-              
-              <div style={{ background: 'rgba(230, 242, 240, 0.85)', padding: '0.6rem 0.8rem', borderRadius: '14px', border: '1px solid rgba(10, 92, 83, 0.15)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <MapPin size={16} color="var(--accent-teal)" />
-                <div style={{ overflow: 'hidden' }}>
-                  <span style={{ fontSize: '0.62rem', color: 'var(--accent-teal)', fontWeight: '700', display: 'block' }}>STARTING POINT</span>
-                  <div style={{ fontSize: '0.8rem', fontWeight: '800', color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {origin.name}
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ background: 'rgba(254, 243, 199, 0.85)', padding: '0.6rem 0.8rem', borderRadius: '14px', border: '1px solid rgba(217, 119, 6, 0.2)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <MapPin size={16} color="#d97706" />
-                <div style={{ overflow: 'hidden' }}>
-                  <span style={{ fontSize: '0.62rem', color: '#b45309', fontWeight: '700', display: 'block' }}>DESTINATION POINT</span>
-                  <div style={{ fontSize: '0.8rem', fontWeight: '800', color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {destination.name}
-                  </div>
-                </div>
-              </div>
-
+            <div style={{ fontSize: '1.15rem', fontWeight: '800', marginTop: '0.1rem' }}>
+              Draft: "{rideDraft.title}"
             </div>
+            <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+              Search places or click map to choose Start, Stops & Destination
+            </div>
+          </div>
 
-            {/* Calculate Route CTA */}
-            <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '0.6rem' }}>
+            {onCancelRideDraft && (
               <button
-                onClick={() => handleCalculateRoute()}
-                className="btn-epic-pill"
-                disabled={calculating}
-                style={{ flex: 1, justifyContent: 'center', padding: '0.55rem 1rem', fontSize: '0.85rem' }}
+                onClick={onCancelRideDraft}
+                style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', border: 'none', padding: '0.6rem 1rem', borderRadius: '10px', fontSize: '0.85rem', fontWeight: '700', cursor: 'pointer' }}
               >
-                <Route size={16} /> {calculating ? 'Calculating...' : 'Calculate Motorcycle Route'}
+                Cancel
               </button>
-            </div>
-
-            {/* Quick Preset Shortcuts */}
-            <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.8rem', overflowX: 'auto', paddingBottom: '0.2rem' }}>
-              {presetSpots.map((spot, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => {
-                    setDestination({ name: spot.name, lat: spot.lat, lon: spot.lon });
-                    if (mapRef.current) mapRef.current.flyTo({ center: [spot.lon, spot.lat], zoom: 13 });
-                  }}
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.8)',
-                    border: '1px solid rgba(10, 92, 83, 0.15)',
-                    padding: '0.25rem 0.6rem',
-                    borderRadius: '12px',
-                    fontSize: '0.7rem',
-                    fontWeight: '700',
-                    color: 'var(--text-main)',
-                    flexShrink: 0,
-                    cursor: 'pointer'
-                  }}
-                >
-                  📍 {spot.name}
-                </button>
-              ))}
-            </div>
-
-          </motion.div>
-        )}
-      </div>
-
-      {/* Top Right: Glassmorphic Map Layer Switcher */}
-      <div
-        style={{
-          position: 'absolute',
-          top: '1.2rem',
-          right: '1.2rem',
-          zIndex: 1050,
-          display: 'flex',
-          gap: '0.3rem',
-          background: 'rgba(255, 255, 255, 0.82)',
-          backdropFilter: 'blur(16px)',
-          padding: '0.35rem 0.5rem',
-          borderRadius: '30px',
-          border: '1px solid rgba(255, 255, 255, 0.4)',
-          boxShadow: '0 8px 24px rgba(10, 92, 83, 0.12)',
-        }}
-      >
-        <button
-          onClick={() => changeMapStyle('streets')}
-          style={{
-            background: mapStyle === 'streets' ? '#0a5c53' : 'transparent',
-            color: mapStyle === 'streets' ? '#ffffff' : 'var(--text-main)',
-            border: 'none', padding: '0.35rem 0.65rem', borderRadius: '20px', fontSize: '0.75rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem'
-          }}
-        >
-          <Sun size={14} /> Streets
-        </button>
-
-        <button
-          onClick={() => changeMapStyle('satellite')}
-          style={{
-            background: mapStyle === 'satellite' ? '#0a5c53' : 'transparent',
-            color: mapStyle === 'satellite' ? '#ffffff' : 'var(--text-main)',
-            border: 'none', padding: '0.35rem 0.65rem', borderRadius: '20px', fontSize: '0.75rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem'
-          }}
-        >
-          <Globe size={14} /> Satellite
-        </button>
-
-        <button
-          onClick={() => changeMapStyle('dark')}
-          style={{
-            background: mapStyle === 'dark' ? '#0a5c53' : 'transparent',
-            color: mapStyle === 'dark' ? '#ffffff' : 'var(--text-main)',
-            border: 'none', padding: '0.35rem 0.65rem', borderRadius: '20px', fontSize: '0.75rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem'
-          }}
-        >
-          <Moon size={14} /> Night
-        </button>
-
-        <button
-          onClick={() => changeMapStyle('terrain')}
-          style={{
-            background: mapStyle === 'terrain' ? '#0a5c53' : 'transparent',
-            color: mapStyle === 'terrain' ? '#ffffff' : 'var(--text-main)',
-            border: 'none', padding: '0.35rem 0.65rem', borderRadius: '20px', fontSize: '0.75rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem'
-          }}
-        >
-          <Mountain size={14} /> Terrain
-        </button>
-
-        <button
-          onClick={() => changeMapStyle('hybrid')}
-          style={{
-            background: mapStyle === 'hybrid' ? '#0a5c53' : 'transparent',
-            color: mapStyle === 'hybrid' ? '#ffffff' : 'var(--text-main)',
-            border: 'none', padding: '0.35rem 0.65rem', borderRadius: '20px', fontSize: '0.75rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem'
-          }}
-        >
-          <Layers size={14} /> Hybrid
-        </button>
-      </div>
-
-      {/* Bottom Right: GPS & 3D Angle Overlay */}
-      <div style={{ position: 'absolute', bottom: '2rem', right: '1.2rem', zIndex: 1050, display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-        <button
-          onClick={toggle3D}
-          style={{
-            background: is3D ? '#0a5c53' : 'rgba(255, 255, 255, 0.88)',
-            color: is3D ? '#ffffff' : '#0f172a',
-            border: '1px solid rgba(255, 255, 255, 0.5)',
-            backdropFilter: 'blur(12px)',
-            padding: '0.6rem 0.9rem',
-            borderRadius: '14px',
-            fontSize: '0.78rem',
-            fontWeight: '700',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.4rem',
-            boxShadow: '0 6px 18px rgba(0,0,0,0.12)'
-          }}
-        >
-          <Box size={16} /> {is3D ? '2D Flat' : '3D Perspective'}
-        </button>
-
-        <button
-          onClick={handleLocateUser}
-          style={{
-            background: 'rgba(255, 255, 255, 0.88)',
-            color: 'var(--accent-teal)',
-            border: '1px solid rgba(255, 255, 255, 0.5)',
-            backdropFilter: 'blur(12px)',
-            padding: '0.6rem 0.9rem',
-            borderRadius: '14px',
-            fontSize: '0.78rem',
-            fontWeight: '700',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.4rem',
-            boxShadow: '0 6px 18px rgba(0,0,0,0.12)'
-          }}
-        >
-          <Crosshair size={16} /> Locate Me
-        </button>
-      </div>
-
-      {/* Bottom Left: Turn-by-Turn Guidance Drawer */}
-      {routeResult && routeResult.instructions.length > 0 && (
-        <div
-          style={{
-            position: 'absolute',
-            bottom: '1.2rem',
-            left: '1.2rem',
-            zIndex: 1050,
-            maxWidth: '360px',
-            background: 'rgba(255, 255, 255, 0.82)',
-            backdropFilter: 'blur(16px)',
-            border: '1px solid rgba(255, 255, 255, 0.4)',
-            borderRadius: '20px',
-            boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)',
-            padding: '0.8rem 1rem',
-          }}
-        >
-          <div style={{ fontSize: '0.75rem', fontWeight: '800', color: 'var(--text-main)', marginBottom: '0.4rem', textTransform: 'uppercase', display: 'flex', justifyContent: 'space-between' }}>
-            <span>Turn-by-Turn Guidance</span>
-            <span style={{ color: 'var(--accent-teal)' }}>{routeResult.instructions.length} steps</span>
+            )}
+            <button
+              onClick={handlePublishDraftRideFromMap}
+              disabled={publishingRide}
+              style={{ background: 'var(--accent-teal)', color: '#0f172a', border: 'none', padding: '0.66rem 1.3rem', borderRadius: '10px', fontSize: '0.95rem', fontWeight: '800', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', boxShadow: '0 4px 16px rgba(81, 163, 150, 0.4)' }}
+            >
+              <CheckCircle size={18} /> {publishingRide ? 'Publishing...' : 'Create & Publish Ride'}
+            </button>
           </div>
+        </motion.div>
+      )}
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxHeight: '130px', overflowY: 'auto', paddingRight: '0.2rem' }}>
-            {routeResult.instructions.map((inst, idx) => (
-              <div key={idx} style={{ background: 'rgba(255, 255, 255, 0.7)', padding: '0.4rem 0.6rem', borderRadius: '8px', fontSize: '0.78rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', overflow: 'hidden' }}>
-                  <CheckCircle size={13} color="var(--accent-teal)" />
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{inst.text}</span>
-                </div>
-                <span style={{ fontWeight: '700', fontSize: '0.7rem', color: 'var(--text-sub)', flexShrink: 0 }}>{(inst.distance_meters / 1000).toFixed(1)} km</span>
-              </div>
-            ))}
-          </div>
+      {/* Top Left: Arrow Back Button & Brand Badge */}
+      {!isNavigating && !rideDraft && (
+        <div style={{ position: 'absolute', top: '1.2rem', left: '1.2rem', zIndex: 1100, display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
+          <button
+            onClick={onBackToHome}
+            title="Back to Home"
+            style={{
+              width: '44px', height: '44px', borderRadius: '50%', background: 'rgba(255, 255, 255, 0.92)',
+              backdropFilter: 'blur(16px)', border: '1px solid rgba(255, 255, 255, 0.5)',
+              boxShadow: '0 8px 24px rgba(10, 92, 83, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              color: 'var(--accent-teal)', cursor: 'pointer'
+            }}
+          >
+            <ArrowLeft size={22} />
+          </button>
         </div>
       )}
+
+      {/* FULL-SCREEN GOOGLE MAPS VOICE & VISUAL NAVIGATION HEADER */}
+      {isNavigating && (
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          style={{ position: 'absolute', top: '1.2rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1200, width: '90%', maxWidth: '520px', background: '#0a5c53', color: '#ffffff', borderRadius: '20px', padding: '1rem 1.4rem', boxShadow: '0 12px 32px rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', gap: '1rem' }}
+        >
+          <div style={{ background: '#ffffff', color: '#0a5c53', width: '46px', height: '46px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', flexShrink: 0 }}>
+            <Navigation size={26} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: '0.8rem', textTransform: 'uppercase', opacity: 0.8, fontWeight: '700' }}>Next Maneuver</div>
+            <div style={{ fontSize: '1.1rem', fontWeight: '800', marginTop: '0.1rem' }}>
+              {routeResult?.instructions[0]?.text || 'Head towards destination along route'}
+            </div>
+          </div>
+          <button
+            onClick={() => setVoiceEnabled(!voiceEnabled)}
+            style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: '#fff', width: '38px', height: '38px', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          >
+            {voiceEnabled ? <Volume2 size={20} /> : <VolumeX size={20} />}
+          </button>
+        </motion.div>
+      )}
+
+      {/* FULL-SCREEN GOOGLE MAPS NAVIGATION FOOTER */}
+      {isNavigating && (
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          style={{ position: 'absolute', bottom: '1.5rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1200, width: '90%', maxWidth: '440px', background: 'rgba(15, 23, 42, 0.92)', backdropFilter: 'blur(16px)', color: '#ffffff', borderRadius: '24px', padding: '1.2rem 1.5rem', border: '1px solid rgba(255,255,255,0.15)', boxShadow: '0 16px 40px rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+        >
+          <div>
+            <div style={{ fontSize: '1.6rem', fontWeight: '800', color: 'var(--accent-teal)' }}>
+              {routeResult?.eta_formatted || '45 mins'}
+            </div>
+            <div style={{ fontSize: '0.85rem', color: '#94a3b8', marginTop: '0.1rem' }}>
+              {((routeResult?.distance_meters || 0) / 1000).toFixed(1)} km remaining
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <button
+              onClick={() => setShowInstructionsList(!showInstructionsList)}
+              style={{ background: 'rgba(255,255,255,0.15)', color: '#fff', border: 'none', padding: '0.8rem', borderRadius: '14px', cursor: 'pointer' }}
+            >
+              <List size={18} />
+            </button>
+            <button
+              onClick={handleStopNavigation}
+              style={{ background: '#ef4444', color: '#ffffff', border: 'none', padding: '0.8rem 1.4rem', borderRadius: '14px', fontWeight: '800', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+            >
+              <Square size={16} /> Exit Ride
+            </button>
+          </div>
+        </motion.div>
+      )}
+
+      {/* Left Overlay / Uber Mobile Bottom Sheet */}
+      {!isNavigating && (
+        <div className="mobile-bottom-sheet" style={{ position: 'absolute', top: '4.8rem', left: '1.2rem', zIndex: 1100, width: '390px', maxWidth: 'calc(100vw - 2.4rem)', background: 'rgba(255, 255, 255, 0.94)', backdropFilter: 'blur(20px)', borderRadius: '24px', border: '1px solid rgba(255, 255, 255, 0.6)', boxShadow: '0 16px 40px rgba(15, 23, 42, 0.2)', padding: '1.2rem' }}>
+          
+          {/* Mobile Bottom Sheet Drag Handle Bar */}
+          <div className="sheet-drag-handle" onClick={() => setIsPanelCollapsed(!isPanelCollapsed)} />
+
+          {/* Header */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.8rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Compass size={20} color="var(--accent-teal)" />
+              <span style={{ fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-main)' }}>
+                Route Planner
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+              {routeResult && (
+                <span style={{ fontSize: '0.75rem', fontWeight: '800', background: '#e6f2f0', color: 'var(--accent-teal)', padding: '0.2rem 0.6rem', borderRadius: '12px' }}>
+                  {(routeResult.distance_meters / 1000).toFixed(1)} km • {routeResult.eta_formatted}
+                </span>
+              )}
+              <button onClick={() => setIsPanelCollapsed(!isPanelCollapsed)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
+                {isPanelCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
+              </button>
+            </div>
+          </div>
+
+          {!isPanelCollapsed && (
+            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
+              
+              {/* Interactive Location Selection Hint Banner */}
+              <div style={{ background: 'rgba(10, 92, 83, 0.08)', borderRadius: '10px', padding: '0.5rem 0.8rem', marginBottom: '0.8rem', fontSize: '0.75rem', color: 'var(--accent-teal)', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.4rem', border: '1px dashed var(--accent-teal)' }}>
+                <Sparkles size={14} /> Type place or click map to set Start 🟢 & Destination 🟠
+              </div>
+
+              {/* Waypoints Input List */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginBottom: '1rem', position: 'relative' }}>
+                {waypoints.map((wp, idx) => {
+                  const isStart = idx === 0;
+                  const isEnd = idx === waypoints.length - 1;
+                  const isFocused = activeInputIndex === idx;
+
+                  return (
+                    <div key={wp.id || idx} style={{ position: 'relative' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', background: 'rgba(255, 255, 255, 0.95)', padding: '0.5rem 0.8rem', borderRadius: '14px', border: isFocused ? '2px solid var(--accent-teal)' : '1px solid rgba(10, 92, 83, 0.15)' }}>
+                        
+                        {/* Stop Badge */}
+                        <div style={{ background: isStart ? '#0a5c53' : isEnd ? '#d97706' : '#0284c7', color: '#ffffff', width: '24px', height: '24px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: '800', flexShrink: 0 }}>
+                          {isStart ? 'S' : isEnd ? 'E' : idx}
+                        </div>
+
+                        {/* Input Field */}
+                        <input
+                          type="text"
+                          value={isFocused ? activeQuery : wp.name}
+                          onFocus={() => {
+                            setActiveInputIndex(idx);
+                            setActiveQuery(wp.name);
+                          }}
+                          onChange={(e) => {
+                            setActiveQuery(e.target.value);
+                            const copy = [...waypoints];
+                            copy[idx].name = e.target.value;
+                            setWaypoints(copy);
+                          }}
+                          placeholder={isStart ? 'Choose starting point...' : isEnd ? 'Choose destination...' : `Stopover ${idx}...`}
+                          style={{ flex: 1, border: 'none', background: 'transparent', fontWeight: '700', fontSize: '0.85rem', color: '#0f172a', outline: 'none' }}
+                        />
+
+                        {/* Explicit Current Location Button for Start */}
+                        {isStart && (
+                          <button
+                            onClick={handleUseCurrentLocationAsStart}
+                            title="Use My GPS Location"
+                            style={{ background: 'rgba(10, 92, 83, 0.12)', color: 'var(--accent-teal)', border: 'none', padding: '0.3rem 0.6rem', borderRadius: '8px', fontSize: '0.75rem', fontWeight: '800', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                          >
+                            <Target size={14} /> My GPS
+                          </button>
+                        )}
+
+                        {/* Reorder / Delete Controls */}
+                        {!isStart && !isEnd && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
+                            <button onClick={() => handleMoveWaypoint(idx, -1)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
+                              <UpIcon size={14} />
+                            </button>
+                            <button onClick={() => handleMoveWaypoint(idx, 1)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
+                              <DownIcon size={14} />
+                            </button>
+                            <button onClick={() => handleRemoveStopover(idx)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#ef4444' }}>
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Active Autocomplete Suggestion Dropdown */}
+                      <AnimatePresence>
+                        {isFocused && searchResults.length > 0 && (
+                          <motion.div
+                            initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}
+                            style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, zIndex: 1300, background: '#ffffff', borderRadius: '14px', border: '1px solid rgba(10, 92, 83, 0.2)', boxShadow: '0 12px 32px rgba(15, 23, 42, 0.2)', padding: '0.5rem', maxHeight: '200px', overflowY: 'auto' }}
+                          >
+                            {searchResults.map((item, sIdx) => (
+                              <div
+                                key={sIdx}
+                                onClick={() => handleSelectSearchResult(item)}
+                                style={{ padding: '0.5rem 0.7rem', borderRadius: '8px', cursor: 'pointer', fontSize: '0.82rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.6rem' }}
+                                onMouseEnter={(e) => (e.currentTarget.style.background = '#e6f2f0')}
+                                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                              >
+                                <div style={{ flexShrink: 0 }}>{getCategoryIcon(item.category)}</div>
+                                <div style={{ flex: 1 }}>
+                                  <div>{item.name}</div>
+                                  <span style={{ display: 'block', fontSize: '0.7rem', color: '#64748b', fontWeight: 'normal' }}>{item.city || item.country || 'Landmark'}</span>
+                                </div>
+                              </div>
+                            ))}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Action Buttons */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                <div style={{ display: 'flex', gap: '0.6rem' }}>
+                  <button
+                    onClick={handleAddStopover}
+                    style={{ background: 'rgba(10, 92, 83, 0.1)', color: 'var(--accent-teal)', border: '1px solid var(--accent-teal)', padding: '0.55rem 0.8rem', borderRadius: '12px', fontSize: '0.82rem', fontWeight: '800', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                  >
+                    <Plus size={15} /> Add Stopover
+                  </button>
+
+                  <button
+                    onClick={() => handleCalculateRoute()}
+                    disabled={calculating}
+                    className="btn-epic-pill"
+                    style={{ flex: 1, justifyContent: 'center', padding: '0.55rem 1rem', fontSize: '0.85rem' }}
+                  >
+                    <Route size={16} /> {calculating ? 'Calculating...' : 'Recalculate Route'}
+                  </button>
+                </div>
+
+                <button
+                  onClick={handleStartNavigation}
+                  style={{ background: '#10b981', color: '#ffffff', border: 'none', padding: '0.8rem', borderRadius: '14px', fontWeight: '800', fontSize: '1rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', boxShadow: '0 6px 20px rgba(16, 185, 129, 0.4)' }}
+                >
+                  <Play size={18} /> START RIDE NAVIGATION
+                </button>
+              </div>
+
+            </motion.div>
+          )}
+        </div>
+      )}
+
+      {/* Floating Action Dock (Google Maps / Uber Mobile Style) */}
+      {!isNavigating && (
+        <div className="fab-dock">
+          <button
+            className={`fab-circle-btn ${isLiveGpsTracking ? 'primary' : ''}`}
+            onClick={toggleLiveGpsTracking}
+            title="My GPS Location"
+          >
+            <Radio size={20} className={isLiveGpsTracking ? 'animate-pulse' : ''} />
+          </button>
+
+          <button
+            className={`fab-circle-btn ${is3D ? 'primary' : ''}`}
+            onClick={toggle3D}
+            title="3D Camera View"
+          >
+            <Box size={20} />
+          </button>
+
+          <button
+            className="fab-circle-btn"
+            onClick={() => setShowLayerModal(!showLayerModal)}
+            title="Map Layers"
+          >
+            <Layers size={20} />
+          </button>
+        </div>
+      )}
+
+      {/* Map Layer Switcher Modal Sheet */}
+      <AnimatePresence>
+        {showLayerModal && (
+          <div className="modal-overlay" onClick={() => setShowLayerModal(false)}>
+            <motion.div
+              initial={{ opacity: 0, y: 50 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 50 }}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: '100%',
+                maxWidth: '440px',
+                background: '#ffffff',
+                borderRadius: '24px 24px 0 0',
+                padding: '1.5rem',
+                boxShadow: '0 -10px 30px rgba(0,0,0,0.3)'
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.2rem' }}>
+                <h3 style={{ fontSize: '1.1rem', fontWeight: '800', color: 'var(--accent-teal)' }}>Map Layer Style</h3>
+                <button onClick={() => setShowLayerModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
+                  <X size={20} />
+                </button>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.8rem' }}>
+                {[
+                  { id: 'streets', name: 'Streets', icon: Sun },
+                  { id: 'hybrid', name: 'Hybrid', icon: Layers },
+                  { id: 'satellite', name: 'Satellite', icon: Globe },
+                  { id: 'cyclosm', name: 'Biker Trails', icon: Bike },
+                  { id: 'dark', name: 'Night Dark', icon: Moon },
+                  { id: 'terrain', name: 'Terrain', icon: Mountain },
+                ].map((item) => {
+                  const IconComponent = item.icon;
+                  const isSelected = mapStyle === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => {
+                        changeMapStyle(item.id);
+                        setShowLayerModal(false);
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.6rem',
+                        padding: '0.8rem 1rem',
+                        borderRadius: '16px',
+                        border: isSelected ? '2px solid var(--accent-teal)' : '1px solid rgba(10,92,83,0.15)',
+                        background: isSelected ? '#e6f2f0' : '#f7f8f3',
+                        color: isSelected ? 'var(--accent-teal)' : 'var(--text-main)',
+                        fontWeight: '700',
+                        cursor: 'pointer',
+                        fontSize: '0.88rem'
+                      }}
+                    >
+                      <IconComponent size={18} />
+                      <span>{item.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
     </div>
   );

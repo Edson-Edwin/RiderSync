@@ -1,0 +1,49 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Node / React
+node_modules/
+dist/
+build/
+.npm
+.eslintcache
+
+# Flutter / Dart
+.dart_tool/
+.fvm/
+.pub-cache/
+.pub/
+build/
+mobile/.packages
+mobile/.flutter-plugins
+
+# Environment & Secrets
+.env
+.env.example
+*.env.local
+
+# Image & Document Formats
+*.png
+*.pdf
+*.md
+*.svg
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Docker volume mounts / runtime & OSM data
+postgres_data/
+redis_data/
+kafka_data/
+graphhopper_data/
+minio_data/
+data/
+*.puml

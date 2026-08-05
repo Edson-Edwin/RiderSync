@@ -99,7 +99,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
           overflow: 'hidden',
           boxShadow: '0 30px 80px rgba(0, 0, 0, 0.45)',
           display: 'grid',
-          gridTemplateColumns: 'minmax(320px, 45%) 1fr',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
           position: 'relative',
           background: '#ffffff',
         }}

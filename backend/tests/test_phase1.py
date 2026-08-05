@@ -21,8 +21,6 @@ async def override_get_db():
     async with TestingSessionLocal() as session:
         yield session
 
-app.dependency_overrides[get_db] = override_get_db
-
 async def init_db():
     async with engine_test.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -33,9 +31,11 @@ async def drop_db():
 
 @pytest.fixture(scope="module", autouse=True)
 def setup_database():
+    app.dependency_overrides[get_db] = override_get_db
     asyncio.run(init_db())
     yield
     asyncio.run(drop_db())
+    app.dependency_overrides.clear()
 
 
 def test_auth_and_user_lifecycle():
