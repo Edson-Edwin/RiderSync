@@ -7,8 +7,18 @@ import '../models/motorcycle_model.dart';
 import '../models/emergency_contact_model.dart';
 
 class ApiService {
-  // Configurable base URL for FastAPI backend (10.0.2.2 for Android Emulator, localhost for iOS / Web)
-  static String baseUrl = 'http://192.168.63.58:8000';
+  // Configurable base URL for FastAPI backend injected via String.fromEnvironment or set dynamically at runtime
+  static String _baseUrl = const String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://10.0.2.2:8000',
+  );
+
+  static String get baseUrl => _baseUrl;
+
+  static void setBaseUrl(String url) {
+    _baseUrl = url;
+  }
+
   static String? _authToken;
   static const _storage = FlutterSecureStorage();
   static const _tokenKey = 'ridersync_auth_token';

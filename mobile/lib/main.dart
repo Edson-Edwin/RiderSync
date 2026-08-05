@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'theme/app_theme.dart';
 import 'screens/main_navigation_screen.dart';
 import 'screens/auth_screen.dart';
 import 'services/api_service.dart';
 
 void main() {
-  runApp(const RiderSyncApp());
+  runApp(
+    const ProviderScope(
+      child: RiderSyncApp(),
+    ),
+  );
 }
 
 class RiderSyncApp extends StatefulWidget {
