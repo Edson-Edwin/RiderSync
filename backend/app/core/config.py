@@ -53,5 +53,37 @@ class Settings(BaseSettings):
         if not self.DATABASE_URL:
             self.DATABASE_URL = f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@{self.POSTGRES_SERVER}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
 
+        # Production Environment Hardening & Fatal Secret Validation
+        if self.ENVIRONMENT.lower() in ("production", "prod"):
+            insecure_defaults = {
+                "change-this-super-secret-key-in-production-12345",
+                "secret",
+                "secretkey",
+                "password",
+                "12345",
+                "123456",
+                "admin",
+            }
+
+            sec_key_lower = self.SECRET_KEY.lower()
+            if sec_key_lower in insecure_defaults or "change-this" in sec_key_lower or len(self.SECRET_KEY) < 32:
+                raise ValueError(
+                    "FATAL SECURITY VIOLATION: Insecure or default SECRET_KEY detected in production! "
+                    "A strong random secret key of at least 32 characters must be injected via environment variables."
+                )
+
+            pg_pass_lower = self.POSTGRES_PASSWORD.lower()
+            if pg_pass_lower in ("roadsync_password", "password", "postgres", "admin", "123456"):
+                raise ValueError(
+                    "FATAL SECURITY VIOLATION: Default or weak POSTGRES_PASSWORD detected in production! "
+                    "A strong database password must be injected via environment variables."
+                )
+
+            cors_list = self.CORS_ORIGINS if isinstance(self.CORS_ORIGINS, list) else [self.CORS_ORIGINS]
+            if "*" in cors_list:
+                raise ValueError(
+                    "FATAL SECURITY VIOLATION: Wildcard '*' CORS origin is strictly forbidden in production!"
+                )
+
 settings = Settings()
 

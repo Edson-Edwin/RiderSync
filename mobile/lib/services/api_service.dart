@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../models/user_model.dart';
 import '../models/ride_model.dart';
 import '../models/motorcycle_model.dart';
@@ -9,9 +10,35 @@ class ApiService {
   // Configurable base URL for FastAPI backend (10.0.2.2 for Android Emulator, localhost for iOS / Web)
   static String baseUrl = 'http://192.168.63.58:8000';
   static String? _authToken;
+  static const _storage = FlutterSecureStorage();
+  static const _tokenKey = 'ridersync_auth_token';
 
-  static void setAuthToken(String? token) {
+  static Future<void> initToken() async {
+    try {
+      _authToken = await _storage.read(key: _tokenKey);
+    } catch (_) {
+      _authToken = null;
+    }
+  }
+
+  static Future<void> setAuthToken(String? token) async {
     _authToken = token;
+    if (token != null) {
+      await _storage.write(key: _tokenKey, value: token);
+    } else {
+      await _storage.delete(key: _tokenKey);
+    }
+  }
+
+  static Future<bool> validateToken() async {
+    if (_authToken == null || _authToken!.isEmpty) return false;
+    try {
+      await getProfile();
+      return true;
+    } catch (_) {
+      await setAuthToken(null);
+      return false;
+    }
   }
 
   static String? get authToken => _authToken;
@@ -31,7 +58,8 @@ class ApiService {
 
     if (response.statusCode == 200) {
       final data = json.decode(response.body);
-      _authToken = data['access_token'];
+      final token = data['access_token'];
+      await setAuthToken(token);
       return data;
     } else {
       throw Exception('Login failed: ${response.body}');

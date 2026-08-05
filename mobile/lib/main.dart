@@ -16,7 +16,25 @@ class RiderSyncApp extends StatefulWidget {
 }
 
 class _RiderSyncAppState extends State<RiderSyncApp> {
-  bool isAuthenticated = true; // Default to main app navigation
+  bool isLoading = true;
+  bool isAuthenticated = false; // Default to unauthenticated until validated
+
+  @override
+  void initState() {
+    super.initState();
+    _checkAuthentication();
+  }
+
+  Future<void> _checkAuthentication() async {
+    await ApiService.initToken();
+    final isValid = await ApiService.validateToken();
+    if (mounted) {
+      setState(() {
+        isAuthenticated = isValid;
+        isLoading = false;
+      });
+    }
+  }
 
   void _handleAuthSuccess() {
     setState(() {
@@ -24,8 +42,8 @@ class _RiderSyncAppState extends State<RiderSyncApp> {
     });
   }
 
-  void _handleLogout() {
-    ApiService.setAuthToken(null);
+  void _handleLogout() async {
+    await ApiService.setAuthToken(null);
     setState(() {
       isAuthenticated = false;
     });
@@ -37,9 +55,15 @@ class _RiderSyncAppState extends State<RiderSyncApp> {
       title: 'RiderSync Mobile',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
-      home: isAuthenticated
-          ? MainNavigationScreen(onLogout: _handleLogout)
-          : AuthScreen(onAuthSuccess: _handleAuthSuccess),
+      home: isLoading
+          ? const Scaffold(
+              body: Center(
+                child: CircularProgressIndicator(),
+              ),
+            )
+          : isAuthenticated
+              ? MainNavigationScreen(onLogout: _handleLogout)
+              : AuthScreen(onAuthSuccess: _handleAuthSuccess),
     );
   }
 }
