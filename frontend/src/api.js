@@ -299,6 +299,128 @@ export const TrackingAPI = {
   createWebSocket: (rideId, userId) => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host;
-    return new WebSocket(`${protocol}//${host}/api/v1/tracking/ws/${rideId}?user_id=${userId}`);
+    const token = getAuthToken();
+    const queryParams = new URLSearchParams();
+    if (userId) queryParams.set('user_id', userId);
+    if (token) queryParams.set('token', token);
+    const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
+    return new WebSocket(`${protocol}//${host}/api/v1/tracking/ws/${rideId}${queryString}`);
   },
 };
+
+// ==========================================
+// TanStack React Query Hooks & Cache Keys
+// ==========================================
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+
+export const queryKeys = {
+  user: ['user', 'profile'],
+  rides: (filters) => ['rides', filters || {}],
+  rideDetails: (id) => ['rides', id],
+  liveLocations: (rideId) => ['tracking', 'locations', rideId],
+  nearbyRiders: (lat, lon, radius) => ['tracking', 'nearby', { lat, lon, radius }],
+  garage: ['garage', 'motorcycles'],
+  emergencyContacts: ['user', 'emergencyContacts'],
+};
+
+export function useCurrentUser(options = {}) {
+  return useQuery({
+    queryKey: queryKeys.user,
+    queryFn: () => UserAPI.getProfile(),
+    enabled: Boolean(getAuthToken()),
+    ...options,
+  });
+}
+
+export function useRidesQuery(statusFilter = null, mineOnly = false, options = {}) {
+  return useQuery({
+    queryKey: queryKeys.rides({ statusFilter, mineOnly }),
+    queryFn: () => RidesAPI.list({ status: statusFilter, mine_only: mineOnly }),
+    ...options,
+  });
+}
+
+export function useRideDetailsQuery(rideId, options = {}) {
+  return useQuery({
+    queryKey: queryKeys.rideDetails(rideId),
+    queryFn: () => RidesAPI.get(rideId),
+    enabled: Boolean(rideId),
+    ...options,
+  });
+}
+
+export function useLiveLocationsQuery(rideId, options = {}) {
+  return useQuery({
+    queryKey: queryKeys.liveLocations(rideId),
+    queryFn: () => TrackingAPI.getLiveLocations(rideId),
+    enabled: Boolean(rideId),
+    refetchInterval: 5000,
+    ...options,
+  });
+}
+
+export function useNearbyRidersQuery(lat, lon, radiusMeters = 5000, options = {}) {
+  return useQuery({
+    queryKey: queryKeys.nearbyRiders(lat, lon, radiusMeters),
+    queryFn: () => TrackingAPI.getNearbyRiders(lat, lon, radiusMeters),
+    enabled: lat != null && lon != null,
+    ...options,
+  });
+}
+
+export function useGarageQuery(options = {}) {
+  return useQuery({
+    queryKey: queryKeys.garage,
+    queryFn: () => MotorcycleAPI.list(),
+    ...options,
+  });
+}
+
+export function useEmergencyContactsQuery(options = {}) {
+  return useQuery({
+    queryKey: queryKeys.emergencyContacts,
+    queryFn: () => EmergencyContactAPI.list(),
+    ...options,
+  });
+}
+
+export function useCreateRideMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload) => RidesAPI.create(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['rides'] });
+    },
+  });
+}
+
+export function useJoinRideMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (rideId) => RidesAPI.join(rideId),
+    onSuccess: (_, rideId) => {
+      queryClient.invalidateQueries({ queryKey: ['rides'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.rideDetails(rideId) });
+    },
+  });
+}
+
+export function useAddMotorcycleMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data) => MotorcycleAPI.create(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.garage });
+    },
+  });
+}
+
+export function useAddEmergencyContactMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data) => EmergencyContactAPI.create(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.emergencyContacts });
+    },
+  });
+}
