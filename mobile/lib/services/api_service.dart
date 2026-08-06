@@ -8,11 +8,10 @@ import '../models/emergency_contact_model.dart';
 
 class ApiService {
   // Configurable base URL for FastAPI backend injected via String.fromEnvironment or set dynamically at runtime
-  static String _baseUrl = const String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8000',
-  );
-
+static String _baseUrl = const String.fromEnvironment(
+  'API_BASE_URL',
+  defaultValue: 'http://192.168.1.8:8000/api/v1', // <-- Computer's Wi-Fi / LAN IP address
+);
   static String get baseUrl => _baseUrl;
 
   static void setBaseUrl(String url) {

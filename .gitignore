@@ -28,9 +28,6 @@ mobile/.flutter-plugins
 *.env.local
 
 # Image & Document Formats
-*.png
-*.pdf
-*.md
 *.svg
 
 # IDEs

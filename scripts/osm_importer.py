@@ -27,11 +27,12 @@ async def download_osm_pbf(region: str = "monaco", output_dir: str = DATA_DIR) -
 
     print(f"🌐 Fetching OSM PBF extract for region: '{region}' from {url}...")
     
-    async with httpx.AsyncClient(follow_redirects=True, timeout=60.0) as client:
-        response = await client.get(url)
-        response.raise_for_status()
-        with open(filepath, "wb") as f:
-            f.write(response.content)
+    async with httpx.AsyncClient(follow_redirects=True, timeout=300.0) as client:
+        async with client.stream("GET", url) as response:
+            response.raise_for_status()
+            with open(filepath, "wb") as f:
+                async for chunk in response.aiter_bytes(chunk_size=1024 * 1024):
+                    f.write(chunk)
 
     file_size_kb = os.path.getsize(filepath) / 1024
     print(f"✅ Downloaded OSM extract to '{filepath}' ({file_size_kb:.2f} KB)")

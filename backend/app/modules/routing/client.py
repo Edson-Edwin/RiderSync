@@ -1,15 +1,18 @@
+import json
+import hashlib
 import httpx
 import logging
 from typing import List, Optional
 from app.core.config import settings
 from app.core.spatial import haversine_distance_meters, calculate_eta_seconds, interpolate_points
 from app.modules.routing.schemas import RouteResponse, GeoJSONGeometry, RouteInstruction, Waypoint
+from app.modules.tracking.service import tracking_cache
 
 logger = logging.getLogger("ridersync.routing")
 
 class RoutingClient:
     """
-    FAANG-grade Routing client with persistent connection pooling and resilient fallbacks.
+    FAANG-grade Routing client with persistent connection pooling, Redis MD5 caching, and resilient fallbacks.
     """
     def __init__(self, base_url: str = settings.GRAPHHOPPER_URL):
         self.base_url = base_url
@@ -27,8 +30,36 @@ class RoutingClient:
         if self._shared_client and not self._shared_client.is_closed:
             await self._shared_client.aclose()
 
+    async def _get_cache_key(self, waypoints: List[Waypoint], vehicle_profile: str) -> str:
+        pts_str = ";".join([f"{wp.latitude:.5f},{wp.longitude:.5f}" for wp in waypoints])
+        raw_key = f"{vehicle_profile}:{pts_str}"
+        md5_hash = hashlib.md5(raw_key.encode('utf-8')).hexdigest()
+        return f"ridersync:route_cache:{md5_hash}"
+
+    async def _cache_route_response(self, cache_key: str, route_response: RouteResponse):
+        try:
+            r = await tracking_cache._get_redis()
+            if r:
+                await r.set(cache_key, route_response.model_dump_json(), ex=86400)
+                logger.debug(f"[Redis Route Cache] Saved route to cache key: {cache_key}")
+        except Exception as e:
+            logger.warning(f"Failed to cache route in Redis: {e}")
+
     async def calculate_route(self, waypoints: List[Waypoint], vehicle_profile: str = "motorcycle") -> RouteResponse:
         client = await self._get_client()
+        cache_key = await self._get_cache_key(waypoints, vehicle_profile)
+
+        # 0. Try Redis Cache Hit (<2ms response)
+        try:
+            r = await tracking_cache._get_redis()
+            if r:
+                cached_json = await r.get(cache_key)
+                if cached_json:
+                    logger.debug(f"[Redis Cache Hit] Serving cached route for key: {cache_key}")
+                    data = json.loads(cached_json)
+                    return RouteResponse.model_validate(data)
+        except Exception as e:
+            logger.warning(f"Redis route cache read error: {e}")
 
         # 1. Try Local GraphHopper Routing Engine (http://localhost:8989)
         try:
@@ -56,7 +87,7 @@ class RoutingClient:
                 hrs = mins // 60
                 eta_str = f"{hrs}h {mins % 60}m" if hrs > 0 else f"{mins} mins"
 
-                return RouteResponse(
+                response_obj = RouteResponse(
                     distance_meters=round(dist, 2),
                     duration_seconds=time_sec,
                     eta_formatted=eta_str,
@@ -65,6 +96,8 @@ class RoutingClient:
                     instructions=instructions,
                     engine="GraphHopper Local OSM Engine"
                 )
+                await self._cache_route_response(cache_key, response_obj)
+                return response_obj
         except Exception as e:
             logger.debug(f"GraphHopper route engine fallback: {e}")
 
@@ -105,7 +138,7 @@ class RoutingClient:
                     hrs = mins // 60
                     eta_str = f"{hrs}h {mins % 60}m" if hrs > 0 else f"{mins} mins"
 
-                    return RouteResponse(
+                    response_obj = RouteResponse(
                         distance_meters=round(dist, 2),
                         duration_seconds=time_sec,
                         eta_formatted=eta_str,
@@ -114,6 +147,8 @@ class RoutingClient:
                         instructions=instructions if instructions else [RouteInstruction(text="Follow road network to destination", distance_meters=dist, time_seconds=time_sec)],
                         engine="OpenStreetMap OSRM Road Engine"
                     )
+                    await self._cache_route_response(cache_key, response_obj)
+                    return response_obj
         except Exception as e:
             logger.debug(f"OSRM route engine fallback: {e}")
 
@@ -149,7 +184,7 @@ class RoutingClient:
         hrs = mins // 60
         eta_str = f"{hrs}h {mins % 60}m" if hrs > 0 else f"{mins} mins"
 
-        return RouteResponse(
+        response_obj = RouteResponse(
             distance_meters=round(total_dist, 2),
             duration_seconds=duration_sec,
             eta_formatted=eta_str,
@@ -158,4 +193,6 @@ class RoutingClient:
             instructions=instructions,
             engine="RiderSync PostGIS Geodesic Core"
         )
+        await self._cache_route_response(cache_key, response_obj)
+        return response_obj
 

@@ -40,6 +40,8 @@ class RideModel {
   final List<WaypointModel> waypoints;
   final double distanceMeters;
   final int durationSeconds;
+  final bool isPrivate;
+  final String? secretCode;
 
   RideModel({
     required this.id,
@@ -51,6 +53,8 @@ class RideModel {
     this.waypoints = const [],
     this.distanceMeters = 0.0,
     this.durationSeconds = 0,
+    this.isPrivate = false,
+    this.secretCode,
   });
 
   factory RideModel.fromJson(Map<String, dynamic> json) {
@@ -67,6 +71,8 @@ class RideModel {
       waypoints: wps,
       distanceMeters: (json['distance_meters'] as num?)?.toDouble() ?? 0.0,
       durationSeconds: json['duration_seconds'] ?? 0,
+      isPrivate: json['is_private'] ?? false,
+      secretCode: json['secret_code'],
     );
   }
 
@@ -81,6 +87,8 @@ class RideModel {
       'waypoints': waypoints.map((w) => w.toJson()).toList(),
       'distance_meters': distanceMeters,
       'duration_seconds': durationSeconds,
+      'is_private': isPrivate,
+      'secret_code': secretCode,
     };
   }
 }

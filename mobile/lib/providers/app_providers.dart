@@ -5,7 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/ride_model.dart';
 import '../models/user_model.dart';
 import '../models/motorcycle_model.dart';
-import '../models/emergency_contact_model.dart';
 import '../services/api_service.dart';
 
 // ==========================================

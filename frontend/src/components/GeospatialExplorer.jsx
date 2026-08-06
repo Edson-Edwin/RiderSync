@@ -40,10 +40,10 @@ export default function GeospatialExplorer({
   const [poiScanning, setPoiScanning] = useState(false);
   const [nearbyPoiCount, setNearbyPoiCount] = useState(0);
 
-  // Multi-Stop Waypoints State
+  // Multi-Stop Waypoints State (Start & Destination inputs present by default, unpopulated for a clean map)
   const [waypoints, setWaypoints] = useState([
-    { id: '1', name: 'Kollam, Kerala', lat: 8.8932, lon: 76.5864 },
-    { id: '2', name: 'Vagamon Heights', lat: 9.6865, lon: 76.9060 }
+    { id: '1', name: '', lat: null, lon: null },
+    { id: '2', name: '', lat: null, lon: null }
   ]);
 
   // Focused Waypoint for Autocomplete Search
@@ -196,11 +196,14 @@ export default function GeospatialExplorer({
 
   // Real-Time Debounced Autocomplete Search with Proximity Bias
   useEffect(() => {
-    if (!activeQuery || activeQuery.trim().length < 2) {
+    const q = activeQuery ? activeQuery.trim() : '';
+    if (!q || q.length < 2) {
       setSearchResults([]);
       setSearching(false);
       return;
     }
+
+    const abortController = new AbortController();
 
     const timer = setTimeout(async () => {
       setSearching(true);
@@ -212,17 +215,29 @@ export default function GeospatialExplorer({
           const center = mapRef.current.getCenter();
           latParam = `&lat=${center.lat}&lon=${center.lng}`;
         }
-        const res = await apiFetch(`/geocoding/search?q=${encodeURIComponent(activeQuery.trim())}${latParam}`);
-        setSearchResults(res.results || []);
+        const res = await apiFetch(
+          `/geocoding/search?q=${encodeURIComponent(q)}${latParam}`,
+          { signal: abortController.signal }
+        );
+        if (!abortController.signal.aborted) {
+          setSearchResults(res.results || []);
+        }
       } catch (err) {
-        console.warn('Geocoding search error:', err.message);
+        if (err.name !== 'AbortError' && !err.message?.includes('aborted') && !err.message?.includes('timed out')) {
+          console.warn('Geocoding search error:', err.message);
+        }
       } finally {
-        setSearching(false);
+        if (!abortController.signal.aborted) {
+          setSearching(false);
+        }
       }
     }, 250);
 
-    return () => clearTimeout(timer);
-  }, [activeQuery, myTelemetry]);
+    return () => {
+      clearTimeout(timer);
+      abortController.abort();
+    };
+  }, [activeQuery]);
 
 
 
@@ -355,29 +370,54 @@ export default function GeospatialExplorer({
 
         setTimeout(() => {
           document.getElementById('btn-set-start')?.addEventListener('click', () => {
-            const updated = [...waypoints];
-            updated[0] = { id: '1', name: placeName, lat, lon: lng };
-            setWaypoints(updated);
-            handleCalculateRoute(map, updated);
+            setWaypoints((prev) => {
+              const updated = [...prev];
+              if (updated.length === 0) {
+                updated.push({ id: '1', name: placeName, lat, lon: lng });
+              } else {
+                updated[0] = { id: '1', name: placeName, lat, lon: lng };
+              }
+              updateWaypointMarkers(map, updated);
+              handleCalculateRoute(map, updated);
+              return updated;
+            });
             popup.remove();
           });
 
           document.getElementById('btn-add-stop')?.addEventListener('click', () => {
-            const updated = [
-              ...waypoints.slice(0, waypoints.length - 1),
-              { id: String(Date.now()), name: placeName, lat, lon: lng },
-              waypoints[waypoints.length - 1]
-            ];
-            setWaypoints(updated);
-            handleCalculateRoute(map, updated);
+            setWaypoints((prev) => {
+              let updated;
+              if (prev.length <= 1) {
+                updated = [...prev, { id: String(Date.now()), name: placeName, lat, lon: lng }];
+              } else {
+                updated = [
+                  ...prev.slice(0, prev.length - 1),
+                  { id: String(Date.now()), name: placeName, lat, lon: lng },
+                  prev[prev.length - 1]
+                ];
+              }
+              updateWaypointMarkers(map, updated);
+              handleCalculateRoute(map, updated);
+              return updated;
+            });
             popup.remove();
           });
 
           document.getElementById('btn-set-dest')?.addEventListener('click', () => {
-            const updated = [...waypoints];
-            updated[updated.length - 1] = { id: String(updated.length), name: placeName, lat, lon: lng };
-            setWaypoints(updated);
-            handleCalculateRoute(map, updated);
+            setWaypoints((prev) => {
+              const updated = [...prev];
+              if (updated.length === 0) {
+                updated.push({ id: '1', name: 'Start Location', lat, lon: lng });
+                updated.push({ id: '2', name: placeName, lat, lon: lng });
+              } else if (updated.length === 1) {
+                updated.push({ id: '2', name: placeName, lat, lon: lng });
+              } else {
+                updated[updated.length - 1] = { id: String(updated.length), name: placeName, lat, lon: lng };
+              }
+              updateWaypointMarkers(map, updated);
+              handleCalculateRoute(map, updated);
+              return updated;
+            });
             popup.remove();
           });
         }, 80);
@@ -506,6 +546,7 @@ export default function GeospatialExplorer({
     waypointMarkersRef.current = [];
 
     wps.forEach((wp, idx) => {
+      if (wp.lat === null || wp.lon === null || wp.lat === undefined || wp.lon === undefined) return;
       const isStart = idx === 0;
       const isEnd = idx === wps.length - 1;
       const color = isStart ? '#0a5c53' : isEnd ? '#d97706' : '#0284c7';
@@ -525,10 +566,32 @@ export default function GeospatialExplorer({
       el.style.border = '2px solid #ffffff';
       el.innerText = isStart ? 'S' : isEnd ? 'E' : String(idx);
 
-      const marker = new maplibregl.Marker({ element: el })
+      const marker = new maplibregl.Marker({ element: el, draggable: true })
         .setLngLat([wp.lon, wp.lat])
-        .setPopup(new maplibregl.Popup().setHTML(`<b>${isStart ? 'Starting Point' : isEnd ? 'Destination' : `Stop ${idx}`}</b><br/>${wp.name}`))
+        .setPopup(new maplibregl.Popup().setHTML(`<b>${isStart ? 'Starting Point' : isEnd ? 'Destination' : `Stop ${idx}`}</b><br/>${wp.name}<br/><span style="font-size:10px; color:#64748b;">📍 Drag pin on map to adjust location</span>`))
         .addTo(map);
+
+      marker.on('dragend', async () => {
+        const lngLat = marker.getLngLat();
+        const newLat = lngLat.lat;
+        const newLon = lngLat.lng;
+        let newName = `Location (${newLat.toFixed(4)}, ${newLon.toFixed(4)})`;
+
+        try {
+          const rev = await apiFetch(`/geocoding/reverse?lat=${newLat}&lon=${newLon}`);
+          if (rev && rev.name) newName = rev.name;
+        } catch (_) {}
+
+        setWaypoints((prev) => {
+          const updated = [...prev];
+          if (updated[idx]) {
+            updated[idx] = { ...updated[idx], name: newName, lat: newLat, lon: newLon };
+          }
+          updateWaypointMarkers(map, updated);
+          handleCalculateRoute(map, updated);
+          return updated;
+        });
+      });
 
       waypointMarkersRef.current.push(marker);
     });
@@ -785,11 +848,22 @@ export default function GeospatialExplorer({
 
   // Calculate Multi-Stop Route API Call
   const handleCalculateRoute = async (targetMap = mapRef.current, wps = waypoints) => {
+    const validWps = (wps || []).filter(w => w.lat !== null && w.lon !== null && w.lat !== undefined && w.lon !== undefined);
+    if (!validWps || validWps.length < 2) {
+      setRouteResult(null);
+      if (targetMap && targetMap.getSource('route')) {
+        targetMap.getSource('route').setData({
+          type: 'FeatureCollection',
+          features: []
+        });
+      }
+      return;
+    }
     setCalculating(true);
     setError(null);
     try {
       const payload = {
-        waypoints: wps.map((w) => ({ latitude: w.lat, longitude: w.lon })),
+        waypoints: validWps.map((w) => ({ latitude: w.lat, longitude: w.lon })),
         vehicle_profile: 'motorcycle',
       };
       const res = await apiFetch('/routing/calculate-route', {

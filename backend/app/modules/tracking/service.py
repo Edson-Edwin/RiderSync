@@ -1,5 +1,6 @@
 import json
 import logging
+import asyncio
 from typing import Dict, List, Optional, Any
 from datetime import datetime, timezone
 from fastapi import WebSocket
@@ -87,55 +88,56 @@ class TrackingCache:
         return list(self._in_memory_positions.get(ride_id, {}).values())
 
     async def find_nearby_riders(self, lat: float, lon: float, radius_meters: float = 5000.0) -> List[Dict[str, Any]]:
-        """Find active riders across all rides within a given radius using Redis GEOSEARCH / GEORADIUS or in-memory fallback."""
+        """Find active riders across all rides within a given radius using native Redis GEOSEARCH with WITHDIST & ASC sorting."""
         r = await self._get_redis()
         if r:
             try:
                 geo_key = "ridersync:geo:active_riders"
                 radius_km = radius_meters / 1000.0
 
-                # Try native Redis GEOSEARCH (O(log N + M))
-                members = []
+                # Native Redis GEOSEARCH with WITHDIST (returns (member, dist_km) tuples sorted in C memory)
+                results = []
                 try:
-                    members = await r.geosearch(
+                    results = await r.geosearch(
                         geo_key,
                         longitude=lon,
                         latitude=lat,
                         radius=radius_km,
                         unit="km",
+                        withdist=True,
                         sort="ASC"
                     )
                 except Exception:
                     # Fallback for older Redis versions without geosearch
                     try:
-                        res = await r.georadius(geo_key, lon, lat, radius_km, unit="km", sort="ASC")
-                        members = res if isinstance(res, list) else []
+                        res = await r.georadius(geo_key, lon, lat, radius_km, unit="km", withdist=True, sort="ASC")
+                        results = res if isinstance(res, list) else []
                     except Exception:
                         pass
 
-                if members:
+                if results:
                     pipe = r.pipeline()
-                    member_keys = []
-                    for m in members:
+                    member_distances = []
+                    for item in results:
+                        if isinstance(item, (list, tuple)) and len(item) >= 2:
+                            m, dist_km = item[0], float(item[1])
+                        else:
+                            continue
+
                         if ":" in m:
                             r_id, u_id = m.split(":", 1)
                             pipe.hget(f"ride:{r_id}:locations", u_id)
-                            member_keys.append((r_id, u_id))
+                            member_distances.append((r_id, u_id, round(dist_km * 1000.0, 2)))
 
-                    raw_results = await pipe.execute()
-                    nearby = []
-                    for (r_id, u_id), raw_val in zip(member_keys, raw_results):
-                        if raw_val:
-                            loc = json.loads(raw_val)
-                            u_lat = loc.get("latitude")
-                            u_lon = loc.get("longitude")
-                            if u_lat is not None and u_lon is not None:
-                                dist = haversine_distance_meters(lat, lon, u_lat, u_lon)
-                                if dist <= radius_meters:
-                                    loc_copy = dict(loc)
-                                    loc_copy["distance_meters"] = round(dist, 2)
-                                    nearby.append(loc_copy)
-                    return sorted(nearby, key=lambda x: x["distance_meters"])
+                    if member_distances:
+                        raw_results = await pipe.execute()
+                        nearby = []
+                        for (r_id, u_id, dist_m), raw_val in zip(member_distances, raw_results):
+                            if raw_val:
+                                loc = json.loads(raw_val)
+                                loc["distance_meters"] = dist_m
+                                nearby.append(loc)
+                        return nearby
 
             except Exception as e:
                 logger.warning(f"Redis find_nearby_riders failed: {e}")
@@ -214,21 +216,32 @@ class TrackingConnectionManager:
             logger.info(f"WebSocket disconnected: User {user_id} left ride room {ride_id}")
 
     async def broadcast_to_ride(self, ride_id: str, message: Dict[str, Any], exclude_user_id: Optional[str] = None):
-        """Broadcast JSON message to all connected participants in a ride room."""
+        """Broadcast JSON message concurrently to all connected participants in a ride room with timeout protection."""
         if ride_id not in self.active_connections:
             return
 
-        dead_connections = []
-        for uid, ws in self.active_connections[ride_id].items():
-            if exclude_user_id and uid == exclude_user_id:
-                continue
-            try:
-                await ws.send_json(message)
-            except Exception:
-                dead_connections.append(uid)
+        targets = [
+            (uid, ws)
+            for uid, ws in list(self.active_connections[ride_id].items())
+            if uid != exclude_user_id
+        ]
+        if not targets:
+            return
 
-        for uid in dead_connections:
-            self.disconnect(ride_id, uid)
+        async def _send_with_timeout(ws: WebSocket):
+            return await asyncio.wait_for(ws.send_json(message), timeout=2.0)
+
+        # Broadcast concurrently across all active clients in parallel
+        results = await asyncio.gather(
+            *[_send_with_timeout(ws) for _, ws in targets],
+            return_exceptions=True
+        )
+
+        # Prune failed or timed-out connections
+        for (uid, _), result in zip(targets, results):
+            if isinstance(result, Exception):
+                logger.warning(f"Disconnecting stale/lagging WebSocket for user {uid} in ride {ride_id}: {result}")
+                self.disconnect(ride_id, uid)
 
 
 # Global instances

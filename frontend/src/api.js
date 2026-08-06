@@ -25,6 +25,14 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
+  if (options.signal) {
+    if (options.signal.aborted) {
+      controller.abort();
+    } else {
+      options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+  }
+
   try {
     const response = await fetch(`${API_BASE}${endpoint}`, {
       ...options,

@@ -1,3 +1,4 @@
+import asyncio
 import httpx
 import math
 import re
@@ -160,6 +161,7 @@ def detect_category(name: str, tags: dict = None) -> str:
 
 class GeocodingClient:
     _cache: Dict[str, List[GeocodeItem]] = {}
+    _reverse_cache: Dict[str, GeocodeItem] = {}
 
     def __init__(self, base_url: str = settings.PHOTON_URL):
         self.base_url = base_url
@@ -171,7 +173,7 @@ class GeocodingClient:
             self._shared_client = httpx.AsyncClient(
                 headers=headers,
                 limits=httpx.Limits(max_keepalive_connections=30, max_connections=100),
-                timeout=httpx.Timeout(connect=2.0, read=4.0, write=2.0, pool=4.0)
+                timeout=httpx.Timeout(connect=1.0, read=2.5, write=1.0, pool=2.0)
             )
         return self._shared_client
 
@@ -179,22 +181,101 @@ class GeocodingClient:
         if self._shared_client and not self._shared_client.is_closed:
             await self._shared_client.aclose()
 
-    async def search(self, query: str, limit: int = 15, lat: Optional[float] = None, lon: Optional[float] = None) -> GeocodeSearchResponse:
-        clean_q = query.strip().lower()
-        if not clean_q:
-            return GeocodeSearchResponse(query=query, results=[], engine="Memory Cache")
+    async def _search_photon(self, client: httpx.AsyncClient, searchTerm: str, limit: int, lat: Optional[float], lon: Optional[float]) -> List[GeocodeItem]:
+        items: List[GeocodeItem] = []
+        params = {"q": searchTerm, "limit": limit}
+        if lat is not None and lon is not None:
+            params["lat"] = lat
+            params["lon"] = lon
 
-        searchTerm = clean_q.replace("near me", "").replace("nearby", "").strip()
-        if not searchTerm:
-            searchTerm = "point of interest"
+        target_urls = [f"{self.base_url}/api"]
+        if "localhost" in self.base_url or "127.0.0.1" in self.base_url:
+            target_urls.append("https://photon.komoot.io/api")
 
-        cache_key = f"{clean_q}_{lat}_{lon}"
-        if cache_key in self._cache:
-            return GeocodeSearchResponse(query=query, results=self._cache[cache_key], engine="RiderSync Instant Cache")
+        for url in target_urls:
+            try:
+                res = await asyncio.wait_for(client.get(url, params=params), timeout=1.2)
+                if res.status_code == 200:
+                    data = res.json()
+                    for feat in data.get("features", []):
+                        props = feat.get("properties", {})
+                        coords = feat.get("geometry", {}).get("coordinates", [0.0, 0.0])
+                        name = props.get("name") or props.get("street") or searchTerm
+                        city = props.get("city") or props.get("state")
+                        cat = detect_category(name, props)
+                        item_lat = coords[1]
+                        item_lon = coords[0]
+                        dist = haversine_km(lat, lon, item_lat, item_lon) if lat is not None and lon is not None else None
+                        dist_str = f" ({dist:.1f} km away)" if dist is not None else ""
+                        formatted_name = f"{name}{dist_str}"
+                        items.append(
+                            GeocodeItem(
+                                name=formatted_name,
+                                country=props.get("country"),
+                                city=city,
+                                postcode=props.get("postcode"),
+                                street=props.get("street"),
+                                category=cat,
+                                latitude=item_lat,
+                                longitude=item_lon,
+                            )
+                        )
+                    if items:
+                        break
+            except Exception:
+                continue
+        return items
 
-        results: List[GeocodeItem] = []
-        client = await self._get_client()
+    async def _search_nominatim(self, client: httpx.AsyncClient, searchTerm: str, limit: int, lat: Optional[float], lon: Optional[float]) -> List[GeocodeItem]:
+        items: List[GeocodeItem] = []
+        try:
+            params = {
+                "q": searchTerm,
+                "format": "json",
+                "limit": limit,
+                "addressdetails": 1,
+                "extratags": 1
+            }
+            if lat is not None and lon is not None:
+                params["lat"] = lat
+                params["lon"] = lon
 
+            res = await asyncio.wait_for(
+                client.get("https://nominatim.openstreetmap.org/search", params=params),
+                timeout=1.2
+            )
+            if res.status_code == 200:
+                data = res.json()
+                for item in data:
+                    display = item.get("display_name", "")
+                    parts = [p.strip() for p in display.split(",")]
+                    short_name = ", ".join(parts[:3]) if len(parts) >= 3 else display
+                    address = item.get("address", {})
+                    tags = item.get("extratags", {})
+                    cat = detect_category(short_name, tags)
+                    item_lat = float(item.get("lat", 0.0))
+                    item_lon = float(item.get("lon", 0.0))
+                    dist = haversine_km(lat, lon, item_lat, item_lon) if lat is not None and lon is not None else None
+                    dist_str = f" ({dist:.1f} km away)" if dist is not None else ""
+                    formatted_name = f"{short_name}{dist_str}"
+                    items.append(
+                        GeocodeItem(
+                            name=formatted_name,
+                            country=address.get("country"),
+                            city=address.get("city") or address.get("town") or address.get("state"),
+                            postcode=address.get("postcode"),
+                            street=address.get("road"),
+                            category=cat,
+                            latitude=item_lat,
+                            longitude=item_lon,
+                        )
+                    )
+        except Exception:
+            pass
+        return items
+
+    async def _search_overpass(self, client: httpx.AsyncClient, searchTerm: str, lat: float, lon: float) -> List[GeocodeItem]:
+        items: List[GeocodeItem] = []
         amenity_queries = {
             "atm": 'node["amenity"="atm"];node["amenity"="bank"]',
             "bank": 'node["amenity"="bank"];node["amenity"="atm"]',
@@ -219,32 +300,37 @@ class GeocodingClient:
         tokens = [t.strip() for t in searchTerm.split() if len(t.strip()) >= 2]
         first_token = tokens[0] if tokens else searchTerm
 
-        # 1. Overpass API Spatial Token & Name Search around (lat, lon)
-        if lat is not None and lon is not None and len(first_token) >= 2:
-            try:
-                if searchTerm in amenity_queries:
-                    tag_selector = amenity_queries[searchTerm]
-                    overpass_ql = f'[out:json][timeout:4];({tag_selector}(around:40000,{lat},{lon}););out center 20;'
-                else:
-                    safe_token = re.sub(r'[^a-zA-Z0-9]', '', first_token)
-                    overpass_ql = f'[out:json][timeout:4];nwr["name"~"{safe_token}",i](around:50000,{lat},{lon});out center 25;'
+        if len(first_token) < 2:
+            return items
 
-                res = await client.get(f"https://overpass-api.de/api/interpreter?data={httpx.URL(overpass_ql)}")
-                if res.status_code == 200:
-                    data = res.json()
-                    for elem in data.get("elements", []):
-                        tags = elem.get("tags", {})
-                        name = tags.get("name") or tags.get("name:ml") or tags.get("name:en") or tags.get("operator") or tags.get("brand")
-                        n_lat = elem.get("lat") or (elem.get("center", {}).get("lat") if "center" in elem else None)
-                        n_lon = elem.get("lon") or (elem.get("center", {}).get("lon") if "center" in elem else None)
+        try:
+            if searchTerm in amenity_queries:
+                tag_selector = amenity_queries[searchTerm]
+                overpass_ql = f'[out:json][timeout:2];({tag_selector}(around:30000,{lat},{lon}););out center 15;'
+            else:
+                safe_token = re.sub(r'[^a-zA-Z0-9]', '', first_token)
+                overpass_ql = f'[out:json][timeout:2];nwr["name"~"{safe_token}",i](around:30000,{lat},{lon});out center 15;'
 
-                        if name and n_lat and n_lon:
-                            name_lower = name.lower()
-                            if all(tok in name_lower for tok in tokens):
-                                dist = haversine_km(lat, lon, n_lat, n_lon)
-                                cat = detect_category(name, tags)
-                                formatted = f"{name} ({dist:.1f} km away)"
-                                item = GeocodeItem(
+            res = await asyncio.wait_for(
+                client.get(f"https://overpass-api.de/api/interpreter?data={httpx.URL(overpass_ql)}"),
+                timeout=1.2
+            )
+            if res.status_code == 200:
+                data = res.json()
+                for elem in data.get("elements", []):
+                    tags = elem.get("tags", {})
+                    name = tags.get("name") or tags.get("name:ml") or tags.get("name:en") or tags.get("operator") or tags.get("brand")
+                    n_lat = elem.get("lat") or (elem.get("center", {}).get("lat") if "center" in elem else None)
+                    n_lon = elem.get("lon") or (elem.get("center", {}).get("lon") if "center" in elem else None)
+
+                    if name and n_lat and n_lon:
+                        name_lower = name.lower()
+                        if all(tok in name_lower for tok in tokens):
+                            dist = haversine_km(lat, lon, n_lat, n_lon)
+                            cat = detect_category(name, tags)
+                            formatted = f"{name} ({dist:.1f} km away)"
+                            items.append(
+                                GeocodeItem(
                                     name=formatted,
                                     city=tags.get("addr:city") or tags.get("addr:suburb") or tags.get("addr:district") or "Local Area",
                                     country="India",
@@ -252,12 +338,31 @@ class GeocodingClient:
                                     latitude=n_lat,
                                     longitude=n_lon
                                 )
-                                if not any(abs(r.latitude - item.latitude) < 0.0005 and abs(r.longitude - item.longitude) < 0.0005 for r in results):
-                                    results.append(item)
-            except Exception:
-                pass
+                            )
+        except Exception:
+            pass
+        return items
 
-        # 2. Local POI Index Search
+    async def search(self, query: str, limit: int = 15, lat: Optional[float] = None, lon: Optional[float] = None) -> GeocodeSearchResponse:
+        clean_q = query.strip().lower()
+        if not clean_q:
+            return GeocodeSearchResponse(query=query, results=[], engine="Memory Cache")
+
+        searchTerm = clean_q.replace("near me", "").replace("nearby", "").strip()
+        if not searchTerm:
+            searchTerm = "point of interest"
+
+        grid_lat = round(lat, 2) if lat is not None else None
+        grid_lon = round(lon, 2) if lon is not None else None
+        cache_key = f"{clean_q}_{grid_lat}_{grid_lon}"
+
+        if cache_key in self._cache:
+            return GeocodeSearchResponse(query=query, results=self._cache[cache_key], engine="RiderSync Instant Cache")
+
+        results: List[GeocodeItem] = []
+        client = await self._get_client()
+
+        # 1. Local POI Index Search (Instant CPU lookup)
         for poi in LOCAL_POI_INDEX:
             if any(k in searchTerm or searchTerm in k for k in poi["keywords"]) or searchTerm in poi["name"].lower():
                 dist = haversine_km(lat, lon, poi["lat"], poi["lon"]) if lat is not None and lon is not None else None
@@ -273,86 +378,23 @@ class GeocodingClient:
                 if not any(abs(r.latitude - elem.latitude) < 0.0005 and abs(r.longitude - elem.longitude) < 0.0005 for r in results):
                     results.append(elem)
 
-        # 3. Photon Elasticsearch Location Biased Search
-        try:
-            params = {"q": searchTerm, "limit": limit}
-            if lat is not None and lon is not None:
-                params["lat"] = lat
-                params["lon"] = lon
-            res = await client.get(f"{self.base_url}/api", params=params)
-            if res.status_code == 200:
-                data = res.json()
-                for feat in data.get("features", []):
-                    props = feat.get("properties", {})
-                    coords = feat.get("geometry", {}).get("coordinates", [0.0, 0.0])
-                    name = props.get("name") or props.get("street") or searchTerm
-                    city = props.get("city") or props.get("state")
-                    cat = detect_category(name, props)
-                    item_lat = coords[1]
-                    item_lon = coords[0]
-                    dist = haversine_km(lat, lon, item_lat, item_lon) if lat is not None and lon is not None else None
-                    dist_str = f" ({dist:.1f} km away)" if dist is not None else ""
-                    formatted_name = f"{name}{dist_str}"
-                    item = GeocodeItem(
-                        name=formatted_name,
-                        country=props.get("country"),
-                        city=city,
-                        postcode=props.get("postcode"),
-                        street=props.get("street"),
-                        category=cat,
-                        latitude=item_lat,
-                        longitude=item_lon,
-                    )
+        # 2. Parallel Fetch from Remote APIs (Photon, Nominatim, Overpass)
+        tasks = [
+            self._search_photon(client, searchTerm, limit, lat, lon),
+            self._search_nominatim(client, searchTerm, limit, lat, lon)
+        ]
+        if lat is not None and lon is not None:
+            tasks.append(self._search_overpass(client, searchTerm, lat, lon))
+
+        fetched_responses = await asyncio.gather(*tasks, return_exceptions=True)
+
+        for res_list in fetched_responses:
+            if isinstance(res_list, list):
+                for item in res_list:
                     if not any(abs(r.latitude - item.latitude) < 0.0005 and abs(r.longitude - item.longitude) < 0.0005 for r in results):
                         results.append(item)
-        except Exception:
-            pass
 
-        # 4. OpenStreetMap Nominatim Search
-        if len(results) < limit:
-            try:
-                params = {
-                    "q": searchTerm,
-                    "format": "json",
-                    "limit": limit,
-                    "addressdetails": 1,
-                    "extratags": 1
-                }
-                if lat is not None and lon is not None:
-                    params["lat"] = lat
-                    params["lon"] = lon
-
-                res = await client.get("https://nominatim.openstreetmap.org/search", params=params)
-                if res.status_code == 200:
-                    data = res.json()
-                    for item in data:
-                        display = item.get("display_name", "")
-                        parts = [p.strip() for p in display.split(",")]
-                        short_name = ", ".join(parts[:3]) if len(parts) >= 3 else display
-                        address = item.get("address", {})
-                        tags = item.get("extratags", {})
-                        cat = detect_category(short_name, tags)
-                        item_lat = float(item.get("lat", 0.0))
-                        item_lon = float(item.get("lon", 0.0))
-                        dist = haversine_km(lat, lon, item_lat, item_lon) if lat is not None and lon is not None else None
-                        dist_str = f" ({dist:.1f} km away)" if dist is not None else ""
-                        formatted_name = f"{short_name}{dist_str}"
-                        elem = GeocodeItem(
-                            name=formatted_name,
-                            country=address.get("country"),
-                            city=address.get("city") or address.get("town") or address.get("state"),
-                            postcode=address.get("postcode"),
-                            street=address.get("road"),
-                            category=cat,
-                            latitude=item_lat,
-                            longitude=item_lon,
-                        )
-                        if not any(abs(r.latitude - elem.latitude) < 0.0005 and abs(r.longitude - elem.longitude) < 0.0005 for r in results):
-                            results.append(elem)
-            except Exception:
-                pass
-
-        # Robust Fallback: Ensure search never returns empty even if remote APIs time out or rate-limit
+        # 3. Fallback if no results returned
         if not results:
             fallback_lat = lat if lat is not None else (37.7749 if "san francisco" in clean_q else 9.5283)
             fallback_lon = lon if lon is not None else (-122.4194 if "san francisco" in clean_q else 76.8227)
@@ -372,18 +414,27 @@ class GeocodingClient:
 
         final_results = results[:limit]
         if len(final_results) > 0:
+            if len(self._cache) > 500:
+                self._cache.clear()
             self._cache[cache_key] = final_results
 
         return GeocodeSearchResponse(
             query=query,
             results=final_results,
-            engine="RiderSync Multi-Engine Spatial Token Matching System"
+            engine="RiderSync High-Speed Parallel Spatial Engine"
         )
 
     async def reverse(self, lat: float, lon: float) -> GeocodeItem:
+        rev_key = f"{round(lat, 4)}_{round(lon, 4)}"
+        if rev_key in self._reverse_cache:
+            return self._reverse_cache[rev_key]
+
         try:
             client = await self._get_client()
-            res = await client.get("https://nominatim.openstreetmap.org/reverse", params={"lat": lat, "lon": lon, "format": "json", "extratags": 1})
+            res = await asyncio.wait_for(
+                client.get("https://nominatim.openstreetmap.org/reverse", params={"lat": lat, "lon": lon, "format": "json", "extratags": 1}),
+                timeout=1.5
+            )
             if res.status_code == 200:
                 data = res.json()
                 display = data.get("display_name", "")
@@ -391,7 +442,7 @@ class GeocodingClient:
                 short_name = ", ".join(parts[:3]) if len(parts) >= 3 else display
                 tags = data.get("extratags", {})
                 cat = detect_category(short_name, tags)
-                return GeocodeItem(
+                result_item = GeocodeItem(
                     name=short_name,
                     country=data.get("address", {}).get("country"),
                     city=data.get("address", {}).get("city") or data.get("address", {}).get("town"),
@@ -401,6 +452,10 @@ class GeocodingClient:
                     latitude=lat,
                     longitude=lon
                 )
+                if len(self._reverse_cache) > 500:
+                    self._reverse_cache.clear()
+                self._reverse_cache[rev_key] = result_item
+                return result_item
         except Exception:
             pass
 
