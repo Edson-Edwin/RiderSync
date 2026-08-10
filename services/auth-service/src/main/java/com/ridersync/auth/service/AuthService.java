@@ -22,12 +22,14 @@ public class AuthService {
     private final PasswordResetTokenRepository resetTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider tokenProvider;
+    private final AuthEventProducer eventProducer;
 
-    public AuthService(UserRepository userRepository, PasswordResetTokenRepository resetTokenRepository, PasswordEncoder passwordEncoder, JwtTokenProvider tokenProvider) {
+    public AuthService(UserRepository userRepository, PasswordResetTokenRepository resetTokenRepository, PasswordEncoder passwordEncoder, JwtTokenProvider tokenProvider, AuthEventProducer eventProducer) {
         this.userRepository = userRepository;
         this.resetTokenRepository = resetTokenRepository;
         this.passwordEncoder = passwordEncoder;
         this.tokenProvider = tokenProvider;
+        this.eventProducer = eventProducer;
     }
 
     @Transactional
@@ -46,6 +48,9 @@ public class AuthService {
                 .build();
 
         user = userRepository.save(user);
+        
+        // Publish event to Kafka
+        eventProducer.sendUserCreatedEvent(user);
 
         String token = tokenProvider.generateToken(user.getId(), user.getEmail());
 
