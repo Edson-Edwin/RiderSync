@@ -154,6 +154,42 @@ services:
     networks:
       - roadsync_network
 
+  routing-service:
+    build:
+      context: ./services/routing-service
+    container_name: roadsync_routing_service
+    ports:
+      - "127.0.0.1:8087:8087"
+    environment:
+      PORT: 8087
+      GRAPHHOPPER_URL: http://graphhopper:8989
+    depends_on:
+      - graphhopper
+    networks:
+      - roadsync_network
+
+  media-service:
+    build:
+      context: ./services/media-service
+    container_name: roadsync_media_service
+    ports:
+      - "127.0.0.1:8088:8088"
+    environment:
+      PORT: 8088
+    networks:
+      - roadsync_network
+
+  notification-service:
+    build:
+      context: ./services/notification-service
+    container_name: roadsync_notification_service
+    ports:
+      - "127.0.0.1:8089:8089"
+    environment:
+      PORT: 8089
+    networks:
+      - roadsync_network
+
   gps-service:
     build:
       context: ./services/gps-service
