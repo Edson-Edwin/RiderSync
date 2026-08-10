@@ -123,7 +123,7 @@ services:
     ports:
       - "127.0.0.1:8081:8081"
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/roadsync_db?currentSchema=auth_schema
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
       SPRING_DATASOURCE_USERNAME: roadsync
       SPRING_DATASOURCE_PASSWORD: roadsync_password
       JWT_SECRET: roadsync-secret-key-change-in-production-min-32-chars-long
@@ -140,7 +140,7 @@ services:
     ports:
       - "127.0.0.1:8082:8082"
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/roadsync_db?currentSchema=rides_schema
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ride_db
       SPRING_DATASOURCE_USERNAME: roadsync
       SPRING_DATASOURCE_PASSWORD: roadsync_password
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092

@@ -1,8 +1,14 @@
--- Initialize database schemas for RiderSync Polyglot Microservices
+-- Initialize logical databases for True Database-per-Service Isolation
+CREATE DATABASE auth_db;
+CREATE DATABASE ride_db;
+CREATE DATABASE tracking_db;
+
+\c tracking_db
 CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
--- Schema isolation per microservice domain
-CREATE SCHEMA IF NOT EXISTS auth_schema;
-CREATE SCHEMA IF NOT EXISTS rides_schema;
-CREATE SCHEMA IF NOT EXISTS chat_schema;
+\c auth_db
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+\c ride_db
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
