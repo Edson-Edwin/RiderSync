@@ -114,6 +114,150 @@ LOCAL_POI_INDEX = [
         "lat": 10.1520,
         "lon": 76.4019,
         "keywords": ["cochin", "airport", "cok", "nedumbassery"]
+    },
+    {
+        "name": "Khardung La Pass Viewpoint (Highest Motoring Pass)",
+        "city": "Leh, Ladakh",
+        "country": "India",
+        "category": "mountain",
+        "lat": 34.2787,
+        "lon": 77.6047,
+        "keywords": ["khardung", "la", "pass", "leh", "ladakh", "highest"]
+    },
+    {
+        "name": "Pangong Tso High Altitude Lake",
+        "city": "Leh, Ladakh",
+        "country": "India",
+        "category": "mountain",
+        "lat": 33.7595,
+        "lon": 78.6674,
+        "keywords": ["pangong", "tso", "lake", "ladakh"]
+    },
+    {
+        "name": "Nandi Hills Sunset & Rider Point",
+        "city": "Chikkaballapur, Karnataka",
+        "country": "India",
+        "category": "mountain",
+        "lat": 13.3702,
+        "lon": 77.6835,
+        "keywords": ["nandi", "hills", "bengaluru", "bangalore"]
+    },
+    {
+        "name": "Manali Mall Road & Solang Valley Base",
+        "city": "Kullu, Himachal Pradesh",
+        "country": "India",
+        "category": "mountain",
+        "lat": 32.2432,
+        "lon": 77.1892,
+        "keywords": ["manali", "solang", "himachal"]
+    },
+    {
+        "name": "Marine Drive Promenade",
+        "city": "Mumbai, Maharashtra",
+        "country": "India",
+        "category": "city",
+        "lat": 18.9440,
+        "lon": 72.8230,
+        "keywords": ["marine", "drive", "mumbai", "bombay"]
+    },
+    {
+        "name": "Baga Beach North Coastal Drive",
+        "city": "Bardez, Goa",
+        "country": "India",
+        "category": "beach",
+        "lat": 15.5553,
+        "lon": 73.7517,
+        "keywords": ["baga", "beach", "goa", "coastal"]
+    },
+    {
+        "name": "India Gate Radial Circle",
+        "city": "New Delhi",
+        "country": "India",
+        "category": "landmark",
+        "lat": 28.6129,
+        "lon": 77.2295,
+        "keywords": ["india", "gate", "delhi"]
+    },
+    {
+        "name": "Umling La Pass (Highest Motorable Pass in the World 19,024 ft)",
+        "city": "Demchok, Ladakh",
+        "country": "India",
+        "category": "mountain",
+        "lat": 32.6934,
+        "lon": 79.2818,
+        "keywords": ["umling", "la", "demchok", "ladakh", "highest"]
+    },
+    {
+        "name": "Lakkidi Viewpoint (Wayanad 9 Hairpin Ghat Road)",
+        "city": "Wayanad, Kerala",
+        "country": "India",
+        "category": "mountain",
+        "lat": 11.5167,
+        "lon": 76.0167,
+        "keywords": ["wayanad", "lakkidi", "ghat", "hairpin", "kerala"]
+    },
+    {
+        "name": "Valparai 40 Hairpin Bends Scenic Highway",
+        "city": "Coimbatore, Tamil Nadu",
+        "country": "India",
+        "category": "mountain",
+        "lat": 10.3267,
+        "lon": 76.9554,
+        "keywords": ["valparai", "hairpin", "pollachi", "tamil nadu"]
+    },
+    {
+        "name": "Mullayanagiri Peak (Highest Peak in Karnataka)",
+        "city": "Chikmagalur, Karnataka",
+        "country": "India",
+        "category": "mountain",
+        "lat": 13.3907,
+        "lon": 75.7214,
+        "keywords": ["mullayanagiri", "chikmagalur", "karnataka", "peak"]
+    },
+    {
+        "name": "Agumbe Ghat Rainforest & Sunset Point",
+        "city": "Shimoga, Karnataka",
+        "country": "India",
+        "category": "mountain",
+        "lat": 13.5042,
+        "lon": 75.0932,
+        "keywords": ["agumbe", "ghat", "rainforest", "shimoga"]
+    },
+    {
+        "name": "Tamhini Ghat Monsoon Rider Highway",
+        "city": "Pune, Maharashtra",
+        "country": "India",
+        "category": "mountain",
+        "lat": 18.4724,
+        "lon": 73.4352,
+        "keywords": ["tamhini", "ghat", "pune", "maharashtra"]
+    },
+    {
+        "name": "Spiti Valley Kaza High Altitude Circuit",
+        "city": "Lahaul & Spiti, Himachal Pradesh",
+        "country": "India",
+        "category": "mountain",
+        "lat": 32.2276,
+        "lon": 78.0710,
+        "keywords": ["spiti", "kaza", "kunzum", "himachal"]
+    },
+    {
+        "name": "Dhanushkodi End of India Ghost Town Road",
+        "city": "Rameswaram, Tamil Nadu",
+        "country": "India",
+        "category": "beach",
+        "lat": 9.1764,
+        "lon": 79.4146,
+        "keywords": ["dhanushkodi", "rameswaram", "end of india", "coastal"]
+    },
+    {
+        "name": "Dawki Umngot River & Living Root Bridges",
+        "city": "West Jaintia Hills, Meghalaya",
+        "country": "India",
+        "category": "landmark",
+        "lat": 25.1843,
+        "lon": 92.0182,
+        "keywords": ["dawki", "shillong", "cherrapunji", "meghalaya"]
     }
 ]
 

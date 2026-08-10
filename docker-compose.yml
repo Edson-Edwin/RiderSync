@@ -7,9 +7,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-roadsync_password}
       POSTGRES_DB: ${POSTGRES_DB:-roadsync_db}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./DB/init-schemas.sql:/docker-entrypoint-initdb.d/init-schemas.sql
     networks:
       - roadsync_network
     healthcheck:
@@ -17,6 +18,48 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  gateway:
+    image: nginx:alpine
+    container_name: roadsync_gateway
+    ports:
+      - "8000:80"
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - postgres
+      - redis
+      - backend
+      - auth-service
+      - ride-service
+      - gps-service
+      - websocket-service
+      - chat-service
+      - ai-service
+    networks:
+      - roadsync_network
+
+  backend:
+    build:
+      context: ./backend
+    container_name: roadsync_backend
+    environment:
+      POSTGRES_SERVER: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-roadsync}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-roadsync_password}
+      POSTGRES_DB: ${POSTGRES_DB:-roadsync_db}
+      REDIS_URL: redis://redis:6379/0
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      GRAPHHOPPER_URL: http://graphhopper:8989
+      SECRET_KEY: roadsync-secret-key-change-in-production-min-32-chars-long
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - roadsync_network
 
   redis:
     image: redis:7-alpine
@@ -60,18 +103,109 @@ services:
     networks:
       - roadsync_network
 
-  minio:
-    image: minio/minio:latest
-    container_name: roadsync_minio
-    command: server /data --console-address ":9001"
+  graphhopper:
+    image: israelhikingmap/graphhopper:8.0
+    container_name: roadsync_graphhopper
     ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
+      - "127.0.0.1:8989:8989"
+    command: ["--url", "https://download.geofabrik.de/asia/india-latest.osm.pbf"]
     environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin}
+      JAVA_OPTS: "-Xmx2g -Xms1g"
     volumes:
-      - minio_data:/data
+      - ./data/osm:/data
+    networks:
+      - roadsync_network
+
+  auth-service:
+    build:
+      context: ./services/auth-service
+    container_name: roadsync_auth_service
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/roadsync_db?currentSchema=auth_schema
+      SPRING_DATASOURCE_USERNAME: roadsync
+      SPRING_DATASOURCE_PASSWORD: roadsync_password
+      JWT_SECRET: roadsync-secret-key-change-in-production-min-32-chars-long
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - roadsync_network
+
+  ride-service:
+    build:
+      context: ./services/ride-service
+    container_name: roadsync_ride_service
+    ports:
+      - "127.0.0.1:8082:8082"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/roadsync_db?currentSchema=rides_schema
+      SPRING_DATASOURCE_USERNAME: roadsync
+      SPRING_DATASOURCE_PASSWORD: roadsync_password
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      GRAPHHOPPER_URL: http://graphhopper:8989
+      JWT_SECRET: roadsync-secret-key-change-in-production-min-32-chars-long
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+    networks:
+      - roadsync_network
+
+  gps-service:
+    build:
+      context: ./services/gps-service
+    container_name: roadsync_gps_service
+    ports:
+      - "127.0.0.1:8083:8083"
+    environment:
+      PORT: 8083
+    networks:
+      - roadsync_network
+
+  websocket-service:
+    build:
+      context: ./services/websocket-service
+    container_name: roadsync_websocket_service
+    ports:
+      - "127.0.0.1:8084:8084"
+    environment:
+      PORT: 8084
+    networks:
+      - roadsync_network
+
+  chat-service:
+    build:
+      context: ./services/chat-service
+    container_name: roadsync_chat_service
+    ports:
+      - "127.0.0.1:8085:8085"
+    environment:
+      PORT: 8085
+    networks:
+      - roadsync_network
+
+  ai-service:
+    build:
+      context: ./services/ai-service
+    container_name: roadsync_ai_service
+    ports:
+      - "127.0.0.1:8086:8086"
+    environment:
+      PORT: 8086
+    networks:
+      - roadsync_network
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: roadsync_frontend
+    ports:
+      - "3001:80"
+    depends_on:
+      - gateway
     networks:
       - roadsync_network
 
@@ -79,9 +213,7 @@ volumes:
   postgres_data:
   redis_data:
   kafka_data:
-  minio_data:
 
 networks:
   roadsync_network:
     driver: bridge
-
