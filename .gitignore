@@ -46,3 +46,10 @@ data/
 
 # Java build target
 target/
+
+# Unwanted Docs
+Litreture review/
+RiderSync Project Report.pdf
+UML_diagram/
+DB/DBdesign.png
+*.md
