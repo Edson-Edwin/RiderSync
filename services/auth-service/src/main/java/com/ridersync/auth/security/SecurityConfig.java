@@ -38,6 +38,8 @@ public class SecurityConfig {
                                 "/api/v1/auth/token",
                                 "/api/v1/auth/password-reset-request",
                                 "/api/v1/auth/password-reset-confirm",
+                                "/api/v1/auth/verify-otp",
+                                "/api/v1/auth/resend-otp",
                                 "/health",
                                 "/actuator/**",
                                 "/error"
