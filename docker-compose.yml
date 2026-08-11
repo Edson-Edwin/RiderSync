@@ -29,35 +29,12 @@ services:
     depends_on:
       - postgres
       - redis
-      - backend
       - auth-service
       - ride-service
       - gps-service
       - websocket-service
       - chat-service
       - ai-service
-    networks:
-      - roadsync_network
-
-  backend:
-    build:
-      context: ./backend
-    container_name: roadsync_backend
-    environment:
-      POSTGRES_SERVER: postgres
-      POSTGRES_PORT: 5432
-      POSTGRES_USER: ${POSTGRES_USER:-roadsync}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-roadsync_password}
-      POSTGRES_DB: ${POSTGRES_DB:-roadsync_db}
-      REDIS_URL: redis://redis:6379/0
-      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      GRAPHHOPPER_URL: http://graphhopper:8989
-      SECRET_KEY: roadsync-secret-key-change-in-production-min-32-chars-long
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
     networks:
       - roadsync_network
 
@@ -110,7 +87,7 @@ services:
       - "127.0.0.1:8989:8989"
     command: ["--url", "https://download.geofabrik.de/asia/india-latest.osm.pbf"]
     environment:
-      JAVA_OPTS: "-Xmx2g -Xms1g"
+      JAVA_OPTS: "-Xmx8g -Xms8g"
     volumes:
       - ./data/osm:/data
     networks:
@@ -127,6 +104,7 @@ services:
       SPRING_DATASOURCE_USERNAME: roadsync
       SPRING_DATASOURCE_PASSWORD: roadsync_password
       JWT_SECRET: roadsync-secret-key-change-in-production-min-32-chars-long
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     depends_on:
       postgres:
         condition: service_healthy
