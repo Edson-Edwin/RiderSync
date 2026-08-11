@@ -100,6 +100,36 @@ public class User {
     public ZonedDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(ZonedDateTime updatedAt) { this.updatedAt = updatedAt; }
 
+    // --- Business Methods for Rich Domain Model ---
+    
+    public void updateProfile(String fullName, String phoneNumber, String avatarUrl) {
+        if (fullName != null) this.fullName = fullName;
+        if (phoneNumber != null) this.phoneNumber = phoneNumber;
+        if (avatarUrl != null) this.avatarUrl = avatarUrl;
+    }
+
+    public void changePassword(String newHashedPassword) {
+        if (newHashedPassword == null || newHashedPassword.trim().isEmpty()) {
+            throw new IllegalArgumentException("Password cannot be empty");
+        }
+        this.hashedPassword = newHashedPassword;
+    }
+
+    public void disableAccount() {
+        this.isActive = false;
+    }
+
+    public void enableAccount() {
+        this.isActive = true;
+    }
+
+    public void updateRole(String role) {
+        if (role == null || role.trim().isEmpty()) {
+            throw new IllegalArgumentException("Role cannot be empty");
+        }
+        this.role = role;
+    }
+
     public static class UserBuilder {
         private UUID id;
         private String email;

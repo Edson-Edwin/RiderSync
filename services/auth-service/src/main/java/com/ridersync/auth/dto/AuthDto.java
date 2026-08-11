@@ -60,13 +60,15 @@ public class AuthDto {
 
     public static class AuthResponse {
         private String accessToken;
+        private String refreshToken;
         private String tokenType;
         private UserResponse user;
 
         public AuthResponse() {}
 
-        public AuthResponse(String accessToken, String tokenType, UserResponse user) {
+        public AuthResponse(String accessToken, String refreshToken, String tokenType, UserResponse user) {
             this.accessToken = accessToken;
+            this.refreshToken = refreshToken;
             this.tokenType = tokenType;
             this.user = user;
         }
@@ -79,19 +81,24 @@ public class AuthDto {
         public String getTokenType() { return tokenType; }
         public void setTokenType(String tokenType) { this.tokenType = tokenType; }
 
+        public String getRefreshToken() { return refreshToken; }
+        public void setRefreshToken(String refreshToken) { this.refreshToken = refreshToken; }
+
         public UserResponse getUser() { return user; }
         public void setUser(UserResponse user) { this.user = user; }
 
         public static class AuthResponseBuilder {
             private String accessToken;
+            private String refreshToken;
             private String tokenType;
             private UserResponse user;
 
             public AuthResponseBuilder accessToken(String accessToken) { this.accessToken = accessToken; return this; }
+            public AuthResponseBuilder refreshToken(String refreshToken) { this.refreshToken = refreshToken; return this; }
             public AuthResponseBuilder tokenType(String tokenType) { this.tokenType = tokenType; return this; }
             public AuthResponseBuilder user(UserResponse user) { this.user = user; return this; }
 
-            public AuthResponse build() { return new AuthResponse(accessToken, tokenType, user); }
+            public AuthResponse build() { return new AuthResponse(accessToken, refreshToken, tokenType, user); }
         }
     }
 
@@ -511,5 +518,51 @@ public class AuthDto {
 
             public TokenResponse build() { return new TokenResponse(access_token, token_type); }
         }
+    }
+
+    public static class RefreshTokenRequest {
+        @NotBlank
+        private String refreshToken;
+        
+        public RefreshTokenRequest() {}
+        public RefreshTokenRequest(String refreshToken) { this.refreshToken = refreshToken; }
+        public String getRefreshToken() { return refreshToken; }
+        public void setRefreshToken(String refreshToken) { this.refreshToken = refreshToken; }
+    }
+
+    public static class VerifyOtpRequest {
+        @NotBlank @Email
+        private String email;
+        @NotBlank
+        private String otp;
+
+        public VerifyOtpRequest() {}
+        public VerifyOtpRequest(String email, String otp) {
+            this.email = email;
+            this.otp = otp;
+        }
+
+        public String getEmail() { return email; }
+        public void setEmail(String email) { this.email = email; }
+        public String getOtp() { return otp; }
+        public void setOtp(String otp) { this.otp = otp; }
+    }
+
+    public static class ResendOtpRequest {
+        @NotBlank @Email
+        private String email;
+
+        public ResendOtpRequest() {}
+        public ResendOtpRequest(String email) { this.email = email; }
+        public String getEmail() { return email; }
+        public void setEmail(String email) { this.email = email; }
+    }
+
+    public static class MessageResponse {
+        private String message;
+        public MessageResponse() {}
+        public MessageResponse(String message) { this.message = message; }
+        public String getMessage() { return message; }
+        public void setMessage(String message) { this.message = message; }
     }
 }
