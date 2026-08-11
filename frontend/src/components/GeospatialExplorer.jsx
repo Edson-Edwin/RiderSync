@@ -721,8 +721,18 @@ export default function GeospatialExplorer({
 
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const lat = pos.coords.latitude;
-        const lon = pos.coords.longitude;
+        let lat = pos.coords.latitude;
+        let lon = pos.coords.longitude;
+        
+        // Desktop Testing Fallback: IP-based geolocation on Linux/Windows often has terrible accuracy
+        if (window.location.hostname === 'localhost' && pos.coords.accuracy > 2000) {
+          console.warn(`Low GPS accuracy (${pos.coords.accuracy}m). Using Mock Location for testing.`);
+          // Defaulting to Kochi, Kerala for testing
+          lat = 9.9312;
+          lon = 76.2673;
+          alert("Desktop testing detected (low accuracy). Using Mock GPS Location (Kochi).");
+        }
+
         let placeName = `My GPS Location (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
 
         try {
@@ -810,10 +820,16 @@ export default function GeospatialExplorer({
     if (!map || !routeData || !routeData.geometry) return;
 
     const applyLayers = () => {
+      const geojsonFeature = {
+        type: 'Feature',
+        geometry: routeData.geometry,
+        properties: {}
+      };
+
       if (map.getSource('route')) {
-        map.getSource('route').setData(routeData.geometry);
+        map.getSource('route').setData(geojsonFeature);
       } else {
-        map.addSource('route', { type: 'geojson', data: routeData.geometry });
+        map.addSource('route', { type: 'geojson', data: geojsonFeature });
 
         map.addLayer({
           id: 'route-line-bg',
