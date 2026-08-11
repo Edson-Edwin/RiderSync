@@ -1,9 +1,11 @@
 package com.ridersync.auth.service;
 
 import com.ridersync.auth.domain.User;
+import com.ridersync.auth.domain.OutboxEvent;
+import com.ridersync.auth.repository.OutboxEventRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
@@ -15,10 +17,12 @@ public class AuthEventProducer {
     private static final Logger logger = LoggerFactory.getLogger(AuthEventProducer.class);
     private static final String TOPIC_USER_CREATED = "user.created";
 
-    private final KafkaTemplate<String, Object> kafkaTemplate;
+    private final OutboxEventRepository outboxEventRepository;
+    private final ObjectMapper objectMapper;
 
-    public AuthEventProducer(KafkaTemplate<String, Object> kafkaTemplate) {
-        this.kafkaTemplate = kafkaTemplate;
+    public AuthEventProducer(OutboxEventRepository outboxEventRepository, ObjectMapper objectMapper) {
+        this.outboxEventRepository = outboxEventRepository;
+        this.objectMapper = objectMapper;
     }
 
     public void sendUserCreatedEvent(User user) {
@@ -28,7 +32,14 @@ public class AuthEventProducer {
         event.put("fullName", user.getFullName());
         event.put("phoneNumber", user.getPhoneNumber());
         
-        logger.info("Publishing user.created event to Kafka for user {}", user.getId());
-        kafkaTemplate.send(TOPIC_USER_CREATED, user.getId().toString(), event);
+        logger.info("Saving user.created event to Outbox for user {}", user.getId());
+        try {
+            String payload = objectMapper.writeValueAsString(event);
+            OutboxEvent outboxEvent = new OutboxEvent(TOPIC_USER_CREATED, payload);
+            outboxEventRepository.save(outboxEvent);
+        } catch (Exception e) {
+            logger.error("Failed to serialize outbox event", e);
+            throw new RuntimeException("Could not serialize event", e);
+        }
     }
 }
