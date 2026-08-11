@@ -8,6 +8,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.util.StringUtils;
+
 import java.util.Map;
 
 @RestController
@@ -21,13 +24,13 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<AuthDto.AuthResponse> register(@Valid @RequestBody AuthDto.RegisterRequest request) {
-        return ResponseEntity.ok(authService.register(request));
+    public ResponseEntity<AuthDto.AuthResponse> register(@Valid @RequestBody AuthDto.RegisterRequest request, HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(authService.register(request, getClientIp(httpRequest), getUserAgent(httpRequest)));
     }
 
     @PostMapping("/login")
-    public ResponseEntity<AuthDto.AuthResponse> login(@Valid @RequestBody AuthDto.LoginRequest request) {
-        return ResponseEntity.ok(authService.login(request));
+    public ResponseEntity<AuthDto.AuthResponse> login(@Valid @RequestBody AuthDto.LoginRequest request, HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(authService.login(request, getClientIp(httpRequest), getUserAgent(httpRequest)));
     }
 
     @PostMapping(value = "/token", consumes = "application/x-www-form-urlencoded")
@@ -37,9 +40,24 @@ public class AuthController {
         return ResponseEntity.ok(authService.tokenFormLogin(username, password));
     }
 
+    @PostMapping("/refresh")
+    public ResponseEntity<AuthDto.AuthResponse> refresh(@Valid @RequestBody AuthDto.RefreshTokenRequest request, HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(authService.refreshToken(request, getClientIp(httpRequest), getUserAgent(httpRequest)));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Map<String, String>> logout(HttpServletRequest request) {
+        String bearerToken = request.getHeader("Authorization");
+        if (StringUtils.hasText(bearerToken) && bearerToken.startsWith("Bearer ")) {
+            authService.logout(bearerToken.substring(7));
+        }
+        return ResponseEntity.ok(Map.of("message", "Logged out successfully"));
+    }
+
     @GetMapping("/me")
-    public ResponseEntity<AuthDto.UserResponse> getCurrentUser(@AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(authService.mapToUserResponse(user));
+    public ResponseEntity<AuthDto.UserResponse> getCurrentUser(@AuthenticationPrincipal User proxyUser) {
+        User realUser = authService.getUserById(proxyUser.getId());
+        return ResponseEntity.ok(authService.mapToUserResponse(realUser));
     }
 
     @PostMapping("/password-reset-request")
@@ -52,5 +70,17 @@ public class AuthController {
     public ResponseEntity<Map<String, String>> confirmPasswordReset(@Valid @RequestBody AuthDto.PasswordResetConfirm request) {
         authService.confirmPasswordReset(request.getToken(), request.getNewPassword());
         return ResponseEntity.ok(Map.of("message", "Password reset successful"));
+    }
+
+    private String getClientIp(HttpServletRequest request) {
+        String xfHeader = request.getHeader("X-Forwarded-For");
+        if (xfHeader == null) {
+            return request.getRemoteAddr();
+        }
+        return xfHeader.split(",")[0];
+    }
+
+    private String getUserAgent(HttpServletRequest request) {
+        return request.getHeader("User-Agent");
     }
 }
