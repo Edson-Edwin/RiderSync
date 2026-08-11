@@ -197,7 +197,7 @@ export default function GeospatialExplorer({
   // Real-Time Debounced Autocomplete Search with Proximity Bias
   useEffect(() => {
     const q = activeQuery ? activeQuery.trim() : '';
-    if (!q || q.length < 2) {
+    if (!q || q.length < 1) {
       setSearchResults([]);
       setSearching(false);
       return;
