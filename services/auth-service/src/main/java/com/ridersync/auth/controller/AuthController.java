@@ -24,8 +24,18 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<AuthDto.AuthResponse> register(@Valid @RequestBody AuthDto.RegisterRequest request, HttpServletRequest httpRequest) {
+    public ResponseEntity<AuthDto.MessageResponse> register(@Valid @RequestBody AuthDto.RegisterRequest request, HttpServletRequest httpRequest) {
         return ResponseEntity.ok(authService.register(request, getClientIp(httpRequest), getUserAgent(httpRequest)));
+    }
+
+    @PostMapping("/verify-otp")
+    public ResponseEntity<AuthDto.AuthResponse> verifyOtp(@Valid @RequestBody AuthDto.VerifyOtpRequest request, HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(authService.verifyOtp(request.getEmail(), request.getOtp(), getClientIp(httpRequest), getUserAgent(httpRequest)));
+    }
+
+    @PostMapping("/resend-otp")
+    public ResponseEntity<AuthDto.MessageResponse> resendOtp(@Valid @RequestBody AuthDto.ResendOtpRequest request) {
+        return ResponseEntity.ok(authService.resendOtp(request.getEmail()));
     }
 
     @PostMapping("/login")

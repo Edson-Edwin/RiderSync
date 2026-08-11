@@ -9,6 +9,9 @@ import com.ridersync.auth.repository.RefreshTokenRepository;
 import com.ridersync.auth.repository.OutboxEventRepository;
 import com.ridersync.auth.repository.PasswordResetTokenRepository;
 import com.ridersync.auth.repository.UserRepository;
+import com.ridersync.auth.repository.OtpTokenRepository;
+import com.ridersync.auth.domain.OtpToken;
+import java.security.SecureRandom;
 import com.ridersync.auth.security.JwtTokenProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -18,6 +21,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.ZonedDateTime;
 import java.util.UUID;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import java.time.Duration;
 
 @Service
 public class AuthService {
@@ -29,8 +35,14 @@ public class AuthService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final OutboxEventRepository outboxEventRepository;
     private final TokenBlacklistService tokenBlacklistService;
+    private final OtpTokenRepository otpTokenRepository;
+    private final StringRedisTemplate redisTemplate;
+    private final ObjectMapper objectMapper;
+    private final SecureRandom secureRandom = new SecureRandom();
+    
+    private static final String PENDING_USER_PREFIX = "pending_user:";
 
-    public AuthService(UserRepository userRepository, PasswordResetTokenRepository resetTokenRepository, PasswordEncoder passwordEncoder, JwtTokenProvider tokenProvider, RefreshTokenRepository refreshTokenRepository, OutboxEventRepository outboxEventRepository, TokenBlacklistService tokenBlacklistService) {
+    public AuthService(UserRepository userRepository, PasswordResetTokenRepository resetTokenRepository, PasswordEncoder passwordEncoder, JwtTokenProvider tokenProvider, RefreshTokenRepository refreshTokenRepository, OutboxEventRepository outboxEventRepository, TokenBlacklistService tokenBlacklistService, OtpTokenRepository otpTokenRepository, StringRedisTemplate redisTemplate, ObjectMapper objectMapper) {
         this.userRepository = userRepository;
         this.resetTokenRepository = resetTokenRepository;
         this.passwordEncoder = passwordEncoder;
@@ -38,38 +50,128 @@ public class AuthService {
         this.refreshTokenRepository = refreshTokenRepository;
         this.outboxEventRepository = outboxEventRepository;
         this.tokenBlacklistService = tokenBlacklistService;
+        this.otpTokenRepository = otpTokenRepository;
+        this.redisTemplate = redisTemplate;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional
-    public AuthDto.AuthResponse register(AuthDto.RegisterRequest request, String ipAddress, String userAgent) {
+    public AuthDto.MessageResponse register(AuthDto.RegisterRequest request, String ipAddress, String userAgent) {
         if (userRepository.existsByEmail(request.getEmail())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email already registered");
         }
 
-        User user = User.builder()
-                .email(request.getEmail())
-                .hashedPassword(passwordEncoder.encode(request.getPassword()))
-                .fullName(request.getFullName())
-                .phoneNumber(request.getPhoneNumber())
-                .isActive(true)
-                .isVerified(false)
-                .build();
+        try {
+            // Save pending registration to Redis with 10 minute TTL
+            request.setPassword(passwordEncoder.encode(request.getPassword()));
+            String pendingUserJson = objectMapper.writeValueAsString(request);
+            redisTemplate.opsForValue().set(PENDING_USER_PREFIX + request.getEmail(), pendingUserJson, Duration.ofMinutes(10));
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Error processing registration");
+        }
+        
+        // Generate and save OTP
+        String rawOtp = generateOtp();
+        String hashedOtp = passwordEncoder.encode(rawOtp);
+        otpTokenRepository.save(new OtpToken(request.getEmail(), hashedOtp, ZonedDateTime.now().plusMinutes(10)));
+        
+        // Outbox event for email notification
+        OutboxEvent otpEvent = new OutboxEvent("otp.requested", "{\"email\":\"" + request.getEmail() + "\",\"otp\":\"" + rawOtp + "\"}");
+        outboxEventRepository.save(otpEvent);
 
-        user = userRepository.save(user);
-        
-        OutboxEvent outboxEvent = new OutboxEvent("user.created", "{\"userId\":\"" + user.getId() + "\",\"email\":\"" + user.getEmail() + "\",\"fullName\":\"" + user.getFullName() + "\"}");
-        outboxEventRepository.save(outboxEvent);
-        
-        String token = tokenProvider.generateToken(user.getId(), user.getEmail(), user.getRole());
+        return new AuthDto.MessageResponse("Registration successful. Please verify your email with the OTP sent.");
+    }
+
+    @Transactional
+    public AuthDto.AuthResponse verifyOtp(String email, String rawOtp, String ipAddress, String userAgent) {
+        OtpToken token = otpTokenRepository.findByEmail(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "No pending OTP verification found for this email."));
+
+        if (token.isExpired()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "OTP has expired. Please request a new one.");
+        }
+
+        if (!passwordEncoder.matches(rawOtp, token.getHashedOtp())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid OTP.");
+        }
+
+        String pendingUserJson = redisTemplate.opsForValue().get(PENDING_USER_PREFIX + email);
+        User user;
+
+        if (pendingUserJson == null) {
+            // Legacy fallback for users registered before Redis integration
+            user = userRepository.findByEmail(email)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Registration session expired. Please register again."));
+            if (Boolean.TRUE.equals(user.getIsVerified())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email is already verified.");
+            }
+            user.setIsVerified(true);
+            user = userRepository.save(user);
+        } else {
+            try {
+                AuthDto.RegisterRequest request = objectMapper.readValue(pendingUserJson, AuthDto.RegisterRequest.class);
+                user = User.builder()
+                        .email(request.getEmail())
+                        .hashedPassword(request.getPassword()) // Already hashed in register()
+                        .fullName(request.getFullName())
+                        .phoneNumber(request.getPhoneNumber())
+                        .isActive(true)
+                        .isVerified(true)
+                        .build();
+                user = userRepository.save(user);
+                
+                OutboxEvent userCreatedEvent = new OutboxEvent("user.created", "{\"userId\":\"" + user.getId() + "\",\"email\":\"" + user.getEmail() + "\",\"fullName\":\"" + user.getFullName() + "\"}");
+                outboxEventRepository.save(userCreatedEvent);
+                
+                redisTemplate.delete(PENDING_USER_PREFIX + email);
+            } catch (Exception e) {
+                throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Error processing registration data");
+            }
+        }
+
+        // Consume OTP to prevent reuse
+        otpTokenRepository.deleteByEmail(email);
+
+        String jwt = tokenProvider.generateToken(user.getId(), user.getEmail(), user.getRole());
         String refreshToken = UUID.randomUUID().toString();
         refreshTokenRepository.save(new RefreshToken(refreshToken, user.getId(), ZonedDateTime.now().plusDays(30), ipAddress, userAgent));
 
         return AuthDto.AuthResponse.builder()
-                .accessToken(token)
+                .accessToken(jwt)
                 .refreshToken(refreshToken)
                 .tokenType("bearer")
                 .user(mapToUserResponse(user))
                 .build();
+    }
+
+    @Transactional
+    public AuthDto.MessageResponse resendOtp(String email) {
+        String pendingUserJson = redisTemplate.opsForValue().get(PENDING_USER_PREFIX + email);
+        
+        if (pendingUserJson == null) {
+            User user = userRepository.findByEmail(email)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No pending registration found for this email."));
+            if (Boolean.TRUE.equals(user.getIsVerified())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email is already verified.");
+            }
+        }
+
+        // Delete any existing unused OTPs
+        otpTokenRepository.deleteByEmail(email);
+
+        String rawOtp = generateOtp();
+        String hashedOtp = passwordEncoder.encode(rawOtp);
+        otpTokenRepository.save(new OtpToken(email, hashedOtp, ZonedDateTime.now().plusMinutes(10)));
+        
+        OutboxEvent outboxEvent = new OutboxEvent("otp.requested", "{\"email\":\"" + email + "\",\"otp\":\"" + rawOtp + "\"}");
+        outboxEventRepository.save(outboxEvent);
+
+        return new AuthDto.MessageResponse("A new OTP has been sent to your email.");
+    }
+
+    private String generateOtp() {
+        int otp = 100000 + secureRandom.nextInt(900000);
+        return String.valueOf(otp);
     }
 
     public AuthDto.AuthResponse login(AuthDto.LoginRequest request, String ipAddress, String userAgent) {

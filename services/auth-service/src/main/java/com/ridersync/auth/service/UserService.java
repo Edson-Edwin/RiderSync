@@ -46,9 +46,7 @@ public class UserService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
 
-        if (request.getFullName() != null) user.setFullName(request.getFullName());
-        if (request.getPhoneNumber() != null) user.setPhoneNumber(request.getPhoneNumber());
-        if (request.getAvatarUrl() != null) user.setAvatarUrl(request.getAvatarUrl());
+        user.updateProfile(request.getFullName(), request.getPhoneNumber(), request.getAvatarUrl());
 
         user = userRepository.save(user);
         return authService.mapToUserResponse(user);
@@ -63,7 +61,7 @@ public class UserService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Incorrect current password");
         }
 
-        user.setHashedPassword(passwordEncoder.encode(request.getNewPassword()));
+        user.changePassword(passwordEncoder.encode(request.getNewPassword()));
         userRepository.save(user);
     }
 
@@ -176,10 +174,19 @@ public class UserService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
 
-        if (request.getFullName() != null) user.setFullName(request.getFullName());
-        if (request.getPhoneNumber() != null) user.setPhoneNumber(request.getPhoneNumber());
-        if (request.getIsActive() != null) user.setIsActive(request.getIsActive());
-        if (request.getRole() != null) user.setRole(request.getRole());
+        user.updateProfile(request.getFullName(), request.getPhoneNumber(), null);
+        
+        if (request.getIsActive() != null) {
+            if (request.getIsActive()) {
+                user.enableAccount();
+            } else {
+                user.disableAccount();
+            }
+        }
+        
+        if (request.getRole() != null) {
+            user.updateRole(request.getRole());
+        }
 
         user = userRepository.save(user);
         return authService.mapToUserResponse(user);
