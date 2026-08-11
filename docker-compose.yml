@@ -80,18 +80,7 @@ services:
     networks:
       - roadsync_network
 
-  graphhopper:
-    image: israelhikingmap/graphhopper:8.0
-    container_name: roadsync_graphhopper
-    ports:
-      - "127.0.0.1:8989:8989"
-    command: ["--url", "https://download.geofabrik.de/asia/india-latest.osm.pbf"]
-    environment:
-      JAVA_OPTS: "-Xmx8g -Xms8g"
-    volumes:
-      - ./data/osm:/data
-    networks:
-      - roadsync_network
+
 
   auth-service:
     build:
@@ -141,8 +130,6 @@ services:
     environment:
       PORT: 8087
       GRAPHHOPPER_URL: http://graphhopper:8989
-    depends_on:
-      - graphhopper
     networks:
       - roadsync_network
 
