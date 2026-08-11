@@ -8,6 +8,7 @@ import GarageView from './components/GarageView';
 import EmergencyContactsView from './components/EmergencyContactsView';
 import ProfileView from './components/ProfileView';
 import RidesView from './components/RidesView';
+import AdminDashboard from './components/AdminDashboard';
 import { AuthAPI, UserAPI } from './api';
 
 export default function App() {
@@ -143,6 +144,11 @@ export default function App() {
               user={user}
               onProfileUpdated={(updatedUser) => setUser(updatedUser)}
             />
+          </div>
+        )}
+        {user && activeTab === 'admin' && (
+          <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
+            <AdminDashboard currentUser={user} />
           </div>
         )}
       </main>

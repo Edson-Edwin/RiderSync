@@ -316,6 +316,29 @@ export const TrackingAPI = {
   },
 };
 
+export const AdminAPI = {
+  listUsers: async () => {
+    return await apiFetch('/admin/users');
+  },
+  createUser: async (userData) => {
+    return await apiFetch('/admin/users', {
+      method: 'POST',
+      body: JSON.stringify(userData),
+    });
+  },
+  updateUser: async (id, userData) => {
+    return await apiFetch(`/admin/users/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(userData),
+    });
+  },
+  deleteUser: async (id) => {
+    return await apiFetch(`/admin/users/${id}`, {
+      method: 'DELETE',
+    });
+  },
+};
+
 // ==========================================
 // TanStack React Query Hooks & Cache Keys
 // ==========================================
@@ -329,7 +352,16 @@ export const queryKeys = {
   nearbyRiders: (lat, lon, radius) => ['tracking', 'nearby', { lat, lon, radius }],
   garage: ['garage', 'motorcycles'],
   emergencyContacts: ['user', 'emergencyContacts'],
+  adminUsers: ['admin', 'users'],
 };
+
+export function useAdminUsersQuery(options = {}) {
+  return useQuery({
+    queryKey: queryKeys.adminUsers,
+    queryFn: () => AdminAPI.listUsers(),
+    ...options,
+  });
+}
 
 export function useCurrentUser(options = {}) {
   return useQuery({

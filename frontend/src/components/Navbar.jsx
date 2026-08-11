@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronRight, Map, Bike, PhoneCall, User, Compass } from 'lucide-react';
+import { ChevronRight, Map, Bike, PhoneCall, User, Compass, ShieldCheck } from 'lucide-react';
 
 export default function Navbar({ user, activeTab, onSelectTab, onLogout, onOpenAuth }) {
   return (
@@ -134,6 +134,27 @@ export default function Navbar({ user, activeTab, onSelectTab, onLogout, onOpenA
                 >
                   <User size={16} /> Profile
                 </button>
+
+                {user.role === 'ROLE_ADMIN' && (
+                  <button
+                    onClick={() => onSelectTab('admin')}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      padding: '0.45rem 0.9rem',
+                      borderRadius: '20px',
+                      border: activeTab === 'admin' ? '1px solid var(--accent-teal)' : '1px solid transparent',
+                      background: activeTab === 'admin' ? '#e6f2f0' : 'transparent',
+                      color: activeTab === 'admin' ? 'var(--accent-teal)' : 'var(--text-main)',
+                      fontWeight: '600',
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <ShieldCheck size={16} /> Admin
+                  </button>
+                )}
               </>
             )}
           </nav>
@@ -211,6 +232,12 @@ export default function Navbar({ user, activeTab, onSelectTab, onLogout, onOpenA
               <User size={20} />
               <span>Profile</span>
             </button>
+            {user.role === 'ROLE_ADMIN' && (
+              <button onClick={() => onSelectTab('admin')} className={activeTab === 'admin' ? 'active' : ''}>
+                <ShieldCheck size={20} />
+                <span>Admin</span>
+              </button>
+            )}
           </>
         ) : (
           <button onClick={onOpenAuth} className={activeTab === 'profile' ? 'active' : ''}>
