@@ -92,6 +92,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
       SPRING_DATASOURCE_USERNAME: roadsync
       SPRING_DATASOURCE_PASSWORD: roadsync_password
+      SPRING_DATA_REDIS_HOST: redis
       JWT_SECRET: roadsync-secret-key-change-in-production-min-32-chars-long
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     depends_on:

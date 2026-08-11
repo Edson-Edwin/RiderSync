@@ -6,13 +6,18 @@ import { AuthAPI } from '../api';
 export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   if (!isOpen) return null;
 
-  const [mode, setMode] = useState('login'); // 'login' | 'register'
+  const [mode, setMode] = useState('login'); // 'login' | 'register' | 'otp'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  
+  // OTP state
+  const [otpCode, setOtpCode] = useState('');
+  const [otpMessage, setOtpMessage] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
 
   // Password reset state
   const [showReset, setShowReset] = useState(false);
@@ -31,16 +36,53 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         const res = await AuthAPI.login(email, password);
         onAuthSuccess(res.user);
         onClose();
-      } else {
+      } else if (mode === 'register') {
         const res = await AuthAPI.register({
           email,
           password,
           full_name: fullName,
           phone_number: phoneNumber,
         });
+        setMode('otp');
+        setOtpMessage(res.message || "An OTP has been sent to your email.");
+      } else if (mode === 'otp') {
+        const res = await AuthAPI.verifyOtp(email, otpCode);
         onAuthSuccess(res.user);
         onClose();
       }
+    } catch (err) {
+      let friendlyError = err.message;
+      const lowerErr = friendlyError.toLowerCase();
+      
+      if (lowerErr.includes('bad credentials') || lowerErr.includes('unauthorized') || lowerErr.includes('401') || lowerErr.includes('403')) {
+        friendlyError = "Incorrect email or password. Please try again.";
+      } else if (lowerErr.includes('already exists') || lowerErr.includes('duplicate')) {
+        friendlyError = "An account with this email already exists. Please log in.";
+      } else if (lowerErr.includes('not found')) {
+        friendlyError = "We couldn't find an account with that email.";
+      } else if (lowerErr.includes('failed to fetch') || lowerErr.includes('network') || lowerErr.includes('502')) {
+        friendlyError = "Unable to connect to the server. Please check your internet connection.";
+      }
+      
+      setError(friendlyError);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await AuthAPI.resendOtp(email);
+      setOtpMessage(res.message);
+      setResendCooldown(60);
+      const timer = setInterval(() => {
+        setResendCooldown((prev) => {
+          if (prev <= 1) clearInterval(timer);
+          return prev - 1;
+        });
+      }, 1000);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -234,7 +276,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                     fontFamily: 'var(--font-display)',
                   }}
                 >
-                  {mode === 'login' ? 'Login' : 'Register'}
+                  {mode === 'otp' ? 'Verify Email' : mode === 'login' ? 'Login' : 'Register'}
                 </h2>
 
                 {error && (
@@ -253,8 +295,69 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                   </div>
                 )}
 
+                {mode === 'otp' && otpMessage && !error && (
+                  <div
+                    style={{
+                      background: 'rgba(52, 211, 153, 0.2)',
+                      border: '1px solid rgba(52, 211, 153, 0.4)',
+                      color: '#a7f3d0',
+                      padding: '0.65rem 1rem',
+                      borderRadius: '20px',
+                      fontSize: '0.82rem',
+                      marginBottom: '1.2rem',
+                    }}
+                  >
+                    ✓ {otpMessage}
+                  </div>
+                )}
+
                 <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
-                  {mode === 'register' && (
+                  {mode === 'otp' ? (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.85rem', color: '#a2c7bb', marginBottom: '0.4rem' }}>
+                        6-Digit OTP Code
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="------"
+                        value={otpCode}
+                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        required
+                        maxLength={6}
+                        style={{
+                          width: '100%',
+                          background: '#18342a',
+                          border: '1px solid rgba(255, 255, 255, 0.1)',
+                          borderRadius: '30px',
+                          padding: '0.75rem 1.2rem',
+                          color: '#ffffff',
+                          fontSize: '1.5rem',
+                          letterSpacing: '8px',
+                          textAlign: 'center',
+                          outline: 'none',
+                        }}
+                      />
+                      <div style={{ textAlign: 'center', marginTop: '1rem' }}>
+                        <button
+                          type="button"
+                          onClick={handleResendOtp}
+                          disabled={resendCooldown > 0 || loading}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: resendCooldown > 0 ? '#5a7c73' : '#51a396',
+                            fontSize: '0.85rem',
+                            cursor: resendCooldown > 0 ? 'not-allowed' : 'pointer',
+                            textDecoration: 'underline',
+                          }}
+                        >
+                          {resendCooldown > 0 ? `Resend OTP in ${resendCooldown}s` : 'Resend OTP'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {mode === 'register' && (
                     <div>
                       <label style={{ display: 'block', fontSize: '0.85rem', color: '#a2c7bb', marginBottom: '0.4rem' }}>
                         Full Name
@@ -312,7 +415,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       required
-                      minLength={6}
+                      minLength={mode === 'register' ? 6 : undefined}
                       style={{
                         width: '100%',
                         background: '#18342a',
@@ -324,88 +427,92 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                         outline: 'none',
                       }}
                     />
-                    {mode === 'login' && (
-                      <div style={{ textAlign: 'right', marginTop: '0.35rem' }}>
-                        <button
-                          type="button"
-                          onClick={() => { setShowReset(true); setError(null); }}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: '#51a396',
-                            fontSize: '0.78rem',
-                            cursor: 'pointer',
-                            textDecoration: 'underline',
-                          }}
-                        >
-                          Forgot Password?
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                      {mode === 'login' && (
+                        <div style={{ textAlign: 'right', marginTop: '0.35rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => { setShowReset(true); setError(null); }}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              color: '#51a396',
+                              fontSize: '0.78rem',
+                              cursor: 'pointer',
+                              textDecoration: 'underline',
+                            }}
+                          >
+                            Forgot Password?
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    </>
+                  )}
 
                   <button
                     type="submit"
-                    disabled={loading}
+                    disabled={loading || (mode === 'otp' && otpCode.length < 6)}
                     style={{
                       marginTop: '0.5rem',
                       width: '100%',
-                      background: '#4e9589',
+                      background: loading || (mode === 'otp' && otpCode.length < 6) ? '#386c63' : '#4e9589',
                       color: '#ffffff',
                       border: 'none',
                       borderRadius: '30px',
                       padding: '0.85rem',
                       fontSize: '0.95rem',
                       fontWeight: '600',
-                      cursor: 'pointer',
+                      cursor: loading || (mode === 'otp' && otpCode.length < 6) ? 'not-allowed' : 'pointer',
                       boxShadow: '0 4px 14px rgba(0,0,0,0.2)',
                       transition: 'all 0.2s ease',
                     }}
                   >
-                    {loading ? 'Processing...' : mode === 'login' ? 'Login to RiderSync' : 'Create Rider Account'}
+                    {loading ? 'Processing...' : mode === 'login' ? 'Login to RiderSync' : mode === 'otp' ? 'Verify OTP' : 'Create Rider Account'}
                   </button>
                 </form>
 
                 {/* Account Toggle Link */}
-                <div style={{ textAlign: 'center', marginTop: '1.4rem', fontSize: '0.85rem', color: '#a2c7bb' }}>
-                  {mode === 'login' ? (
-                    <>
-                      Don't have an account?{' '}
-                      <button
-                        type="button"
-                        onClick={() => { setMode('register'); setError(null); }}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: '#51a396',
-                          cursor: 'pointer',
-                          textDecoration: 'underline',
-                          fontWeight: '600',
-                        }}
-                      >
-                        Register Now
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      Already have an account?{' '}
-                      <button
-                        type="button"
-                        onClick={() => { setMode('login'); setError(null); }}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: '#51a396',
-                          cursor: 'pointer',
-                          textDecoration: 'underline',
-                          fontWeight: '600',
-                        }}
-                      >
-                        Sign In Now
-                      </button>
-                    </>
-                  )}
-                </div>
+                {mode !== 'otp' && (
+                  <div style={{ textAlign: 'center', marginTop: '1.4rem', fontSize: '0.85rem', color: '#a2c7bb' }}>
+                    {mode === 'login' ? (
+                      <>
+                        Don't have an account?{' '}
+                        <button
+                          type="button"
+                          onClick={() => { setMode('register'); setError(null); }}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: '#51a396',
+                            cursor: 'pointer',
+                            textDecoration: 'underline',
+                            fontWeight: '600',
+                          }}
+                        >
+                          Register Now
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        Already have an account?{' '}
+                        <button
+                          type="button"
+                          onClick={() => { setMode('login'); setError(null); }}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: '#51a396',
+                            cursor: 'pointer',
+                            textDecoration: 'underline',
+                            fontWeight: '600',
+                          }}
+                        >
+                          Sign In Now
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
               </>
             ) : (
               <div>

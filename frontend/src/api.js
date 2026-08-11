@@ -1,20 +1,57 @@
 const API_BASE = '/api/v1';
 
 let inMemoryToken = null;
+let inMemoryRefreshToken = null;
 
-export function setAuthToken(token) {
+export function setAuthToken(token, refreshToken = null) {
   inMemoryToken = token;
+  if (token) {
+    localStorage.setItem('ridersync_token', token);
+  } else {
+    localStorage.removeItem('ridersync_token');
+  }
+
+  if (refreshToken !== null) {
+    inMemoryRefreshToken = refreshToken;
+    if (refreshToken) {
+      localStorage.setItem('ridersync_refresh_token', refreshToken);
+    } else {
+      localStorage.removeItem('ridersync_refresh_token');
+    }
+  }
 }
 
 export function getAuthToken() {
+  if (!inMemoryToken) {
+    inMemoryToken = localStorage.getItem('ridersync_token');
+  }
   return inMemoryToken;
+}
+
+export function getRefreshToken() {
+  if (!inMemoryRefreshToken) {
+    inMemoryRefreshToken = localStorage.getItem('ridersync_refresh_token');
+  }
+  return inMemoryRefreshToken;
+}
+
+let isRefreshing = false;
+let refreshSubscribers = [];
+
+function subscribeTokenRefresh(cb) {
+  refreshSubscribers.push(cb);
+}
+
+function onRrefreshed(token) {
+  refreshSubscribers.map(cb => cb(token));
+  refreshSubscribers = [];
 }
 
 /**
  * Resilient API fetch function with exponential backoff, timeout protection, credentials, and JSON parsing.
  */
 export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 300) {
-  const token = inMemoryToken;
+  const token = getAuthToken();
   const headers = {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -49,8 +86,38 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
       data = await response.json();
     }
 
-    // Automatic retry on transient server errors (502, 503, 504)
+    // Automatic retry on transient server errors (502, 503, 504) and 401 Refresh Logic
     if (!response.ok) {
+      if (response.status === 401 && !options._retry && endpoint !== '/auth/login' && endpoint !== '/auth/refresh') {
+        if (isRefreshing) {
+          try {
+            const newToken = await new Promise((resolve, reject) => {
+              subscribeTokenRefresh((token) => {
+                if (token) resolve(token);
+                else reject(new Error("Token refresh failed"));
+              });
+            });
+            return apiFetch(endpoint, { ...options, _retry: true }, retries, delayMs);
+          } catch (e) {
+            throw e;
+          }
+        } else {
+          isRefreshing = true;
+          try {
+            const newToken = await AuthAPI.refresh();
+            isRefreshing = false;
+            onRrefreshed(newToken);
+            return apiFetch(endpoint, { ...options, _retry: true }, retries, delayMs);
+          } catch (e) {
+            isRefreshing = false;
+            onRrefreshed(null);
+            // Force logout
+            setAuthToken(null, null);
+            throw new Error("Session expired. Please log in again.");
+          }
+        }
+      }
+
       if (retries > 0 && [502, 503, 504].includes(response.status)) {
         await new Promise((res) => setTimeout(res, delayMs));
         return apiFetch(endpoint, options, retries - 1, delayMs * 2);
@@ -84,8 +151,10 @@ export const AuthAPI = {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
-    if (res.access_token) {
-      setAuthToken(res.access_token);
+    const token = res.accessToken || res.access_token;
+    const refreshToken = res.refreshToken || res.refresh_token;
+    if (token) {
+      setAuthToken(token, refreshToken);
     }
     return res;
   },
@@ -95,10 +164,52 @@ export const AuthAPI = {
       method: 'POST',
       body: JSON.stringify(userData),
     });
-    if (res.access_token) {
-      setAuthToken(res.access_token);
+    return res;
+  },
+
+  verifyOtp: async (email, otp) => {
+    const res = await apiFetch('/auth/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({ email, otp }),
+    });
+    const token = res.accessToken || res.access_token;
+    const refreshToken = res.refreshToken || res.refresh_token;
+    if (token) {
+      setAuthToken(token, refreshToken);
     }
     return res;
+  },
+
+  resendOtp: async (email) => {
+    return await apiFetch('/auth/resend-otp', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  refresh: async () => {
+    const rToken = getRefreshToken();
+    if (!rToken) throw new Error("No refresh token available");
+    
+    // Call without apiFetch to avoid interceptor loop
+    const response = await fetch(`${API_BASE}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: rToken })
+    });
+    
+    if (!response.ok) {
+        throw new Error("Refresh failed");
+    }
+    
+    const data = await response.json();
+    const newToken = data.accessToken || data.access_token;
+    const newRefreshToken = data.refreshToken || data.refresh_token;
+    
+    if (newToken) {
+        setAuthToken(newToken, newRefreshToken);
+    }
+    return newToken;
   },
 
   requestPasswordReset: async (email) => {
@@ -121,7 +232,7 @@ export const AuthAPI = {
     } catch (e) {
       // Ignore network errors on logout
     }
-    setAuthToken(null);
+    setAuthToken(null, null);
   },
 
   getToken: () => getAuthToken(),
