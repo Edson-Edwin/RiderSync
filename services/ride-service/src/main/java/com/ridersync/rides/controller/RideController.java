@@ -67,4 +67,9 @@ public class RideController {
     public ResponseEntity<List<RideDto.ParticipantResponse>> getRideParticipants(@PathVariable UUID id) {
         return ResponseEntity.ok(rideService.getRideParticipants(id));
     }
+
+    @PostMapping("/{id}/optimize")
+    public ResponseEntity<RideDto.RideResponse> optimizeRideWaypoints(@PathVariable UUID id, @AuthenticationPrincipal UUID userId) {
+        return ResponseEntity.ok(rideService.optimizeRideWaypoints(id, userId));
+    }
 }

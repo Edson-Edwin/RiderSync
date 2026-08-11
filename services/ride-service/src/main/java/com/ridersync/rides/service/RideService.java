@@ -26,13 +26,15 @@ public class RideService {
     private final RideParticipantRepository participantRepository;
     private final GraphHopperClient graphHopperClient;
     private final RideEventPublisher eventPublisher;
+    private final JspritOptimizerService optimizerService;
 
-    public RideService(RideRepository rideRepository, WaypointRepository waypointRepository, RideParticipantRepository participantRepository, GraphHopperClient graphHopperClient, RideEventPublisher eventPublisher) {
+    public RideService(RideRepository rideRepository, WaypointRepository waypointRepository, RideParticipantRepository participantRepository, GraphHopperClient graphHopperClient, RideEventPublisher eventPublisher, JspritOptimizerService optimizerService) {
         this.rideRepository = rideRepository;
         this.waypointRepository = waypointRepository;
         this.participantRepository = participantRepository;
         this.graphHopperClient = graphHopperClient;
         this.eventPublisher = eventPublisher;
+        this.optimizerService = optimizerService;
     }
 
     @Transactional
@@ -141,6 +143,41 @@ public class RideService {
         }
 
         rideRepository.delete(ride);
+    }
+
+    @Transactional
+    public RideDto.RideResponse optimizeRideWaypoints(UUID rideId, UUID userId) {
+        Ride ride = rideRepository.findById(rideId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+
+        if (!ride.getCreatorId().equals(userId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride creator can optimize the ride");
+        }
+
+        java.util.List<Waypoint> waypoints = new java.util.ArrayList<>(ride.getWaypoints());
+        waypoints.sort(java.util.Comparator.comparingInt(Waypoint::getSequenceOrder));
+
+        java.util.List<Waypoint> optimizedWaypoints = optimizerService.optimizeWaypoints(waypoints);
+
+        // Recalculate true distance/time with new order
+        java.util.List<RideDto.WaypointRequest> points = optimizedWaypoints.stream().map(wp -> {
+            RideDto.WaypointRequest req = new RideDto.WaypointRequest();
+            req.setLatitude(wp.getLatitude());
+            req.setLongitude(wp.getLongitude());
+            return req;
+        }).collect(Collectors.toList());
+
+        GraphHopperClient.RouteCalculationResult routeResult = graphHopperClient.calculateRoute(points);
+        ride.setTotalDistanceKm(routeResult.getDistanceKm());
+        ride.setEstimatedDurationMin(routeResult.getDurationMin());
+
+        // Update sequence order
+        for (Waypoint wp : optimizedWaypoints) {
+            waypointRepository.save(wp);
+        }
+
+        ride = rideRepository.save(ride);
+        return mapToRideResponse(ride);
     }
 
     @Transactional
