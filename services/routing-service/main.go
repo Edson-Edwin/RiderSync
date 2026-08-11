@@ -1,20 +1,57 @@
 package main
 
 import (
-	"bytes"
+	"context"
+	"crypto/md5"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+	"github.com/segmentio/kafka-go"
 )
+
+var (
+	rdb         *redis.Client
+	kafkaWriter *kafka.Writer
+	ctx         = context.Background()
+)
+
+type RouteCalculatedEvent struct {
+	RouteID        string  `json:"route_id"`
+	DistanceMeters float64 `json:"distance_meters"`
+	Timestamp      string  `json:"timestamp"`
+}
 
 func main() {
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8087"
+	}
+
+	// Initialize Redis
+	redisURL := os.Getenv("REDIS_URL")
+	if redisURL == "" {
+		redisURL = "redis:6379"
+	}
+	rdb = redis.NewClient(&redis.Options{
+		Addr: redisURL,
+	})
+
+	// Initialize Kafka
+	kafkaURL := os.Getenv("KAFKA_URL")
+	if kafkaURL == "" {
+		kafkaURL = "kafka:9092"
+	}
+	kafkaWriter = &kafka.Writer{
+		Addr:     kafka.TCP(kafkaURL),
+		Topic:    "route_calculated_events",
+		Balancer: &kafka.LeastBytes{},
 	}
 
 	http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
@@ -32,14 +69,6 @@ func main() {
 	}
 }
 
-func getGraphHopperURL() string {
-	ghHost := os.Getenv("GRAPHHOPPER_URL")
-	if ghHost == "" {
-		ghHost = "http://graphhopper:8989"
-	}
-	return ghHost
-}
-
 type FrontendRouteRequest struct {
 	Waypoints []struct {
 		Latitude  float64 `json:"latitude"`
@@ -48,28 +77,25 @@ type FrontendRouteRequest struct {
 	VehicleProfile string `json:"vehicle_profile"`
 }
 
-type GraphHopperRequest struct {
-	Points       [][]float64 `json:"points"`
-	Profile      string      `json:"profile"`
-	Elevation    bool        `json:"elevation"`
-	Instructions bool        `json:"instructions"`
-	Locale       string      `json:"locale"`
-	PointsEncoded bool       `json:"points_encoded"`
-}
-
-type GraphHopperResponse struct {
-	Paths []struct {
-		Distance     float64 `json:"distance"`
-		Time         int64   `json:"time"`
-		Instructions []struct {
-			Text string `json:"text"`
-		} `json:"instructions"`
-		Points struct {
+type OSRMResponse struct {
+	Code   string `json:"code"`
+	Routes []struct {
+		Distance float64 `json:"distance"`
+		Duration float64 `json:"duration"`
+		Geometry struct {
 			Type        string      `json:"type"`
 			Coordinates [][]float64 `json:"coordinates"`
-		} `json:"points"`
-	} `json:"paths"`
-	Message string `json:"message"`
+		} `json:"geometry"`
+		Legs []struct {
+			Steps []struct {
+				Name     string `json:"name"`
+				Maneuver struct {
+					Type     string `json:"type"`
+					Modifier string `json:"modifier"`
+				} `json:"maneuver"`
+			} `json:"steps"`
+		} `json:"legs"`
+	} `json:"routes"`
 }
 
 type FrontendRouteResponse struct {
@@ -82,6 +108,22 @@ type FrontendRouteResponse struct {
 	Instructions   []struct {
 		Text string `json:"text"`
 	} `json:"instructions"`
+}
+
+// Haversine formula for straight-line fallback
+func haversine(lat1, lon1, lat2, lon2 float64) float64 {
+	const R = 6371e3 // Earth radius in meters
+	phi1 := lat1 * math.Pi / 180
+	phi2 := lat2 * math.Pi / 180
+	deltaPhi := (lat2 - lat1) * math.Pi / 180
+	deltaLambda := (lon2 - lon1) * math.Pi / 180
+
+	a := math.Sin(deltaPhi/2)*math.Sin(deltaPhi/2) +
+		math.Cos(phi1)*math.Cos(phi2)*
+			math.Sin(deltaLambda/2)*math.Sin(deltaLambda/2)
+	c := 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
+
+	return R * c
 }
 
 func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
@@ -101,72 +143,115 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ghReq := GraphHopperRequest{
-		Profile:       req.VehicleProfile,
-		Elevation:     false,
-		Instructions:  true,
-		Locale:        "en",
-		PointsEncoded: false,
+	// Generate Hash for Redis Cache
+	coordStr := ""
+	for i, wp := range req.Waypoints {
+		if i > 0 {
+			coordStr += ";"
+		}
+		coordStr += fmt.Sprintf("%f,%f", wp.Longitude, wp.Latitude)
+	}
+	routeHash := fmt.Sprintf("%x", md5.Sum([]byte(coordStr)))
+
+	// Check Redis Cache
+	cachedRoute, err := rdb.Get(ctx, "route:"+routeHash).Result()
+	if err == nil && cachedRoute != "" {
+		// Cache Hit
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(cachedRoute))
+		return
 	}
 
-	// Map motorcycle to car since GraphHopper doesn't configure motorcycle by default
-	if ghReq.Profile == "motorcycle" || ghReq.Profile == "" {
-		ghReq.Profile = "car"
-	}
-
-	for _, wp := range req.Waypoints {
-		ghReq.Points = append(ghReq.Points, []float64{wp.Longitude, wp.Latitude})
-	}
-
-	ghBody, _ := json.Marshal(ghReq)
-	ghURL := fmt.Sprintf("%s/route", getGraphHopperURL())
+	// Cache Miss - Use OSRM Public API
+	osrmURL := fmt.Sprintf("http://router.project-osrm.org/route/v1/driving/%s?overview=full&geometries=geojson&steps=true", coordStr)
 	
-	resp, err := http.Post(ghURL, "application/json", bytes.NewBuffer(ghBody))
-	if err != nil {
-		http.Error(w, fmt.Sprintf("GraphHopper request failed: %v", err), http.StatusBadGateway)
-		return
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != 200 {
-		errorBody, _ := io.ReadAll(resp.Body)
-		http.Error(w, fmt.Sprintf("GraphHopper error: %s", string(errorBody)), resp.StatusCode)
-		return
-	}
-
-	var ghResp GraphHopperResponse
-	if err := json.NewDecoder(resp.Body).Decode(&ghResp); err != nil {
-		http.Error(w, "Failed to parse GraphHopper response", http.StatusInternalServerError)
-		return
-	}
-
-	if len(ghResp.Paths) == 0 {
-		http.Error(w, "No route found", http.StatusNotFound)
-		return
-	}
-
-	path := ghResp.Paths[0]
+	client := http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(osrmURL)
 	
-	// Format ETA (Time is in milliseconds)
-	mins := path.Time / 60000
-	hours := mins / 60
-	mins = mins % 60
-	
-	etaStr := fmt.Sprintf("%d mins", mins)
-	if hours > 0 {
-		etaStr = fmt.Sprintf("%d hrs %d mins", hours, mins)
+	var frontendResp FrontendRouteResponse
+
+	if err != nil || resp.StatusCode != 200 {
+		// FALLBACK: Circuit Breaker / Haversine Distance
+		log.Printf("OSRM request failed, falling back to Haversine. Error: %v", err)
+		
+		dist := 0.0
+		var coords [][]float64
+		for i := 0; i < len(req.Waypoints)-1; i++ {
+			p1 := req.Waypoints[i]
+			p2 := req.Waypoints[i+1]
+			dist += haversine(p1.Latitude, p1.Longitude, p2.Latitude, p2.Longitude)
+			coords = append(coords, []float64{p1.Longitude, p1.Latitude})
+		}
+		coords = append(coords, []float64{req.Waypoints[len(req.Waypoints)-1].Longitude, req.Waypoints[len(req.Waypoints)-1].Latitude})
+		
+		frontendResp = FrontendRouteResponse{
+			DistanceMeters: dist,
+			EtaFormatted:   "Fallback (Straight Line)",
+		}
+		frontendResp.Geometry.Type = "LineString"
+		frontendResp.Geometry.Coordinates = coords
+		frontendResp.Instructions = append(frontendResp.Instructions, struct{ Text string `json:"text"` }{Text: "Straight line routing (API Fallback)"})
+	} else {
+		defer resp.Body.Close()
+		var osrmResp OSRMResponse
+		if err := json.NewDecoder(resp.Body).Decode(&osrmResp); err != nil || osrmResp.Code != "Ok" || len(osrmResp.Routes) == 0 {
+			http.Error(w, "Failed to parse OSRM response", http.StatusInternalServerError)
+			return
+		}
+
+		route := osrmResp.Routes[0]
+		
+		mins := int64(route.Duration) / 60
+		hours := mins / 60
+		mins = mins % 60
+		etaStr := fmt.Sprintf("%d mins", mins)
+		if hours > 0 {
+			etaStr = fmt.Sprintf("%d hrs %d mins", hours, mins)
+		}
+
+		frontendResp = FrontendRouteResponse{
+			DistanceMeters: route.Distance,
+			EtaFormatted:   etaStr,
+		}
+		frontendResp.Geometry.Type = route.Geometry.Type
+		frontendResp.Geometry.Coordinates = route.Geometry.Coordinates
+
+		if len(route.Legs) > 0 {
+			for _, step := range route.Legs[0].Steps {
+				instruction := fmt.Sprintf("%s %s %s", step.Maneuver.Type, step.Maneuver.Modifier, step.Name)
+				frontendResp.Instructions = append(frontendResp.Instructions, struct{ Text string `json:"text"` }{Text: instruction})
+			}
+		}
+		if len(frontendResp.Instructions) == 0 {
+			frontendResp.Instructions = append(frontendResp.Instructions, struct{ Text string `json:"text"` }{Text: "Continue along route"})
+		}
 	}
 
-	frontendResp := FrontendRouteResponse{
-		DistanceMeters: path.Distance,
-		EtaFormatted:   etaStr,
-		Instructions:   path.Instructions,
-	}
-	frontendResp.Geometry.Type = path.Points.Type
-	frontendResp.Geometry.Coordinates = path.Points.Coordinates
+	respJSON, _ := json.Marshal(frontendResp)
+
+	// Save to Redis (7 days TTL)
+	rdb.Set(ctx, "route:"+routeHash, respJSON, 7*24*time.Hour)
+
+	// Publish Telemetry to Kafka
+	go func() {
+		event := RouteCalculatedEvent{
+			RouteID:        routeHash,
+			DistanceMeters: frontendResp.DistanceMeters,
+			Timestamp:      time.Now().Format(time.RFC3339),
+		}
+		eventJSON, _ := json.Marshal(event)
+		
+		err := kafkaWriter.WriteMessages(ctx, kafka.Message{
+			Key:   []byte(routeHash),
+			Value: eventJSON,
+		})
+		if err != nil {
+			log.Printf("Failed to publish to Kafka: %v", err)
+		}
+	}()
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(frontendResp)
+	w.Write(respJSON)
 }
 
 type PhotonResponse struct {
