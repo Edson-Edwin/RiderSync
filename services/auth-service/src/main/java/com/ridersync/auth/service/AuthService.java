@@ -52,7 +52,7 @@ public class AuthService {
         // Publish event to Kafka
         eventProducer.sendUserCreatedEvent(user);
 
-        String token = tokenProvider.generateToken(user.getId(), user.getEmail());
+        String token = tokenProvider.generateToken(user.getId(), user.getEmail(), user.getRole());
 
         return AuthDto.AuthResponse.builder()
                 .accessToken(token)
@@ -73,7 +73,7 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account is disabled");
         }
 
-        String token = tokenProvider.generateToken(user.getId(), user.getEmail());
+        String token = tokenProvider.generateToken(user.getId(), user.getEmail(), user.getRole());
 
         return AuthDto.AuthResponse.builder()
                 .accessToken(token)
@@ -138,6 +138,7 @@ public class AuthService {
                 .avatarUrl(user.getAvatarUrl())
                 .isActive(user.getIsActive())
                 .isVerified(user.getIsVerified())
+                .role(user.getRole())
                 .build();
     }
 }

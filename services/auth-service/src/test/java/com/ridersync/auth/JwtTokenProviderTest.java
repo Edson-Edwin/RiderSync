@@ -18,7 +18,7 @@ public class JwtTokenProviderTest {
         UUID userId = UUID.randomUUID();
         String email = "rider@example.com";
 
-        String token = tokenProvider.generateToken(userId, email);
+        String token = tokenProvider.generateToken(userId, email, "ROLE_USER");
         assertNotNull(token);
 
         assertTrue(tokenProvider.validateToken(token));

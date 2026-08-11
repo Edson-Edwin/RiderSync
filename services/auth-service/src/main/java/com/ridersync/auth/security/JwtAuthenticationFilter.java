@@ -40,8 +40,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             User user = userRepository.findById(userId).orElse(null);
 
             if (user != null && Boolean.TRUE.equals(user.getIsActive())) {
+                String role = user.getRole() != null ? user.getRole() : "ROLE_USER";
                 UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
-                        user, null, Collections.singletonList(new SimpleGrantedAuthority("ROLE_USER")));
+                        user, null, Collections.singletonList(new SimpleGrantedAuthority(role)));
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 
                 SecurityContextHolder.getContext().setAuthentication(authentication);

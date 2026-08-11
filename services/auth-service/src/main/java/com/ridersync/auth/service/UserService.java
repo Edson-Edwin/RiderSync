@@ -146,6 +146,53 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
+    public List<AuthDto.UserResponse> getAllUsers() {
+        return userRepository.findAll().stream()
+                .map(authService::mapToUserResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public AuthDto.UserResponse adminCreateUser(AuthDto.AdminCreateUserRequest request) {
+        if (userRepository.existsByEmail(request.getEmail())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already exists");
+        }
+
+        User user = User.builder()
+                .email(request.getEmail())
+                .hashedPassword(passwordEncoder.encode(request.getPassword()))
+                .fullName(request.getFullName())
+                .role(request.getRole() != null ? request.getRole() : "ROLE_USER")
+                .isActive(true)
+                .isVerified(true) // Admins can create pre-verified users
+                .build();
+
+        user = userRepository.save(user);
+        return authService.mapToUserResponse(user);
+    }
+
+    @Transactional
+    public AuthDto.UserResponse adminUpdateUser(UUID userId, AuthDto.AdminUpdateUserRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+
+        if (request.getFullName() != null) user.setFullName(request.getFullName());
+        if (request.getPhoneNumber() != null) user.setPhoneNumber(request.getPhoneNumber());
+        if (request.getIsActive() != null) user.setIsActive(request.getIsActive());
+        if (request.getRole() != null) user.setRole(request.getRole());
+
+        user = userRepository.save(user);
+        return authService.mapToUserResponse(user);
+    }
+
+    @Transactional
+    public void adminDeleteUser(UUID userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        userRepository.delete(user);
+    }
+
+    @Transactional(readOnly = true)
     public List<AuthDto.EmergencyContactResponse> getUserEmergencyContacts(UUID userId) {
         return emergencyContactRepository.findByUserId(userId).stream()
                 .map(this::mapToEmergencyContactResponse)

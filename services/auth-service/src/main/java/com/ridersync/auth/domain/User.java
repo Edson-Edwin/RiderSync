@@ -36,6 +36,9 @@ public class User {
     @Column(name = "is_verified", nullable = false)
     private Boolean isVerified = false;
 
+    @Column(name = "role", nullable = false)
+    private String role = "ROLE_USER";
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private ZonedDateTime createdAt;
@@ -46,7 +49,7 @@ public class User {
 
     public User() {}
 
-    public User(UUID id, String email, String hashedPassword, String fullName, String phoneNumber, String avatarUrl, Boolean isActive, Boolean isVerified, ZonedDateTime createdAt, ZonedDateTime updatedAt) {
+    public User(UUID id, String email, String hashedPassword, String fullName, String phoneNumber, String avatarUrl, Boolean isActive, Boolean isVerified, String role, ZonedDateTime createdAt, ZonedDateTime updatedAt) {
         this.id = id;
         this.email = email;
         this.hashedPassword = hashedPassword;
@@ -55,6 +58,7 @@ public class User {
         this.avatarUrl = avatarUrl;
         this.isActive = isActive != null ? isActive : true;
         this.isVerified = isVerified != null ? isVerified : false;
+        this.role = role != null ? role : "ROLE_USER";
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
     }
@@ -87,6 +91,9 @@ public class User {
     public Boolean getIsVerified() { return isVerified; }
     public void setIsVerified(Boolean verified) { isVerified = verified; }
 
+    public String getRole() { return role; }
+    public void setRole(String role) { this.role = role; }
+
     public ZonedDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(ZonedDateTime createdAt) { this.createdAt = createdAt; }
 
@@ -102,6 +109,7 @@ public class User {
         private String avatarUrl;
         private Boolean isActive = true;
         private Boolean isVerified = false;
+        private String role = "ROLE_USER";
         private ZonedDateTime createdAt;
         private ZonedDateTime updatedAt;
 
@@ -113,11 +121,12 @@ public class User {
         public UserBuilder avatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; return this; }
         public UserBuilder isActive(Boolean isActive) { this.isActive = isActive; return this; }
         public UserBuilder isVerified(Boolean isVerified) { this.isVerified = isVerified; return this; }
+        public UserBuilder role(String role) { this.role = role; return this; }
         public UserBuilder createdAt(ZonedDateTime createdAt) { this.createdAt = createdAt; return this; }
         public UserBuilder updatedAt(ZonedDateTime updatedAt) { this.updatedAt = updatedAt; return this; }
 
         public User build() {
-            return new User(id, email, hashedPassword, fullName, phoneNumber, avatarUrl, isActive, isVerified, createdAt, updatedAt);
+            return new User(id, email, hashedPassword, fullName, phoneNumber, avatarUrl, isActive, isVerified, role, createdAt, updatedAt);
         }
     }
 }
