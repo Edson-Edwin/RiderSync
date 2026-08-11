@@ -43,3 +43,6 @@ kafka_data/
 graphhopper_data/
 minio_data/
 data/
+
+# Java build target
+target/
