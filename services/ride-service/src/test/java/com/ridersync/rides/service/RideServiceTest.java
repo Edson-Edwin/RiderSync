@@ -24,12 +24,14 @@ public class RideServiceTest {
         RideDto.CreateRideRequest request = new RideDto.CreateRideRequest(
             "Trans-Himalayan Expedition",
             "Epic motorcycle ride from Manali to Khardung La, Leh",
+            "PRIVATE",
             "Manali",
             "Leh",
             waypoints
         );
 
         assertEquals("Trans-Himalayan Expedition", request.getTitle());
+        assertEquals("PRIVATE", request.getPrivacy());
         assertEquals(3, request.getWaypoints().size());
         assertEquals(34.2787, request.getWaypoints().get(2).getLatitude());
         assertTrue(request.getWaypoints().get(1).getIsStopover());

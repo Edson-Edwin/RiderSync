@@ -153,6 +153,12 @@ services:
       - "127.0.0.1:8089:8089"
     environment:
       PORT: 8089
+      KAFKA_BROKER: kafka:29092
+      SMTP_HOST: smtp.gmail.com
+      SMTP_PORT: 587
+      SMTP_USER: edsonedwin01@gmail.com
+      SMTP_PASS: ugohqhhgyirelwma
+      FROM_EMAIL: noreply@gmail.com
     networks:
       - roadsync_network
 
