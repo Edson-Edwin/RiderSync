@@ -71,6 +71,7 @@ public class AuthService {
         }
         
         // Generate and save OTP
+        otpTokenRepository.deleteByEmail(request.getEmail());
         String rawOtp = generateOtp();
         String hashedOtp = passwordEncoder.encode(rawOtp);
         otpTokenRepository.save(new OtpToken(request.getEmail(), hashedOtp, ZonedDateTime.now().plusMinutes(10)));
@@ -303,6 +304,11 @@ public class AuthService {
                 .fullName(user.getFullName())
                 .phoneNumber(user.getPhoneNumber())
                 .avatarUrl(user.getAvatarUrl())
+                .nationality(user.getNationality())
+                .bloodGroup(user.getBloodGroup())
+                .gender(user.getGender())
+                .dateOfBirth(user.getDateOfBirth())
+                .address(user.getAddress())
                 .isActive(user.getIsActive())
                 .isVerified(user.getIsVerified())
                 .role(user.getRole())

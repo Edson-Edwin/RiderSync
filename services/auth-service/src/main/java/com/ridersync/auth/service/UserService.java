@@ -46,7 +46,16 @@ public class UserService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
 
-        user.updateProfile(request.getFullName(), request.getPhoneNumber(), request.getAvatarUrl());
+        user.updateProfile(
+                request.getFullName(), 
+                request.getPhoneNumber(), 
+                request.getAvatarUrl(),
+                request.getNationality(),
+                request.getBloodGroup(),
+                request.getGender(),
+                request.getDateOfBirth(),
+                request.getAddress()
+        );
 
         user = userRepository.save(user);
         return authService.mapToUserResponse(user);
@@ -87,6 +96,7 @@ public class UserService {
                 .color(request.getColor())
                 .displacementCc(request.getDisplacementCc())
                 .isPrimary(Boolean.TRUE.equals(request.getIsPrimary()))
+                .ownerName(request.getOwnerName())
                 .build();
 
         motorcycle = motorcycleRepository.save(motorcycle);
@@ -109,6 +119,7 @@ public class UserService {
         if (request.getColor() != null) motorcycle.setColor(request.getColor());
         if (request.getDisplacementCc() != null) motorcycle.setDisplacementCc(request.getDisplacementCc());
         if (request.getIsPrimary() != null) motorcycle.setIsPrimary(request.getIsPrimary());
+        if (request.getOwnerName() != null) motorcycle.setOwnerName(request.getOwnerName());
 
         motorcycle = motorcycleRepository.save(motorcycle);
         return mapToMotorcycleResponse(motorcycle);
@@ -140,6 +151,7 @@ public class UserService {
                 .color(m.getColor())
                 .displacementCc(m.getDisplacementCc())
                 .isPrimary(m.getIsPrimary())
+                .ownerName(m.getOwnerName())
                 .build();
     }
 
@@ -174,7 +186,7 @@ public class UserService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
 
-        user.updateProfile(request.getFullName(), request.getPhoneNumber(), null);
+        user.updateProfile(request.getFullName(), request.getPhoneNumber(), null, null, null, null, null, null);
         
         if (request.getIsActive() != null) {
             if (request.getIsActive()) {
