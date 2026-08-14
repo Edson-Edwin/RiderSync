@@ -1,295 +1,269 @@
-import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import { ChevronRight, Globe, Shield, Zap, Database, Server, Compass, MapPin, Users, Award } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { motion, useScroll, useTransform } from 'framer-motion';
+import { Tilt } from './core/tilt';
+import { CrowdCanvas } from './ui/crowd-canvas';
+import { TextEffect } from './core/text-effect';
 
-export default function HeroSection({ onGetStarted, onOpenMap, onShowTelemetry }) {
-  const [selectedWorldRegion, setSelectedWorldRegion] = useState('americas');
+export default function HeroSection() {
+  const [mounted, setMounted] = useState(false);
+  const containerRef = useRef(null);
+  const aboutRef = useRef(null);
 
-  const worldRoutes = [
-    {
-      id: 'americas',
-      title: 'Trans-American Pacific Highway',
-      region: 'North & South America',
-      distance: '14,460 km',
-      elevation: '3,840 m',
-      riders: '1,240 Active',
-      tag: 'COASTAL & MOUNTAIN',
-      desc: 'Stretching from Alaska to Tierra del Fuego, taking riders along rugged Pacific cliffs, red rock canyons, and Andean passes.',
-    },
-    {
-      id: 'europe',
-      title: 'Trans-Alpine & Mediterranean Pass',
-      region: 'Europe & UK',
-      distance: '8,530 km',
-      elevation: '2,750 m',
-      riders: '890 Active',
-      tag: 'HIGH ALPINE PASS',
-      desc: 'Winding through the Swiss Alps, Transfăgărășan curves, and coastal Mediterranean highways with tight hairpins and sharp elevation.',
-    },
-    {
-      id: 'asia',
-      title: 'Trans-Himalayan & Silk Road Trail',
-      region: 'Asia & Himalayas',
-      distance: '38,160 km',
-      elevation: '5,359 m',
-      riders: '2,150 Active',
-      tag: 'EXTREME ALTITUDE',
-      desc: 'The ultimate bucket-list ride spanning Khardung La, high desert mountain passes, ancient Silk Road corridors, and rainforest twisties.',
-    },
-    {
-      id: 'africa',
-      title: 'Pan-African Atlas & Sahara Odyssey',
-      region: 'Africa & Middle East',
-      distance: '18,240 km',
-      elevation: '2,100 m',
-      riders: '620 Active',
-      tag: 'DESERT & SAVANNAH',
-      desc: 'From the Atlas Mountain gorges across golden Sahara dunes down to coastal ocean ridges and wildlife savannahs.',
-    },
-  ];
+  const cols = 30;
+  const rows = 30;
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const tiles = useMemo(() => {
+    return Array.from({ length: cols * rows }).map(() => Math.floor(Math.random() * 360));
+  }, [cols, rows]);
 
   return (
-    <div style={{ width: '100%', background: 'var(--bg-main)' }}>
-      {/* Upper Hero Header Section */}
-      <section style={{ maxWidth: '1280px', margin: '0 auto', padding: '3.5rem 2.5rem 2rem 2.5rem' }}>
-        {/* Accent Dash Line */}
-        <motion.div
-          initial={{ opacity: 0, width: 0 }}
-          animate={{ opacity: 1, width: '36px' }}
-          transition={{ duration: 0.5 }}
-          style={{ height: '3.5px', background: 'var(--accent-teal)', marginBottom: '1.2rem', borderRadius: '2px' }}
-        />
+    <div className="flex flex-col w-full bg-white relative">
+      {/* 100vh Hero Section */}
+      <div
+        ref={containerRef}
+        className="relative w-full h-[100vh]"
+        style={{ marginTop: '0px', backgroundColor: '#ffffff' }}
+      >
+        {/* Sticky Background Grid that stays in viewport while scrolling */}
+        <div className="absolute top-0 w-full h-[100vh] overflow-hidden pointer-events-none" style={{ clipPath: 'inset(0)' }}>
+          <style>
+            {`
+              .interactive-3d-tile {
+                width: 100%;
+                height: 100%;
+                border-right: 1px solid rgba(0, 0, 0, 0.05);
+                border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+                background-color: transparent;
+                transition: background-color 5s ease-out;
+                cursor: crosshair;
+                pointer-events: auto;
+              }
+              .interactive-3d-tile:hover {
+                background-color: var(--hover-color, rgba(166, 102, 250, 0.35));
+                transition: background-color 0s;
+              }
+            `}
+          </style>
 
-        {/* Headline */}
-        <motion.h1
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          style={{
-            fontSize: 'clamp(2.8rem, 5.5vw, 4.4rem)',
-            fontWeight: '700',
-            color: 'var(--accent-teal)',
-            letterSpacing: '-0.02em',
-            fontFamily: 'var(--font-display)',
-            lineHeight: 1.1,
-            marginBottom: '1.2rem',
-          }}
-        >
-          World Expeditions
-        </motion.h1>
-
-        {/* Subtitle */}
-        <motion.p
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.1 }}
-          style={{
-            fontSize: '1.08rem',
-            color: 'var(--text-sub)',
-            maxWidth: '560px',
-            lineHeight: 1.65,
-            marginBottom: '2rem',
-          }}
-        >
-          Transcontinental motorcycle corridors spanning continents. Real-time PostGIS spatial tracking, live group rider synchronization, and instant emergency SOS telemetry.
-        </motion.p>
-
-        {/* Primary CTA Pill Button */}
-        <motion.div
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.2 }}
-          style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}
-        >
-          <button onClick={onOpenMap} className="btn-epic-pill">
-            <span>Explore Open Map</span>
-            <div className="icon-circle">
-              <ChevronRight size={16} />
-            </div>
-          </button>
-          <button onClick={onGetStarted} className="btn-epic-outline">
-            Join Platform
-          </button>
-        </motion.div>
-      </section>
-
-      {/* Full-bleed Hero Visual with Watercolor Wave Bottom Transition */}
-      <div style={{ position: 'relative', width: '100%', minHeight: '520px', overflow: 'hidden', marginTop: '1rem' }}>
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            backgroundImage: 'url(/hero.jpg)',
-            backgroundSize: 'cover',
-            backgroundPosition: 'center 40%',
-            filter: 'contrast(1.05) brightness(0.98)',
-          }}
-        />
-
-        {/* Watercolor Wave Bottom Mask SVG */}
-        <div style={{ position: 'absolute', bottom: -2, left: 0, right: 0, width: '100%', pointerEvents: 'none' }}>
-          <svg
-            viewBox="0 0 1440 220"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            style={{ display: 'block', width: '100%', height: 'auto' }}
+          {/* 3D Perspective Plane Container */}
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              perspective: '1200px',
+              transformStyle: 'preserve-3d',
+              pointerEvents: 'none',
+            }}
           >
-            <path
-              d="M0 220H1440V120C1380 95 1310 140 1240 100C1170 60 1110 130 1020 90C940 50 880 110 800 70C720 30 650 95 580 65C500 35 430 115 350 85C270 55 200 135 120 75C60 30 20 80 0 60V220Z"
-              fill="#f7f8f3"
-            />
-            <path
-              d="M0 220H1440V140C1360 110 1290 160 1200 120C1120 80 1050 150 960 110C880 70 820 120 740 90C660 60 590 110 520 80C440 50 370 120 290 90C210 60 140 140 60 100C30 80 10 110 0 90V220Z"
-              fill="#f7f8f3"
-              opacity="0.85"
-            />
-          </svg>
-        </div>
-      </div>
-
-      {/* World Rider Routes Section */}
-      <section style={{ maxWidth: '1280px', margin: '0 auto', padding: '2rem 2.5rem 4rem 2.5rem', position: 'relative' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '3.5rem', alignItems: 'center' }}>
-          
-          {/* Left Description Column */}
-          <div>
-            <div style={{ height: '3.5px', width: '36px', background: 'var(--accent-teal)', marginBottom: '1.2rem', borderRadius: '2px' }} />
-            <h2
+            <div
               style={{
-                fontSize: 'clamp(2.2rem, 4vw, 3.2rem)',
-                fontWeight: '700',
-                color: 'var(--accent-teal)',
-                letterSpacing: '-0.02em',
-                lineHeight: 1.15,
-                marginBottom: '1.5rem',
+                position: 'absolute',
+                left: '50%',
+                top: '40%',
+                width: '140rem',
+                height: '140rem',
+                transform: 'translate(-50%, -50%) rotateX(68deg) rotateY(0deg) rotateZ(0deg) scale(1.1)',
+                transformStyle: 'preserve-3d',
+                display: 'grid',
+                gridTemplateColumns: `repeat(${cols}, 1fr)`,
+                gridTemplateRows: `repeat(${rows}, 1fr)`,
+                pointerEvents: 'none',
               }}
             >
-              Discover <br />The World Routes
-            </h2>
-            <p style={{ fontSize: '1rem', color: 'var(--text-sub)', lineHeight: 1.7, maxWidth: '440px', marginBottom: '2rem' }}>
-              Transcontinental expedition tracks mapped with PostGIS spatial precision. Connect with thousands of group riders live across North America, Europe, Asia, and Africa.
-            </p>
-
-            {/* Region Filter Selector */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem' }}>
-              {worldRoutes.map((r) => (
-                <button
-                  key={r.id}
-                  onClick={() => setSelectedWorldRegion(r.id)}
-                  className={selectedWorldRegion === r.id ? 'btn-epic-pill' : 'btn-epic-outline'}
-                  style={{ fontSize: '0.8rem', padding: '0.45rem 1rem' }}
-                >
-                  {r.region}
-                </button>
-              ))}
+              {mounted &&
+                tiles.map((hue, i) => (
+                  <div
+                    key={i}
+                    className="interactive-3d-tile"
+                    style={{ '--hover-color': `hsla(${hue}, 100%, 65%, 0.6)` }}
+                  />
+                ))}
             </div>
           </div>
 
-          {/* Right Vector World Map Diagram Graphic */}
-          <div style={{ position: 'relative', minHeight: '460px', padding: '1rem', background: '#ffffff', borderRadius: '24px', border: '1px solid var(--border-color)', boxShadow: '0 12px 36px rgba(10, 92, 83, 0.05)' }}>
-            
-            {/* World Globe Graphic Centerpiece */}
-            <div style={{ textAlign: 'center', padding: '1.5rem 0' }}>
-              <div style={{ display: 'inline-flex', padding: '1rem', background: '#e6f2f0', borderRadius: '50%', color: '#0a5c53', marginBottom: '1rem' }}>
-                <Globe size={48} />
-              </div>
-              <h3 style={{ fontSize: '1.4rem', fontWeight: '700', color: '#0a5c53' }}>
-                {worldRoutes.find(r => r.id === selectedWorldRegion)?.title}
-              </h3>
-              <span style={{ fontSize: '0.85rem', color: 'var(--text-sub)', fontWeight: '600' }}>
-                {worldRoutes.find(r => r.id === selectedWorldRegion)?.region}
-              </span>
-            </div>
-
-            {/* World Map Vector Outlines & Distance Markers */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem', padding: '1rem' }}>
-              
-              <div style={{ background: '#f7f8f3', padding: '1.2rem', borderRadius: '16px', border: '1px solid rgba(10, 92, 83, 0.1)' }}>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-sub)', fontWeight: '600' }}>TOTAL CORRIDOR DISTANCE</div>
-                <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#0a5c53', marginTop: '0.2rem' }}>
-                  {worldRoutes.find(r => r.id === selectedWorldRegion)?.distance}
-                </div>
-              </div>
-
-              <div style={{ background: '#f7f8f3', padding: '1.2rem', borderRadius: '16px', border: '1px solid rgba(10, 92, 83, 0.1)' }}>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-sub)', fontWeight: '600' }}>PEAK ALTITUDE</div>
-                <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#d97706', marginTop: '0.2rem' }}>
-                  {worldRoutes.find(r => r.id === selectedWorldRegion)?.elevation}
-                </div>
-              </div>
-
-              <div style={{ background: '#f7f8f3', padding: '1.2rem', borderRadius: '16px', border: '1px solid rgba(10, 92, 83, 0.1)' }}>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-sub)', fontWeight: '600' }}>ACTIVE WORLD RIDERS</div>
-                <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#0a5c53', marginTop: '0.2rem' }}>
-                  {worldRoutes.find(r => r.id === selectedWorldRegion)?.riders}
-                </div>
-              </div>
-
-              <div style={{ background: '#f7f8f3', padding: '1.2rem', borderRadius: '16px', border: '1px solid rgba(10, 92, 83, 0.1)' }}>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-sub)', fontWeight: '600' }}>TERRAIN CATEGORY</div>
-                <div style={{ fontSize: '0.85rem', fontWeight: '800', color: '#23493c', marginTop: '0.4rem', textTransform: 'uppercase' }}>
-                  {worldRoutes.find(r => r.id === selectedWorldRegion)?.tag}
-                </div>
-              </div>
-
-            </div>
-
-            {/* Description Text */}
-            <div style={{ padding: '0 1rem 1rem 1rem', fontSize: '0.9rem', color: 'var(--text-sub)', lineHeight: 1.5, textAlign: 'center' }}>
-              {worldRoutes.find(r => r.id === selectedWorldRegion)?.desc}
-            </div>
-
-          </div>
-
+          {/* Smooth Edge Mask to fade out the grid cleanly into the white background */}
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              background: 'radial-gradient(ellipse 70% 60% at 50% 30%, transparent 20%, rgba(255, 255, 255, 0.85) 60%, #ffffff 80%)',
+            }}
+          />
         </div>
-      </section>
 
-      {/* World Platform System Infrastructure Status Bar */}
-      <section style={{ maxWidth: '1280px', margin: '0 auto', padding: '0 2.5rem 5rem 2.5rem' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1.2rem' }}>
-          
-          <div className="glass-panel" style={{ padding: '1.4rem 1.6rem', display: 'flex', alignItems: 'center', gap: '1rem', background: '#ffffff' }}>
-            <div style={{ padding: '0.7rem', borderRadius: '12px', background: '#e6f2f0', color: '#0a5c53' }}>
-              <Database size={22} />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-sub)', fontWeight: '600' }}>POSTGIS 15 SPATIAL DB</div>
-              <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#0a5c53' }}>ONLINE (0.8ms)</div>
-            </div>
-          </div>
-
-          <div className="glass-panel" style={{ padding: '1.4rem 1.6rem', display: 'flex', alignItems: 'center', gap: '1rem', background: '#ffffff' }}>
-            <div style={{ padding: '0.7rem', borderRadius: '12px', background: '#fef3c7', color: '#d97706' }}>
-              <Zap size={22} />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-sub)', fontWeight: '600' }}>REDIS LIVE CACHE</div>
-              <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#0a5c53' }}>CONNECTED (124kb/s)</div>
-            </div>
-          </div>
-
-          <div className="glass-panel" style={{ padding: '1.4rem 1.6rem', display: 'flex', alignItems: 'center', gap: '1rem', background: '#ffffff' }}>
-            <div style={{ padding: '0.7rem', borderRadius: '12px', background: '#e6f2f0', color: '#0a5c53' }}>
-              <Server size={22} />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-sub)', fontWeight: '600' }}>APACHE KAFKA BUS</div>
-              <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#0a5c53' }}>READY (Port 9092)</div>
-            </div>
-          </div>
-
-          <div className="glass-panel" style={{ padding: '1.4rem 1.6rem', display: 'flex', alignItems: 'center', gap: '1rem', background: '#ffffff' }}>
-            <div style={{ padding: '0.7rem', borderRadius: '12px', background: '#e6f2f0', color: '#0a5c53' }}>
-              <Shield size={22} />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-sub)', fontWeight: '600' }}>MINIO S3 BUCKETS</div>
-              <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#0a5c53' }}>ACTIVE (Port 9000)</div>
-            </div>
-          </div>
-
+        {/* Centered Hero Text */}
+        <div className="absolute top-0 left-0 w-full h-[100vh] pointer-events-none flex flex-col items-center justify-center text-center z-20">
+          <motion.h1
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.8, ease: "easeOut" }}
+            className="text-5xl sm:text-6xl md:text-7xl font-bold tracking-tight text-zinc-900 leading-tight"
+          >
+            Ride together. Stay connected.<br />
+            Every journey, safer.
+          </motion.h1>
         </div>
-      </section>
+
+        {/* Crowd Canvas - Walking Peeps at the bottom of the intro screen */}
+        <CrowdCanvas src="https://skiper-ui.com/images/peeps/all-peeps.png" rows={15} cols={7} />
+      </div>
+
+
+
+      {/* About Section */}
+      <div ref={aboutRef} className="w-full h-screen relative z-10 flex flex-col items-center justify-center px-6 bg-white">
+        <TextEffect
+          per="char"
+          preset="fade"
+          as="p"
+          triggerRef={aboutRef}
+          className="text-3xl md:text-5xl lg:text-6xl font-medium tracking-tight text-zinc-900 max-w-5xl text-center leading-snug"
+        >
+          RiderSync is a connected riding platform built to make every group ride safer, smarter, and more enjoyable.
+        </TextEffect>
+      </div>
+
+      {/* Our Products Section - Full Screen */}
+      <div className="w-full min-h-[100vh] relative z-10 flex flex-col items-center justify-center px-6 py-24 bg-white">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, margin: "-10%" }}
+          transition={{ duration: 0.8, ease: "easeOut" }}
+          className="w-full max-w-5xl mx-auto"
+        >
+          <h2 className="text-3xl md:text-5xl font-medium tracking-tight text-zinc-900 text-center block w-full">Our Products</h2>
+
+          {/* Guaranteed Structural Spacer */}
+          <div className="w-full h-32 md:h-48 flex-shrink-0"></div>
+
+          <div className="flex flex-col md:flex-row justify-center items-center gap-8 md:gap-12 w-full max-w-6xl mx-auto">
+            {/* Android Card Wrapper */}
+            <Tilt rotationFactor={8} isRevese className="relative flex flex-col items-center group cursor-pointer pt-4 md:pt-0">
+
+              {/* Dynamic Island (Outside Top) */}
+              <div className="absolute -top-14 z-50 flex items-center justify-between px-2 py-2 bg-white/10 backdrop-blur-xl border-[1px] border-black/10 rounded-full shadow-[0_8px_16px_-6px_rgba(0,0,0,0.1)] w-[180px] group-hover:w-[210px] h-9 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden">
+                <div className="w-5 h-5 rounded-full flex items-center justify-center z-10">
+                  <div className="w-1.5 h-1.5 bg-green-500 rounded-full shadow-[0_0_6px_#22c55e]"></div>
+                </div>
+                <span className="text-black font-bold text-[11px] tracking-[0.2em] uppercase absolute left-1/2 -translate-x-1/2 z-0 whitespace-nowrap">
+                  Android Native
+                </span>
+                <div className="w-5 h-5 rounded-full bg-black/5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-500 delay-100 scale-50 group-hover:scale-100 z-10">
+                  <svg className="w-3 h-3 text-black" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+                  </svg>
+                </div>
+              </div>
+
+              {/* Android Card */}
+              <div className="flex flex-col items-center w-[300px] md:w-[340px] h-[480px] bg-white/95 backdrop-blur-2xl border-[1px] border-black/20 rounded-[2.5rem] p-8 pt-10 transition-all duration-500 flex-shrink-0 overflow-hidden relative">
+
+                {/* Subtle gradient glow inside the card */}
+                <div className="absolute inset-0 bg-gradient-to-b from-black/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"></div>
+
+                {/* Card Header (Centered) */}
+                <div className="flex flex-col items-center text-center w-full z-10 mt-10 gap-4">
+                  <h3 className="text-4xl md:text-5xl font-black text-black tracking-tighter leading-none">
+                    RiderSync
+                  </h3>
+                  <p className="text-black/50 font-semibold tracking-[0.1em] text-xs uppercase">
+                    Official APK • v2.0
+                  </p>
+                </div>
+
+                {/* Center Presentation Graphic */}
+                <div className="relative w-full flex-1 flex items-center justify-center mt-6 z-10">
+
+                  {/* Orbiting Rings */}
+                  <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[340px] h-[340px] border-[1px] border-black/10 rounded-full border-dashed group-hover:-rotate-90 transition-transform duration-[10000ms] ease-linear pointer-events-none"></div>
+                  <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[220px] h-[220px] border-[1px] border-black/5 rounded-full group-hover:rotate-180 transition-transform duration-[6000ms] ease-linear pointer-events-none">
+                    <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2 h-2 bg-black rounded-full"></div>
+                  </div>
+
+                  {/* Massive Android App Icon */}
+                  <div className="relative w-32 h-32 transition-transform duration-500 ease-out">
+                    {/* Shadow */}
+                    <div className="absolute inset-0 bg-black/20 rounded-[2.5rem] blur-xl translate-y-4"></div>
+
+                    {/* Icon Body */}
+                    <div className="absolute inset-0 bg-black rounded-[2.5rem] border border-white/20 shadow-2xl flex flex-col items-center justify-center transform transition-transform duration-500">
+                      <svg className="w-14 h-14 text-white" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993.0004.5511-.4482.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02l1.9973-3.4592c.1158-.2018.0461-.4589-.1554-.575-.2018-.1165-.4589-.0461-.575.1554l-1.9969 3.4604C15.819 8.246 13.9781 7.7663 12 7.7663c-1.9781 0-3.819.4797-5.1516 1.1367L4.8515 5.4428c-.1158-.2015-.3732-.2716-.575-.1554-.2014.1161-.2712.3732-.1554.575l1.9973 3.4592C2.6889 11.1867.3432 14.6589 0 18.761h24c-.3432-4.1021-2.6889-7.5743-6.1185-9.4396" />
+                      </svg>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </Tilt>
+
+            {/* iOS Card Wrapper */}
+            <Tilt rotationFactor={8} isRevese className="relative flex flex-col items-center group cursor-pointer pt-4 md:pt-0">
+
+              {/* Dynamic Island (Outside Top) */}
+              <div className="absolute -top-14 z-50 flex items-center justify-between px-2 py-2 bg-white/10 backdrop-blur-xl border-[1px] border-black/10 rounded-full shadow-[0_8px_16px_-6px_rgba(0,0,0,0.1)] w-[180px] group-hover:w-[210px] h-9 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden">
+                <div className="w-5 h-5 rounded-full flex items-center justify-center z-10">
+                  <div className="w-1.5 h-1.5 bg-orange-500 rounded-full shadow-[0_0_6px_#f97316]"></div>
+                </div>
+                <span className="text-black font-bold text-[11px] tracking-[0.2em] uppercase absolute left-1/2 -translate-x-1/2 z-0 whitespace-nowrap">
+                  iOS Native
+                </span>
+                <div className="w-5 h-5 rounded-full bg-black/5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-500 delay-100 scale-50 group-hover:scale-100 z-10">
+                  <svg className="w-3 h-3 text-black" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+                  </svg>
+                </div>
+              </div>
+
+              {/* iOS Card */}
+              <div className="flex flex-col items-center w-[300px] md:w-[340px] h-[480px] bg-white/95 backdrop-blur-2xl border-[1px] border-black/20 rounded-[2.5rem] p-8 pt-10 transition-all duration-500 flex-shrink-0 overflow-hidden relative">
+
+                {/* Subtle gradient glow inside the card */}
+                <div className="absolute inset-0 bg-gradient-to-b from-black/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"></div>
+
+                {/* Card Header (Centered) */}
+                <div className="flex flex-col items-center text-center w-full z-10 mt-10 gap-4">
+                  <h3 className="text-4xl md:text-5xl font-black text-black tracking-tighter leading-none">
+                    RiderSync
+                  </h3>
+                  <p className="text-black/50 font-semibold tracking-[0.1em] text-xs uppercase">
+                    TestFlight • Beta
+                  </p>
+                </div>
+
+                {/* Center Presentation Graphic */}
+                <div className="relative w-full flex-1 flex items-center justify-center mt-6 z-10">
+
+                  {/* Orbiting Rings */}
+                  <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[340px] h-[340px] border-[1px] border-black/10 rounded-full border-dashed group-hover:-rotate-90 transition-transform duration-[10000ms] ease-linear pointer-events-none"></div>
+                  <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[220px] h-[220px] border-[1px] border-black/5 rounded-full group-hover:rotate-180 transition-transform duration-[6000ms] ease-linear pointer-events-none">
+                    <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2 h-2 bg-black rounded-full"></div>
+                  </div>
+
+                  {/* Massive Apple App Icon */}
+                  <div className="relative w-32 h-32 transition-transform duration-500 ease-out">
+                    {/* Shadow */}
+                    <div className="absolute inset-0 bg-black/20 rounded-[2.5rem] blur-xl translate-y-4"></div>
+
+                    {/* Icon Body */}
+                    <div className="absolute inset-0 bg-black rounded-[2.5rem] border border-white/20 shadow-2xl flex flex-col items-center justify-center transform transition-transform duration-500">
+                      <svg className="w-14 h-14 text-white pb-1" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.68.754-1.35 2.208-1.169 3.573 1.35.105 2.61-.676 3.455-1.56z" />
+                      </svg>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </Tilt>
+          </div>
+        </motion.div>
+      </div>
+
     </div>
   );
 }

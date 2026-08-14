@@ -1,251 +1,135 @@
-import React from 'react';
-import { ChevronRight, Map, Bike, PhoneCall, User, Compass, ShieldCheck } from 'lucide-react';
+"use client";
+import React, { useState, useEffect } from "react";
+import { cn } from "@/lib/utils";
+import { ChevronRight } from "lucide-react";
 
 export default function Navbar({ user, activeTab, onSelectTab, onLogout, onOpenAuth }) {
+  const [hidden, setHidden] = useState(false);
+
+  useEffect(() => {
+    let lastScrollY = window.scrollY;
+    
+    const handleScroll = () => {
+      const currentScrollY = window.scrollY;
+      
+      // Hide if scrolling down and past the top 50px
+      if (currentScrollY > lastScrollY && currentScrollY > 50) {
+        setHidden(true);
+      } 
+      // Show if scrolling up
+      else if (currentScrollY < lastScrollY) {
+        setHidden(false);
+      }
+      
+      lastScrollY = currentScrollY;
+    };
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  const navItems = [
+    { label: "Home", tab: "hero" },
+    { label: "Explorer", tab: "maps" },
+    { label: "Rides", tab: "rides" },
+    ...(user
+      ? [
+        { label: "Garage", tab: "garage" },
+        { label: "SOS", tab: "contacts" },
+        { label: "Profile", tab: "profile" },
+        ...(user.role === 'ROLE_ADMIN' ? [{ label: "Admin", tab: "admin" }] : []),
+      ]
+      : []),
+  ];
+
+  const initials = (user?.full_name || user?.email || "")
+    .trim()
+    .split(/\s+/)
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
   return (
-    <>
-      {/* Desktop / Laptop Top Header */}
-      <header className="desktop-nav-header" style={{ position: 'sticky', top: 0, zIndex: 100, padding: '1rem 2.5rem', background: 'rgba(247, 248, 243, 0.9)', backdropFilter: 'blur(12px)', borderBottom: '1px solid rgba(10, 92, 83, 0.08)' }}>
-        <div
-          style={{
-            maxWidth: '1280px',
-            margin: '0 auto',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '1rem',
-          }}
-        >
-          {/* Brand Logo */}
-          <div
-            onClick={() => onSelectTab('hero')}
-            style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}
+    <header 
+      className={cn(
+        "fixed top-0 inset-x-0 z-50 flex justify-center bg-white/80 backdrop-blur-xl border-b border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.02)] transition-all ease-in-out duration-300",
+        hidden ? "-translate-y-full opacity-0 pointer-events-none" : "translate-y-0 opacity-100 pointer-events-auto"
+      )}
+    >
+      <nav className="w-full max-w-7xl px-4 sm:px-6 h-16 flex items-center justify-between">
+
+        {/* Left: Logo */}
+        <div className="flex items-center">
+          <button
+            onClick={() => onSelectTab("hero")}
+            className="flex items-center hover:opacity-80 transition-opacity cursor-pointer"
+            aria-label="Home"
           >
-            <span
-              style={{
-                fontSize: '1.8rem',
-                fontWeight: '700',
-                letterSpacing: '-0.03em',
-                color: 'var(--accent-teal)',
-                fontFamily: 'var(--font-display)',
-                textTransform: 'lowercase',
-              }}
-            >
-              ridersync
-            </span>
-          </div>
+            <img
+              src="/Logo-transparent.png"
+              alt="RiderSync Logo"
+              className="object-contain mix-blend-multiply"
+              style={{ height: '110px', width: 'auto' }}
+            />
+          </button>
+        </div>
 
-          {/* Navigation Tabs (Phase 1 to Phase 4 Modules) */}
-          <nav style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <button
-              onClick={() => onSelectTab('maps')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                padding: '0.45rem 0.9rem',
-                borderRadius: '20px',
-                border: activeTab === 'maps' ? '1px solid var(--accent-teal)' : '1px solid transparent',
-                background: activeTab === 'maps' ? '#e6f2f0' : 'transparent',
-                color: activeTab === 'maps' ? 'var(--accent-teal)' : 'var(--text-main)',
-                fontWeight: '600',
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-              }}
-            >
-              <Map size={16} /> Route Explorer
-            </button>
-
-            <button
-              onClick={() => onSelectTab('rides')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                padding: '0.45rem 0.9rem',
-                borderRadius: '20px',
-                border: activeTab === 'rides' ? '1px solid var(--accent-teal)' : '1px solid transparent',
-                background: activeTab === 'rides' ? '#e6f2f0' : 'transparent',
-                color: activeTab === 'rides' ? 'var(--accent-teal)' : 'var(--text-main)',
-                fontWeight: '600',
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-              }}
-            >
-              <Compass size={16} /> Group Rides
-            </button>
-
-            {user && (
-              <>
-                <button
-                  onClick={() => onSelectTab('garage')}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.4rem',
-                    padding: '0.45rem 0.9rem',
-                    borderRadius: '20px',
-                    border: activeTab === 'garage' ? '1px solid var(--accent-teal)' : '1px solid transparent',
-                    background: activeTab === 'garage' ? '#e6f2f0' : 'transparent',
-                    color: activeTab === 'garage' ? 'var(--accent-teal)' : 'var(--text-main)',
-                    fontWeight: '600',
-                    fontSize: '0.85rem',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <Bike size={16} /> Garage
-                </button>
-
-                <button
-                  onClick={() => onSelectTab('contacts')}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.4rem',
-                    padding: '0.45rem 0.9rem',
-                    borderRadius: '20px',
-                    border: activeTab === 'contacts' ? '1px solid var(--accent-teal)' : '1px solid transparent',
-                    background: activeTab === 'contacts' ? '#e6f2f0' : 'transparent',
-                    color: activeTab === 'contacts' ? 'var(--accent-teal)' : 'var(--text-main)',
-                    fontWeight: '600',
-                    fontSize: '0.85rem',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <PhoneCall size={16} /> SOS Contacts
-                </button>
-
-                <button
-                  onClick={() => onSelectTab('profile')}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.4rem',
-                    padding: '0.45rem 0.9rem',
-                    borderRadius: '20px',
-                    border: activeTab === 'profile' ? '1px solid var(--accent-teal)' : '1px solid transparent',
-                    background: activeTab === 'profile' ? '#e6f2f0' : 'transparent',
-                    color: activeTab === 'profile' ? 'var(--accent-teal)' : 'var(--text-main)',
-                    fontWeight: '600',
-                    fontSize: '0.85rem',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <User size={16} /> Profile
-                </button>
-
-                {user.role === 'ROLE_ADMIN' && (
+        {/* Center: Tabs */}
+        <div className="hidden md:flex items-center">
+          <ul className="flex items-center gap-8">
+            {navItems.map((item) => {
+              const isActive = activeTab === item.tab;
+              return (
+                <li key={item.tab} className="relative">
                   <button
-                    onClick={() => onSelectTab('admin')}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      padding: '0.45rem 0.9rem',
-                      borderRadius: '20px',
-                      border: activeTab === 'admin' ? '1px solid var(--accent-teal)' : '1px solid transparent',
-                      background: activeTab === 'admin' ? '#e6f2f0' : 'transparent',
-                      color: activeTab === 'admin' ? 'var(--accent-teal)' : 'var(--text-main)',
-                      fontWeight: '600',
-                      fontSize: '0.85rem',
-                      cursor: 'pointer',
-                    }}
+                    onClick={() => onSelectTab(item.tab)}
+                    className={cn(
+                      "relative z-10 px-4 py-2 flex items-center rounded-full cursor-pointer",
+                      "text-[16px] font-medium transition-colors duration-200",
+                      "focus-visible:outline-none",
+                      isActive
+                        ? "text-black"
+                        : "text-zinc-500 hover:text-black"
+                    )}
+                    style={{ fontSize: '16.5px' }}
                   >
-                    <ShieldCheck size={16} /> Admin
+                    {item.label}
                   </button>
-                )}
-              </>
-            )}
-          </nav>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
 
-          {/* User Account / Auth Actions */}
-          <div>
-            {user ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
-                <span style={{ fontSize: '0.88rem', fontWeight: '600', color: 'var(--text-main)' }}>
-                  {user.full_name || user.email}
-                </span>
-                <button
-                  onClick={onLogout}
-                  className="btn-epic-outline"
-                  style={{ padding: '0.4rem 0.9rem', fontSize: '0.8rem' }}
-                >
-                  Sign Out
-                </button>
+        {/* Right: Action */}
+        <div className="flex items-center justify-end gap-4">
+          {user ? (
+            <div className="flex items-center gap-3">
+              <span className="text-[14px] font-medium text-zinc-700 hidden sm:block">
+                {user.full_name || user.email}
+              </span>
+              <div className="w-8 h-8 rounded-full bg-zinc-900 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                {initials || "?"}
               </div>
-            ) : (
-              <button onClick={onOpenAuth} className="btn-epic-pill">
-                <span>Start Riding</span>
-                <div className="icon-circle">
-                  <ChevronRight size={16} />
-                </div>
+              <button
+                onClick={onLogout}
+                className="hidden sm:inline-flex h-9 px-4 items-center rounded-full text-[13px] font-medium text-zinc-600 hover:text-black hover:bg-black/[0.04] transition-colors cursor-pointer border border-transparent hover:border-black/[0.08]"
+              >
+                Sign out
               </button>
-            )}
-          </div>
-
+            </div>
+          ) : (
+            <button
+              onClick={onOpenAuth}
+              className="bg-black text-white text-[15px] font-medium rounded-2xl hover:bg-zinc-800 transition-all cursor-pointer shadow-md"
+              style={{ padding: '12px 32px' }}
+            >
+              Start riding
+            </button>
+          )}
         </div>
-      </header>
-
-      {/* MOBILE TOP BAR */}
-      <div className="mobile-top-bar" style={{ display: 'none' }}>
-        <div onClick={() => onSelectTab('hero')} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <span style={{ fontSize: '1.4rem', fontWeight: '800', color: 'var(--accent-teal)', fontFamily: 'var(--font-display)', letterSpacing: '-0.03em' }}>
-            ridersync
-          </span>
-          <div className="pulse-dot" style={{ width: '7px', height: '7px' }} />
-        </div>
-        {user ? (
-          <button onClick={() => onSelectTab('profile')} style={{ background: 'var(--accent-teal-light)', color: 'var(--accent-teal)', border: '1px solid var(--accent-teal)', padding: '0.35rem 0.85rem', borderRadius: '20px', fontSize: '0.78rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            <User size={14} />
-            <span>{user.full_name?.split(' ')[0] || 'Rider'}</span>
-          </button>
-        ) : (
-          <button onClick={onOpenAuth} className="btn-epic-pill" style={{ padding: '0.35rem 0.85rem', fontSize: '0.78rem' }}>
-            <span>Sign In</span>
-          </button>
-        )}
-      </div>
-
-      {/* MOBILE BOTTOM NAVIGATION BAR (Uber / Google Maps Style) */}
-      <nav className="mobile-bottom-nav">
-        <button onClick={() => onSelectTab('maps')} className={activeTab === 'maps' ? 'active' : ''}>
-          <Map size={20} />
-          <span>Map</span>
-        </button>
-        <button onClick={() => onSelectTab('rides')} className={activeTab === 'rides' ? 'active' : ''}>
-          <Compass size={20} />
-          <span>Rides</span>
-        </button>
-
-        {user ? (
-          <>
-            <button onClick={() => onSelectTab('garage')} className={activeTab === 'garage' ? 'active' : ''}>
-              <Bike size={20} />
-              <span>Garage</span>
-            </button>
-            <button onClick={() => onSelectTab('contacts')} className={activeTab === 'contacts' ? 'active' : ''}>
-              <PhoneCall size={20} />
-              <span>SOS</span>
-            </button>
-            <button onClick={() => onSelectTab('profile')} className={activeTab === 'profile' ? 'active' : ''}>
-              <User size={20} />
-              <span>Profile</span>
-            </button>
-            {user.role === 'ROLE_ADMIN' && (
-              <button onClick={() => onSelectTab('admin')} className={activeTab === 'admin' ? 'active' : ''}>
-                <ShieldCheck size={20} />
-                <span>Admin</span>
-              </button>
-            )}
-          </>
-        ) : (
-          <button onClick={onOpenAuth} className={activeTab === 'profile' ? 'active' : ''}>
-            <User size={20} />
-            <span>Account</span>
-          </button>
-        )}
       </nav>
-    </>
+    </header>
   );
 }
