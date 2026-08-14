@@ -1,0 +1,442 @@
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Camera, ChevronRight, Check, CheckCircle2, Plus, Trash2 } from 'lucide-react';
+import CountrySelector from './CountrySelector';
+import PhoneInput from './PhoneInput';
+import { UserAPI, MotorcycleAPI, EmergencyContactAPI } from '../api';
+
+export default function ProfileStepper({ user, onComplete }) {
+  const [step, setStep] = useState(1);
+  const [formData, setFormData] = useState({
+    // Form 1
+    phoneNumberCode: '+1',
+    phoneNumber: user?.phoneNumber || '',
+    nationality: '',
+    bloodGroup: '',
+    gender: '',
+    dateOfBirth: '',
+    address: '',
+    profilePhoto: null,
+    // Form 2
+    ownerName: '',
+    manufacturerName: '',
+    model: '',
+    year: '',
+    klNumber: '',
+    vehiclePhoto: null,
+    // Form 3 (SOS)
+    emergencyContacts: [
+      { person: '', relationship: '', code: '+1', number: '' }
+    ]
+  });
+
+  const handleEmergencyContactChange = (index, field, value) => {
+    setFormData(prev => {
+      const newContacts = [...prev.emergencyContacts];
+      newContacts[index] = { ...newContacts[index], [field]: value };
+      return { ...prev, emergencyContacts: newContacts };
+    });
+  };
+
+  const addEmergencyContact = () => {
+    setFormData(prev => ({
+      ...prev,
+      emergencyContacts: [...prev.emergencyContacts, { person: '', relationship: '', code: '+1', number: '' }]
+    }));
+  };
+
+  const removeEmergencyContact = (index) => {
+    if (formData.emergencyContacts.length <= 1) return;
+    setFormData(prev => ({
+      ...prev,
+      emergencyContacts: prev.emergencyContacts.filter((_, i) => i !== index)
+    }));
+  };
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  const handleNext = (e) => {
+    e.preventDefault();
+    setStep(prev => prev + 1);
+  };
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    setError(null);
+    try {
+      // 1. Update Profile
+      await UserAPI.updateProfile({
+        phone_number: `${formData.phoneNumberCode}${formData.phoneNumber}`,
+        nationality: formData.nationality,
+        blood_group: formData.bloodGroup,
+        gender: formData.gender,
+        date_of_birth: formData.dateOfBirth,
+        address: formData.address
+      });
+
+      // 2. Add Motorcycle
+      if (formData.manufacturerName || formData.model) {
+        await MotorcycleAPI.create({
+          make: formData.manufacturerName || 'Unknown',
+          model: formData.model || 'Unknown',
+          year: parseInt(formData.year, 10) || new Date().getFullYear(),
+          license_plate: formData.klNumber || 'UNKNOWN',
+          is_primary: true,
+          owner_name: formData.ownerName
+        });
+      }
+
+      // 3. Add Emergency Contacts
+      if (formData.emergencyContacts && formData.emergencyContacts.length > 0) {
+        for (const contact of formData.emergencyContacts) {
+          if (contact.person && contact.number) {
+            await EmergencyContactAPI.create({
+              name: contact.person,
+              relationship: contact.relationship || 'Emergency',
+              phone_number: `${contact.code}${contact.number}`
+            });
+          }
+        }
+      }
+
+      console.log("Setup data submitted successfully!");
+      if (onComplete) onComplete();
+    } catch (err) {
+      console.error("Failed to save profile:", err);
+      setError(err.message || 'Failed to save your details. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const stepVariants = {
+    hidden: { opacity: 0, x: 50 },
+    visible: { opacity: 1, x: 0, transition: { duration: 0.4, ease: "easeOut" } },
+    exit: { opacity: 0, x: -50, transition: { duration: 0.3, ease: "easeIn" } }
+  };
+
+  return (
+    <div style={{
+      minHeight: 'calc(100vh - 70px)', // adjust for navbar if needed
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: '7rem 2rem 3rem 2rem', // Increased top padding to avoid navbar overlap
+      background: 'var(--bg-main)'
+    }}>
+      <div style={{
+        background: '#ffffff',
+        color: '#000000',
+        width: '100%',
+        maxWidth: '700px',
+        borderRadius: '16px',
+        boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+        overflow: 'hidden',
+        position: 'relative'
+      }}>
+        
+        {/* Stepper Header */}
+        <div style={{ padding: '2rem 2.5rem', borderBottom: '1px solid #e5e7eb', background: '#f9fafb' }}>
+          <h2 style={{ fontSize: '1.5rem', fontWeight: '700', marginBottom: '1.5rem', fontFamily: 'var(--font-display)' }}>
+            Complete Your Profile
+          </h2>
+          
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            {/* Step 1 Indicator */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', opacity: step >= 1 ? 1 : 0.5 }}>
+              <div style={{
+                width: '32px', height: '32px', borderRadius: '50%',
+                background: step > 1 ? '#10b981' : '#000000',
+                color: '#ffffff',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontWeight: 'bold', fontSize: '0.9rem'
+              }}>
+                {step > 1 ? <Check size={18} /> : '1'}
+              </div>
+              <span style={{ fontWeight: step >= 1 ? '600' : '500', fontSize: '0.95rem' }}>Personal Info</span>
+            </div>
+            
+            <div style={{ flex: 1, height: '2px', background: step > 1 ? '#10b981' : '#e5e7eb', transition: 'background 0.3s ease' }} />
+            
+            {/* Step 2 Indicator */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', opacity: step >= 2 ? 1 : 0.5 }}>
+              <div style={{
+                width: '32px', height: '32px', borderRadius: '50%',
+                background: step > 2 ? '#10b981' : (step === 2 ? '#000000' : '#e5e7eb'),
+                color: step > 2 ? '#ffffff' : (step === 2 ? '#ffffff' : '#6b7280'),
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontWeight: 'bold', fontSize: '0.9rem',
+                transition: 'all 0.3s ease'
+              }}>
+                {step > 2 ? <Check size={18} /> : '2'}
+              </div>
+              <span style={{ fontWeight: step >= 2 ? '600' : '500', fontSize: '0.95rem' }}>Vehicle</span>
+            </div>
+            
+            <div style={{ flex: 1, height: '2px', background: step > 2 ? '#10b981' : '#e5e7eb', transition: 'background 0.3s ease' }} />
+            
+            {/* Step 3 Indicator */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', opacity: step >= 3 ? 1 : 0.5 }}>
+              <div style={{
+                width: '32px', height: '32px', borderRadius: '50%',
+                background: step === 3 ? '#000000' : '#e5e7eb',
+                color: step === 3 ? '#ffffff' : '#6b7280',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontWeight: 'bold', fontSize: '0.9rem',
+                transition: 'all 0.3s ease'
+              }}>
+                3
+              </div>
+              <span style={{ fontWeight: step >= 3 ? '600' : '500', fontSize: '0.95rem' }}>SOS</span>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ padding: '2.5rem' }}>
+          <AnimatePresence mode="wait">
+            {step === 1 && (
+              <motion.form 
+                key="step1"
+                variants={stepVariants}
+                initial="hidden"
+                animate="visible"
+                exit="exit"
+                onSubmit={handleNext}
+              >
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
+                  
+                  {/* Auto-filled read-only fields */}
+                  <div style={{ gridColumn: '1 / -1', display: 'flex', gap: '1.25rem' }}>
+                    <div style={{ flex: 1 }}>
+                      <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#4b5563' }}>Full Name</label>
+                      <input type="text" value={user?.full_name || ''} readOnly style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#f3f4f6', color: '#6b7280', outline: 'none' }} />
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#4b5563' }}>Email</label>
+                      <input type="email" value={user?.email || ''} readOnly style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#f3f4f6', color: '#6b7280', outline: 'none' }} />
+                    </div>
+                  </div>
+
+                  <div style={{ gridColumn: '1 / -1' }}>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#4b5563' }}>Phone Number</label>
+                    <div style={{ position: 'relative' }}>
+                      <PhoneInput 
+                        countryCodeValue={formData.phoneNumberCode}
+                        onCountryCodeChange={handleChange}
+                        phoneValue={formData.phoneNumber}
+                        onPhoneChange={handleChange}
+                        name="phoneNumber"
+                      />
+                      <div style={{ position: 'absolute', right: '1rem', top: '50%', transform: 'translateY(-50%)', display: 'flex', alignItems: 'center', gap: '0.25rem', color: '#10b981', fontSize: '0.8rem', fontWeight: 'bold' }}>
+                        <CheckCircle2 size={16} /> Verified
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Editable fields */}
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Nationality</label>
+                    <CountrySelector value={formData.nationality} onChange={handleChange} mode="nationality" />
+                  </div>
+                  
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Blood Group</label>
+                    <select name="bloodGroup" value={formData.bloodGroup} onChange={handleChange} required style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#ffffff', color: '#111827', outline: 'none' }}>
+                      <option value="">Select Blood Group</option>
+                      <option value="A+">A+</option>
+                      <option value="A-">A-</option>
+                      <option value="B+">B+</option>
+                      <option value="B-">B-</option>
+                      <option value="AB+">AB+</option>
+                      <option value="AB-">AB-</option>
+                      <option value="O+">O+</option>
+                      <option value="O-">O-</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Gender</label>
+                    <select name="gender" value={formData.gender} onChange={handleChange} required style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#ffffff', color: '#111827', outline: 'none' }}>
+                      <option value="">Select Gender</option>
+                      <option value="Male">Male</option>
+                      <option value="Female">Female</option>
+                      <option value="Other">Other</option>
+                      <option value="Prefer not to say">Prefer not to say</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Date of Birth</label>
+                    <input type="date" name="dateOfBirth" value={formData.dateOfBirth} onChange={handleChange} required style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#ffffff', color: '#111827', outline: 'none' }} />
+                  </div>
+
+                  <div style={{ gridColumn: '1 / -1' }}>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Address</label>
+                    <textarea name="address" value={formData.address} onChange={handleChange} required rows={2} style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#ffffff', color: '#111827', outline: 'none', resize: 'vertical' }} placeholder="Your full residential address"></textarea>
+                  </div>
+
+                  <div style={{ gridColumn: '1 / -1' }}>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Profile Photo</label>
+                    <div style={{ border: '2px dashed #d1d5db', borderRadius: '8px', padding: '1.5rem', textAlign: 'center', cursor: 'pointer', transition: 'border-color 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
+                      <Camera size={28} color="#6b7280" />
+                      <span style={{ fontSize: '0.9rem', color: '#4b5563', fontWeight: '500' }}>Click to upload profile photo</span>
+                    </div>
+                  </div>
+
+                </div>
+
+                <div style={{ marginTop: '2.5rem', display: 'flex', justifyContent: 'flex-end' }}>
+                  <button type="submit" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#000000', color: '#ffffff', border: 'none', padding: '0.85rem 2rem', borderRadius: '8px', fontWeight: '600', cursor: 'pointer', fontSize: '1rem', transition: 'transform 0.1s, background 0.2s' }} onMouseOver={(e) => e.currentTarget.style.background = '#1a1a1a'} onMouseOut={(e) => e.currentTarget.style.background = '#000000'}>
+                    Next Step <ChevronRight size={20} />
+                  </button>
+                </div>
+              </motion.form>
+            )}
+
+            {step === 2 && (
+              <motion.form 
+                key="step2"
+                variants={stepVariants}
+                initial="hidden"
+                animate="visible"
+                exit="exit"
+                onSubmit={handleNext}
+              >
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
+                  
+                  <div style={{ gridColumn: '1 / -1' }}>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Owner Name (as per registration)</label>
+                    <input type="text" name="ownerName" value={formData.ownerName} onChange={handleChange} required style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#ffffff', color: '#111827', outline: 'none' }} placeholder="Name on vehicle RC" />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Manufacturer Name</label>
+                    <input type="text" name="manufacturerName" value={formData.manufacturerName} onChange={handleChange} required style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#ffffff', color: '#111827', outline: 'none' }} placeholder="e.g., Royal Enfield" />
+                  </div>
+                  
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Model</label>
+                    <input type="text" name="model" value={formData.model} onChange={handleChange} required style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#ffffff', color: '#111827', outline: 'none' }} placeholder="e.g., Himalayan 450" />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Manufacturing Year</label>
+                    <input type="number" name="year" value={formData.year} onChange={handleChange} required min="1900" max={new Date().getFullYear()} style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#ffffff', color: '#111827', outline: 'none' }} placeholder="e.g., 2023" />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>KL Number (License Plate)</label>
+                    <input type="text" name="klNumber" value={formData.klNumber} onChange={handleChange} required style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#ffffff', color: '#111827', outline: 'none', textTransform: 'uppercase' }} placeholder="e.g., KL-01-AB-1234" />
+                  </div>
+
+                  <div style={{ gridColumn: '1 / -1' }}>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Vehicle Photo</label>
+                    <div style={{ border: '2px dashed #d1d5db', borderRadius: '8px', padding: '1.5rem', textAlign: 'center', cursor: 'pointer', transition: 'border-color 0.2s', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
+                      <Camera size={28} color="#6b7280" />
+                      <span style={{ fontSize: '0.9rem', color: '#4b5563', fontWeight: '500' }}>Click to upload vehicle photo</span>
+                    </div>
+                  </div>
+
+                </div>
+
+                <div style={{ marginTop: '2.5rem', display: 'flex', justifyContent: 'space-between' }}>
+                  <button type="button" onClick={() => setStep(1)} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'transparent', color: '#4b5563', border: '1px solid #d1d5db', padding: '0.85rem 2rem', borderRadius: '8px', fontWeight: '600', cursor: 'pointer', fontSize: '1rem', transition: 'background 0.2s' }} onMouseOver={(e) => e.currentTarget.style.background = '#f3f4f6'} onMouseOut={(e) => e.currentTarget.style.background = 'transparent'}>
+                    Back
+                  </button>
+                  <button type="submit" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#000000', color: '#ffffff', border: 'none', padding: '0.85rem 2rem', borderRadius: '8px', fontWeight: '600', cursor: 'pointer', fontSize: '1rem', transition: 'transform 0.1s, background 0.2s' }} onMouseOver={(e) => e.currentTarget.style.background = '#1a1a1a'} onMouseOut={(e) => e.currentTarget.style.background = '#000000'}>
+                    Next Step <ChevronRight size={20} />
+                  </button>
+                </div>
+              </motion.form>
+            )}
+
+            {step === 3 && (
+              <motion.form 
+                key="step3"
+                variants={stepVariants}
+                initial="hidden"
+                animate="visible"
+                exit="exit"
+                onSubmit={handleSubmit}
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+                  {formData.emergencyContacts.map((contact, index) => (
+                    <div key={index} style={{ padding: '1.5rem', border: '1px solid #e5e7eb', borderRadius: '12px', position: 'relative' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+                        <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: '600', color: '#111827' }}>Contact {index + 1}</h4>
+                        {formData.emergencyContacts.length > 1 && (
+                          <button type="button" onClick={() => removeEmergencyContact(index)} style={{ background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.85rem', fontWeight: '500' }}>
+                            <Trash2 size={16} /> Remove
+                          </button>
+                        )}
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
+                        
+                        <div style={{ gridColumn: '1 / -1' }}>
+                          <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Emergency Contact Person</label>
+                          <input type="text" value={contact.person} onChange={(e) => handleEmergencyContactChange(index, 'person', e.target.value)} required style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#ffffff', color: '#111827', outline: 'none' }} placeholder="Full Name" />
+                        </div>
+
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Relationship</label>
+                          <select value={contact.relationship} onChange={(e) => handleEmergencyContactChange(index, 'relationship', e.target.value)} required style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#ffffff', color: '#111827', outline: 'none' }}>
+                            <option value="">Select Relationship</option>
+                            <option value="Spouse">Spouse</option>
+                            <option value="Parent">Parent</option>
+                            <option value="Sibling">Sibling</option>
+                            <option value="Friend">Friend</option>
+                            <option value="Other">Other</option>
+                          </select>
+                        </div>
+
+                        <div style={{ gridColumn: '1 / -1' }}>
+                          <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Emergency Contact Number</label>
+                          <PhoneInput 
+                            countryCodeValue={contact.code}
+                            onCountryCodeChange={(e) => handleEmergencyContactChange(index, 'code', e.target.value)}
+                            phoneValue={contact.number}
+                            onPhoneChange={(e) => handleEmergencyContactChange(index, 'number', e.target.value)}
+                            name={`emergencyNumber_${index}`}
+                          />
+                        </div>
+
+                      </div>
+                    </div>
+                  ))}
+
+                  {formData.emergencyContacts.length < 5 && (
+                    <button type="button" onClick={addEmergencyContact} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', background: '#f9fafb', color: '#111827', border: '2px dashed #d1d5db', padding: '1rem', borderRadius: '12px', fontWeight: '600', cursor: 'pointer', transition: 'border-color 0.2s' }} onMouseOver={(e) => e.currentTarget.style.borderColor = '#111827'} onMouseOut={(e) => e.currentTarget.style.borderColor = '#d1d5db'}>
+                      <Plus size={18} /> Add Another Contact
+                    </button>
+                  )}
+                </div>
+
+                {error && (
+                  <div style={{ marginTop: '1rem', padding: '1rem', background: '#fee2e2', color: '#991b1b', borderRadius: '8px', fontSize: '0.875rem' }}>
+                    {error}
+                  </div>
+                )}
+
+                <div style={{ marginTop: '2.5rem', display: 'flex', justifyContent: 'space-between' }}>
+                  <button type="button" onClick={() => setStep(2)} disabled={isSubmitting} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'transparent', color: '#4b5563', border: '1px solid #d1d5db', padding: '0.85rem 2rem', borderRadius: '8px', fontWeight: '600', cursor: isSubmitting ? 'not-allowed' : 'pointer', fontSize: '1rem', transition: 'background 0.2s' }} onMouseOver={(e) => e.currentTarget.style.background = '#f3f4f6'} onMouseOut={(e) => e.currentTarget.style.background = 'transparent'}>
+                    Back
+                  </button>
+                  <button type="submit" disabled={isSubmitting} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#000000', color: '#ffffff', border: 'none', padding: '0.85rem 2.5rem', borderRadius: '8px', fontWeight: '600', cursor: isSubmitting ? 'not-allowed' : 'pointer', fontSize: '1rem', transition: 'transform 0.1s, background 0.2s', opacity: isSubmitting ? 0.7 : 1 }} onMouseOver={(e) => e.currentTarget.style.background = '#1a1a1a'} onMouseOut={(e) => e.currentTarget.style.background = '#000000'}>
+                    {isSubmitting ? 'Saving...' : 'Complete Setup'} <Check size={20} />
+                  </button>
+                </div>
+              </motion.form>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+    </div>
+  );
+}
