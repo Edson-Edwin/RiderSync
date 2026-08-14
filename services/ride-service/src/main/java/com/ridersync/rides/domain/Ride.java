@@ -27,6 +27,11 @@ public class Ride {
 
     private String status = "PUBLISHED";
 
+    private String privacy = "PUBLIC";
+
+    @Column(name = "join_code")
+    private String joinCode;
+
     @Column(name = "total_distance_km")
     private Double totalDistanceKm = 0.0;
 
@@ -53,12 +58,14 @@ public class Ride {
 
     public Ride() {}
 
-    public Ride(UUID id, UUID creatorId, String title, String description, String status, Double totalDistanceKm, Double estimatedDurationMin, String startLocationName, String endLocationName, ZonedDateTime createdAt, ZonedDateTime updatedAt) {
+    public Ride(UUID id, UUID creatorId, String title, String description, String status, String privacy, String joinCode, Double totalDistanceKm, Double estimatedDurationMin, String startLocationName, String endLocationName, ZonedDateTime createdAt, ZonedDateTime updatedAt) {
         this.id = id;
         this.creatorId = creatorId;
         this.title = title;
         this.description = description;
         this.status = status != null ? status : "PUBLISHED";
+        this.privacy = privacy != null ? privacy : "PUBLIC";
+        this.joinCode = joinCode;
         this.totalDistanceKm = totalDistanceKm != null ? totalDistanceKm : 0.0;
         this.estimatedDurationMin = estimatedDurationMin != null ? estimatedDurationMin : 0.0;
         this.startLocationName = startLocationName;
@@ -83,6 +90,12 @@ public class Ride {
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+
+    public String getPrivacy() { return privacy; }
+    public void setPrivacy(String privacy) { this.privacy = privacy; }
+
+    public String getJoinCode() { return joinCode; }
+    public void setJoinCode(String joinCode) { this.joinCode = joinCode; }
 
     public Double getTotalDistanceKm() { return totalDistanceKm; }
     public void setTotalDistanceKm(Double totalDistanceKm) { this.totalDistanceKm = totalDistanceKm; }
@@ -111,6 +124,8 @@ public class Ride {
         private String title;
         private String description;
         private String status = "PUBLISHED";
+        private String privacy = "PUBLIC";
+        private String joinCode;
         private Double totalDistanceKm = 0.0;
         private Double estimatedDurationMin = 0.0;
         private String startLocationName;
@@ -123,6 +138,8 @@ public class Ride {
         public RideBuilder title(String title) { this.title = title; return this; }
         public RideBuilder description(String description) { this.description = description; return this; }
         public RideBuilder status(String status) { this.status = status; return this; }
+        public RideBuilder privacy(String privacy) { this.privacy = privacy; return this; }
+        public RideBuilder joinCode(String joinCode) { this.joinCode = joinCode; return this; }
         public RideBuilder totalDistanceKm(Double totalDistanceKm) { this.totalDistanceKm = totalDistanceKm; return this; }
         public RideBuilder estimatedDurationMin(Double estimatedDurationMin) { this.estimatedDurationMin = estimatedDurationMin; return this; }
         public RideBuilder startLocationName(String startLocationName) { this.startLocationName = startLocationName; return this; }
@@ -131,7 +148,7 @@ public class Ride {
         public RideBuilder updatedAt(ZonedDateTime updatedAt) { this.updatedAt = updatedAt; return this; }
 
         public Ride build() {
-            return new Ride(id, creatorId, title, description, status, totalDistanceKm, estimatedDurationMin, startLocationName, endLocationName, createdAt, updatedAt);
+            return new Ride(id, creatorId, title, description, status, privacy, joinCode, totalDistanceKm, estimatedDurationMin, startLocationName, endLocationName, createdAt, updatedAt);
         }
     }
 }

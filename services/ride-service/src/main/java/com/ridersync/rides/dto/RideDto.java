@@ -3,6 +3,7 @@ package com.ridersync.rides.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.Valid;
 
 import java.time.ZonedDateTime;
 import java.util.List;
@@ -50,16 +51,19 @@ public class RideDto {
         @NotBlank
         private String title;
         private String description;
+        private String privacy;
         private String startLocationName;
         private String endLocationName;
         @NotEmpty
+        @Valid
         private List<WaypointRequest> waypoints;
 
         public CreateRideRequest() {}
 
-        public CreateRideRequest(String title, String description, String startLocationName, String endLocationName, List<WaypointRequest> waypoints) {
+        public CreateRideRequest(String title, String description, String privacy, String startLocationName, String endLocationName, List<WaypointRequest> waypoints) {
             this.title = title;
             this.description = description;
+            this.privacy = privacy;
             this.startLocationName = startLocationName;
             this.endLocationName = endLocationName;
             this.waypoints = waypoints;
@@ -70,6 +74,9 @@ public class RideDto {
 
         public String getDescription() { return description; }
         public void setDescription(String description) { this.description = description; }
+
+        public String getPrivacy() { return privacy; }
+        public void setPrivacy(String privacy) { this.privacy = privacy; }
 
         public String getStartLocationName() { return startLocationName; }
         public void setStartLocationName(String startLocationName) { this.startLocationName = startLocationName; }
@@ -147,6 +154,8 @@ public class RideDto {
         private String title;
         private String description;
         private String status;
+        private String privacy;
+        private String joinCode;
         private Double totalDistanceKm;
         private Double estimatedDurationMin;
         private String startLocationName;
@@ -157,12 +166,14 @@ public class RideDto {
 
         public RideResponse() {}
 
-        public RideResponse(UUID id, UUID creatorId, String title, String description, String status, Double totalDistanceKm, Double estimatedDurationMin, String startLocationName, String endLocationName, List<WaypointResponse> waypoints, ZonedDateTime createdAt, ZonedDateTime updatedAt) {
+        public RideResponse(UUID id, UUID creatorId, String title, String description, String status, String privacy, String joinCode, Double totalDistanceKm, Double estimatedDurationMin, String startLocationName, String endLocationName, List<WaypointResponse> waypoints, ZonedDateTime createdAt, ZonedDateTime updatedAt) {
             this.id = id;
             this.creatorId = creatorId;
             this.title = title;
             this.description = description;
             this.status = status;
+            this.privacy = privacy;
+            this.joinCode = joinCode;
             this.totalDistanceKm = totalDistanceKm;
             this.estimatedDurationMin = estimatedDurationMin;
             this.startLocationName = startLocationName;
@@ -188,6 +199,12 @@ public class RideDto {
 
         public String getStatus() { return status; }
         public void setStatus(String status) { this.status = status; }
+
+        public String getPrivacy() { return privacy; }
+        public void setPrivacy(String privacy) { this.privacy = privacy; }
+
+        public String getJoinCode() { return joinCode; }
+        public void setJoinCode(String joinCode) { this.joinCode = joinCode; }
 
         public Double getTotalDistanceKm() { return totalDistanceKm; }
         public void setTotalDistanceKm(Double totalDistanceKm) { this.totalDistanceKm = totalDistanceKm; }
@@ -216,6 +233,8 @@ public class RideDto {
             private String title;
             private String description;
             private String status;
+            private String privacy;
+            private String joinCode;
             private Double totalDistanceKm;
             private Double estimatedDurationMin;
             private String startLocationName;
@@ -229,6 +248,8 @@ public class RideDto {
             public RideResponseBuilder title(String title) { this.title = title; return this; }
             public RideResponseBuilder description(String description) { this.description = description; return this; }
             public RideResponseBuilder status(String status) { this.status = status; return this; }
+            public RideResponseBuilder privacy(String privacy) { this.privacy = privacy; return this; }
+            public RideResponseBuilder joinCode(String joinCode) { this.joinCode = joinCode; return this; }
             public RideResponseBuilder totalDistanceKm(Double totalDistanceKm) { this.totalDistanceKm = totalDistanceKm; return this; }
             public RideResponseBuilder estimatedDurationMin(Double estimatedDurationMin) { this.estimatedDurationMin = estimatedDurationMin; return this; }
             public RideResponseBuilder startLocationName(String startLocationName) { this.startLocationName = startLocationName; return this; }
@@ -238,9 +259,34 @@ public class RideDto {
             public RideResponseBuilder updatedAt(ZonedDateTime updatedAt) { this.updatedAt = updatedAt; return this; }
 
             public RideResponse build() {
-                return new RideResponse(id, creatorId, title, description, status, totalDistanceKm, estimatedDurationMin, startLocationName, endLocationName, waypoints, createdAt, updatedAt);
+                return new RideResponse(id, creatorId, title, description, status, privacy, joinCode, totalDistanceKm, estimatedDurationMin, startLocationName, endLocationName, waypoints, createdAt, updatedAt);
             }
         }
+    }
+
+    public static class RidePreviewResponse {
+        private UUID id;
+        private String title;
+        private String description;
+        private String startLocationName;
+        private String endLocationName;
+        private Double totalDistanceKm;
+
+        public RidePreviewResponse(UUID id, String title, String description, String startLocationName, String endLocationName, Double totalDistanceKm) {
+            this.id = id;
+            this.title = title;
+            this.description = description;
+            this.startLocationName = startLocationName;
+            this.endLocationName = endLocationName;
+            this.totalDistanceKm = totalDistanceKm;
+        }
+
+        public UUID getId() { return id; }
+        public String getTitle() { return title; }
+        public String getDescription() { return description; }
+        public String getStartLocationName() { return startLocationName; }
+        public String getEndLocationName() { return endLocationName; }
+        public Double getTotalDistanceKm() { return totalDistanceKm; }
     }
 
     public static class ParticipantResponse {
