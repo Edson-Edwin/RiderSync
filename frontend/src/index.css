@@ -1,25 +1,30 @@
+@import "tailwindcss";
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@300;400;500;600;700&display=swap');
 
+
 :root {
-  --bg-main: #f7f8f3;
+  --bg-main: #eef0f3;
   --bg-card: #ffffff;
-  --bg-card-subtle: #f0f2eb;
-  --border-color: rgba(10, 92, 83, 0.12);
-  --border-active: rgba(10, 92, 83, 0.35);
+  --bg-card-subtle: #f4f5f8;
+  --border-color: rgba(0, 0, 0, 0.1);
+  --border-active: rgba(0, 0, 0, 0.25);
 
-  --accent-teal: #0a5c53;
-  --accent-teal-hover: #074740;
-  --accent-teal-light: #e6f2f0;
-  --accent-cyan: #00a896;
-  --accent-amber: #d97706;
+  --accent-teal: #10b981;
+  --accent-teal-hover: #059669;
+  --accent-teal-light: #d1fae5;
+  --accent-cyan: #0ea5e9;
+  --accent-amber: #f59e0b;
 
-  --text-main: #12332e;
-  --text-sub: #4e6d68;
-  --text-muted: #7b9691;
+  --text-main: #09090b;
+  --text-sub: #52525b;
+  --text-muted: #71717a;
 
   --font-display: 'Plus Jakarta Sans', 'Outfit', sans-serif;
   --font-body: 'Inter', sans-serif;
 }
+
+
+
 
 * {
   box-sizing: border-box;
