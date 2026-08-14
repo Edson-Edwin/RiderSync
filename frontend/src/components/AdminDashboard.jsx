@@ -19,8 +19,8 @@ export default function AdminDashboard({ currentUser }) {
     isActive: true,
   });
 
-  const activeUsers = users.filter((u) => u.isActive).length;
-  const verifiedUsers = users.filter((u) => u.isVerified).length;
+  const activeUsers = users.filter((u) => u.is_active).length;
+  const verifiedUsers = users.filter((u) => u.is_verified).length;
   const totalUsers = users.length;
 
   const handleOpenCreate = () => {
@@ -40,10 +40,10 @@ export default function AdminDashboard({ currentUser }) {
     setEditingUser(user);
     setFormData({
       email: user.email,
-      fullName: user.fullName || '',
-      phoneNumber: user.phoneNumber || '',
+      fullName: user.full_name || '',
+      phoneNumber: user.phone_number || '',
       role: user.role || 'ROLE_USER',
-      isActive: user.isActive,
+      isActive: user.is_active,
     });
     setIsModalOpen(true);
   };
@@ -64,16 +64,16 @@ export default function AdminDashboard({ currentUser }) {
     try {
       if (editingUser) {
         await AdminAPI.updateUser(editingUser.id, {
-          fullName: formData.fullName,
-          phoneNumber: formData.phoneNumber,
+          full_name: formData.fullName,
+          phone_number: formData.phoneNumber,
           role: formData.role,
-          isActive: formData.isActive,
+          is_active: formData.isActive,
         });
       } else {
         await AdminAPI.createUser({
           email: formData.email,
           password: formData.password,
-          fullName: formData.fullName,
+          full_name: formData.fullName,
           role: formData.role,
         });
       }
@@ -142,10 +142,10 @@ export default function AdminDashboard({ currentUser }) {
                   <td style={{ padding: '1.2rem 1.5rem' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                       <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'var(--bg-main)', color: 'var(--accent-teal)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>
-                        {user.fullName ? user.fullName.charAt(0).toUpperCase() : user.email.charAt(0).toUpperCase()}
+                        {user.full_name ? user.full_name.charAt(0).toUpperCase() : user.email.charAt(0).toUpperCase()}
                       </div>
                       <div>
-                        <div style={{ fontWeight: '600', color: 'var(--text-main)' }}>{user.fullName || 'Unknown'}</div>
+                        <div style={{ fontWeight: '600', color: 'var(--text-main)' }}>{user.full_name || 'Unknown'}</div>
                         <div style={{ fontSize: '0.85rem', color: 'var(--text-sub)' }}>{user.email}</div>
                       </div>
                     </div>
@@ -164,9 +164,9 @@ export default function AdminDashboard({ currentUser }) {
                     </span>
                   </td>
                   <td style={{ padding: '1.2rem 1.5rem' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: user.isActive ? '#00a896' : '#ef4444', fontSize: '0.85rem', fontWeight: '600' }}>
-                      {user.isActive ? <Check size={16} /> : <X size={16} />}
-                      {user.isActive ? 'Active' : 'Suspended'}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: user.is_active ? '#00a896' : '#ef4444', fontSize: '0.85rem', fontWeight: '600' }}>
+                      {user.is_active ? <Check size={16} /> : <X size={16} />}
+                      {user.is_active ? 'Active' : 'Suspended'}
                     </div>
                   </td>
                   <td style={{ padding: '1.2rem 1.5rem' }}>

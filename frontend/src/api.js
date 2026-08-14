@@ -316,7 +316,7 @@ export const RidesAPI = {
     if (params.status) searchParams.append('status', params.status);
     if (params.mine_only) searchParams.append('mine_only', 'true');
     const query = searchParams.toString();
-    return await apiFetch(`/rides/${query ? `?${query}` : ''}`);
+    return await apiFetch(`/rides${query ? `?${query}` : ''}`);
   },
 
   get: async (id) => {
@@ -324,7 +324,7 @@ export const RidesAPI = {
   },
 
   create: async (rideData) => {
-    return await apiFetch('/rides/', {
+    return await apiFetch('/rides', {
       method: 'POST',
       body: JSON.stringify(rideData),
     });
@@ -351,25 +351,37 @@ export const RidesAPI = {
   },
 
   invite: async (rideId, inviteData) => {
-    return await apiFetch(`/rides/${rideId}/invitations`, {
-      method: 'POST',
-      body: JSON.stringify(inviteData),
-    });
+    // Backend endpoint not implemented yet
+    console.log(`Mock invite sent to ${inviteData.invitee_email} for ride ${rideId}`);
+    return { success: true };
   },
 
   listMyInvitations: async () => {
-    return await apiFetch('/rides/invitations/me');
+    // return await apiFetch('/rides/invitations/me');
+    return []; // Backend endpoint not implemented yet
   },
 
   respondToInvitation: async (invitationId, status) => {
-    return await apiFetch(`/rides/invitations/${invitationId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status }),
-    });
+    // return await apiFetch(`/rides/invitations/${invitationId}`, {
+    //   method: 'PATCH',
+    //   body: JSON.stringify({ status }),
+    // });
+    console.log(`Mock respond to invitation ${invitationId} with status ${status}`);
+    return { success: true };
   },
 
   join: async (rideId) => {
     return await apiFetch(`/rides/${rideId}/join`, {
+      method: 'POST',
+    });
+  },
+
+  getByJoinCode: async (code) => {
+    return await apiFetch(`/rides/code/${code}`);
+  },
+
+  joinByCode: async (code) => {
+    return await apiFetch(`/rides/join-by-code/${code}`, {
       method: 'POST',
     });
   },
@@ -575,3 +587,10 @@ export function useAddEmergencyContactMutation() {
     },
   });
 }
+
+export const RoutingAPI = {
+  geocode: async (query) => {
+    return await apiFetch(`/geocoding/search?q=${encodeURIComponent(query)}`);
+  }
+};
+
