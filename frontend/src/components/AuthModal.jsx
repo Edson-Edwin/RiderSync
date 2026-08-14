@@ -2,9 +2,38 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { AuthAPI } from '../api';
+import Globe from './ui/Globe';
+import { TextLoop } from './core/text-loop';
+
+const GLOBE_DOTS = { color: "#0a0a0a", size: 5, density: 8, allDots: false };
 
 export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
-  if (!isOpen) return null;
+  const [showGlobe, setShowGlobe] = React.useState(false);
+
+  React.useEffect(() => {
+    if (isOpen) {
+      const timer = setTimeout(() => setShowGlobe(true), 150);
+      return () => clearTimeout(timer);
+    } else {
+      setTimeout(() => {
+        setMode('login');
+        setEmail('');
+        setPassword('');
+        setFullName('');
+        setPhoneNumber('');
+        setError(null);
+        setShowGlobe(false); // <--- Add this so it remounts on next open
+        setOtpCode('');
+        setOtpMessage('');
+        setShowReset(false);
+        setResetStep(1);
+        setResetEmail('');
+        setResetToken('');
+        setNewPassword('');
+        setResetMsg('');
+      }, 300); // wait for fade out animation
+    }
+  }, [isOpen]);
 
   const [mode, setMode] = useState('login'); // 'login' | 'register' | 'otp'
   const [email, setEmail] = useState('');
@@ -13,7 +42,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  
+
   // OTP state
   const [otpCode, setOtpCode] = useState('');
   const [otpMessage, setOtpMessage] = useState('');
@@ -40,20 +69,20 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         const res = await AuthAPI.register({
           email,
           password,
-          full_name: fullName,
-          phone_number: phoneNumber,
+          fullName,
+          phoneNumber,
         });
         setMode('otp');
         setOtpMessage(res.message || "An OTP has been sent to your email.");
       } else if (mode === 'otp') {
         const res = await AuthAPI.verifyOtp(email, otpCode);
-        onAuthSuccess(res.user);
+        onAuthSuccess(res.user, true);
         onClose();
       }
     } catch (err) {
       let friendlyError = err.message;
       const lowerErr = friendlyError.toLowerCase();
-      
+
       if (lowerErr.includes('bad credentials') || lowerErr.includes('unauthorized') || lowerErr.includes('401') || lowerErr.includes('403')) {
         friendlyError = "Incorrect email or password. Please try again.";
       } else if (lowerErr.includes('already exists') || lowerErr.includes('duplicate')) {
@@ -63,7 +92,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
       } else if (lowerErr.includes('failed to fetch') || lowerErr.includes('network') || lowerErr.includes('502')) {
         friendlyError = "Unable to connect to the server. Please check your internet connection.";
       }
-      
+
       setError(friendlyError);
     } finally {
       setLoading(false);
@@ -124,14 +153,23 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
       className="modal-overlay"
       onClick={onClose}
       style={{
-        background: 'rgba(20, 45, 36, 0.9)',
+        background: 'rgba(0, 0, 0, 0.7)',
         backdropFilter: 'blur(16px)',
+        opacity: isOpen ? 1 : 0,
+        pointerEvents: isOpen ? 'auto' : 'none',
+        visibility: isOpen ? 'visible' : 'hidden',
+        transition: 'opacity 0.3s ease, visibility 0.3s',
+        position: 'fixed',
+        inset: 0,
+        zIndex: 9999,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center'
       }}
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 15 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 15 }}
+        initial={false}
+        animate={{ opacity: isOpen ? 1 : 0, scale: isOpen ? 1 : 0.95, y: isOpen ? 0 : 15 }}
         onClick={(e) => e.stopPropagation()}
         style={{
           width: '100%',
@@ -155,7 +193,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
             right: '20px',
             background: 'rgba(0, 0, 0, 0.2)',
             border: 'none',
-            color: '#ffffff',
+            color: '#000000',
             borderRadius: '50%',
             width: '32px',
             height: '32px',
@@ -184,47 +222,82 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
           {/* Top Logo */}
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-              <span
-                style={{
-                  fontSize: '1.6rem',
-                  fontWeight: '700',
-                  color: '#0a5c53',
-                  fontFamily: 'var(--font-display)',
-                  letterSpacing: '-0.02em',
-                  textTransform: 'lowercase',
-                }}
-              >
-                ridersync
-              </span>
-            </div>
-          </div>
-
-          {/* Center Organic Wave Backdrop & Vector Illustration */}
-          <div style={{ position: 'relative', margin: '1.5rem 0', textAlign: 'center' }}>
-            <div
-              style={{
-                width: '260px',
-                height: '260px',
-                margin: '0 auto',
-                borderRadius: '50%',
-                background: '#e8f2ee',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                overflow: 'hidden',
-                boxShadow: 'inset 0 0 40px rgba(10, 92, 83, 0.08)',
-              }}
-            >
               <img
-                src="/rider_illustration.jpg"
-                alt="RiderSync Illustration"
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                src="/Logo-transparent.png"
+                alt="RiderSync Logo"
+                className="object-contain mix-blend-multiply"
+                style={{ height: '50px', width: 'auto' }}
               />
             </div>
           </div>
 
+          {/* Center Organic Wave Backdrop & Vector Illustration */}
+          <div style={{ position: 'relative', margin: '0', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flex: 1, marginTop: '-100px' }}>
+
+            {/* Globe Text (Your ride. people. world.) */}
+            <div style={{ zIndex: 20, pointerEvents: 'none', marginBottom: '-20px', marginTop: '20px' }}>
+              <motion.h2
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.8, ease: 'easeOut' }}
+                className="text-3xl md:text-4xl font-black text-black tracking-tighter leading-[1.1] flex flex-row items-center whitespace-nowrap"
+              >
+                <span className="whitespace-pre">Your </span>
+                <TextLoop
+                  className='overflow-y-clip text-black'
+                  transition={{
+                    type: 'spring',
+                    stiffness: 900,
+                    damping: 80,
+                    mass: 10,
+                  }}
+                  variants={{
+                    initial: { y: 20, rotateX: 90, opacity: 0, filter: 'blur(4px)' },
+                    animate: { y: 0, rotateX: 0, opacity: 1, filter: 'blur(0px)' },
+                    exit: { y: -20, rotateX: -90, opacity: 0, filter: 'blur(4px)' },
+                  }}
+                >
+                  <span>ride.</span>
+                  <span>people.</span>
+                  <span>world.</span>
+                </TextLoop>
+              </motion.h2>
+            </div>
+
+            {/* Interactive Globe Container */}
+            <div
+              style={{
+                width: '100%',
+                height: '350px',
+                position: 'relative',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                overflow: 'visible',
+              }}
+            >
+              <div style={{ position: 'absolute', width: '150%', height: '150%', top: '-15%', left: '-25%' }}>
+                {showGlobe && (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 1 }}
+                    style={{ width: '100%', height: '100%' }}
+                  >
+                    <Globe
+                      dots={GLOBE_DOTS}
+                      oceanColor="#ffffff"
+                      outlineColor="#e5e7eb"
+                      showGrid={false}
+                    />
+                  </motion.div>
+                )}
+              </div>
+            </div>
+          </div>
+
           {/* Footer Copyright */}
-          <div style={{ fontSize: '0.72rem', color: '#7a9690', lineHeight: 1.4 }}>
+          <div style={{ fontSize: '0.72rem', color: '#71717a', lineHeight: 1.4 }}>
             <div>© 2026 RiderSync Core Platform</div>
             <div style={{ opacity: 0.8 }}>Powered by NOC</div>
           </div>
@@ -233,35 +306,17 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         {/* RIGHT COLUMN: Dark Forest Green Background with S-Curve Wave Separation */}
         <div
           style={{
-            background: '#23493c',
+            background: '#ffffff',
             padding: '3rem 3rem 2rem 3.5rem',
+            borderLeft: '1px solid rgba(0,0,0,0.08)',
             display: 'flex',
             flexDirection: 'column',
             justifyContent: 'space-between',
             position: 'relative',
-            color: '#ffffff',
+            color: '#000000',
           }}
         >
-          {/* Organic Wave S-Curve Separator at the Left of Right Column */}
-          <svg
-            viewBox="0 0 100 500"
-            preserveAspectRatio="none"
-            style={{
-              position: 'absolute',
-              top: 0,
-              bottom: 0,
-              left: '-48px',
-              height: '100%',
-              width: '50px',
-              zIndex: 1,
-              pointerEvents: 'none',
-            }}
-          >
-            <path
-              d="M100 0 C 30 120, 90 280, 20 400 L 100 500 Z"
-              fill="#23493c"
-            />
-          </svg>
+
 
           {/* Form Content */}
           <div style={{ position: 'relative', zIndex: 2, maxWidth: '360px', width: '100%', margin: '0 auto' }}>
@@ -271,7 +326,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                   style={{
                     fontSize: '2.2rem',
                     fontWeight: '600',
-                    color: '#ffffff',
+                    color: '#000000',
                     marginBottom: '1.8rem',
                     fontFamily: 'var(--font-display)',
                   }}
@@ -314,7 +369,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                 <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
                   {mode === 'otp' ? (
                     <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', color: '#a2c7bb', marginBottom: '0.4rem' }}>
+                      <label style={{ display: 'block', fontSize: '0.85rem', color: '#52525b', marginBottom: '0.4rem' }}>
                         6-Digit OTP Code
                       </label>
                       <input
@@ -326,11 +381,11 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                         maxLength={6}
                         style={{
                           width: '100%',
-                          background: '#18342a',
-                          border: '1px solid rgba(255, 255, 255, 0.1)',
+                          background: '#f4f4f5',
+                          border: '1px solid rgba(0, 0, 0, 0.1)',
                           borderRadius: '30px',
                           padding: '0.75rem 1.2rem',
-                          color: '#ffffff',
+                          color: '#000000',
                           fontSize: '1.5rem',
                           letterSpacing: '8px',
                           textAlign: 'center',
@@ -345,7 +400,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                           style={{
                             background: 'none',
                             border: 'none',
-                            color: resendCooldown > 0 ? '#5a7c73' : '#51a396',
+                            color: resendCooldown > 0 ? '#5a7c73' : '#000000',
                             fontSize: '0.85rem',
                             cursor: resendCooldown > 0 ? 'not-allowed' : 'pointer',
                             textDecoration: 'underline',
@@ -358,94 +413,94 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                   ) : (
                     <>
                       {mode === 'register' && (
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', color: '#a2c7bb', marginBottom: '0.4rem' }}>
-                        Full Name
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Enter your full name"
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        required
-                        style={{
-                          width: '100%',
-                          background: '#18342a',
-                          border: '1px solid rgba(255, 255, 255, 0.1)',
-                          borderRadius: '30px',
-                          padding: '0.75rem 1.2rem',
-                          color: '#ffffff',
-                          fontSize: '0.9rem',
-                          outline: 'none',
-                        }}
-                      />
-                    </div>
-                  )}
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', color: '#a2c7bb', marginBottom: '0.4rem' }}>
-                      {mode === 'login' ? 'Username' : 'Email Address'}
-                    </label>
-                    <input
-                      type="email"
-                      placeholder={mode === 'login' ? 'Enter your username or email' : 'Enter your email address'}
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      required
-                      style={{
-                        width: '100%',
-                        background: '#18342a',
-                        border: '1px solid rgba(255, 255, 255, 0.1)',
-                        borderRadius: '30px',
-                        padding: '0.75rem 1.2rem',
-                        color: '#ffffff',
-                        fontSize: '0.9rem',
-                        outline: 'none',
-                      }}
-                    />
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', color: '#a2c7bb', marginBottom: '0.4rem' }}>
-                      Password
-                    </label>
-                    <input
-                      type="password"
-                      placeholder="Enter your password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      required
-                      minLength={mode === 'register' ? 6 : undefined}
-                      style={{
-                        width: '100%',
-                        background: '#18342a',
-                        border: '1px solid rgba(255, 255, 255, 0.1)',
-                        borderRadius: '30px',
-                        padding: '0.75rem 1.2rem',
-                        color: '#ffffff',
-                        fontSize: '0.9rem',
-                        outline: 'none',
-                      }}
-                    />
-                      {mode === 'login' && (
-                        <div style={{ textAlign: 'right', marginTop: '0.35rem' }}>
-                          <button
-                            type="button"
-                            onClick={() => { setShowReset(true); setError(null); }}
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.85rem', color: '#52525b', marginBottom: '0.4rem' }}>
+                            Full Name
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="Enter your full name"
+                            value={fullName}
+                            onChange={(e) => setFullName(e.target.value)}
+                            required
                             style={{
-                              background: 'none',
-                              border: 'none',
-                              color: '#51a396',
-                              fontSize: '0.78rem',
-                              cursor: 'pointer',
-                              textDecoration: 'underline',
+                              width: '100%',
+                              background: '#f4f4f5',
+                              border: '1px solid rgba(0, 0, 0, 0.1)',
+                              borderRadius: '30px',
+                              padding: '0.75rem 1.2rem',
+                              color: '#000000',
+                              fontSize: '0.9rem',
+                              outline: 'none',
                             }}
-                          >
-                            Forgot Password?
-                          </button>
+                          />
                         </div>
                       )}
-                    </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.85rem', color: '#52525b', marginBottom: '0.4rem' }}>
+                          {mode === 'login' ? 'Username' : 'Email Address'}
+                        </label>
+                        <input
+                          type="email"
+                          placeholder={mode === 'login' ? 'Enter your username or email' : 'Enter your email address'}
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          required
+                          style={{
+                            width: '100%',
+                            background: '#f4f4f5',
+                            border: '1px solid rgba(0, 0, 0, 0.1)',
+                            borderRadius: '30px',
+                            padding: '0.75rem 1.2rem',
+                            color: '#000000',
+                            fontSize: '0.9rem',
+                            outline: 'none',
+                          }}
+                        />
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.85rem', color: '#52525b', marginBottom: '0.4rem' }}>
+                          Password
+                        </label>
+                        <input
+                          type="password"
+                          placeholder="Enter your password"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          required
+                          minLength={mode === 'register' ? 6 : undefined}
+                          style={{
+                            width: '100%',
+                            background: '#f4f4f5',
+                            border: '1px solid rgba(0, 0, 0, 0.1)',
+                            borderRadius: '30px',
+                            padding: '0.75rem 1.2rem',
+                            color: '#000000',
+                            fontSize: '0.9rem',
+                            outline: 'none',
+                          }}
+                        />
+                        {mode === 'login' && (
+                          <div style={{ textAlign: 'right', marginTop: '0.35rem' }}>
+                            <button
+                              type="button"
+                              onClick={() => { setShowReset(true); setError(null); }}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                color: '#000000',
+                                fontSize: '0.78rem',
+                                cursor: 'pointer',
+                                textDecoration: 'underline',
+                              }}
+                            >
+                              Forgot Password?
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </>
                   )}
 
@@ -455,7 +510,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                     style={{
                       marginTop: '0.5rem',
                       width: '100%',
-                      background: loading || (mode === 'otp' && otpCode.length < 6) ? '#386c63' : '#4e9589',
+                      background: loading || (mode === 'otp' && otpCode.length < 6) ? '#a1a1aa' : '#000000',
                       color: '#ffffff',
                       border: 'none',
                       borderRadius: '30px',
@@ -473,7 +528,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
 
                 {/* Account Toggle Link */}
                 {mode !== 'otp' && (
-                  <div style={{ textAlign: 'center', marginTop: '1.4rem', fontSize: '0.85rem', color: '#a2c7bb' }}>
+                  <div style={{ textAlign: 'center', marginTop: '1.4rem', fontSize: '0.85rem', color: '#52525b' }}>
                     {mode === 'login' ? (
                       <>
                         Don't have an account?{' '}
@@ -483,7 +538,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                           style={{
                             background: 'none',
                             border: 'none',
-                            color: '#51a396',
+                            color: '#000000',
                             cursor: 'pointer',
                             textDecoration: 'underline',
                             fontWeight: '600',
@@ -501,7 +556,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                           style={{
                             background: 'none',
                             border: 'none',
-                            color: '#51a396',
+                            color: '#000000',
                             cursor: 'pointer',
                             textDecoration: 'underline',
                             fontWeight: '600',
@@ -516,7 +571,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
               </>
             ) : (
               <div>
-                <h2 style={{ fontSize: '1.8rem', fontWeight: '600', color: '#ffffff', marginBottom: '1.2rem' }}>
+                <h2 style={{ fontSize: '1.8rem', fontWeight: '600', color: '#000000', marginBottom: '1.2rem' }}>
                   Reset Password
                 </h2>
 
@@ -526,7 +581,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                   </div>
                 )}
                 {resetMsg && (
-                  <div style={{ background: 'rgba(78,149,137,0.3)', color: '#a2c7bb', padding: '0.6rem', borderRadius: '15px', fontSize: '0.8rem', marginBottom: '1rem' }}>
+                  <div style={{ background: 'rgba(78,149,137,0.3)', color: '#52525b', padding: '0.6rem', borderRadius: '15px', fontSize: '0.8rem', marginBottom: '1rem' }}>
                     {resetMsg}
                   </div>
                 )}
@@ -534,7 +589,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                 {resetStep === 1 ? (
                   <form onSubmit={handleResetRequest} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                     <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', color: '#a2c7bb', marginBottom: '0.4rem' }}>
+                      <label style={{ display: 'block', fontSize: '0.85rem', color: '#52525b', marginBottom: '0.4rem' }}>
                         Account Email
                       </label>
                       <input
@@ -545,11 +600,11 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                         required
                         style={{
                           width: '100%',
-                          background: '#18342a',
-                          border: '1px solid rgba(255,255,255,0.1)',
+                          background: '#f4f4f5',
+                          border: '1px solid rgba(0,0,0,0.1)',
                           borderRadius: '30px',
                           padding: '0.75rem 1.2rem',
-                          color: '#ffffff',
+                          color: '#000000',
                           fontSize: '0.9rem',
                         }}
                       />
@@ -558,13 +613,13 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                       <button
                         type="button"
                         onClick={() => setShowReset(false)}
-                        style={{ flex: 1, background: 'none', border: '1px solid #51a396', color: '#51a396', borderRadius: '30px', padding: '0.7rem', cursor: 'pointer' }}
+                        style={{ flex: 1, background: 'none', border: '1px solid #000000', color: '#000000', borderRadius: '30px', padding: '0.7rem', cursor: 'pointer' }}
                       >
                         Back
                       </button>
                       <button
                         type="submit"
-                        style={{ flex: 1, background: '#4e9589', border: 'none', color: '#ffffff', borderRadius: '30px', padding: '0.7rem', fontWeight: '600', cursor: 'pointer' }}
+                        style={{ flex: 1, background: '#000000', border: 'none', color: '#ffffff', borderRadius: '30px', padding: '0.7rem', fontWeight: '600', cursor: 'pointer' }}
                       >
                         Send Reset Token
                       </button>
@@ -573,37 +628,37 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                 ) : (
                   <form onSubmit={handleResetConfirm} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                     <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', color: '#a2c7bb', marginBottom: '0.4rem' }}>Reset Token</label>
+                      <label style={{ display: 'block', fontSize: '0.85rem', color: '#52525b', marginBottom: '0.4rem' }}>Reset Token</label>
                       <input
                         type="text"
                         value={resetToken}
                         onChange={(e) => setResetToken(e.target.value)}
                         required
-                        style={{ width: '100%', background: '#18342a', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '30px', padding: '0.75rem 1.2rem', color: '#ffffff' }}
+                        style={{ width: '100%', background: '#f4f4f5', border: '1px solid rgba(0,0,0,0.1)', borderRadius: '30px', padding: '0.75rem 1.2rem', color: '#000000' }}
                       />
                     </div>
                     <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', color: '#a2c7bb', marginBottom: '0.4rem' }}>New Password</label>
+                      <label style={{ display: 'block', fontSize: '0.85rem', color: '#52525b', marginBottom: '0.4rem' }}>New Password</label>
                       <input
                         type="password"
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                         required
                         minLength={6}
-                        style={{ width: '100%', background: '#18342a', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '30px', padding: '0.75rem 1.2rem', color: '#ffffff' }}
+                        style={{ width: '100%', background: '#f4f4f5', border: '1px solid rgba(0,0,0,0.1)', borderRadius: '30px', padding: '0.75rem 1.2rem', color: '#000000' }}
                       />
                     </div>
                     <div style={{ display: 'flex', gap: '0.8rem', marginTop: '0.5rem' }}>
                       <button
                         type="button"
                         onClick={() => setShowReset(false)}
-                        style={{ flex: 1, background: 'none', border: '1px solid #51a396', color: '#51a396', borderRadius: '30px', padding: '0.7rem', cursor: 'pointer' }}
+                        style={{ flex: 1, background: 'none', border: '1px solid #000000', color: '#000000', borderRadius: '30px', padding: '0.7rem', cursor: 'pointer' }}
                       >
                         Back
                       </button>
                       <button
                         type="submit"
-                        style={{ flex: 1, background: '#4e9589', border: 'none', color: '#ffffff', borderRadius: '30px', padding: '0.7rem', fontWeight: '600', cursor: 'pointer' }}
+                        style={{ flex: 1, background: '#000000', border: 'none', color: '#ffffff', borderRadius: '30px', padding: '0.7rem', fontWeight: '600', cursor: 'pointer' }}
                       >
                         Confirm Reset
                       </button>
@@ -623,18 +678,18 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
               justifyContent: 'space-between',
               alignItems: 'center',
               fontSize: '0.7rem',
-              color: '#7a9690',
+              color: '#71717a',
               marginTop: '2rem',
-              borderTop: '1px solid rgba(255,255,255,0.06)',
+              borderTop: '1px solid rgba(0,0,0,0.06)',
               paddingTop: '0.8rem',
             }}
           >
-            <a href="#terms" style={{ color: '#7a9690', textDecoration: 'underline' }}>
+            <a href="#terms" style={{ color: '#71717a', textDecoration: 'underline' }}>
               Terms and Services
             </a>
             <div>
               Have a problem? Contact us at{' '}
-              <a href="mailto:support@ridersync.app" style={{ color: '#51a396', textDecoration: 'underline' }}>
+              <a href="mailto:support@ridersync.app" style={{ color: '#000000', textDecoration: 'underline' }}>
                 support@ridersync.app
               </a>
             </div>
