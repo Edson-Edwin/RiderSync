@@ -4,6 +4,8 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.util.UUID;
 
 public class AuthDto {
@@ -108,18 +110,28 @@ public class AuthDto {
         private String fullName;
         private String phoneNumber;
         private String avatarUrl;
+        private String nationality;
+        private String bloodGroup;
+        private String gender;
+        private java.time.LocalDate dateOfBirth;
+        private String address;
         private Boolean isActive;
         private Boolean isVerified;
         private String role;
 
         public UserResponse() {}
 
-        public UserResponse(UUID id, String email, String fullName, String phoneNumber, String avatarUrl, Boolean isActive, Boolean isVerified, String role) {
+        public UserResponse(UUID id, String email, String fullName, String phoneNumber, String avatarUrl, String nationality, String bloodGroup, String gender, java.time.LocalDate dateOfBirth, String address, Boolean isActive, Boolean isVerified, String role) {
             this.id = id;
             this.email = email;
             this.fullName = fullName;
             this.phoneNumber = phoneNumber;
             this.avatarUrl = avatarUrl;
+            this.nationality = nationality;
+            this.bloodGroup = bloodGroup;
+            this.gender = gender;
+            this.dateOfBirth = dateOfBirth;
+            this.address = address;
             this.isActive = isActive;
             this.isVerified = isVerified;
             this.role = role;
@@ -142,6 +154,21 @@ public class AuthDto {
         public String getAvatarUrl() { return avatarUrl; }
         public void setAvatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; }
 
+        public String getNationality() { return nationality; }
+        public void setNationality(String nationality) { this.nationality = nationality; }
+
+        public String getBloodGroup() { return bloodGroup; }
+        public void setBloodGroup(String bloodGroup) { this.bloodGroup = bloodGroup; }
+
+        public String getGender() { return gender; }
+        public void setGender(String gender) { this.gender = gender; }
+
+        public java.time.LocalDate getDateOfBirth() { return dateOfBirth; }
+        public void setDateOfBirth(java.time.LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
+
+        public String getAddress() { return address; }
+        public void setAddress(String address) { this.address = address; }
+
         public Boolean getIsActive() { return isActive; }
         public void setIsActive(Boolean isActive) { this.isActive = isActive; }
 
@@ -157,6 +184,11 @@ public class AuthDto {
             private String fullName;
             private String phoneNumber;
             private String avatarUrl;
+            private String nationality;
+            private String bloodGroup;
+            private String gender;
+            private java.time.LocalDate dateOfBirth;
+            private String address;
             private Boolean isActive;
             private Boolean isVerified;
             private String role;
@@ -166,11 +198,16 @@ public class AuthDto {
             public UserResponseBuilder fullName(String fullName) { this.fullName = fullName; return this; }
             public UserResponseBuilder phoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; return this; }
             public UserResponseBuilder avatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; return this; }
+            public UserResponseBuilder nationality(String nationality) { this.nationality = nationality; return this; }
+            public UserResponseBuilder bloodGroup(String bloodGroup) { this.bloodGroup = bloodGroup; return this; }
+            public UserResponseBuilder gender(String gender) { this.gender = gender; return this; }
+            public UserResponseBuilder dateOfBirth(java.time.LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; return this; }
+            public UserResponseBuilder address(String address) { this.address = address; return this; }
             public UserResponseBuilder isActive(Boolean isActive) { this.isActive = isActive; return this; }
             public UserResponseBuilder isVerified(Boolean isVerified) { this.isVerified = isVerified; return this; }
             public UserResponseBuilder role(String role) { this.role = role; return this; }
 
-            public UserResponse build() { return new UserResponse(id, email, fullName, phoneNumber, avatarUrl, isActive, isVerified, role); }
+            public UserResponse build() { return new UserResponse(id, email, fullName, phoneNumber, avatarUrl, nationality, bloodGroup, gender, dateOfBirth, address, isActive, isVerified, role); }
         }
     }
 
@@ -178,13 +215,23 @@ public class AuthDto {
         private String fullName;
         private String phoneNumber;
         private String avatarUrl;
+        private String nationality;
+        private String bloodGroup;
+        private String gender;
+        private java.time.LocalDate dateOfBirth;
+        private String address;
 
         public UpdateUserRequest() {}
 
-        public UpdateUserRequest(String fullName, String phoneNumber, String avatarUrl) {
+        public UpdateUserRequest(String fullName, String phoneNumber, String avatarUrl, String nationality, String bloodGroup, String gender, java.time.LocalDate dateOfBirth, String address) {
             this.fullName = fullName;
             this.phoneNumber = phoneNumber;
             this.avatarUrl = avatarUrl;
+            this.nationality = nationality;
+            this.bloodGroup = bloodGroup;
+            this.gender = gender;
+            this.dateOfBirth = dateOfBirth;
+            this.address = address;
         }
 
         public String getFullName() { return fullName; }
@@ -195,6 +242,21 @@ public class AuthDto {
 
         public String getAvatarUrl() { return avatarUrl; }
         public void setAvatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; }
+
+        public String getNationality() { return nationality; }
+        public void setNationality(String nationality) { this.nationality = nationality; }
+
+        public String getBloodGroup() { return bloodGroup; }
+        public void setBloodGroup(String bloodGroup) { this.bloodGroup = bloodGroup; }
+
+        public String getGender() { return gender; }
+        public void setGender(String gender) { this.gender = gender; }
+
+        public java.time.LocalDate getDateOfBirth() { return dateOfBirth; }
+        public void setDateOfBirth(java.time.LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
+
+        public String getAddress() { return address; }
+        public void setAddress(String address) { this.address = address; }
     }
 
     public static class AdminCreateUserRequest {
@@ -260,12 +322,14 @@ public class AuthDto {
         private Integer year;
         private String licensePlate;
         private String color;
+        @JsonProperty("engine_cc")
         private Integer displacementCc;
         private Boolean isPrimary;
+        private String ownerName;
 
         public MotorcycleRequest() {}
 
-        public MotorcycleRequest(String make, String model, Integer year, String licensePlate, String color, Integer displacementCc, Boolean isPrimary) {
+        public MotorcycleRequest(String make, String model, Integer year, String licensePlate, String color, Integer displacementCc, Boolean isPrimary, String ownerName) {
             this.make = make;
             this.model = model;
             this.year = year;
@@ -273,6 +337,7 @@ public class AuthDto {
             this.color = color;
             this.displacementCc = displacementCc;
             this.isPrimary = isPrimary;
+            this.ownerName = ownerName;
         }
 
         public String getMake() { return make; }
@@ -295,6 +360,9 @@ public class AuthDto {
 
         public Boolean getIsPrimary() { return isPrimary; }
         public void setIsPrimary(Boolean isPrimary) { this.isPrimary = isPrimary; }
+
+        public String getOwnerName() { return ownerName; }
+        public void setOwnerName(String ownerName) { this.ownerName = ownerName; }
     }
 
     public static class MotorcycleResponse {
@@ -305,12 +373,14 @@ public class AuthDto {
         private Integer year;
         private String licensePlate;
         private String color;
+        @JsonProperty("engine_cc")
         private Integer displacementCc;
         private Boolean isPrimary;
+        private String ownerName;
 
         public MotorcycleResponse() {}
 
-        public MotorcycleResponse(UUID id, UUID userId, String make, String model, Integer year, String licensePlate, String color, Integer displacementCc, Boolean isPrimary) {
+        public MotorcycleResponse(UUID id, UUID userId, String make, String model, Integer year, String licensePlate, String color, Integer displacementCc, Boolean isPrimary, String ownerName) {
             this.id = id;
             this.userId = userId;
             this.make = make;
@@ -320,6 +390,7 @@ public class AuthDto {
             this.color = color;
             this.displacementCc = displacementCc;
             this.isPrimary = isPrimary;
+            this.ownerName = ownerName;
         }
 
         public static MotorcycleResponseBuilder builder() { return new MotorcycleResponseBuilder(); }
@@ -361,6 +432,7 @@ public class AuthDto {
             private String color;
             private Integer displacementCc;
             private Boolean isPrimary;
+            private String ownerName;
 
             public MotorcycleResponseBuilder id(UUID id) { this.id = id; return this; }
             public MotorcycleResponseBuilder userId(UUID userId) { this.userId = userId; return this; }
@@ -371,9 +443,10 @@ public class AuthDto {
             public MotorcycleResponseBuilder color(String color) { this.color = color; return this; }
             public MotorcycleResponseBuilder displacementCc(Integer displacementCc) { this.displacementCc = displacementCc; return this; }
             public MotorcycleResponseBuilder isPrimary(Boolean isPrimary) { this.isPrimary = isPrimary; return this; }
+            public MotorcycleResponseBuilder ownerName(String ownerName) { this.ownerName = ownerName; return this; }
 
             public MotorcycleResponse build() {
-                return new MotorcycleResponse(id, userId, make, model, year, licensePlate, color, displacementCc, isPrimary);
+                return new MotorcycleResponse(id, userId, make, model, year, licensePlate, color, displacementCc, isPrimary, ownerName);
             }
         }
     }

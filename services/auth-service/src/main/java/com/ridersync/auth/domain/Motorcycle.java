@@ -38,6 +38,9 @@ public class Motorcycle {
     @Column(name = "is_primary", nullable = false)
     private Boolean isPrimary = false;
 
+    @Column(name = "owner_name")
+    private String ownerName;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private ZonedDateTime createdAt;
@@ -48,7 +51,7 @@ public class Motorcycle {
 
     public Motorcycle() {}
 
-    public Motorcycle(UUID id, UUID userId, String make, String model, Integer year, String licensePlate, String color, Integer displacementCc, Boolean isPrimary, ZonedDateTime createdAt, ZonedDateTime updatedAt) {
+    public Motorcycle(UUID id, UUID userId, String make, String model, Integer year, String licensePlate, String color, Integer displacementCc, Boolean isPrimary, String ownerName, ZonedDateTime createdAt, ZonedDateTime updatedAt) {
         this.id = id;
         this.userId = userId;
         this.make = make;
@@ -58,6 +61,7 @@ public class Motorcycle {
         this.color = color;
         this.displacementCc = displacementCc;
         this.isPrimary = isPrimary != null ? isPrimary : false;
+        this.ownerName = ownerName;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
     }
@@ -96,6 +100,9 @@ public class Motorcycle {
     public ZonedDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(ZonedDateTime createdAt) { this.createdAt = createdAt; }
 
+    public String getOwnerName() { return ownerName; }
+    public void setOwnerName(String ownerName) { this.ownerName = ownerName; }
+
     public ZonedDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(ZonedDateTime updatedAt) { this.updatedAt = updatedAt; }
 
@@ -111,6 +118,7 @@ public class Motorcycle {
         private Boolean isPrimary = false;
         private ZonedDateTime createdAt;
         private ZonedDateTime updatedAt;
+        private String ownerName;
 
         public MotorcycleBuilder id(UUID id) { this.id = id; return this; }
         public MotorcycleBuilder userId(UUID userId) { this.userId = userId; return this; }
@@ -123,9 +131,10 @@ public class Motorcycle {
         public MotorcycleBuilder isPrimary(Boolean isPrimary) { this.isPrimary = isPrimary; return this; }
         public MotorcycleBuilder createdAt(ZonedDateTime createdAt) { this.createdAt = createdAt; return this; }
         public MotorcycleBuilder updatedAt(ZonedDateTime updatedAt) { this.updatedAt = updatedAt; return this; }
+        public MotorcycleBuilder ownerName(String ownerName) { this.ownerName = ownerName; return this; }
 
         public Motorcycle build() {
-            return new Motorcycle(id, userId, make, model, year, licensePlate, color, displacementCc, isPrimary, createdAt, updatedAt);
+            return new Motorcycle(id, userId, make, model, year, licensePlate, color, displacementCc, isPrimary, ownerName, createdAt, updatedAt);
         }
     }
 }

@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.util.UUID;
 
@@ -30,6 +31,18 @@ public class User {
     @Column(name = "avatar_url")
     private String avatarUrl;
 
+    private String nationality;
+
+    @Column(name = "blood_group")
+    private String bloodGroup;
+
+    private String gender;
+
+    @Column(name = "date_of_birth")
+    private LocalDate dateOfBirth;
+
+    private String address;
+
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
 
@@ -49,13 +62,18 @@ public class User {
 
     public User() {}
 
-    public User(UUID id, String email, String hashedPassword, String fullName, String phoneNumber, String avatarUrl, Boolean isActive, Boolean isVerified, String role, ZonedDateTime createdAt, ZonedDateTime updatedAt) {
+    public User(UUID id, String email, String hashedPassword, String fullName, String phoneNumber, String avatarUrl, String nationality, String bloodGroup, String gender, LocalDate dateOfBirth, String address, Boolean isActive, Boolean isVerified, String role, ZonedDateTime createdAt, ZonedDateTime updatedAt) {
         this.id = id;
         this.email = email;
         this.hashedPassword = hashedPassword;
         this.fullName = fullName;
         this.phoneNumber = phoneNumber;
         this.avatarUrl = avatarUrl;
+        this.nationality = nationality;
+        this.bloodGroup = bloodGroup;
+        this.gender = gender;
+        this.dateOfBirth = dateOfBirth;
+        this.address = address;
         this.isActive = isActive != null ? isActive : true;
         this.isVerified = isVerified != null ? isVerified : false;
         this.role = role != null ? role : "ROLE_USER";
@@ -85,6 +103,21 @@ public class User {
     public String getAvatarUrl() { return avatarUrl; }
     public void setAvatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; }
 
+    public String getNationality() { return nationality; }
+    public void setNationality(String nationality) { this.nationality = nationality; }
+
+    public String getBloodGroup() { return bloodGroup; }
+    public void setBloodGroup(String bloodGroup) { this.bloodGroup = bloodGroup; }
+
+    public String getGender() { return gender; }
+    public void setGender(String gender) { this.gender = gender; }
+
+    public LocalDate getDateOfBirth() { return dateOfBirth; }
+    public void setDateOfBirth(LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
+
+    public String getAddress() { return address; }
+    public void setAddress(String address) { this.address = address; }
+
     public Boolean getIsActive() { return isActive; }
     public void setIsActive(Boolean active) { isActive = active; }
 
@@ -102,10 +135,15 @@ public class User {
 
     // --- Business Methods for Rich Domain Model ---
     
-    public void updateProfile(String fullName, String phoneNumber, String avatarUrl) {
+    public void updateProfile(String fullName, String phoneNumber, String avatarUrl, String nationality, String bloodGroup, String gender, LocalDate dateOfBirth, String address) {
         if (fullName != null) this.fullName = fullName;
         if (phoneNumber != null) this.phoneNumber = phoneNumber;
         if (avatarUrl != null) this.avatarUrl = avatarUrl;
+        if (nationality != null) this.nationality = nationality;
+        if (bloodGroup != null) this.bloodGroup = bloodGroup;
+        if (gender != null) this.gender = gender;
+        if (dateOfBirth != null) this.dateOfBirth = dateOfBirth;
+        if (address != null) this.address = address;
     }
 
     public void changePassword(String newHashedPassword) {
@@ -137,6 +175,11 @@ public class User {
         private String fullName;
         private String phoneNumber;
         private String avatarUrl;
+        private String nationality;
+        private String bloodGroup;
+        private String gender;
+        private LocalDate dateOfBirth;
+        private String address;
         private Boolean isActive = true;
         private Boolean isVerified = false;
         private String role = "ROLE_USER";
@@ -149,6 +192,11 @@ public class User {
         public UserBuilder fullName(String fullName) { this.fullName = fullName; return this; }
         public UserBuilder phoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; return this; }
         public UserBuilder avatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; return this; }
+        public UserBuilder nationality(String nationality) { this.nationality = nationality; return this; }
+        public UserBuilder bloodGroup(String bloodGroup) { this.bloodGroup = bloodGroup; return this; }
+        public UserBuilder gender(String gender) { this.gender = gender; return this; }
+        public UserBuilder dateOfBirth(LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; return this; }
+        public UserBuilder address(String address) { this.address = address; return this; }
         public UserBuilder isActive(Boolean isActive) { this.isActive = isActive; return this; }
         public UserBuilder isVerified(Boolean isVerified) { this.isVerified = isVerified; return this; }
         public UserBuilder role(String role) { this.role = role; return this; }
@@ -156,7 +204,7 @@ public class User {
         public UserBuilder updatedAt(ZonedDateTime updatedAt) { this.updatedAt = updatedAt; return this; }
 
         public User build() {
-            return new User(id, email, hashedPassword, fullName, phoneNumber, avatarUrl, isActive, isVerified, role, createdAt, updatedAt);
+            return new User(id, email, hashedPassword, fullName, phoneNumber, avatarUrl, nationality, bloodGroup, gender, dateOfBirth, address, isActive, isVerified, role, createdAt, updatedAt);
         }
     }
 }
