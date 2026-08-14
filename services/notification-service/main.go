@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/smtp"
 	"os"
 	"strings"
 	"time"
@@ -160,8 +161,45 @@ func handleMessage(m kafka.Message) error {
 		return nil
 	}
 
-	// Real SMTP logic would go here
+	// Real SMTP logic
 	log.Printf("Attempting real SMTP dispatch to %s...", email)
-	
+
+	smtpPort := os.Getenv("SMTP_PORT")
+	if smtpPort == "" {
+		smtpPort = "587"
+	}
+	smtpUser := os.Getenv("SMTP_USER")
+	smtpPass := os.Getenv("SMTP_PASS")
+	fromEmail := os.Getenv("FROM_EMAIL")
+	if fromEmail == "" {
+		fromEmail = smtpUser
+	}
+
+	auth := smtp.PlainAuth("", smtpUser, smtpPass, smtpHost)
+
+	var subject, body string
+	if otp, ok := payload["otp"].(string); ok {
+		subject = "Your RiderSync Verification Code"
+		body = fmt.Sprintf("Welcome to RiderSync!\n\nYour OTP is: %s\n\nThis code will expire in 10 minutes.", otp)
+	} else if token, ok := payload["resetToken"].(string); ok {
+		subject = "RiderSync Password Reset"
+		body = fmt.Sprintf("You requested a password reset.\n\nYour reset token is: %s\n\nThis token will expire in 1 hour.", token)
+	} else {
+		subject = "RiderSync Notification"
+		body = string(m.Value)
+	}
+
+	msg := fmt.Appendf(nil, "To: %s\r\n"+
+		"From: %s\r\n"+
+		"Subject: %s\r\n"+
+		"\r\n"+
+		"%s\r\n", email, fromEmail, subject, body)
+
+	err := smtp.SendMail(smtpHost+":"+smtpPort, auth, fromEmail, []string{email}, msg)
+	if err != nil {
+		return fmt.Errorf("smtp dispatch failed: %v", err)
+	}
+
+	log.Printf("Successfully sent email to %s", email)
 	return nil
 }
