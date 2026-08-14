@@ -63,6 +63,18 @@ public class RideController {
         return ResponseEntity.ok(Map.of("message", "Successfully left the ride"));
     }
 
+    @GetMapping("/code/{code}")
+    public ResponseEntity<RideDto.RidePreviewResponse> getRideByJoinCode(@PathVariable String code) {
+        return ResponseEntity.ok(rideService.getRideByJoinCode(code));
+    }
+
+    @PostMapping("/join-by-code/{code}")
+    public ResponseEntity<RideDto.ParticipantResponse> joinRideByCode(
+            @PathVariable String code, 
+            @AuthenticationPrincipal UUID userId) {
+        return ResponseEntity.ok(rideService.joinRideByCode(code, userId));
+    }
+
     @GetMapping("/{id}/participants")
     public ResponseEntity<List<RideDto.ParticipantResponse>> getRideParticipants(@PathVariable UUID id) {
         return ResponseEntity.ok(rideService.getRideParticipants(id));

@@ -13,10 +13,15 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.security.MessageDigest;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import com.ridersync.rides.util.Base58Encoder;
 
 @Service
 public class RideService {
@@ -41,11 +46,21 @@ public class RideService {
     public RideDto.RideResponse createRide(UUID creatorId, RideDto.CreateRideRequest request) {
         GraphHopperClient.RouteCalculationResult routeResult = graphHopperClient.calculateRoute(request.getWaypoints());
 
+        String joinCode = null;
+        UUID rideId = UUID.randomUUID();
+        
+        if ("PRIVATE".equalsIgnoreCase(request.getPrivacy())) {
+            joinCode = generateDeterministicJoinCode(rideId);
+        }
+
         Ride ride = Ride.builder()
+                .id(rideId)
                 .creatorId(creatorId)
                 .title(request.getTitle())
                 .description(request.getDescription())
                 .status("PUBLISHED")
+                .privacy(request.getPrivacy())
+                .joinCode(joinCode)
                 .startLocationName(request.getStartLocationName())
                 .endLocationName(request.getEndLocationName())
                 .totalDistanceKm(routeResult.getDistanceKm())
@@ -239,6 +254,8 @@ public class RideService {
                 .title(ride.getTitle())
                 .description(ride.getDescription())
                 .status(ride.getStatus())
+                .privacy(ride.getPrivacy())
+                .joinCode(ride.getJoinCode())
                 .totalDistanceKm(ride.getTotalDistanceKm())
                 .estimatedDurationMin(ride.getEstimatedDurationMin())
                 .startLocationName(ride.getStartLocationName())
@@ -247,6 +264,56 @@ public class RideService {
                 .createdAt(ride.getCreatedAt())
                 .updatedAt(ride.getUpdatedAt())
                 .build();
+    }
+
+    private String generateDeterministicJoinCode(UUID rideId) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            String salt = "RIDESYNC_SECURE_SALT_99";
+            byte[] hash = digest.digest((rideId.toString() + salt).getBytes(StandardCharsets.UTF_8));
+            byte[] truncated = Arrays.copyOf(hash, 8);
+            String encoded = Base58Encoder.encode(truncated);
+            return encoded.substring(0, Math.min(encoded.length(), 8));
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to generate join code", e);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public RideDto.RidePreviewResponse getRideByJoinCode(String joinCode) {
+        Ride ride = rideRepository.findByJoinCode(joinCode)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invalid join code"));
+        
+        return new RideDto.RidePreviewResponse(
+                ride.getId(),
+                ride.getTitle(),
+                ride.getDescription(),
+                ride.getStartLocationName(),
+                ride.getEndLocationName(),
+                ride.getTotalDistanceKm()
+        );
+    }
+
+    @Transactional
+    public RideDto.ParticipantResponse joinRideByCode(String joinCode, UUID userId) {
+        Ride ride = rideRepository.findByJoinCode(joinCode)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invalid join code"));
+
+        try {
+            RideParticipant participant = RideParticipant.builder()
+                    .rideId(ride.getId())
+                    .userId(userId)
+                    .role("RIDER")
+                    .status("ACCEPTED")
+                    .build();
+
+            participant = participantRepository.saveAndFlush(participant);
+            eventPublisher.publishParticipantJoined(ride.getId(), userId);
+            
+            return mapToParticipantResponse(participant);
+        } catch (DataIntegrityViolationException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "User is already a participant of this ride");
+        }
     }
 
     private RideDto.ParticipantResponse mapToParticipantResponse(RideParticipant p) {
