@@ -13,6 +13,16 @@ const eventTypes = [
   'OTHERS'
 ];
 
+String? eventPinError(Object? lat, Object? lon) {
+  if (lat is! num || !lat.isFinite || lat.abs() > 90) {
+    return 'Choose a venue with a latitude from −90 to 90.';
+  }
+  if (lon is! num || !lon.isFinite || lon.abs() > 180) {
+    return 'Choose a venue with a longitude from −180 to 180.';
+  }
+  return null;
+}
+
 class EventVenue extends StatelessWidget {
   final Map venue;
   const EventVenue({super.key, required this.venue});
@@ -20,14 +30,7 @@ class EventVenue extends StatelessWidget {
   Uri? get mapLink {
     final lat = venue['latitude'];
     final lon = venue['longitude'];
-    if (lat is! num ||
-        !lat.isFinite ||
-        lat.abs() > 90 ||
-        lon is! num ||
-        !lon.isFinite ||
-        lon.abs() > 180) {
-      return null;
-    }
+    if (eventPinError(lat, lon) != null) return null;
     return Uri.https(
         'www.google.com', '/maps/search/', {'api': '1', 'query': '$lat,$lon'});
   }

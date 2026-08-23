@@ -3,7 +3,9 @@ package event
 import (
 	"errors"
 	"math"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -48,6 +50,13 @@ type Location struct {
 	Country      string  `json:"country,omitempty"`
 }
 
+func (l Location) ValidateName() error {
+	if length := utf8.RuneCountInString(strings.TrimSpace(l.LocationName)); length < 1 || length > 255 {
+		return &FieldError{Field: "location_name", Message: "Enter a venue name between 1 and 255 characters."}
+	}
+	return nil
+}
+
 // Event is the core aggregate root
 type Event struct {
 	ID             uuid.UUID  `json:"id"`
@@ -88,14 +97,14 @@ func (e *Event) Validate() error {
 	if e.Visibility != "" && !e.Visibility.Valid() {
 		return errors.New("invalid visibility")
 	}
-	if e.Title == "" {
-		return errors.New("title is required")
+	if length := utf8.RuneCountInString(strings.TrimSpace(e.Title)); length < 3 || length > 200 {
+		return &FieldError{Field: "title", Message: "Enter an event title between 3 and 200 characters."}
 	}
-	if len(e.Title) < 3 {
-		return errors.New("title must be at least 3 characters")
+	if utf8.RuneCountInString(strings.TrimSpace(e.Description)) < 10 {
+		return &FieldError{Field: "description", Message: "Enter a description of at least 10 characters."}
 	}
-	if e.Description == "" {
-		return errors.New("description is required")
+	if err := e.Location.ValidateName(); err != nil {
+		return err
 	}
 
 	validTypes := map[string]bool{
@@ -114,11 +123,11 @@ func (e *Event) Validate() error {
 	if e.IsPaid && e.TicketPrice <= 0 {
 		return errors.New("ticket_price must be positive for paid events")
 	}
-	if e.Location.Latitude < -90 || e.Location.Latitude > 90 {
-		return errors.New("invalid latitude")
+	if math.IsNaN(e.Location.Latitude) || e.Location.Latitude < -90 || e.Location.Latitude > 90 {
+		return &FieldError{Field: "latitude", Message: "Latitude must be between -90 and 90."}
 	}
-	if e.Location.Longitude < -180 || e.Location.Longitude > 180 {
-		return errors.New("invalid longitude")
+	if math.IsNaN(e.Location.Longitude) || e.Location.Longitude < -180 || e.Location.Longitude > 180 {
+		return &FieldError{Field: "longitude", Message: "Longitude must be between -180 and 180."}
 	}
 	return nil
 }

@@ -15,20 +15,25 @@ import (
 	"github.com/ridersync/event-service/internal/interfaces/http/middleware"
 )
 
-// CreateEventRequest is the validated input for creating an event
+// Event text and pin inputs share decoding on create and PATCH. Raw messages
+// distinguish a missing coordinate or field from an explicit zero or null.
+type eventDetailsInput struct {
+	Title        json.RawMessage `json:"title,omitempty"`
+	Description  json.RawMessage `json:"description,omitempty"`
+	LocationName json.RawMessage `json:"location_name,omitempty"`
+	Latitude     json.RawMessage `json:"latitude,omitempty"`
+	Longitude    json.RawMessage `json:"longitude,omitempty"`
+}
+
 type CreateEventRequest struct {
-	Title         string              `json:"title" binding:"required,min=3,max=200"`
-	Description   string              `json:"description" binding:"required,min=10"`
+	eventDetailsInput
 	EventType     string              `json:"event_type" binding:"required,oneof=FESTIVAL MEETUP HACKATHON CHARITY DJ PARTY CONCERT OTHERS"`
 	StartAt       json.RawMessage     `json:"start_at"`
 	EndAt         json.RawMessage     `json:"end_at,omitempty"`
-	LocationName  string              `json:"location_name" binding:"required"`
 	Address       string              `json:"address"`
 	City          string              `json:"city"`
 	State         string              `json:"state"`
 	Country       string              `json:"country"`
-	Latitude      float64             `json:"latitude" binding:"required,min=-90,max=90"`
-	Longitude     float64             `json:"longitude" binding:"required,min=-180,max=180"`
 	CoverImageURL *string             `json:"cover_image_url"`
 	Capacity      json.RawMessage     `json:"capacity,omitempty"`
 	Visibility    requestedVisibility `json:"visibility,omitempty"`
@@ -65,17 +70,13 @@ func (f *patchField[T]) UnmarshalJSON(data []byte) error {
 
 // UpdateEventRequest for partial updates
 type UpdateEventRequest struct {
-	Title              *string             `json:"title"`
-	Description        *string             `json:"description"`
+	eventDetailsInput
 	StartAt            json.RawMessage     `json:"start_at,omitempty"`
 	EndAt              json.RawMessage     `json:"end_at,omitempty"`
-	LocationName       patchField[string]  `json:"location_name,omitzero"`
 	Address            patchField[string]  `json:"address,omitzero"`
 	City               patchField[string]  `json:"city,omitzero"`
 	State              patchField[string]  `json:"state,omitzero"`
 	Country            patchField[string]  `json:"country,omitzero"`
-	Latitude           patchField[float64] `json:"latitude,omitzero"`
-	Longitude          patchField[float64] `json:"longitude,omitzero"`
 	EventType          patchField[string]  `json:"event_type,omitzero"`
 	CoverImageURL      *string             `json:"cover_image_url"`
 	Capacity           json.RawMessage     `json:"capacity,omitempty"`
@@ -141,27 +142,27 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 	}
 
 	e := &domain.Event{
-		CreatorID:   userID,
-		Title:       req.Title,
-		Description: req.Description,
-		EventType:   req.EventType,
-		Status:      domain.StatusPublished, // Publish immediately
-		Visibility:  visibility,
-		StartAt:     *startAt,
-		EndAt:       endAt,
+		CreatorID:  userID,
+		EventType:  req.EventType,
+		Status:     domain.StatusPublished, // Publish immediately
+		Visibility: visibility,
+		StartAt:    *startAt,
+		EndAt:      endAt,
 		Location: domain.Location{
-			Latitude:     req.Latitude,
-			Longitude:    req.Longitude,
-			LocationName: req.LocationName,
-			Address:      req.Address,
-			City:         req.City,
-			State:        req.State,
-			Country:      req.Country,
+			Address: req.Address,
+			City:    req.City,
+			State:   req.State,
+			Country: req.Country,
 		},
 		Capacity:    capacity,
 		IsPaid:      req.IsPaid,
 		TicketPrice: req.TicketPrice,
 		Version:     1,
+	}
+
+	if err := req.apply(e, nil); err != nil {
+		writeEventError(c, http.StatusBadRequest, err)
+		return
 	}
 
 	if req.CoverImageURL != nil {
@@ -237,8 +238,9 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 		return
 	}
 	previous := *existing
-	if err := req.applyVenue(&existing.Location); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	req.applyAddress(&existing.Location)
+	if err := req.apply(existing, &previous.Location); err != nil {
+		writeEventError(c, http.StatusBadRequest, err)
 		return
 	}
 	if req.EventType.supplied {
@@ -250,12 +252,6 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 	}
 
 	// Apply partial updates
-	if req.Title != nil {
-		existing.Title = *req.Title
-	}
-	if req.Description != nil {
-		existing.Description = *req.Description
-	}
 	if len(req.StartAt) > 0 {
 		startAt, err := decodeEventTime(req.StartAt, "start_at")
 		if err != nil {
@@ -313,36 +309,70 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 	c.JSON(http.StatusOK, existing)
 }
 
-// An address edit must carry its selected pin so old clients cannot silently
-// rename a venue while leaving directions pointed at another city.
-func (req UpdateEventRequest) applyVenue(location *domain.Location) error {
-	next := *location
-	if req.LocationName.supplied {
-		if strings.TrimSpace(req.LocationName.value) == "" {
-			return errors.New("location_name cannot be blank")
-		}
-		next.LocationName = req.LocationName.value
-	}
+func (req UpdateEventRequest) applyAddress(location *domain.Location) {
 	if req.Address.supplied {
-		next.Address = req.Address.value
+		location.Address = req.Address.value
 	}
 	if req.City.supplied {
-		next.City = req.City.value
+		location.City = req.City.value
 	}
 	if req.State.supplied {
-		next.State = req.State.value
+		location.State = req.State.value
 	}
 	if req.Country.supplied {
-		next.Country = req.Country.value
+		location.Country = req.Country.value
 	}
-	if req.Latitude.supplied != req.Longitude.supplied || (next != *location && !req.Latitude.supplied) {
-		return errors.New("supply latitude and longitude together when changing the venue")
+}
+
+func (in eventDetailsInput) apply(e *domain.Event, original *domain.Location) error {
+	for _, text := range []struct {
+		field  string
+		raw    json.RawMessage
+		target *string
+	}{
+		{"title", in.Title, &e.Title},
+		{"description", in.Description, &e.Description},
+		{"location_name", in.LocationName, &e.Location.LocationName},
+	} {
+		if len(text.raw) == 0 && original != nil {
+			continue
+		}
+		var value *string
+		if err := json.Unmarshal(text.raw, &value); err != nil || value == nil {
+			return &domain.FieldError{Field: text.field, Message: "Enter a text value for this field."}
+		}
+		*text.target = strings.TrimSpace(*value)
 	}
-	if req.Latitude.supplied {
-		next.Latitude = req.Latitude.value
-		next.Longitude = req.Longitude.value
+	if len(in.LocationName) != 0 {
+		if err := e.Location.ValidateName(); err != nil {
+			return err
+		}
 	}
-	*location = next
+
+	// Creation, a venue rename/move and a pin edit all require both axes.
+	if original != nil && len(in.Latitude) == 0 && len(in.Longitude) == 0 {
+		before := *original
+		if len(in.LocationName) != 0 {
+			before.LocationName = strings.TrimSpace(before.LocationName)
+		}
+		if before == e.Location {
+			return nil
+		}
+	}
+	for _, coordinate := range []struct {
+		field  string
+		raw    json.RawMessage
+		target *float64
+	}{
+		{"latitude", in.Latitude, &e.Location.Latitude},
+		{"longitude", in.Longitude, &e.Location.Longitude},
+	} {
+		var value *float64
+		if err := json.Unmarshal(coordinate.raw, &value); err != nil || value == nil {
+			return &domain.FieldError{Field: coordinate.field, Message: "Supply a numeric " + coordinate.field + " for the venue pin."}
+		}
+		*coordinate.target = *value
+	}
 	return nil
 }
 

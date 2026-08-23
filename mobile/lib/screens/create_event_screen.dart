@@ -4,6 +4,7 @@ import '../services/geocoding_service.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/event_venue.dart';
+import '../widgets/event_form_fields.dart';
 import '../widgets/event_visibility.dart';
 import '../widgets/event_schedule.dart';
 import '../core/errors/exceptions.dart';
@@ -27,7 +28,11 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
   EventVisibility? _visibility;
   bool _busy = false;
   String? _error;
-  String? _capacityError;
+  ServerException? _fieldError;
+  void _changed(String field) {
+    if (_fieldError?.field == field) setState(() => _fieldError = null);
+  }
+
   @override
   void dispose() {
     _title.dispose();
@@ -37,29 +42,25 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
   }
 
   Future<void> _save() async {
-    if (_busy || !_form.currentState!.validate()) return;
+    if (_busy || !validateEventForm(_form.currentState!)) return;
     if (_visibility == null) {
       setState(() => _error = 'Choose who can see this event.');
       return;
     }
     if (!_scheduleKey.currentState!.validate()) return;
-    if (_place == null) {
-      setState(() => _error = 'Choose a venue.');
-      return;
-    }
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       final event = await ApiClient.post('/events', body: {
-        'title': _title.text.trim(),
-        'description': _description.text.trim(),
+        'title': trimEventText(_title.text),
+        'description': trimEventText(_description.text),
         'event_type': _type,
         ..._schedule.payload,
         if (_capacity.text.trim().isNotEmpty)
           'capacity': int.parse(_capacity.text.trim()),
-        'location_name': _place!.title,
+        'location_name': trimEventText(_place!.title),
         'address': _place!.address,
         'city': _place!.city,
         'state': _place!.state,
@@ -72,8 +73,13 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
       if (mounted) Navigator.pop(context, event['id'] as String);
     } catch (e) {
       if (!mounted) return;
-      if (e is ServerException && e.field == 'capacity') {
-        setState(() => _capacityError = e.message);
+      if (e is ServerException &&
+          {'title', 'description', 'capacity', ...EventVenueField.fields}
+              .contains(e.field)) {
+        setState(() => _fieldError = e);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) validateEventForm(_form.currentState!);
+        });
       } else if (!_scheduleKey.currentState!.showApiError(e)) {
         setState(() => _error = friendlyError(e));
       }
@@ -91,26 +97,13 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
             Text('Bring people together.',
                 style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: 24),
-            TextFormField(
-                controller: _title,
+            EventTextFields(
+                title: _title,
+                description: _description,
+                descriptionLabel: 'What’s the plan?',
                 enabled: !_busy,
-                maxLength: 200,
-                decoration: const InputDecoration(labelText: 'Event name'),
-                validator: (s) => (s?.trim().length ?? 0) < 3
-                    ? 'Use at least 3 characters'
-                    : null),
-            const SizedBox(height: 12),
-            TextFormField(
-                controller: _description,
-                enabled: !_busy,
-                minLines: 3,
-                maxLines: 6,
-                maxLength: 3000,
-                decoration:
-                    const InputDecoration(labelText: 'What’s the plan?'),
-                validator: (s) => (s?.trim().length ?? 0) < 10
-                    ? 'Use at least 10 characters'
-                    : null),
+                serverError: _fieldError,
+                onChanged: _changed),
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
                 initialValue: _type,
@@ -121,20 +114,33 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                     .toList(),
                 onChanged: _busy ? null : (s) => setState(() => _type = s!)),
             const SizedBox(height: 16),
-            Card(
-                child: ListTile(
-                    leading: const Icon(Icons.place_outlined),
-                    title: Text(_place?.title ?? 'Choose a venue'),
-                    subtitle: _place == null ? null : Text(_place!.subtitle),
-                    onTap: _busy
-                        ? null
-                        : () async {
-                            final place =
-                                await pickPlace(context, 'Event venue');
-                            if (place != null && mounted) {
-                              setState(() => _place = place);
-                            }
-                          })),
+            EventVenueField(
+                key: ObjectKey(_place),
+                name: _place?.title,
+                latitude: _place?.location.latitude,
+                longitude: _place?.location.longitude,
+                serverError: _fieldError,
+                child: Card(
+                    child: ListTile(
+                        leading: const Icon(Icons.place_outlined),
+                        title: Text(_place?.title ?? 'Choose a venue'),
+                        subtitle:
+                            _place == null ? null : Text(_place!.subtitle),
+                        onTap: _busy
+                            ? null
+                            : () async {
+                                final place =
+                                    await pickPlace(context, 'Event venue');
+                                if (place != null && mounted) {
+                                  setState(() {
+                                    _place = place;
+                                    if (EventVenueField.fields
+                                        .contains(_fieldError?.field)) {
+                                      _fieldError = null;
+                                    }
+                                  });
+                                }
+                              }))),
             const SizedBox(height: 12),
             EventScheduleFields(
                 key: _scheduleKey, schedule: _schedule, enabled: !_busy),
@@ -142,12 +148,10 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
             EventCapacityField(
                 controller: _capacity,
                 enabled: !_busy,
-                serverError: _capacityError,
-                onChanged: () {
-                  if (_capacityError != null) {
-                    setState(() => _capacityError = null);
-                  }
-                }),
+                serverError: _fieldError?.field == 'capacity'
+                    ? _fieldError?.message
+                    : null,
+                onChanged: () => _changed('capacity')),
             const SizedBox(height: 24),
             EventVisibilityField(
                 value: _visibility,

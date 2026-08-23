@@ -137,6 +137,11 @@ void main() {
       'id': 'club',
       'title': 'Breakfast',
       'description': 'Morning ride',
+      'location': const {
+        'location_name': 'Club cafe',
+        'latitude': 10,
+        'longitude': 76
+      },
       'event_type': 'MEETUP',
       'status': 'PUBLISHED',
       'start_at':

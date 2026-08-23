@@ -47,7 +47,8 @@ func (m *mockEventRepo) Delete(ctx context.Context, id uuid.UUID) error {
 func getValidEvent() *domain.Event {
 	return &domain.Event{
 		Title: "Club meetup", Description: "Breakfast with the club.",
-		Status: domain.StatusPublished, StartAt: time.Now().Add(time.Hour),
+		Location: domain.Location{LocationName: "Club cafe"},
+		Status:   domain.StatusPublished, StartAt: time.Now().Add(time.Hour),
 	}
 }
 

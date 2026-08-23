@@ -76,10 +76,7 @@ func setupEventRouter(svc *MockEventService, userID uuid.UUID) *gin.Engine {
 
 func TestCreateEvent(t *testing.T) {
 	userID := uuid.New()
-	future, err := time.Now().Add(24 * time.Hour).MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
+	future := time.Now().Add(24 * time.Hour)
 
 	testCases := []struct {
 		name           string
@@ -91,14 +88,14 @@ func TestCreateEvent(t *testing.T) {
 		{
 			name:   "Success",
 			userID: userID,
-			reqBody: CreateEventRequest{
-				Title:        "Awesome Concert",
-				Description:  "Best concert ever seen in the city",
-				EventType:    "CONCERT",
-				StartAt:      future,
-				LocationName: "Stadium",
-				Latitude:     40.7128,
-				Longitude:    -74.0060,
+			reqBody: map[string]any{
+				"title":         "Awesome Concert",
+				"description":   "Best concert ever seen in the city",
+				"event_type":    "CONCERT",
+				"start_at":      future,
+				"location_name": "Stadium",
+				"latitude":      40.7128,
+				"longitude":     -74.0060,
 			},
 			mockCreate: func(ctx context.Context, e *domain.Event) error {
 				e.ID = uuid.New()
@@ -115,28 +112,28 @@ func TestCreateEvent(t *testing.T) {
 		{
 			name:   "Invalid EventType",
 			userID: userID,
-			reqBody: CreateEventRequest{
-				Title:        "Awesome Concert",
-				Description:  "Best concert ever seen in the city",
-				EventType:    "INVALID",
-				StartAt:      future,
-				LocationName: "Stadium",
-				Latitude:     40.7128,
-				Longitude:    -74.0060,
+			reqBody: map[string]any{
+				"title":         "Awesome Concert",
+				"description":   "Best concert ever seen in the city",
+				"event_type":    "INVALID",
+				"start_at":      future,
+				"location_name": "Stadium",
+				"latitude":      40.7128,
+				"longitude":     -74.0060,
 			},
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
 			name:   "Service Error",
 			userID: userID,
-			reqBody: CreateEventRequest{
-				Title:        "Awesome Concert",
-				Description:  "Best concert ever seen in the city",
-				EventType:    "CONCERT",
-				StartAt:      future,
-				LocationName: "Stadium",
-				Latitude:     40.7128,
-				Longitude:    -74.0060,
+			reqBody: map[string]any{
+				"title":         "Awesome Concert",
+				"description":   "Best concert ever seen in the city",
+				"event_type":    "CONCERT",
+				"start_at":      future,
+				"location_name": "Stadium",
+				"latitude":      40.7128,
+				"longitude":     -74.0060,
 			},
 			mockCreate: func(ctx context.Context, e *domain.Event) error {
 				return errors.New("service error")
@@ -228,8 +225,8 @@ func TestUpdateEvent(t *testing.T) {
 			name:    "Success",
 			userID:  creatorID,
 			eventID: eventID.String(),
-			reqBody: UpdateEventRequest{
-				Title: func(s string) *string { return &s }("Updated Title"),
+			reqBody: map[string]any{
+				"title": "Updated Title",
 			},
 			mockGet: func(ctx context.Context, id, uID uuid.UUID) (*domain.Event, error) {
 				return &domain.Event{ID: id, CreatorID: creatorID, Title: "Old Title"}, nil

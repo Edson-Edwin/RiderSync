@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -104,9 +105,10 @@ func (r *eventRepository) Update(ctx context.Context, e *event.Event) error {
 
 	var previousCapacity *int
 	var confirmed int
-	err = tx.QueryRow(ctx, `SELECT capacity, attendee_count FROM events
+	var previousVenueName string
+	err = tx.QueryRow(ctx, `SELECT capacity, attendee_count, COALESCE(location_name, '') FROM events
 		WHERE id = $1 AND version = $2 AND status != 'DELETED' FOR UPDATE`,
-		e.ID, e.Version).Scan(&previousCapacity, &confirmed)
+		e.ID, e.Version).Scan(&previousCapacity, &confirmed, &previousVenueName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return event.ErrVersionConflict
 	}
@@ -136,9 +138,9 @@ func (r *eventRepository) Update(ctx context.Context, e *event.Event) error {
 			location_name = $9::text, address = $10::text, city = $11::text, state = $12::text, country = $13::text,
 			cover_image_url = $14, cover_image_id = $15, capacity = $16, is_paid = $17, ticket_price = $18,
 			event_type = $21::text, category_id = (SELECT id FROM event_categories WHERE name = $21::text),
-			venue_changed_at = CASE WHEN status IN ('PUBLISHED', 'ONGOING') AND
-				ROW(COALESCE(location_name, ''), COALESCE(address, ''), COALESCE(city, ''), COALESCE(state, ''), COALESCE(country, ''), ST_X(location::geometry), ST_Y(location::geometry))
-				IS DISTINCT FROM ROW($9::text, $10::text, $11::text, $12::text, $13::text, $7::float8, $8::float8)
+			venue_changed_at = CASE WHEN status IN ('PUBLISHED', 'ONGOING') AND ($23 OR
+				ROW(COALESCE(address, ''), COALESCE(city, ''), COALESCE(state, ''), COALESCE(country, ''), ST_X(location::geometry), ST_Y(location::geometry))
+				IS DISTINCT FROM ROW($10::text, $11::text, $12::text, $13::text, $7::float8, $8::float8))
 				THEN NOW() ELSE venue_changed_at END,
 			attendee_count = $22, version = version + 1, updated_at = NOW()
 		WHERE id = $19 AND version = $20 AND status != 'DELETED'
@@ -151,6 +153,7 @@ func (r *eventRepository) Update(ctx context.Context, e *event.Event) error {
 		e.StartAt, e.EndAt, e.Location.Longitude, e.Location.Latitude,
 		e.Location.LocationName, e.Location.Address, e.Location.City, e.Location.State, e.Location.Country,
 		e.CoverImageURL, e.CoverImageID, e.Capacity, e.IsPaid, e.TicketPrice, e.ID, e.Version, e.EventType, confirmed,
+		strings.TrimSpace(previousVenueName) != strings.TrimSpace(e.Location.LocationName),
 	).Scan(&e.Version, &e.UpdatedAt, &e.CategoryID, &e.VenueChangedAt, &e.RSVPStatus)
 
 	if err != nil {

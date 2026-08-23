@@ -23,9 +23,25 @@ const CATEGORIES = [
 
 const venueTextFields = ['location_name', 'address', 'city', 'state', 'country'];
 
+function trimEventText(value) {
+  return (value ?? '').replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
+}
+
+function validCoordinate(value, limit) {
+  return value != null && String(value).trim() !== '' && Number.isFinite(Number(value)) && Math.abs(Number(value)) <= limit;
+}
+
 function validPin(latitude, longitude) {
-  return [latitude, longitude].every(value => value != null && String(value).trim() !== '' && Number.isFinite(Number(value)))
-    && Math.abs(Number(latitude)) <= 90 && Math.abs(Number(longitude)) <= 180;
+  return validCoordinate(latitude, 90) && validCoordinate(longitude, 180);
+}
+
+function fieldErrorAttributes(field, error) {
+  return { 'aria-invalid': Boolean(error), 'aria-describedby': error ? `event-${field}-error` : undefined };
+}
+
+function FieldError({ field, message }) {
+  return message ? <span id={`event-${field}-error`} role="alert"
+    style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px', display: 'block' }}>{message}</span> : null;
 }
 
 function venueSummary(venue) {
@@ -187,7 +203,7 @@ function VenueAutocomplete({ value, onChange, onSelect, error, style }) {
     }}>
       <input
         type="text"
-        id="event-venue" name="location_name"
+        id="event-venue" name="location_name" {...fieldErrorAttributes('location_name', error)}
         value={value}
         onChange={handleInputChange}
         onFocus={() => { if (suggestions.length > 0) setIsOpen(true); }}
@@ -330,7 +346,7 @@ function EventForm({ id, organizerId }) {
     e.preventDefault();
     if (location) {
       setPinNeedsReview(false);
-      setErrors(prev => ({ ...prev, coordinates: '' }));
+      setErrors(prev => ({ ...prev, coordinates: '', latitude: '', longitude: '', location_name: '' }));
       setFormData(prev => ({
         ...prev,
         latitude: location.latitude,
@@ -373,16 +389,17 @@ function EventForm({ id, organizerId }) {
     finally { setUploadingImage(false); }
   };
 
-  const validate = (scheduleErrors) => {
+  const validate = (scheduleErrors, text) => {
     const newErrors = { ...scheduleErrors };
     if (!eventVisibility.has(formData.visibility)) newErrors.visibility = 'Choose an event visibility.';
     if (requiresPublicationConfirmation && !publicationConfirmed) {
       newErrors.visibility = 'Confirm that you want to make this event public.';
     }
-    if (!formData.title || formData.title.length < 3) {
-      newErrors.title = 'Title must be at least 3 characters.';
+    const titleLength = Array.from(text.title).length;
+    if (titleLength < 3 || titleLength > 200) {
+      newErrors.title = 'Enter a title between 3 and 200 characters.';
     }
-    if (!formData.description || formData.description.length < 10) {
+    if (Array.from(text.description).length < 10) {
       newErrors.description = 'Description must be at least 10 characters.';
     }
     if (!CATEGORIES.some(cat => cat.id === formData.event_type)) {
@@ -392,12 +409,12 @@ function EventForm({ id, organizerId }) {
       || Number(formData.capacity) < 1 || Number(formData.capacity) > 2147483647)) {
       newErrors.capacity = 'Enter a whole number from 1 to 2,147,483,647, or choose unlimited.';
     }
-    if (!formData.location_name.trim()) {
-      newErrors.location_name = 'Venue name is required.';
+    if (!text.location_name || Array.from(text.location_name).length > 255) {
+      newErrors.location_name = 'Enter a venue name between 1 and 255 characters.';
     }
-    if (!validPin(formData.latitude, formData.longitude)) {
-      newErrors.coordinates = 'Choose a valid map pin or enter its latitude and longitude.';
-    } else if (pinNeedsReview) {
+    if (!validCoordinate(formData.latitude, 90)) newErrors.latitude = 'Enter a latitude between −90 and 90.';
+    if (!validCoordinate(formData.longitude, 180)) newErrors.longitude = 'Enter a longitude between −180 and 180.';
+    if (pinNeedsReview && venueChanged && !newErrors.latitude && !newErrors.longitude) {
       newErrors.coordinates = 'Confirm the map pin for the updated venue.';
     }
 
@@ -411,22 +428,27 @@ function EventForm({ id, organizerId }) {
     setGlobalError('');
 
     const schedule = eventSchedule(formData, hasEndDate, savedEvent);
-    if (isSubmitting || !validate(schedule.errors)) return;
+    const text = {
+      title: trimEventText(formData.title),
+      description: trimEventText(formData.description),
+      location_name: trimEventText(formData.location_name),
+    };
+    if (isSubmitting || !validate(schedule.errors, text)) return;
 
     setIsSubmitting(true);
 
     const capacity = formData.capacity === '' ? null : Number(formData.capacity);
     const payload = {
-      title: formData.title,
-      description: formData.description,
+      title: text.title,
+      description: text.description,
       ...(!isEditMode || formData.event_type !== savedEvent?.event_type ? { event_type: formData.event_type } : {}),
       ...schedule.changes,
       ...(!isEditMode || venueChanged ? {
-        location_name: formData.location_name.trim(),
-        address: formData.address.trim(),
-        city: formData.city.trim(),
-        state: formData.state.trim(),
-        country: formData.country.trim(),
+        location_name: text.location_name,
+        address: trimEventText(formData.address),
+        city: trimEventText(formData.city),
+        state: trimEventText(formData.state),
+        country: trimEventText(formData.country),
         latitude: Number(formData.latitude),
         longitude: Number(formData.longitude),
       } : {}),
@@ -454,7 +476,7 @@ function EventForm({ id, organizerId }) {
         navigate(`/events/${newEvent.id}`);
       }
     } catch (error) {
-      if (['start_at', 'end_at', 'capacity'].includes(error.field)) {
+      if (['title', 'description', 'location_name', 'latitude', 'longitude', 'start_at', 'end_at', 'capacity'].includes(error.field)) {
         setErrors(prev => ({ ...prev, [error.field]: error.message }));
         return;
       }
@@ -471,14 +493,15 @@ function EventForm({ id, organizerId }) {
   const lockedStartChanged = startLocked && (savedStart.date !== formData.start_date || savedStart.time !== formData.start_time);
   const savedVenue = savedEvent?.location;
   const pinValid = validPin(formData.latitude, formData.longitude);
-  const venueChanged = savedVenue && (
-    venueTextFields.some(field => (savedVenue[field] ?? '') !== formData[field])
+  const venueChanged = isEditMode && (
+    !savedVenue || venueTextFields.some(field => trimEventText(savedVenue[field]) !== trimEventText(formData[field]))
+    || !validPin(savedVenue.latitude, savedVenue.longitude)
     || Number(savedVenue.latitude) !== Number(formData.latitude)
     || Number(savedVenue.longitude) !== Number(formData.longitude)
   );
   const confirmPin = () => {
     setPinNeedsReview(false);
-    setErrors(prev => ({ ...prev, coordinates: '' }));
+    setErrors(prev => ({ ...prev, coordinates: '', latitude: '', longitude: '' }));
   };
 
   const inputStyle = {
@@ -551,13 +574,13 @@ function EventForm({ id, organizerId }) {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div>
-                <label style={labelStyle}>Event Title *</label>
+                <label htmlFor="event-title" style={labelStyle}>Event Title *</label>
                 <input
-                  type="text" name="title" value={formData.title} onChange={handleChange}
+                  id="event-title" type="text" name="title" {...fieldErrorAttributes('title', errors.title)} value={formData.title} onChange={handleChange}
                   placeholder="e.g. Summer Tech Festival 2026"
                   style={{ ...inputStyle, borderColor: errors.title ? '#ef4444' : 'rgba(0,0,0,0.12)' }}
                 />
-                {errors.title && <span style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px', display: 'block' }}>{errors.title}</span>}
+                <FieldError field="title" message={errors.title} />
               </div>
 
               <div>
@@ -607,14 +630,14 @@ function EventForm({ id, organizerId }) {
               </div>
 
               <div>
-                <label style={labelStyle}>Description *</label>
+                <label htmlFor="event-description" style={labelStyle}>Description *</label>
                 <textarea
-                  name="description" value={formData.description} onChange={handleChange}
+                  id="event-description" name="description" {...fieldErrorAttributes('description', errors.description)} value={formData.description} onChange={handleChange}
                   placeholder="What is this event about? Who should attend?"
                   rows={4}
                   style={{ ...inputStyle, resize: 'vertical', borderColor: errors.description ? '#ef4444' : 'rgba(0,0,0,0.12)' }}
                 />
-                {errors.description && <span style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px', display: 'block' }}>{errors.description}</span>}
+                <FieldError field="description" message={errors.description} />
               </div>
 
               <div>
@@ -718,15 +741,15 @@ function EventForm({ id, organizerId }) {
               <div>
                 <label htmlFor="event-venue" style={labelStyle}>Venue Name *</label>
                 <VenueAutocomplete
-                  value={formData.location_name}
+                  value={formData.location_name} error={errors.location_name}
                   onChange={handleChange}
                   onSelect={(suggestion) => {
                     confirmPin();
                     const addressParts = suggestion.address || {};
                     setFormData(prev => ({
                       ...prev,
-                      location_name: suggestion.name || (suggestion.display_name && suggestion.display_name.split(',')[0]),
-                      address: suggestion.display_name,
+                      location_name: suggestion.name || suggestion.display_name?.split(',')[0] || '',
+                      address: suggestion.display_name || '',
                       city: addressParts.city || addressParts.town || addressParts.village || '',
                       state: addressParts.state || '',
                       country: addressParts.country || '',
@@ -734,11 +757,10 @@ function EventForm({ id, organizerId }) {
                       longitude: suggestion.lon
                     }));
                     if (errors.location_name) setErrors(prev => ({ ...prev, location_name: '' }));
-                    if (errors.coordinates) setErrors(prev => ({ ...prev, coordinates: '' }));
                   }}
                   style={{ ...inputStyle, borderColor: errors.location_name ? '#ef4444' : 'rgba(0,0,0,0.12)' }}
                 />
-                {errors.location_name && <span style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px', display: 'block' }}>{errors.location_name}</span>}
+                <FieldError field="location_name" message={errors.location_name} />
               </div>
 
               <div>
@@ -774,23 +796,25 @@ function EventForm({ id, organizerId }) {
               </div>
               <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
                 {['latitude', 'longitude'].map(field => (
-                  <label key={field} style={labelStyle}>{field === 'latitude' ? 'Latitude' : 'Longitude'}
-                    <input type="number" name={field} step="any" value={formData[field]} onChange={e => {
+                  <div key={field}>
+                    <label htmlFor={`event-${field}`} style={labelStyle}>{field === 'latitude' ? 'Latitude' : 'Longitude'}</label>
+                    <input id={`event-${field}`} {...fieldErrorAttributes(field, errors[field])} type="number" name={field} step="any" value={formData[field]} onChange={e => {
                       handleChange(e);
                       setPinNeedsReview(isEditMode);
                     }} style={inputStyle} />
-                  </label>
+                    <FieldError field={field} message={errors[field]} />
+                  </div>
                 ))}
               </div>
               {venueChanged && (
                 <section aria-label="Updated venue preview">
                   <strong>Updated venue</strong>
-                  <p>Previously: {venueSummary(savedVenue)} ({savedVenue.latitude}, {savedVenue.longitude})</p>
+                  {savedVenue && <p>Previously: {venueSummary(savedVenue)} ({savedVenue.latitude}, {savedVenue.longitude})</p>}
                   <p>{venueSummary(formData)}{pinValid && ` (${formData.latitude}, ${formData.longitude})`}</p>
                   {savedEvent.status === 'PUBLISHED' && <p>Attendees will see a venue change notice on the event page when you save.</p>}
                 </section>
               )}
-              {pinNeedsReview && <button type="button" disabled={!pinValid} onClick={confirmPin}>Confirm map pin for this venue</button>}
+              {pinNeedsReview && venueChanged && <button type="button" disabled={!pinValid} onClick={confirmPin}>Confirm map pin for this venue</button>}
               {errors.coordinates && <span role="alert" style={{ color: '#ef4444', fontSize: '12px' }}>{errors.coordinates}</span>}
             </div>
           </div>

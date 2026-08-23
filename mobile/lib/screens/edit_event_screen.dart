@@ -3,6 +3,7 @@ import '../core/network/api_client.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/event_venue.dart';
+import '../widgets/event_form_fields.dart';
 import '../widgets/event_visibility.dart';
 import '../widgets/event_schedule.dart';
 import '../core/errors/exceptions.dart';
@@ -34,10 +35,13 @@ class _EditEventScreenState extends State<EditEventScreen> {
     final place = await pickPlace(context, 'Event venue');
     if (place == null || !mounted) return;
     setState(() {
-      _venueName.text = place.title;
+      if (EventVenueField.fields.contains(_fieldError?.field)) {
+        _fieldError = null;
+      }
+      _venueName.text = trimEventText(place.title);
       _streetAddress.text = place.address;
       _newVenue = {
-        'location_name': place.title,
+        'location_name': _venueName.text,
         'address': place.address,
         'city': place.city,
         'state': place.state,
@@ -48,13 +52,18 @@ class _EditEventScreenState extends State<EditEventScreen> {
     });
   }
 
+  Map get _venue => _newVenue ?? widget.event['location'] ?? const {};
   late final _capacity =
       TextEditingController(text: widget.event['capacity']?.toString());
   late final _schedule = EventSchedule(widget.event);
   final _scheduleKey = GlobalKey<EventScheduleFieldsState>();
   bool _busy = false;
   String? _error;
-  String? _capacityError;
+  ServerException? _fieldError;
+  void _changed(String field) {
+    if (_fieldError?.field == field) setState(() => _fieldError = null);
+  }
+
   @override
   void dispose() {
     for (final c in [
@@ -70,7 +79,7 @@ class _EditEventScreenState extends State<EditEventScreen> {
   }
 
   Future<void> _save() async {
-    if (_busy || !_form.currentState!.validate()) return;
+    if (_busy || !validateEventForm(_form.currentState!)) return;
     if (!_scheduleKey.currentState!.validate()) return;
     setState(() {
       _busy = true;
@@ -103,8 +112,8 @@ class _EditEventScreenState extends State<EditEventScreen> {
       await ApiClient.patch(
           '/events/${Uri.encodeComponent(widget.event['id'].toString())}',
           body: {
-            'title': _title.text.trim(),
-            'description': _description.text.trim(),
+            'title': trimEventText(_title.text),
+            'description': trimEventText(_description.text),
             if (_type != widget.event['event_type']) 'event_type': _type,
             if (visibilityChanged) 'visibility': _visibility!.apiValue,
             if (makePublic) 'confirm_publication': true,
@@ -115,8 +124,13 @@ class _EditEventScreenState extends State<EditEventScreen> {
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;
-      if (e is ServerException && e.field == 'capacity') {
-        setState(() => _capacityError = e.message);
+      if (e is ServerException &&
+          {'title', 'description', 'capacity', ...EventVenueField.fields}
+              .contains(e.field)) {
+        setState(() => _fieldError = e);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) validateEventForm(_form.currentState!);
+        });
       } else if (!_scheduleKey.currentState!.showApiError(e)) {
         setState(() => _error = friendlyError(e));
       }
@@ -131,24 +145,13 @@ class _EditEventScreenState extends State<EditEventScreen> {
       body: Form(
           key: _form,
           child: EventFormBody(children: [
-            TextFormField(
-                controller: _title,
+            EventTextFields(
+                title: _title,
+                description: _description,
+                descriptionLabel: 'Description',
                 enabled: !_busy,
-                maxLength: 200,
-                decoration: const InputDecoration(labelText: 'Event name'),
-                validator: (s) => (s?.trim().length ?? 0) < 3
-                    ? 'Use at least 3 characters'
-                    : null),
-            const SizedBox(height: 12),
-            TextFormField(
-                controller: _description,
-                enabled: !_busy,
-                minLines: 3,
-                maxLines: 6,
-                decoration: const InputDecoration(labelText: 'Description'),
-                validator: (s) => s?.trim().isNotEmpty == true
-                    ? null
-                    : 'Describe your event'),
+                serverError: _fieldError,
+                onChanged: _changed),
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
                 initialValue: eventTypes.contains(_type) ? _type : null,
@@ -166,7 +169,15 @@ class _EditEventScreenState extends State<EditEventScreen> {
                     ? null
                     : (value) => setState(() => _visibility = value)),
             const SizedBox(height: 16),
-            EventVenue(venue: _newVenue ?? widget.event['location'] ?? {}),
+            EventVenueField(
+              key: ObjectKey(_venue),
+              name: _venue['location_name'],
+              latitude: _venue['latitude'],
+              longitude: _venue['longitude'],
+              nameHasInput: _newVenue != null,
+              serverError: _fieldError,
+              child: EventVenue(venue: _venue),
+            ),
             OutlinedButton.icon(
                 icon: const Icon(Icons.edit_location_alt),
                 onPressed: _busy ? null : _chooseVenue,
@@ -176,11 +187,14 @@ class _EditEventScreenState extends State<EditEventScreen> {
                 controller: _venueName,
                 enabled: !_busy,
                 decoration: const InputDecoration(labelText: 'Venue name'),
-                validator: (value) => value == null || value.trim().isEmpty
-                    ? 'Enter the venue name'
+                validator: (value) => eventTextError('location_name', value),
+                forceErrorText: _fieldError?.field == 'location_name'
+                    ? _fieldError?.message
                     : null,
-                onChanged: (value) =>
-                    setState(() => _newVenue!['location_name'] = value.trim()),
+                onChanged: (value) => setState(() {
+                  if (_fieldError?.field == 'location_name') _fieldError = null;
+                  _newVenue!['location_name'] = trimEventText(value);
+                }),
               ),
               TextFormField(
                 controller: _streetAddress,
@@ -201,12 +215,10 @@ class _EditEventScreenState extends State<EditEventScreen> {
                 controller: _capacity,
                 enabled: !_busy,
                 editing: true,
-                serverError: _capacityError,
-                onChanged: () {
-                  if (_capacityError != null) {
-                    setState(() => _capacityError = null);
-                  }
-                }),
+                serverError: _fieldError?.field == 'capacity'
+                    ? _fieldError?.message
+                    : null,
+                onChanged: () => _changed('capacity')),
             const SizedBox(height: 24),
             if (_error != null)
               Padding(

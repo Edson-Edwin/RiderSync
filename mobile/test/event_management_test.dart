@@ -9,6 +9,7 @@ import 'package:roadsync_mobile/core/network/api_client.dart';
 import 'package:roadsync_mobile/screens/event_details_screen.dart';
 import 'package:roadsync_mobile/screens/events_screen.dart';
 import 'package:roadsync_mobile/widgets/event_venue.dart';
+import 'package:roadsync_mobile/widgets/event_form_fields.dart';
 import 'package:roadsync_mobile/widgets/event_visibility.dart';
 import 'package:roadsync_mobile/theme/app_theme.dart';
 
@@ -53,6 +54,31 @@ void main() {
   }
 
   http.Response reply(Object data) => http.Response(jsonEncode(data), 200);
+
+  test(
+      'event fields use trimmed Unicode code points and finite venue coordinates',
+      () {
+    expect(eventTextError('title', ' \u0085🏍🏍 '), isNotNull);
+    expect(eventTextError('title', '\u2003🏍🏍🏍 '), isNull);
+    expect(eventTextError('title', '🏍' * 201), isNotNull);
+    expect(eventTextError('description', '🏍' * 9), isNotNull);
+    expect(eventTextError('description', 'x' * 3001), isNull);
+    expect(eventTextError('location_name', ' \u0085 '), isNotNull);
+    expect(eventTextError('location_name', 'x' * 256), isNotNull);
+    for (final point in [(0, 0), (-90, 180), (90, -180)]) {
+      expect(eventPinError(point.$1, point.$2), isNull);
+    }
+    for (final point in [
+      (null, 0),
+      (0, null),
+      (91, 0),
+      (0, -181),
+      (double.nan, 0),
+      (0, double.infinity)
+    ]) {
+      expect(eventPinError(point.$1, point.$2), isNotNull);
+    }
+  });
 
   testWidgets('changing city previews and reopens the new venue and pin',
       (tester) async {
@@ -209,10 +235,10 @@ void main() {
         return reply({
           'results': [
             {
-              'name': 'Beach',
+              'name': '  Equator marker  ',
               'city': 'Kochi',
-              'latitude': 9.9,
-              'longitude': 76.2
+              'latitude': 0,
+              'longitude': 0
             }
           ]
         });
@@ -236,16 +262,22 @@ void main() {
     await tester.tap(find.byTooltip('Create an event'));
     await tester.pumpAndSettle();
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Event name'), 'Coastal meetup');
+        find.widgetWithText(TextFormField, 'Event name'), '  Coastal meetup  ');
     await tester.enterText(
         find.widgetWithText(TextFormField, 'What’s the plan?'),
-        'Meet fellow riders.');
+        '  Meet fellow riders.  ');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tapFormItem(tester, find.text('Publish event'));
+    expect(saved, isNull);
+    expect(find.text('Choose a venue.').hitTestable(), findsOneWidget);
     await tapFormItem(tester, find.text('Choose a venue'));
     await tester.enterText(
-        find.widgetWithText(TextField, 'Search a town or place'), 'Beach');
+        find.widgetWithText(TextField, 'Search a town or place'),
+        'Equator marker');
     await tester.pump(const Duration(milliseconds: 460));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ListTile, 'Beach'));
+    await tester.tap(find.widgetWithText(ListTile, '  Equator marker  '));
     await tester.pumpAndSettle();
     await tapFormItem(tester, find.text('Date and time'));
     await tester.tap(find.byTooltip('Next month'));
@@ -263,8 +295,90 @@ void main() {
     await tester.pumpAndSettle();
     await tapFormItem(tester, find.text('Publish event'));
     expect(saved?['visibility'], 'UNLISTED');
+    expect(saved?['title'], 'Coastal meetup');
+    expect(saved?['description'], 'Meet fellow riders.');
+    expect(saved?['location_name'], 'Equator marker');
+    expect(saved?['latitude'], 0);
+    expect(saved?['longitude'], 0);
     expect(detailReads, 1);
     expect(find.textContaining('Unlisted event'), findsOneWidget);
+  });
+
+  testWidgets('edit shows field errors, keeps the draft and accepts a zero pin',
+      (tester) async {
+    var attempts = 0;
+    final event = fixture();
+    final venue = {
+      'location_name': 'Start line',
+      'latitude': 0,
+      'longitude': 0
+    };
+    ApiClient.client = MockClient((req) async {
+      if (req.url.path.endsWith('/users/me')) return reply({'id': 'owner'});
+      if (req.url.path.endsWith('/geocoding/search')) {
+        return reply({
+          'results': [
+            {...venue, 'name': '  Start line  '}
+          ]
+        });
+      }
+      if (req.method == 'PATCH') {
+        attempts++;
+        if (attempts == 1) {
+          return http.Response(
+              jsonEncode({
+                'field': 'longitude',
+                'error': 'Choose the venue pin again.'
+              }),
+              422);
+        }
+        final body = jsonDecode(req.body);
+        expect(body['title'], 'Club at zero');
+        expect(body['description'], 'Gather at the start line.');
+        expect(body['location_name'], 'Start line');
+        expect(body['latitude'], 0);
+        expect(body['longitude'], 0);
+        event['location'] = venue;
+      }
+      return reply(event);
+    });
+    await host(tester);
+    await tapFormItem(tester, find.text('Manage event'));
+    await tapFormItem(tester, find.text('Edit event'));
+    final name = find.widgetWithText(TextFormField, 'Event name');
+    final plan = find.widgetWithText(TextFormField, 'Description');
+    await tester.enterText(name, '   ');
+    await tester.enterText(plan, ' short ');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tapFormItem(tester, find.text('Save changes'));
+    expect(attempts, 0);
+    expect(find.text('Use 3 to 200 characters for the event name.'),
+        findsOneWidget);
+    expect(find.text('Describe your event in at least 10 characters.'),
+        findsOneWidget);
+    await tester.enterText(name, '  Club at zero  ');
+    await tester.enterText(plan, '  Gather at the start line.  ');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tapFormItem(tester, find.text('Save changes'));
+    expect(
+        find.text('Choose the venue pin again.').hitTestable(), findsOneWidget);
+    await tapFormItem(tester, find.text('Change venue'));
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Search a town or place'), 'Start line');
+    await tester.pump(const Duration(milliseconds: 460));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, '  Start line  '));
+    await tester.pumpAndSettle();
+    await tapFormItem(tester, find.text('Save changes'));
+    expect(attempts, 2);
+    expect(
+        tester
+            .widget<EventVenue>(find.byType(EventVenue))
+            .mapLink
+            ?.queryParameters['query'],
+        '0,0');
   });
 
   for (final original in ['UNLISTED', 'PRIVATE']) {

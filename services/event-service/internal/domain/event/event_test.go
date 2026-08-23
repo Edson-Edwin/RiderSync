@@ -2,6 +2,7 @@ package event
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -122,11 +123,29 @@ func TestEvent_Validate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			tt.event.Location.LocationName = "Club cafe"
 			err := tt.event.Validate()
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Validate() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestEventRequiresFinitePin(t *testing.T) {
+	for _, value := range []float64{math.NaN(), math.Inf(-1), math.Inf(1)} {
+		for _, field := range []string{"latitude", "longitude"} {
+			e := Event{Title: "Club ride", Description: "Meet before the ride.", Location: Location{LocationName: "Cafe"}}
+			if field == "latitude" {
+				e.Location.Latitude = value
+			} else {
+				e.Location.Longitude = value
+			}
+			err, ok := e.Validate().(*FieldError)
+			if !ok || err.Field != field {
+				t.Fatalf("expected error for %s=%v, got %v", field, value, err)
+			}
+		}
 	}
 }
 
@@ -169,7 +188,7 @@ func (m *MockRepository) Delete(ctx context.Context, id uuid.UUID) error {
 func TestMockRepository(t *testing.T) {
 	repo := NewMockRepository()
 	ctx := context.Background()
-	
+
 	e := &Event{
 		ID:    uuid.New(),
 		Title: "Test Event",
@@ -234,13 +253,13 @@ func TestMockDiscoveryRepository(t *testing.T) {
 			EventsNearby: 10,
 		},
 	}
-	
+
 	ctx := context.Background()
 	stats, err := repo.GetStats(ctx, 0, 0, 50)
 	if err != nil {
 		t.Fatalf("GetStats() error = %v", err)
 	}
-	
+
 	if stats.EventsNearby != 10 {
 		t.Errorf("Expected 10 events nearby, got %d", stats.EventsNearby)
 	}

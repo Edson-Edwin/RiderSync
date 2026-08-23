@@ -82,7 +82,7 @@ it('retains the edit after an invalid manual pin and permits a valid zero coordi
   const latitude = await screen.findByLabelText('Latitude');
   fireEvent.change(latitude, { target: { value: '91' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-  expect(screen.getByRole('alert')).toHaveTextContent('valid map pin');
+  expect(latitude).toHaveAccessibleDescription('Enter a latitude between −90 and 90.');
   expect(save).not.toHaveBeenCalled();
   fireEvent.change(latitude, { target: { value: '0' } });
   fireEvent.click(screen.getByRole('button', { name: /Confirm map pin/ }));
