@@ -6,7 +6,8 @@ import DateRangeField from '../core/DateRangeField';
 import { formatLocalDate } from '../../lib/localDate';
 import { uploadImage } from '../../lib/uploadImage';
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, Link, useParams } from 'react-router-dom';
+import { v4 as uuidv4 } from 'uuid';
+import { useLocation, useNavigate, Link, useParams } from 'react-router-dom';
 import { useCreateEventMutation, useUpdateEventMutation, eventsApi } from '../../api';
 import { useGeolocation } from '../../hooks/useGeolocation';
 
@@ -250,17 +251,33 @@ function VenueAutocomplete({ value, onChange, onSelect, error, style }) {
 export default function CreateEventForm() {
   const { id } = useParams();
   const { user } = useAuth();
-  return <EventForm key={JSON.stringify([id, user?.id])} id={id} organizerId={user?.id} />;
+  const { key: entry } = useLocation();
+  return <EventForm key={JSON.stringify([id, user?.id, entry])} id={id} organizerId={user?.id} entry={entry} />;
 }
 
-function EventForm({ id, organizerId }) {
+function EventForm({ id, organizerId, entry }) {
   const navigate = useNavigate();
   const isEditMode = Boolean(id);
   const createEvent = useCreateEventMutation();
   const updateEvent = useUpdateEventMutation();
   const { location, placeName, retry: requestLocation } = useGeolocation();
-
-  const [formData, setFormData] = useState({
+  // Only a submitted draft needs recovery. A separate Create Event entry or
+  // account starts fresh, even when the organizer enters identical details.
+  const [restored] = useState(() => {
+    const saved = window.history.state?.eventPublication;
+    return !isEditMode && organizerId && saved?.organizerId === organizerId && saved.entry === entry
+      ? saved : null;
+  });
+  const rememberPublication = (attempt) => {
+    if (isEditMode || !organizerId) return;
+    try {
+      const state = { ...window.history.state };
+      if (attempt) state.eventPublication = { ...attempt, organizerId, entry };
+      else delete state.eventPublication;
+      window.history.replaceState(state, '');
+    } catch { /* Keep the in-memory retry when browser history storage is unavailable. */ }
+  };
+  const [formData, setFormData] = useState(restored?.formData ?? {
     title: '',
     description: '',
     event_type: '',
@@ -286,12 +303,20 @@ function EventForm({ id, organizerId }) {
   const [publicationConfirmed, setPublicationConfirmed] = useState(false);
   const requiresPublicationConfirmation = isEditMode && savedEvent?.visibility !== 'PUBLIC' && formData.visibility === 'PUBLIC';
   const [pinNeedsReview, setPinNeedsReview] = useState(false);
-  const [hasEndDate, setHasEndDate] = useState(false);
+  const [hasEndDate, setHasEndDate] = useState(restored?.hasEndDate ?? false);
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitting = useRef(false);
+  const publicationKey = useRef(restored?.idempotencyKey);
+  const [unconfirmedPublication, setUnconfirmedPublication] = useState(restored?.payload);
   const [isLoading, setIsLoading] = useState(isEditMode);
-  const [globalError, setGlobalError] = useState('');
+  const [globalError, setGlobalError] = useState(restored ? 'Retry the submitted event to confirm publication.' : '');
   const [uploadingImage, setUploadingImage] = useState(false);
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
   // Fetch event details if edit mode
   useEffect(() => {
@@ -422,23 +447,17 @@ function EventForm({ id, organizerId }) {
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (uploadingImage) return;
-    setGlobalError('');
-
+  const validatedPayload = () => {
     const schedule = eventSchedule(formData, hasEndDate, savedEvent);
     const text = {
       title: trimEventText(formData.title),
       description: trimEventText(formData.description),
       location_name: trimEventText(formData.location_name),
     };
-    if (isSubmitting || !validate(schedule.errors, text)) return;
-
-    setIsSubmitting(true);
+    if (!validate(schedule.errors, text)) return null;
 
     const capacity = formData.capacity === '' ? null : Number(formData.capacity);
-    const payload = {
+    return {
       title: text.title,
       description: text.description,
       ...(!isEditMode || formData.event_type !== savedEvent?.event_type ? { event_type: formData.event_type } : {}),
@@ -459,6 +478,18 @@ function EventForm({ id, organizerId }) {
       is_paid: formData.is_paid,
       ticket_price: formData.is_paid ? parseFloat(formData.ticket_price) : 0
     };
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (uploadingImage || submitting.current) return;
+    // An event might already exist even if the organizer never received the
+    // response. Replay the original request, including its schedule.
+    const payload = unconfirmedPublication ?? validatedPayload();
+    if (!payload) return;
+    submitting.current = true;
+    setIsSubmitting(true);
+    setGlobalError('');
 
     try {
       if (isEditMode) {
@@ -466,16 +497,33 @@ function EventForm({ id, organizerId }) {
           id,
           eventData: payload
         });
+        if (!active.current) return;
         navigate(`/events/${id}`);
       } else {
-        const idempotencyKey = crypto.randomUUID ? crypto.randomUUID() : Date.now().toString();
+        publicationKey.current ??= uuidv4();
+        rememberPublication({ idempotencyKey: publicationKey.current, payload, formData, hasEndDate });
         const newEvent = await createEvent.mutateAsync({
           eventData: payload,
-          idempotencyKey
+          idempotencyKey: publicationKey.current
         });
+        if (!active.current) return;
+        if (!newEvent?.id) throw new Error('Missing event confirmation.');
+        rememberPublication(null);
         navigate(`/events/${newEvent.id}`);
       }
     } catch (error) {
+      if (!active.current) return;
+      if (!isEditMode && !error.field && (!error.status || error.status === 408 || error.status === 429 || error.status >= 500)) {
+        setUnconfirmedPublication(payload);
+        setGlobalError('Publication could not be confirmed. Retry to open your event once it is published.');
+        return;
+      }
+      rememberPublication(null);
+      setUnconfirmedPublication(null);
+      if (!isEditMode && error.status === 409) {
+        setGlobalError(<>An event was already published from this draft. <Link to="/events">Return to events</Link> to find it.</>);
+        return;
+      }
       if (['title', 'description', 'location_name', 'latitude', 'longitude', 'start_at', 'end_at', 'capacity'].includes(error.field)) {
         setErrors(prev => ({ ...prev, [error.field]: error.message }));
         return;
@@ -483,6 +531,7 @@ function EventForm({ id, organizerId }) {
       console.error(`Failed to ${isEditMode ? 'update' : 'create'} event:`, error);
       setGlobalError(error.message || `Failed to ${isEditMode ? 'update' : 'create'} event. Please try again.`);
     } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
   };
@@ -543,7 +592,7 @@ function EventForm({ id, organizerId }) {
     <div style={{ minHeight: '100vh', background: '#f4f5f8', paddingTop: '80px', paddingBottom: '40px' }}>
       <div style={{ maxWidth: '800px', margin: '0 auto', padding: '0 20px' }}>
         <div style={{ marginBottom: '30px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <button onClick={() => navigate(-1)} style={{ background: '#fff', border: '1px solid rgba(0,0,0,0.1)', borderRadius: '50%', width: '40px', height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: '0 2px 5px rgba(0,0,0,0.05)' }}>
+          <button disabled={isSubmitting} onClick={() => navigate(-1)} aria-label="Back" style={{ background: '#fff', border: '1px solid rgba(0,0,0,0.1)', borderRadius: '50%', width: '40px', height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: '0 2px 5px rgba(0,0,0,0.05)' }}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 18l-6-6 6-6" /></svg>
           </button>
           <div>
@@ -557,7 +606,7 @@ function EventForm({ id, organizerId }) {
         </div>
 
         {globalError && (
-          <div style={{
+          <div role="alert" style={{
             background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '12px',
             padding: '16px', marginBottom: '24px', display: 'flex', gap: '10px', alignItems: 'center'
           }}>
@@ -567,7 +616,7 @@ function EventForm({ id, organizerId }) {
         )}
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-
+          <fieldset disabled={isSubmitting || Boolean(unconfirmedPublication)} style={{ display: 'grid', gap: '24px', border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           {/* Section 1: Basic Info */}
           <div style={{ background: '#fff', padding: '24px', borderRadius: '16px', border: '1px solid rgba(0,0,0,0.08)', boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
             <h2 style={{ fontSize: '16px', fontWeight: '700', color: '#09090b', marginBottom: '20px', fontFamily: 'var(--font-display)' }}>1. Basic Information</h2>
@@ -885,11 +934,13 @@ function EventForm({ id, organizerId }) {
             </div>
           </div>
 
+          </fieldset>
           {/* Submit Actions */}
           <div style={{ display: 'flex', gap: '16px', justifyContent: 'flex-end', marginTop: '8px' }}>
             <button
               type="button"
-              onClick={() => navigate('/events')}
+              disabled={isSubmitting}
+              onClick={() => { rememberPublication(null); navigate('/events'); }}
               style={{
                 padding: '14px 24px',
                 background: '#fff',
@@ -901,7 +952,7 @@ function EventForm({ id, organizerId }) {
                 cursor: 'pointer',
               }}
             >
-              Cancel
+              {unconfirmedPublication ? 'Back to events' : 'Cancel'}
             </button>
             <button
               type="submit"
@@ -925,7 +976,7 @@ function EventForm({ id, organizerId }) {
               {isSubmitting && (
                 <div style={{ width: '16px', height: '16px', border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
               )}
-              {isSubmitting ? 'Saving...' : (isEditMode ? 'Save Changes' : 'Publish Event')}
+              {isSubmitting ? 'Saving...' : unconfirmedPublication ? 'Retry publication' : (isEditMode ? 'Save Changes' : 'Publish Event')}
             </button>
           </div>
 

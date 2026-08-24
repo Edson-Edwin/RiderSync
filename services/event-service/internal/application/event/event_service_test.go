@@ -10,6 +10,7 @@ import (
 )
 
 type mockEventRepo struct {
+	domain.PublicationRepository
 	CreateFunc   func(ctx context.Context, e *domain.Event) error
 	FindByIDFunc func(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*domain.Event, error)
 	UpdateFunc   func(ctx context.Context, e *domain.Event) error
@@ -60,12 +61,12 @@ func TestEventService_CreateEvent(t *testing.T) {
 		return nil
 	}})
 	event := getValidEvent()
-	if err := service.CreateEvent(ctx, event); err != nil || !saved {
+	if _, err := service.Publish(ctx, domain.Publication{}, func() (*domain.Event, error) { return event, nil }); err != nil || !saved {
 		t.Fatalf("expected future event to be saved: %v", err)
 	}
 	saved = false
 	event.StartAt = time.Now().Add(-time.Hour)
-	if err := service.CreateEvent(ctx, event); err == nil || saved {
+	if _, err := service.Publish(ctx, domain.Publication{}, func() (*domain.Event, error) { return event, nil }); err == nil || saved {
 		t.Fatalf("accepted past start: %v", err)
 	}
 }

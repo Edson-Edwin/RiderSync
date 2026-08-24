@@ -26,11 +26,15 @@ type MockEventService struct {
 	DeleteEventFunc func(ctx context.Context, id uuid.UUID) error
 }
 
-func (m *MockEventService) CreateEvent(ctx context.Context, e *domain.Event) error {
-	if m.CreateEventFunc != nil {
-		return m.CreateEventFunc(ctx, e)
+func (m *MockEventService) Publish(ctx context.Context, _ domain.Publication, draft domain.BuildDraft) (*domain.Event, error) {
+	e, err := draft()
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	if m.CreateEventFunc != nil {
+		return e, m.CreateEventFunc(ctx, e)
+	}
+	return e, nil
 }
 
 func (m *MockEventService) GetEvent(ctx context.Context, id, userID uuid.UUID) (*domain.Event, error) {

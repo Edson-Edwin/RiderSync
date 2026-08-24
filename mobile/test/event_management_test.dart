@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:roadsync_mobile/core/network/api_client.dart';
 import 'package:roadsync_mobile/screens/event_details_screen.dart';
+import 'package:roadsync_mobile/screens/create_event_screen.dart';
 import 'package:roadsync_mobile/screens/events_screen.dart';
 import 'package:roadsync_mobile/widgets/event_venue.dart';
 import 'package:roadsync_mobile/widgets/event_form_fields.dart';
@@ -223,6 +225,36 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  http.Response venueResults() => reply({
+        'results': [
+          {
+            'name': '  Equator marker  ',
+            'city': 'Kochi',
+            'latitude': 0,
+            'longitude': 0
+          }
+        ]
+      });
+
+  Future<void> chooseVenueAndStart(WidgetTester tester) async {
+    await tapFormItem(tester, find.text('Choose a venue'));
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Search a town or place'),
+        'Equator marker');
+    await tester.pump(const Duration(milliseconds: 460));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, '  Equator marker  '));
+    await tester.pumpAndSettle();
+    await tapFormItem(tester, find.text('Date and time'));
+    await tester.tap(find.byTooltip('Next month'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('15'));
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('create an unlisted event and open its details outside discovery',
       (tester) async {
     Map<String, dynamic>? saved;
@@ -232,16 +264,7 @@ void main() {
         return reply({'id': 'owner', 'email': 'owner@example.com'});
       }
       if (request.url.path.endsWith('/geocoding/search')) {
-        return reply({
-          'results': [
-            {
-              'name': '  Equator marker  ',
-              'city': 'Kochi',
-              'latitude': 0,
-              'longitude': 0
-            }
-          ]
-        });
+        return venueResults();
       }
       if (request.method == 'POST' && request.url.path.endsWith('/events')) {
         saved = jsonDecode(request.body) as Map<String, dynamic>;
@@ -271,22 +294,7 @@ void main() {
     await tapFormItem(tester, find.text('Publish event'));
     expect(saved, isNull);
     expect(find.text('Choose a venue.').hitTestable(), findsOneWidget);
-    await tapFormItem(tester, find.text('Choose a venue'));
-    await tester.enterText(
-        find.widgetWithText(TextField, 'Search a town or place'),
-        'Equator marker');
-    await tester.pump(const Duration(milliseconds: 460));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ListTile, '  Equator marker  '));
-    await tester.pumpAndSettle();
-    await tapFormItem(tester, find.text('Date and time'));
-    await tester.tap(find.byTooltip('Next month'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('15'));
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
+    await chooseVenueAndStart(tester);
     await tapFormItem(tester, find.text('Publish event'));
     expect(saved, isNull);
     expect(find.text('Choose an event visibility'), findsOneWidget);
@@ -302,6 +310,95 @@ void main() {
     expect(saved?['longitude'], 0);
     expect(detailReads, 1);
     expect(find.textContaining('Unlisted event'), findsOneWidget);
+  });
+
+  testWidgets(
+      'publication retries the original request and each new form has a fresh key',
+      (tester) async {
+    final requests = <http.Request>[];
+    final lostResponse = Completer<http.Response>();
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('/geocoding/search')) return venueResults();
+      expect(request.url.path, '/api/v1/events');
+      requests.add(request);
+      if (requests.length == 1) {
+        return http.Response(
+            '{"field":"title","error":"Choose a different title."}', 422);
+      }
+      if (requests.length == 2) return lostResponse.future;
+      return reply({'id': requests.length == 3 ? 'event' : 'another-event'});
+    });
+    final opened = <String?>[];
+    await tester.pumpWidget(MaterialApp(
+        home: Builder(
+            builder: (context) => Scaffold(
+                  body: TextButton(
+                      onPressed: () async {
+                        opened.add(await Navigator.push<String>(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const CreateEventScreen())));
+                      },
+                      child: const Text('New event')),
+                ))));
+    final title = find.widgetWithText(TextFormField, 'Event name');
+    Future<void> fillForm(String name) async {
+      await tester.tap(find.text('New event'));
+      await tester.pumpAndSettle();
+      await tester.enterText(title, name);
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'What’s the plan?'),
+          'Meet fellow riders.');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await chooseVenueAndStart(tester);
+      await tapFormItem(tester, find.byType(DropdownButton<EventVisibility>));
+      await tester.tap(find.text('Unlisted').last);
+      await tester.pumpAndSettle();
+    }
+
+    await fillForm('First title');
+    await tapFormItem(tester, find.text('Publish event'));
+    expect(find.text('Choose a different title.'), findsOneWidget);
+    await tester.ensureVisible(title);
+    await tester.enterText(title, 'Coastal meetup');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    final publish = find.widgetWithText(FilledButton, 'Publish event');
+    await tester.ensureVisible(publish);
+    // Both taps arrive before the first disabled frame.
+    await tester.tap(publish);
+    await tester.tap(publish);
+    await tester.pump();
+    expect(requests, hasLength(2));
+    expect(
+        tester
+            .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Publishing…'))
+            .onPressed,
+        isNull);
+    lostResponse.completeError(
+        http.ClientException('Response lost after server commit'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Publication could not be confirmed'),
+        findsOneWidget);
+    expect(tester.widget<TextFormField>(title).enabled, isFalse);
+    await tapFormItem(tester, find.text('Retry publication'));
+    expect(requests, hasLength(3));
+    expect(opened, ['event']);
+    final key = requests.first.headers['Idempotency-Key'];
+    expect(key, isNotEmpty);
+    expect(
+        requests.map((r) => r.headers['Idempotency-Key']), everyElement(key));
+    expect(jsonDecode(requests[1].body)['title'], 'Coastal meetup');
+    expect(requests[2].body, requests[1].body);
+
+    await fillForm('Coastal meetup');
+    await tapFormItem(tester, find.text('Publish event'));
+    expect(opened, ['event', 'another-event']);
+    expect(requests, hasLength(4));
+    expect(requests.last.headers['Idempotency-Key'], isNotEmpty);
+    expect(requests.last.headers['Idempotency-Key'], isNot(key));
   });
 
   testWidgets('edit shows field errors, keeps the draft and accepts a zero pin',

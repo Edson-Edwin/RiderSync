@@ -9,21 +9,43 @@ import (
 )
 
 type EventService interface {
-	CreateEvent(ctx context.Context, e *domain.Event) error
+	Publish(ctx context.Context, publication domain.Publication, draft domain.BuildDraft) (*domain.Event, error)
 	GetEvent(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*domain.Event, error)
 	UpdateEvent(ctx context.Context, previous, e *domain.Event) error
 	DeleteEvent(ctx context.Context, id uuid.UUID) error
 }
 
 type eventService struct {
-	repo domain.Repository
+	repo domain.PublicationRepository
 }
 
-func NewEventService(repo domain.Repository) EventService {
+func NewEventService(repo domain.PublicationRepository) EventService {
 	return &eventService{repo: repo}
 }
 
-func (s *eventService) CreateEvent(ctx context.Context, e *domain.Event) error {
+func (s *eventService) Publish(ctx context.Context, publication domain.Publication, draft domain.BuildDraft) (*domain.Event, error) {
+	prepare := func() (*domain.Event, error) {
+		e, err := draft()
+		if err != nil {
+			return nil, err
+		}
+		e.CreatorID = publication.OrganizerID
+		if err := preparePublication(e); err != nil {
+			return nil, err
+		}
+		return e, nil
+	}
+	if publication.Key != "" {
+		return s.repo.CreateOnce(ctx, publication, prepare)
+	}
+	e, err := prepare()
+	if err != nil {
+		return nil, err
+	}
+	return e, s.repo.Create(ctx, e)
+}
+
+func preparePublication(e *domain.Event) error {
 	e.ID = uuid.New()
 	if e.Status == "" {
 		e.Status = domain.StatusPublished
@@ -47,7 +69,7 @@ func (s *eventService) CreateEvent(ctx context.Context, e *domain.Event) error {
 		return &domain.FieldError{Field: "start_at", Message: "Start must be in the future."}
 	}
 
-	return s.repo.Create(ctx, e)
+	return nil
 }
 
 func (s *eventService) GetEvent(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*domain.Event, error) {

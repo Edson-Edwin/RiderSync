@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 	"github.com/google/uuid"
 	application "github.com/ridersync/event-service/internal/application/event"
 	domain "github.com/ridersync/event-service/internal/domain/event"
@@ -104,36 +106,74 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 		return
 	}
 
-	var req CreateEventRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
+	publication := domain.Publication{OrganizerID: userID}
+	bind := c.ShouldBindJSON
+	if keys := c.Request.Header.Values("Idempotency-Key"); len(keys) > 0 {
+		if len(keys) != 1 || strings.TrimSpace(keys[0]) == "" || len(keys[0]) > 128 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Supply one nonblank Idempotency-Key of up to 128 bytes."})
+			return
+		}
+		publication.Key = keys[0]
+		// The HTTP encoding and JSON object key order can change between retries.
+		// Preserve the original number spelling (including overflows) for validation.
+		var body map[string]any
+		decoder := json.NewDecoder(c.Request.Body)
+		decoder.UseNumber()
+		if err := decoder.Decode(&body); err != nil || body == nil || decoder.Decode(new(any)) != io.EOF {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Supply an event as a JSON object."})
+			return
+		}
+		canonical, err := json.Marshal(body)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid event JSON."})
+			return
+		}
+		publication.Fingerprint = sha256.Sum256(canonical)
+		bind = func(value any) error { return binding.JSON.BindBody(canonical, value) }
 	}
 
-	// Validate EventType
-	validTypes := map[string]bool{
-		"FESTIVAL": true, "MEETUP": true, "HACKATHON": true, "CHARITY": true, "DJ": true, "PARTY": true, "CONCERT": true, "OTHERS": true,
-	}
-	if !validTypes[req.EventType] {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid event_type. Must be one of: FESTIVAL, MEETUP, HACKATHON, CHARITY, DJ, PARTY, CONCERT, OTHERS"})
+	var inputErr error
+	e, err := h.service.Publish(c.Request.Context(), publication, func() (*domain.Event, error) {
+		var req CreateEventRequest
+		inputErr = bind(&req)
+		if inputErr != nil {
+			return nil, inputErr
+		}
+		e, err := req.event()
+		inputErr = err
+		return e, err
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, domain.ErrPublicationConflict):
+			writeEventError(c, http.StatusConflict, err)
+		case errors.Is(err, domain.ErrPublicationUnavailable):
+			writeEventError(c, http.StatusServiceUnavailable, domain.ErrPublicationUnavailable)
+		case errors.Is(err, domain.ErrPublicationDeleted):
+			writeEventError(c, http.StatusGone, err)
+		case inputErr != nil:
+			writeEventError(c, http.StatusBadRequest, err)
+		default:
+			writeEventError(c, http.StatusUnprocessableEntity, err)
+		}
 		return
 	}
+	c.JSON(http.StatusCreated, e)
+}
 
+func (req CreateEventRequest) event() (*domain.Event, error) {
 	startAt, err := decodeEventTime(req.StartAt, "start_at")
 	if err != nil {
-		writeEventError(c, http.StatusBadRequest, err)
-		return
+		return nil, err
 	}
 	endAt, err := decodeEventTime(req.EndAt, "end_at")
 	if err != nil {
-		writeEventError(c, http.StatusBadRequest, err)
-		return
+		return nil, err
 	}
 
 	capacity, err := decodeCapacity(req.Capacity)
 	if err != nil {
-		writeEventError(c, http.StatusBadRequest, err)
-		return
+		return nil, err
 	}
 
 	visibility := domain.VisibilityPublic
@@ -142,7 +182,6 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 	}
 
 	e := &domain.Event{
-		CreatorID:  userID,
 		EventType:  req.EventType,
 		Status:     domain.StatusPublished, // Publish immediately
 		Visibility: visibility,
@@ -161,8 +200,7 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 	}
 
 	if err := req.apply(e, nil); err != nil {
-		writeEventError(c, http.StatusBadRequest, err)
-		return
+		return nil, err
 	}
 
 	if req.CoverImageURL != nil {
@@ -170,12 +208,7 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 		e.CoverImageURL = req.CoverImageURL
 	}
 
-	if err := h.service.CreateEvent(c.Request.Context(), e); err != nil {
-		writeEventError(c, http.StatusUnprocessableEntity, err)
-		return
-	}
-
-	c.JSON(http.StatusCreated, e)
+	return e, nil
 }
 
 // GetEvent godoc

@@ -59,12 +59,13 @@ func TestFreshSchemaMigrationAndRestart(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM event_schema_migrations`).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
-	if count != 6 {
+	if count != 7 {
 		t.Fatalf("migration count=%d", count)
 	}
 	if _, err := pool.Exec(ctx, `SELECT is_paid,ticket_price,venue_changed_at FROM events; SELECT qr_code_hash FROM event_tickets; SELECT * FROM event_bookmarks`); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("publication retries", func(t *testing.T) { checkPublicationRetries(t, pool) })
 	t.Run("event details", func(t *testing.T) { checkEventDetails(t, pool) })
 	t.Run("event schedules", func(t *testing.T) { checkEventSchedule(t, pool) })
 	t.Run("event visibility", func(t *testing.T) { checkEventVisibility(t, pool) })

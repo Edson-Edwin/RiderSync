@@ -26,14 +26,22 @@ type eventRepository struct {
 	db *pgxpool.Pool
 }
 
-func NewEventRepository(db *pgxpool.Pool) event.Repository {
+func NewEventRepository(db *pgxpool.Pool) event.PublicationRepository {
 	return &eventRepository{db: db}
 }
 
 func (r *eventRepository) Create(ctx context.Context, e *event.Event) error {
+	return insertEvent(ctx, r.db, e)
+}
+
+type eventQueryer interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func insertEvent(ctx context.Context, db eventQueryer, e *event.Event) error {
 	// Look up category_id by event_type name
 	var categoryID uuid.UUID
-	err := r.db.QueryRow(ctx,
+	err := db.QueryRow(ctx,
 		`SELECT id FROM event_categories WHERE name = $1 LIMIT 1`,
 		e.EventType,
 	).Scan(&categoryID)
@@ -54,7 +62,7 @@ func (r *eventRepository) Create(ctx context.Context, e *event.Event) error {
 		) RETURNING created_at, updated_at, published_at
 	`
 
-	err = r.db.QueryRow(ctx, query,
+	err = db.QueryRow(ctx, query,
 		e.ID, e.CreatorID, e.Title, e.Description, e.CategoryID, e.Status, e.Visibility,
 		e.EventType, e.StartAt, e.EndAt, e.Location.Longitude, e.Location.Latitude,
 		e.Location.LocationName, e.Location.Address, e.Location.City, e.Location.State, e.Location.Country,

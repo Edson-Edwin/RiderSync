@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import CreateEventForm from '../events/CreateEventForm';
 import { eventsApi, useCreateEventMutation, useUpdateEventMutation } from '../../api';
@@ -7,7 +7,8 @@ import { eventsApi, useCreateEventMutation, useUpdateEventMutation } from '../..
 vi.mock('../../api', () => ({
   eventsApi: { getEvent: vi.fn() }, useCreateEventMutation: vi.fn(), useUpdateEventMutation: vi.fn(),
 }));
-vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'organizer' } }) }));
+const session = vi.hoisted(() => ({ user: { id: 'organizer' } }));
+vi.mock('../../context/AuthContext', () => ({ useAuth: () => session }));
 vi.mock('../../hooks/useGeolocation', () => ({ useGeolocation: () => ({}) }));
 
 const event = {
@@ -18,6 +19,8 @@ const event = {
 const create = vi.fn(), update = vi.fn();
 beforeEach(() => {
   vi.resetAllMocks();
+  session.user.id = 'organizer';
+  window.history.replaceState(null, '');
   eventsApi.getEvent.mockResolvedValue(event);
   useCreateEventMutation.mockReturnValue({ mutateAsync: create.mockResolvedValue(event) });
   useUpdateEventMutation.mockReturnValue({ mutateAsync: update.mockResolvedValue(event) });
@@ -26,8 +29,8 @@ afterEach(cleanup);
 
 const change = (element, value) => fireEvent.change(element, { target: { value } });
 
-async function openEditor(edit) {
-  const { container } = render(<MemoryRouter initialEntries={[edit ? '/events/meetup/edit' : '/events/create']}>
+async function openEditor(edit, entry = 'default') {
+  const { container } = render(<MemoryRouter initialEntries={[{ pathname: edit ? '/events/meetup/edit' : '/events/create', key: entry }]}>
     <Routes>
       <Route path="/events/create" element={<CreateEventForm />} />
       <Route path="/events/:id/edit" element={<CreateEventForm />} />
@@ -35,7 +38,7 @@ async function openEditor(edit) {
     </Routes>
   </MemoryRouter>);
   const title = await screen.findByLabelText(/Event Title/);
-  if (!edit) {
+  if (!edit && !screen.queryByRole('button', { name: 'Retry publication' })) {
     fireEvent.click(screen.getByRole('button', { name: /Meetups/ }));
     change(container.querySelector('input[name="start_date"]'), '2099-05-05');
     change(screen.getByLabelText(/Start Time/), '12:00');
@@ -124,4 +127,86 @@ it('ignores venue padding changes when editing an older event', async () => {
   f.save();
   await waitFor(() => expect(update).toHaveBeenCalledOnce());
   expect(update.mock.calls[0][0].eventData).not.toHaveProperty('location_name');
+});
+
+async function readyToPublish() {
+  const form = await openEditor(false);
+  change(form.title, event.title);
+  change(form.description, event.description);
+  change(form.venue, event.location.location_name);
+  change(form.latitude, '10');
+  change(form.longitude, '76');
+  return form;
+}
+
+it('replays a lost publication response with the original key and payload', async () => {
+  let loseResponse;
+  create.mockImplementationOnce(() => new Promise((_, reject) => { loseResponse = reject; }));
+  const form = await readyToPublish();
+  const element = form.title.closest('form');
+  act(() => {
+    element.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    element.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  expect(create).toHaveBeenCalledOnce();
+  await act(async () => loseResponse(new TypeError('Connection lost')));
+  const retry = await screen.findByRole('button', { name: 'Retry publication' });
+  expect(form.title).toHaveValue(event.title);
+  expect(form.title).toBeDisabled();
+  // The service may have committed the event before the form's start time.
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2100-01-01T00:00:00Z'));
+  try { fireEvent.click(retry); } finally { now.mockRestore(); }
+  expect(await screen.findByRole('heading', { name: 'Saved event' })).toBeInTheDocument();
+  expect(create).toHaveBeenCalledTimes(2);
+  const [original, replay] = create.mock.calls.map(([request]) => request);
+  expect(original.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(replay).toEqual(original);
+});
+
+it('keeps a corrected draft on its key and gives a fresh form a new key', async () => {
+  create.mockRejectedValueOnce(Object.assign(new Error('Update the title.'), { field: 'title', status: 422 }));
+  const first = await readyToPublish();
+  first.save();
+  await waitFor(() => expect(first.title).toHaveAccessibleDescription('Update the title.'));
+  change(first.title, 'Corrected ride');
+  first.save();
+  await screen.findByRole('heading', { name: 'Saved event' });
+  cleanup();
+  const second = await readyToPublish();
+  second.save();
+  await screen.findByRole('heading', { name: 'Saved event' });
+
+  const [initial, corrected, fresh] = create.mock.calls.map(([request]) => request);
+  expect(corrected.idempotencyKey).toBe(initial.idempotencyKey);
+  expect(corrected.eventData.title).toBe('Corrected ride');
+  expect(fresh.idempotencyKey).not.toBe(initial.idempotencyKey);
+});
+
+it('recovers a submitted draft on reload only for its organizer and history entry', async () => {
+  create.mockRejectedValueOnce(new TypeError('Connection lost'));
+  const form = await readyToPublish();
+  form.save();
+  await screen.findByRole('button', { name: 'Retry publication' });
+  cleanup();
+  session.user.id = 'another organizer';
+  expect((await openEditor(false)).title).toHaveValue('');
+  cleanup();
+  session.user.id = 'organizer';
+  expect((await openEditor(false, 'fresh-draft')).title).toHaveValue('');
+  cleanup();
+  const recovered = await openEditor(false);
+  expect(recovered.title).toHaveValue(event.title);
+  fireEvent.click(screen.getByRole('button', { name: 'Retry publication' }));
+  await screen.findByRole('heading', { name: 'Saved event' });
+  expect(create.mock.calls[1][0]).toEqual(create.mock.calls[0][0]);
+  cleanup();
+  expect((await openEditor(false)).title).toHaveValue('');
+});
+
+it('points the organizer to published events if the server detects a conflicting request', async () => {
+  create.mockRejectedValueOnce(Object.assign(new Error('Another payload used this key.'), { status: 409 }));
+  const form = await readyToPublish();
+  form.save();
+  expect(await screen.findByRole('link', { name: 'Return to events' })).toHaveAttribute('href', '/events');
+  expect(create).toHaveBeenCalledOnce();
 });
