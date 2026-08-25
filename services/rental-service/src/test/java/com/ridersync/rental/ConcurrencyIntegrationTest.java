@@ -50,7 +50,11 @@ public class ConcurrencyIntegrationTest extends AbstractIntegrationTest {
         listing.setAgency(agency);
         listing.setListingType(ListingType.AGENCY);
         listing.setHasRentalPermission(true);
+        listing.setMake("Honda"); listing.setModel("CB"); listing.setYear(2020);
         listing.setStatus(ListingStatus.ACTIVE);
+        var pickup = new org.locationtech.jts.geom.GeometryFactory().createPoint(new org.locationtech.jts.geom.Coordinate(76,9));
+        pickup.setSRID(4326);
+        listing.setLocation(pickup);
         listing.setDailyPrice(java.math.BigDecimal.valueOf(100.0));
         listing = rentalListingRepository.save(listing);
 

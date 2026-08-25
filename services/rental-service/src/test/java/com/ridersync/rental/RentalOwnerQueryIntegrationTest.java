@@ -50,6 +50,10 @@ class RentalOwnerQueryIntegrationTest {
         });
         listing.setAgency(agency); listing.setListingType(ListingType.AGENCY); listing.setStatus(status);
         listing.setBikeTitle("Precision test bike"); listing.setHasRentalPermission(true);
+        listing.setMake("Honda"); listing.setModel("CB"); listing.setYear(2020);
+        var pickup = new org.locationtech.jts.geom.GeometryFactory().createPoint(new org.locationtech.jts.geom.Coordinate(76,9));
+        pickup.setSRID(4326);
+        listing.setLocation(pickup);
         listing.setDailyPrice(new BigDecimal("100"));
         return listings.save(listing);
     }

@@ -1,3 +1,4 @@
+import { isPublicRentalOffer, isRentalRate } from '../../lib/rentalListing';
 /**
  * RentalMap.jsx — Leaflet map for rental listings (bikes + agencies).
  * Reuses the same Leaflet CDN-injection pattern as EventMap.jsx.
@@ -100,7 +101,7 @@ export default function RentalMap({
 
   const center = useMemo(() => {
     if (userLocation) return [userLocation.latitude, userLocation.longitude];
-    if (bikes.length > 0 && bikes[0].latitude) return [bikes[0].latitude, bikes[0].longitude];
+    if (isPublicRentalOffer(bikes[0]) && Number.isFinite(bikes[0].latitude) && Number.isFinite(bikes[0].longitude)) return [bikes[0].latitude, bikes[0].longitude];
     if (agencies.length > 0 && agencies[0].latitude) return [agencies[0].latitude, agencies[0].longitude];
     return [10.5, 76.0]; // South India center
   }, [userLocation?.latitude, userLocation?.longitude, bikes[0]?.latitude]);
@@ -149,7 +150,7 @@ export default function RentalMap({
     bikeMarkersRef.current = [];
 
     bikes.forEach((bike) => {
-      if (!bike.latitude || !bike.longitude) return;
+      if (!isPublicRentalOffer(bike) || !Number.isFinite(bike.latitude) || !Number.isFinite(bike.longitude)) return;
 
       const isSelected = bike.id === selectedId;
       const svg = makeBikeMarkerSVG(isSelected);
@@ -163,9 +164,9 @@ export default function RentalMap({
 
       const marker = L.marker([bike.latitude, bike.longitude], { icon }).addTo(map);
 
-      const hasHourly = bike.hourlyPrice != null;
-      const hasDaily = bike.dailyPrice != null;
-      const hasMonthly = bike.monthlyPrice != null;
+      const hasHourly = isRentalRate(bike.hourlyPrice);
+      const hasDaily = isRentalRate(bike.dailyPrice);
+      const hasMonthly = isRentalRate(bike.monthlyPrice);
       const priceHtml = [
         hasHourly ? `₹${escapeHtml(bike.hourlyPrice)}/hr` : null,
         hasDaily ? `₹${escapeHtml(bike.dailyPrice)}/day` : null,

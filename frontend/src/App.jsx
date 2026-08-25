@@ -294,6 +294,7 @@ function InnerApp() {
             <Route path="dashboard" element={<OwnerDashboard />} />
             <Route path="bikes" element={<OwnerBikesView />} />
             <Route path="bikes/new" element={<OwnerAddBikeView />} />
+            <Route path="bikes/:id/edit" element={<OwnerAddBikeView />} />
             <Route path="bookings" element={<OwnerBookingsView />} />
             <Route path="calendar" element={<OwnerCalendarView />} />
 

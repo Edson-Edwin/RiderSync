@@ -1,17 +1,10 @@
+import { isRentalRate, rentalListingErrors } from '../../lib/rentalListing';
 import AppPagination from '../core/AppPagination';
 import { useCollectionPage } from '../../hooks/useCollectionPage';
-/**
- * MyRentalBikes.jsx — Owner's listing management screen.
- *
- * NOTE: GET /api/v1/rent/my/listings and PATCH /api/v1/rent/bikes/:id/status
- * are NOT yet implemented in the backend.
- * Shows clear pending state and all UI structure ready to connect.
- */
-
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMyListingsQuery, useUpdateListingStatusMutation } from '../../rentApi';
-import { Plus, RefreshCw, AlertTriangle, Eye, Pause, Play, Trash2 } from 'lucide-react';
+import { Plus, RefreshCw, AlertTriangle, Eye, Pause, Play } from 'lucide-react';
 
 const STATUS_STYLES = {
   ACTIVE: { bg: '#f0fdf4', text: '#065f46', border: '#bbf7d0', label: '● Active' },
@@ -25,19 +18,24 @@ function MyListingCard({ listing }) {
 
   const isActive = listing.status === 'ACTIVE';
 
+  const editUrl = `/rental-owner/bikes/${listing.id}/edit`;
+  const needsDetails = !isActive && Object.keys(rentalListingErrors(listing, { active: true })).length > 0;
+  const [statusError, setStatusError] = useState('');
+
   const toggleStatus = async () => {
+    setStatusError('');
     const newStatus = isActive ? 'INACTIVE' : 'ACTIVE';
     try {
       await updateStatus.mutateAsync({ id: listing.id, status: newStatus });
     } catch (err) {
-      alert(err.message || 'Failed to update status — endpoint may not be ready yet.');
+      setStatusError(err.message || 'Could not update the listing. Please try again.');
     }
   };
 
   const priceParts = [
-    listing.hourlyPrice != null && `₹${Number(listing.hourlyPrice).toLocaleString('en-IN')}/hr`,
-    listing.dailyPrice != null && `₹${Number(listing.dailyPrice).toLocaleString('en-IN')}/day`,
-    listing.monthlyPrice != null && `₹${Number(listing.monthlyPrice).toLocaleString('en-IN')}/mo`,
+    isRentalRate(listing.hourlyPrice) && `₹${Number(listing.hourlyPrice).toLocaleString('en-IN')}/hr`,
+    isRentalRate(listing.dailyPrice) && `₹${Number(listing.dailyPrice).toLocaleString('en-IN')}/day`,
+    isRentalRate(listing.monthlyPrice) && `₹${Number(listing.monthlyPrice).toLocaleString('en-IN')}/mo`,
   ].filter(Boolean);
 
   return (
@@ -67,27 +65,29 @@ function MyListingCard({ listing }) {
         </p>
 
         {/* Location */}
-        {listing.latitude && (
+        {Number.isFinite(listing.latitude) && Number.isFinite(listing.longitude) && (
           <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-            {listing.latitude.toFixed(3)}°N, {listing.longitude.toFixed(3)}°E
+            {listing.latitude.toFixed(3)}°, {listing.longitude.toFixed(3)}°
           </p>
         )}
 
+        {statusError && <p role="alert">{statusError}</p>}
         {/* Actions */}
         <div style={{ display: 'flex', gap: '8px', marginTop: '14px', flexWrap: 'wrap' }}>
-          <button
+          {isActive && <button
             onClick={() => navigate(`/rent/bikes/${listing.id}`)}
             style={{ padding: '7px 14px', border: '1px solid var(--border-color)', borderRadius: '8px', background: 'var(--bg-card)', color: 'var(--text-sub)', fontSize: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
           >
             <Eye size={13} /> View
-          </button>
-          <button
+          </button>}
+          <Link to={editUrl}>{needsDetails ? 'Complete draft' : 'Edit listing'}</Link>
+          {!needsDetails && <button
             onClick={toggleStatus}
             disabled={updateStatus.isPending}
             style={{ padding: '7px 14px', border: `1px solid ${isActive ? '#fde68a' : '#bbf7d0'}`, borderRadius: '8px', background: isActive ? '#fffbeb' : '#f0fdf4', color: isActive ? '#92400e' : '#065f46', fontSize: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
           >
             {isActive ? <><Pause size={13} /> Pause</> : <><Play size={13} /> Activate</>}
-          </button>
+          </button>}
         </div>
       </div>
     </div>
@@ -153,9 +153,6 @@ export default function MyRentalBikes() {
           <AlertTriangle size={40} color="#f59e0b" style={{ margin: '0 auto 16px' }} />
           <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: 700, marginBottom: '8px' }}>Could not load listings</h3>
           <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '6px' }}>{error?.message}</p>
-          <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '20px' }}>
-            The GET /api/v1/rent/my/listings endpoint may not yet be implemented.
-          </p>
           <button onClick={() => refetch()} style={{ padding: '10px 20px', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
             <RefreshCw size={14} /> Retry
           </button>

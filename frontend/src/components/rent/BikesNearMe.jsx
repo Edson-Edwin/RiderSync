@@ -1,3 +1,4 @@
+import { isPublicRentalOffer } from '../../lib/rentalListing';
 import { useStoragePreferences } from '../../context/StoragePreferences';
 import { usePageSelection } from '../../hooks/usePageSelection';
 import AppPagination from '../core/AppPagination';
@@ -252,7 +253,7 @@ export default function BikesNearMe() {
 
   // Client-side filter + sort
   // Global filtering and ordering are already applied by the paged database query.
-  const filteredListings = listingsWithDistance;
+  const filteredListings = listingsWithDistance.filter(isPublicRentalOffer);
   const totalListings = listingsQuery.data?.total ?? 0;
 
   const isFiltered = priceTier !== 'ALL';

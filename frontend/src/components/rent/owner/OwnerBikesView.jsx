@@ -1,3 +1,4 @@
+import { rentalListingErrors, isRentalRate } from '../../../lib/rentalListing';
 import AppPagination from '../../core/AppPagination';
 import { useCollectionPage } from '../../../hooks/useCollectionPage';
 import React, { useState } from 'react';
@@ -26,14 +27,20 @@ export default function OwnerBikesView() {
   const updateStatusMutation = useUpdateListingStatusMutation();
   const deleteMutation = useDeleteListingMutation();
 
+  const [statusError, setStatusError] = useState(null);
   const [activePhotoListing, setActivePhotoListing] = useState(null);
 
   const handleToggleStatus = async (listing) => {
     const nextStatus = listing.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    setStatusError(null);
+    if (nextStatus === 'ACTIVE' && Object.keys(rentalListingErrors(listing, { active: true })).length) {
+      navigate(`/rental-owner/bikes/${listing.id}/edit`);
+      return;
+    }
     try {
       await updateStatusMutation.mutateAsync({ id: listing.id, status: nextStatus });
     } catch (err) {
-      alert(err.message || 'Failed to update status.');
+      setStatusError({ id: listing.id, message: err.message || 'Could not change listing status.' });
     }
   };
 
@@ -221,17 +228,17 @@ export default function OwnerBikesView() {
 
                   {/* Pricing pills */}
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '16px' }}>
-                    {bike.dailyPrice && (
+                    {isRentalRate(bike.dailyPrice) && (
                       <span style={{ padding: '3px 8px', borderRadius: '6px', fontSize: '12px', fontWeight: 700, background: '#e4e4e7', color: '#09090b', border: '1px solid #3f3f46' }}>
                         {formatPrice(bike.dailyPrice)}/day
                       </span>
                     )}
-                    {bike.hourlyPrice && (
+                    {isRentalRate(bike.hourlyPrice) && (
                       <span style={{ padding: '3px 8px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, background: '#ffffff', color: '#71717a', border: '1px solid #d4d4d8' }}>
                         {formatPrice(bike.hourlyPrice)}/hr
                       </span>
                     )}
-                    {bike.monthlyPrice && (
+                    {isRentalRate(bike.monthlyPrice) && (
                       <span style={{ padding: '3px 8px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, background: '#ffffff', color: '#71717a', border: '1px solid #d4d4d8' }}>
                         {formatPrice(bike.monthlyPrice)}/mo
                       </span>
@@ -240,6 +247,8 @@ export default function OwnerBikesView() {
 
                   {/* Action buttons */}
                   <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <Link to={`/rental-owner/bikes/${bike.id}/edit`}><Edit3 size={14} /> Edit listing</Link>
+                    {statusError?.id === bike.id && <p role="alert">{statusError.message}</p>}
                     {/* Toggle Active Switch */}
                     <button
                       onClick={() => handleToggleStatus(bike)}

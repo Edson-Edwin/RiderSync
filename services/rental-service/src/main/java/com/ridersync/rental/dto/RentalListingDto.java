@@ -8,6 +8,10 @@ import java.util.List;
 import java.util.UUID;
 
 public class RentalListingDto {
+    // PATCH distinguishes an omitted property from a request to clear it.
+    private final java.util.Set<String> supplied = new java.util.HashSet<>();
+    public boolean supplied(String field) { return supplied.contains(field); }
+
     private UUID id;
     private UUID motorcycleId;
     private UUID ownerUserId;
@@ -59,31 +63,31 @@ public class RentalListingDto {
     public void setStatus(ListingStatus status) { this.status = status; }
 
     public Double getLatitude() { return latitude; }
-    public void setLatitude(Double latitude) { this.latitude = latitude; }
+    public void setLatitude(Double latitude) { supplied.add("latitude"); this.latitude = latitude; }
 
     public Double getLongitude() { return longitude; }
-    public void setLongitude(Double longitude) { this.longitude = longitude; }
+    public void setLongitude(Double longitude) { supplied.add("longitude"); this.longitude = longitude; }
 
     public BigDecimal getHourlyPrice() { return hourlyPrice; }
-    public void setHourlyPrice(BigDecimal hourlyPrice) { this.hourlyPrice = hourlyPrice; }
+    public void setHourlyPrice(BigDecimal hourlyPrice) { supplied.add("hourlyPrice"); this.hourlyPrice = hourlyPrice; }
 
     public BigDecimal getDailyPrice() { return dailyPrice; }
-    public void setDailyPrice(BigDecimal dailyPrice) { this.dailyPrice = dailyPrice; }
+    public void setDailyPrice(BigDecimal dailyPrice) { supplied.add("dailyPrice"); this.dailyPrice = dailyPrice; }
 
     public BigDecimal getMonthlyPrice() { return monthlyPrice; }
-    public void setMonthlyPrice(BigDecimal monthlyPrice) { this.monthlyPrice = monthlyPrice; }
+    public void setMonthlyPrice(BigDecimal monthlyPrice) { supplied.add("monthlyPrice"); this.monthlyPrice = monthlyPrice; }
 
     public String getMake() { return make; }
-    public void setMake(String make) { this.make = make; }
+    public void setMake(String make) { supplied.add("make"); this.make = make; }
 
     public String getModel() { return model; }
-    public void setModel(String model) { this.model = model; }
+    public void setModel(String model) { supplied.add("model"); this.model = model; }
 
     public Integer getYear() { return year; }
-    public void setYear(Integer year) { this.year = year; }
+    public void setYear(Integer year) { supplied.add("year"); this.year = year; }
 
     public Integer getDisplacementCc() { return displacementCc; }
-    public void setDisplacementCc(Integer displacementCc) { this.displacementCc = displacementCc; }
+    public void setDisplacementCc(Integer displacementCc) { supplied.add("displacementCc"); this.displacementCc = displacementCc; }
 
     public String getBikeTitle() { return bikeTitle; }
     public void setBikeTitle(String bikeTitle) { this.bikeTitle = bikeTitle; }
@@ -101,7 +105,7 @@ public class RentalListingDto {
     public void setDistanceMeters(Double distanceMeters) { this.distanceMeters = distanceMeters; }
 
     public boolean isHasRentalPermission() { return hasRentalPermission; }
-    public void setHasRentalPermission(boolean hasRentalPermission) { this.hasRentalPermission = hasRentalPermission; }
+    public void setHasRentalPermission(boolean hasRentalPermission) { supplied.add("hasRentalPermission"); this.hasRentalPermission = hasRentalPermission; }
 
     public boolean isHasRc() { return hasRc; }
     public void setHasRc(boolean hasRc) { this.hasRc = hasRc; }

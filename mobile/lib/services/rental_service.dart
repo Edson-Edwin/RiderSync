@@ -5,6 +5,15 @@ import '../core/network/api_client.dart';
 String rentalMoney(num amount) =>
     '₹${amount.toStringAsFixed(amount % 1 == 0 ? 0 : 2)}';
 
+final _listingEdgeSpace =
+    RegExp(r'^\p{White_Space}+|\p{White_Space}+$', unicode: true);
+
+bool _hasBikeIdentity(Object? value) {
+  if (value is! String) return false;
+  final length = value.replaceAll(_listingEdgeSpace, '').runes.length;
+  return length > 0 && length <= 100;
+}
+
 class RentalListing {
   final Map<String, dynamic> data;
   RentalListing(this.data);
@@ -14,16 +23,51 @@ class RentalListing {
           .toString()
           .trim();
   String get status => data['status']?.toString() ?? '';
-  Map<String, double> get rates => {
-        for (final entry in {
-          'HOURLY': 'hourlyPrice',
-          'DAILY': 'dailyPrice',
-          'MONTHLY': 'monthlyPrice'
-        }.entries)
-          if (double.tryParse('${data[entry.value]}') case final double price
-              when price > 0)
-            entry.key: price,
-      };
+  late final Map<String, double> rates = _readRates();
+  bool get canBook {
+    final year = data['year'];
+    final lat = data['latitude'];
+    final lon = data['longitude'];
+    final cc = data['displacementCc'];
+    return status == 'ACTIVE' &&
+        data['hasRentalPermission'] != false &&
+        _hasBikeIdentity(data['make']) &&
+        _hasBikeIdentity(data['model']) &&
+        (cc == null || (cc is int && cc >= 1 && cc <= 10000)) &&
+        year is int &&
+        year >= 1885 &&
+        year <= DateTime.now().toUtc().year + 1 &&
+        lat is num &&
+        lat.isFinite &&
+        lat.abs() <= 90 &&
+        lon is num &&
+        lon.isFinite &&
+        lon.abs() <= 180 &&
+        rates.isNotEmpty;
+  }
+
+  Map<String, double> _readRates() {
+    final available = <String, double>{};
+    for (final entry in const {
+      'HOURLY': 'hourlyPrice',
+      'DAILY': 'dailyPrice',
+      'MONTHLY': 'monthlyPrice'
+    }.entries) {
+      final value = data[entry.value];
+      if (value == null) continue;
+      final rate = double.tryParse(value.toString());
+      // An invalid offered tier makes the listing ineligible for publication.
+      if (rate == null ||
+          !rate.isFinite ||
+          rate < .01 ||
+          rate > 99999999.99 ||
+          rate != double.parse(rate.toStringAsFixed(2))) {
+        return const {};
+      }
+      available[entry.key] = rate;
+    }
+    return Map.unmodifiable(available);
+  }
 }
 
 class RentalPage {
@@ -53,6 +97,9 @@ class RentalService {
     return RentalPage(
         (data['data'] as List)
             .map((e) => RentalListing(Map<String, dynamic>.from(e)))
+            .where((listing) =>
+                listing.canBook &&
+                (pricing == 'ALL' || listing.rates.containsKey(pricing)))
             .toList(),
         (data['total_pages'] as num).toInt());
   }

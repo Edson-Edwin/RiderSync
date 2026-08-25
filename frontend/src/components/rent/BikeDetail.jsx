@@ -1,11 +1,8 @@
+import { isPublicRentalOffer, isRentalRate } from '../../lib/rentalListing';
 import DateRangeField from '../core/DateRangeField';
 import { formatLocalDate, localDateTimeToISO } from '../../lib/localDate';
 /**
  * BikeDetail.jsx — Single listing details + booking flow.
- *
- * NOTE: GET /api/v1/rent/bikes/:id is NOT yet implemented in backend.
- * Page gracefully shows the "endpoint not ready" state.
- * Once the backend ships this endpoint, it will work automatically.
  *
  * Backend-supported booking:
  *   POST /api/v1/rent/bookings  (Idempotency-Key header)
@@ -29,7 +26,7 @@ function BookingForm({ listing, onSuccess }) {
   const { user, setShowAuthModal } = useAuth();
   const navigate = useNavigate();
 
-  const availableUnits = PRICING_UNITS.filter((u) => listing[u.field] != null);
+  const availableUnits = PRICING_UNITS.filter((u) => isRentalRate(listing[u.field]));
   const [pricingUnit, setPricingUnit] = useState(availableUnits[0]?.value || 'DAILY');
   const [startDate, setStartDate] = useState('');
   const [startTimeStr, setStartTimeStr] = useState('10:00');
@@ -52,15 +49,15 @@ function BookingForm({ listing, onSuccess }) {
       let best = pricingUnit;
       let minCost = Infinity;
 
-      if (listing?.hourlyPrice != null) {
+      if (isRentalRate(listing?.hourlyPrice)) {
         const cost = Math.ceil(hours) * listing.hourlyPrice;
         if (cost < minCost) { minCost = cost; best = 'HOURLY'; }
       }
-      if (listing?.dailyPrice != null && startDate < endDate) {
+      if (isRentalRate(listing?.dailyPrice) && startDate < endDate) {
         const cost = Math.ceil(hours / 24) * listing.dailyPrice;
         if (cost < minCost) { minCost = cost; best = 'DAILY'; }
       }
-      if (listing?.monthlyPrice != null && startDate < endDate) {
+      if (isRentalRate(listing?.monthlyPrice) && startDate < endDate) {
         const cost = Math.ceil(hours / (24 * 30)) * listing.monthlyPrice;
         if (cost < minCost) { minCost = cost; best = 'MONTHLY'; }
       }
@@ -341,8 +338,9 @@ export default function BikeDetail() {
 
   const { data: listing, isLoading, isError, error, refetch } = useBikeDetailQuery(id);
 
+  const bookable = isPublicRentalOffer(listing);
   React.useEffect(() => {
-    if (listing?.latitude && listing?.longitude) {
+    if (bookable && Number.isFinite(listing?.latitude) && Number.isFinite(listing?.longitude)) {
       fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${listing.latitude}&lon=${listing.longitude}&zoom=14`, {
         headers: { 'Accept-Language': 'en' }
       })
@@ -356,7 +354,7 @@ export default function BikeDetail() {
         })
         .catch(() => {});
     }
-  }, [listing?.latitude, listing?.longitude]);
+  }, [bookable, listing?.latitude, listing?.longitude]);
 
   const handleBack = () => navigate(-1);
 
@@ -408,8 +406,13 @@ export default function BikeDetail() {
         </div>
       )}
 
-      {/* Listing content */}
-      {listing && !isLoading && (
+      {listing && !isLoading && !isError && !bookable && (
+        <section role="status">
+          <h2>Bike unavailable</h2>
+          <p>This bike has no published rental offer.</p>
+        </section>
+      )}
+      {bookable && !isLoading && !isError && (
         <div className="responsive-split" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 380px', gap: '32px', alignItems: 'start' }}>
           {/* Left: details */}
           <div>
@@ -457,8 +460,8 @@ export default function BikeDetail() {
               <span style={{ padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', background: '#eff6ff', color: '#3b82f6', border: '1px solid #bfdbfe' }}>
                 🏢 {listing.agencyName || 'Verified Agency'}
               </span>
-              <span style={{ padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, background: listing.status === 'ACTIVE' ? '#d1fae5' : '#f4f5f8', color: listing.status === 'ACTIVE' ? '#065f46' : '#71717a' }}>
-                {listing.status === 'ACTIVE' ? '● Available' : listing.status}
+              <span style={{ padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, background: '#d1fae5', color: '#065f46' }}>
+                ● Available
               </span>
               {(listing.year || listing.displacementCc) && (
                 <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
@@ -479,10 +482,10 @@ export default function BikeDetail() {
             )}
 
             {/* Location */}
-            {listing.latitude && listing.longitude && (
+            {Number.isFinite(listing.latitude) && Number.isFinite(listing.longitude) && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '14px', color: 'var(--text-muted)', marginBottom: '20px' }}>
                 <MapPin size={14} />
-                <span>{locationName || `Approx. ${listing.latitude.toFixed(3)}°N, ${listing.longitude.toFixed(3)}°E`}</span>
+                <span>{locationName || `Approx. ${listing.latitude.toFixed(3)}°, ${listing.longitude.toFixed(3)}°`}</span>
               </div>
             )}
 
@@ -490,19 +493,19 @@ export default function BikeDetail() {
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '20px', marginBottom: '24px' }}>
               <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '15px', fontWeight: 700, marginBottom: '14px' }}>Pricing</h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 120px), 1fr))', gap: '12px' }}>
-                {listing.hourlyPrice != null && (
+                {isRentalRate(listing.hourlyPrice) && (
                   <div style={{ textAlign: 'center', padding: '14px', background: 'var(--bg-card-subtle)', borderRadius: '10px' }}>
                     <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600, textTransform: 'uppercase' }}>Per Hour</div>
                     <div style={{ fontSize: '1.1rem', fontWeight: 800, fontFamily: 'var(--font-display)' }}>₹{Number(listing.hourlyPrice).toLocaleString('en-IN')}</div>
                   </div>
                 )}
-                {listing.dailyPrice != null && (
+                {isRentalRate(listing.dailyPrice) && (
                   <div style={{ textAlign: 'center', padding: '14px', background: 'var(--bg-card-subtle)', borderRadius: '10px' }}>
                     <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600, textTransform: 'uppercase' }}>Per Day</div>
                     <div style={{ fontSize: '1.1rem', fontWeight: 800, fontFamily: 'var(--font-display)' }}>₹{Number(listing.dailyPrice).toLocaleString('en-IN')}</div>
                   </div>
                 )}
-                {listing.monthlyPrice != null && (
+                {isRentalRate(listing.monthlyPrice) && (
                   <div style={{ textAlign: 'center', padding: '14px', background: 'var(--bg-card-subtle)', borderRadius: '10px' }}>
                     <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600, textTransform: 'uppercase' }}>Per Month</div>
                     <div style={{ fontSize: '1.1rem', fontWeight: 800, fontFamily: 'var(--font-display)' }}>₹{Number(listing.monthlyPrice).toLocaleString('en-IN')}</div>
@@ -518,15 +521,7 @@ export default function BikeDetail() {
               <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '16px', fontWeight: 800, marginBottom: '20px' }}>
                 Book This Bike
               </h3>
-              {listing.status !== 'ACTIVE' ? (
-                <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>
-                  <AlertTriangle size={32} style={{ margin: '0 auto 12px' }} />
-                  <p style={{ fontWeight: 600, color: 'var(--text-sub)' }}>Not Available</p>
-                  <p style={{ fontSize: '13px' }}>This bike listing is currently {listing.status.toLowerCase()}.</p>
-                </div>
-              ) : (
-                <BookingForm listing={listing} />
-              )}
+              <BookingForm key={[listing.id, listing.hourlyPrice, listing.dailyPrice, listing.monthlyPrice].join(':')} listing={listing} />
             </div>
           </div>
         </div>

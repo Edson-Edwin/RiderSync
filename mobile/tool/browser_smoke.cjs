@@ -17,7 +17,7 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(target).pipe(res);
 });
 const ride = {id:'ride-1', title:'Sunday coast ride', creator_id:'me', status:'PLANNED', privacy:'PUBLIC', participant_count:3, total_distance_km:42, scheduled_at:new Date(Date.now()+86400000*7).toISOString(), waypoints:[]};
-const bike = {id:'bike-1',bikeTitle:'Royal Enfield Himalayan',make:'Royal Enfield',model:'Himalayan',year:2024,displacementCc:450,dailyPrice:900,status:'ACTIVE',agencyName:'Coastal Rentals',description:'A comfortable motorcycle for your next coastal trip.'};
+const bike = {id:'bike-1',bikeTitle:'Royal Enfield Himalayan',make:'Royal Enfield',model:'Himalayan',year:2024,latitude:9.9,longitude:76.2,displacementCc:450,dailyPrice:900,status:'ACTIVE',agencyName:'Coastal Rentals',description:'A comfortable motorcycle for your next coastal trip.'};
 const event = {id:'event-1',title:'Riders coffee meetup',description:'Meet the local riding community.',status:'PUBLISHED',start_at:ride.scheduled_at,event_type:'MEETUP',attendee_count:8,is_paid:false,location:{location_name:'Fort Kochi'}};
 (async () => {
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });

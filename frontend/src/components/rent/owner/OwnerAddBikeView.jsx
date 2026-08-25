@@ -1,10 +1,12 @@
+import ListingErrors, { fieldAttributes } from '../ListingErrors';
+import { rentalListingErrors, trimListingText } from '../../../lib/rentalListing';
 import { garageNumberError } from '../../../lib/garageSpecs';
 import { uploadImage } from '../../../lib/uploadImage';
 import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { MotorcycleAPI } from '../../../api';
-import { useCreateListingMutation, useMyAgencyQuery } from '../../../rentApi';
+import { useCreateListingMutation, useUpdateListingMutation, useMyListingsQuery, useMyAgencyQuery } from '../../../rentApi';
 import LocationSearchAutocomplete from '../../LocationSearchAutocomplete';
 import { useGeolocation } from '../../../hooks/useGeolocation';
 import {
@@ -41,18 +43,20 @@ function LocationPickerMap({ lat, lng, onChange }) {
   const mapRef = React.useRef(null);
   const containerRef = React.useRef(null);
   const markerRef = React.useRef(null);
+  const position = lat !== '' && lng !== '' && Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180
+    ? [Number(lat), Number(lng)] : null;
+  const latestPosition = React.useRef(position);
+  latestPosition.current = position;
 
   React.useEffect(() => {
     let mapInstance = null;
     ensureLeaflet().then((L) => {
       if (!containerRef.current) return;
 
-      const defaultLat = parseFloat(lat) || 9.13478;
-      const defaultLng = parseFloat(lng) || 76.5117;
-
+      const selected = latestPosition.current;
       mapInstance = L.map(containerRef.current, {
-        center: [defaultLat, defaultLng],
-        zoom: 13,
+        center: selected ?? [20.59, 78.96],
+        zoom: selected ? 13 : 5,
         zoomControl: true,
         scrollWheelZoom: false,
       });
@@ -72,7 +76,8 @@ function LocationPickerMap({ lat, lng, onChange }) {
         iconAnchor: [12, 32]
       });
 
-      const marker = L.marker([defaultLat, defaultLng], { draggable: true, icon }).addTo(mapInstance);
+      const marker = L.marker(selected ?? [0, 0], { draggable: true, icon });
+      if (selected) marker.addTo(mapInstance);
       markerRef.current = marker;
 
       marker.on('dragend', () => {
@@ -81,7 +86,6 @@ function LocationPickerMap({ lat, lng, onChange }) {
       });
 
       mapInstance.on('click', (e) => {
-        marker.setLatLng(e.latlng);
         onChange(e.latlng.lat, e.latlng.lng);
       });
     });
@@ -95,61 +99,80 @@ function LocationPickerMap({ lat, lng, onChange }) {
   }, []);
 
   React.useEffect(() => {
-    if (mapRef.current && markerRef.current) {
-      const validLat = parseFloat(lat) || 9.13478;
-      const validLng = parseFloat(lng) || 76.5117;
-      markerRef.current.setLatLng([validLat, validLng]);
-      mapRef.current.setView([validLat, validLng]);
+    const map = mapRef.current, marker = markerRef.current;
+    if (!map || !marker) return;
+    if (!latestPosition.current) {
+      marker.remove();
+      return;
     }
+    marker.setLatLng(latestPosition.current).addTo(map);
+    map.setView(latestPosition.current, 13);
   }, [lat, lng]);
 
   return <div ref={containerRef} style={{ width: '100%', height: '300px', borderRadius: '12px', zIndex: 1 }} />;
 }
 
 export default function OwnerAddBikeView() {
+  const { id } = useParams();
+  return id ? <EditFleetBike id={id} /> : <FleetBikeForm />;
+}
+
+function EditFleetBike({ id }) {
+  const { data = [], isLoading, isError, refetch } = useMyListingsQuery();
+  if (isLoading) return <p>Loading listing…</p>;
+  if (isError) return <button onClick={() => refetch()}>Retry loading listing</button>;
+  const listing = data.find(bike => bike.id === id);
+  if (!listing) return <p>Listing unavailable. <Link to="/rental-owner/bikes">Return to fleet</Link></p>;
+  return <FleetBikeForm key={id} listing={listing} />;
+}
+
+function FleetBikeForm({ listing }) {
   const navigate = useNavigate();
   const createListingMutation = useCreateListingMutation();
+  const updateListingMutation = useUpdateListingMutation();
+  const pending = updateListingMutation.isPending || createListingMutation.isPending;
   const { data: myAgency } = useMyAgencyQuery();
   const { location: geoLoc } = useGeolocation();
 
   // Fetch motorcycles from RiderSync Garage
-  const { data: garageBikes = [], isLoading: loadingGarage } = useQuery({
+  const { data: garageBikes = [] } = useQuery({
     queryKey: ['garage', 'motorcycles'],
     queryFn: () => MotorcycleAPI.list(),
   });
 
   const [selectedGarageId, setSelectedGarageId] = useState('');
-  const [make, setMake] = useState('');
-  const [model, setModel] = useState('');
-  const [year, setYear] = useState('');
-  const [displacementCc, setDisplacementCc] = useState('');
-  const [bikeTitle, setBikeTitle] = useState('');
-  const [primaryImageUrl, setPrimaryImageUrl] = useState('');
+  const [make, setMake] = useState(listing?.make ?? '');
+  const [model, setModel] = useState(listing?.model ?? '');
+  const [year, setYear] = useState(listing?.year ?? '');
+  const [displacementCc, setDisplacementCc] = useState(listing?.displacementCc ?? '');
+  const [bikeTitle, setBikeTitle] = useState(listing?.bikeTitle ?? '');
+  const [primaryImageUrl, setPrimaryImageUrl] = useState(listing?.primaryImageUrl ?? '');
   const [uploadingImage, setUploadingImage] = useState(false);
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState(listing?.description ?? '');
 
   // Pricing
-  const [dailyPrice, setDailyPrice] = useState('1500');
-  const [hourlyPrice, setHourlyPrice] = useState('200');
-  const [monthlyPrice, setMonthlyPrice] = useState('');
-  const [hourlyEnabled, setHourlyEnabled] = useState(true);
-  const [dailyEnabled, setDailyEnabled] = useState(true);
-  const [monthlyEnabled, setMonthlyEnabled] = useState(false);
+  const [dailyPrice, setDailyPrice] = useState(listing?.dailyPrice ?? '');
+  const [hourlyPrice, setHourlyPrice] = useState(listing?.hourlyPrice ?? '');
+  const [monthlyPrice, setMonthlyPrice] = useState(listing?.monthlyPrice ?? '');
+  const [hourlyEnabled, setHourlyEnabled] = useState(listing?.hourlyPrice != null);
+  const [dailyEnabled, setDailyEnabled] = useState(listing ? listing.dailyPrice != null : true);
+  const [monthlyEnabled, setMonthlyEnabled] = useState(listing?.monthlyPrice != null);
 
   // Type & Location
-  const [listingType] = useState('AGENCY');
-  const [hasRentalPermission, setHasRentalPermission] = useState(false);
-  const [lat, setLat] = useState(geoLoc?.latitude || 12.9716);
-  const [lon, setLon] = useState(geoLoc?.longitude || 77.5946);
+  const [hasRentalPermission, setHasRentalPermission] = useState(listing?.hasRentalPermission ?? false);
+  const [lat, setLat] = useState(listing?.latitude ?? '');
+  const [lon, setLon] = useState(listing?.longitude ?? '');
 
+  const [errors, setErrors] = useState({});
+  const [pinEdited, setPinEdited] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
 
   useEffect(() => {
-    if (myAgency && myAgency.latitude != null && myAgency.longitude != null) {
+    if (!listing && !pinEdited && myAgency && myAgency.latitude != null && myAgency.longitude != null) {
       setLat(myAgency.latitude);
       setLon(myAgency.longitude);
     }
-  }, [myAgency]);
+  }, [myAgency, listing, pinEdited]);
 
   // When garage bike is selected, auto-fill specs
   const handleSelectGarageBike = (motoId) => {
@@ -161,52 +184,47 @@ export default function OwnerAddBikeView() {
       const importedYear = garageNumberError('year', moto.year) ? '' : moto.year ?? '';
       setYear(importedYear);
       setDisplacementCc(garageNumberError('engine_cc', moto.engine_cc) ? '' : moto.engine_cc ?? '');
-      setBikeTitle(`${moto.make} ${moto.model}${importedYear ? ` (${importedYear})` : ''}`.trim());
+      setBikeTitle(`${[moto.make, moto.model].filter(Boolean).join(' ')}${importedYear ? ` (${importedYear})` : ''}`.trim());
     }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (uploadingImage) return;
-    if (!make.trim() || !model.trim()) {
-      setErrorMsg('Bike Make and Model are required.');
-      return;
-    }
-    if (!dailyEnabled && !hourlyEnabled && !monthlyEnabled) {
-      setErrorMsg('Please enable at least one pricing tier (Hourly, Daily, or Monthly).');
-      return;
-    }
-    if (!hasRentalPermission) {
-      setErrorMsg('You must confirm the motorcycle has explicit rental permission and insurance.');
-      return;
+    if (uploadingImage || pending) return;
+    const status = e.nativeEvent.submitter?.value === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    const data = {
+      agencyId: listing?.agencyId ?? myAgency?.id,
+      status, make: trimListingText(make), model: trimListingText(model), year, displacementCc, hasRentalPermission,
+      latitude: lat, longitude: lon, bikeTitle: bikeTitle.trim() || [trimListingText(make), trimListingText(model)].filter(Boolean).join(' '),
+      primaryImageUrl: primaryImageUrl.trim() || null, description: description.trim() || null,
+      hourlyPrice: hourlyEnabled ? hourlyPrice : null, dailyPrice: dailyEnabled ? dailyPrice : null,
+      monthlyPrice: monthlyEnabled ? monthlyPrice : null,
+    };
+    const enabledRates = [hourlyEnabled && 'hourlyPrice', dailyEnabled && 'dailyPrice', monthlyEnabled && 'monthlyPrice'].filter(Boolean);
+    const validation = rentalListingErrors(data, { enabledRates });
+    setErrors(validation);
+    setErrorMsg(null);
+    if (Object.keys(validation).length) return;
+    const payload = { ...data };
+    for (const field of ['year', 'displacementCc', 'latitude', 'longitude', 'hourlyPrice', 'dailyPrice', 'monthlyPrice']) {
+      payload[field] = data[field] === '' || data[field] == null ? null : Number(data[field]);
     }
 
     try {
-      setErrorMsg(null);
-      const payload = {
-        motorcycleId: selectedGarageId || '00000000-0000-0000-0000-000000000000',
-        listingType: 'AGENCY',
-        agencyId: myAgency ? myAgency.id : null,
-        hasRentalPermission,
-        status: 'ACTIVE',
-        latitude: Number(lat),
-        longitude: Number(lon),
-        hourlyPrice: hourlyEnabled && hourlyPrice ? Number(hourlyPrice) : null,
-        dailyPrice: dailyEnabled && dailyPrice ? Number(dailyPrice) : null,
-        monthlyPrice: monthlyEnabled && monthlyPrice ? Number(monthlyPrice) : null,
-        make: make.trim(),
-        model: model.trim(),
-        year: year ? Number(year) : null,
-        displacementCc: displacementCc ? Number(displacementCc) : null,
-        bikeTitle: bikeTitle.trim() || `${make} ${model}`,
-        primaryImageUrl: primaryImageUrl.trim() || null,
-        description: description.trim() || null,
-      };
-
-      await createListingMutation.mutateAsync(payload);
+      if (listing) {
+        await updateListingMutation.mutateAsync({
+          id: listing.id, ...payload,
+          hasRc: listing.hasRc, hasPermit: listing.hasPermit, hasInsurance: listing.hasInsurance, hasPuc: listing.hasPuc,
+        });
+      } else {
+        await createListingMutation.mutateAsync({
+          ...payload, listingType: 'AGENCY', ...(selectedGarageId && { motorcycleId: selectedGarageId }),
+        });
+      }
       navigate('/rental-owner/bikes');
     } catch (err) {
-      setErrorMsg(err.message || 'Failed to create listing.');
+      if (err.field) setErrors({ [err.field]: err.message });
+      else setErrorMsg(err.message || 'Could not save the listing.');
     }
   };
 
@@ -230,7 +248,7 @@ export default function OwnerAddBikeView() {
 
       <div style={{ marginBottom: '28px' }}>
         <h1 style={{ fontFamily: 'var(--font-display)', fontSize: '26px', fontWeight: 900, marginBottom: '6px' }}>
-          Add Motorcycle to Rental Fleet
+          {listing ? 'Edit Rental Listing' : 'Add Motorcycle to Rental Fleet'}
         </h1>
         <p style={{ fontSize: '14px', color: 'rgba(9, 9, 11, 0.6)' }}>
           Import an existing motorcycle from your RiderSync garage or specify vehicle details below.
@@ -258,7 +276,7 @@ export default function OwnerAddBikeView() {
       )}
 
       {/* ── Section 1: Quick Import from Garage ── */}
-      {garageBikes.length > 0 && (
+      {!listing && garageBikes.length > 0 && (
         <div
           style={{
             background: '#ffffff',
@@ -307,7 +325,7 @@ export default function OwnerAddBikeView() {
       )}
 
       {/* ── Main Form ── */}
-      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+      <form noValidate onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
         {/* Specifications panel */}
         <div
           style={{
@@ -327,7 +345,7 @@ export default function OwnerAddBikeView() {
                 type="text"
                 name="make"
                 required
-                value={make}
+                {...fieldAttributes('make', errors)} aria-label="Make / Manufacturer" value={make}
                 onChange={(e) => setMake(e.target.value)}
                 placeholder="e.g. Royal Enfield, KTM, Triumph"
                 style={{ width: '100%', padding: '11px 14px', borderRadius: '10px', border: '1px solid rgba(9, 9, 11, 0.15)', background: 'rgba(0, 0, 0, 0.4)', color: '#fff', fontSize: '14px', outline: 'none' }}
@@ -341,7 +359,7 @@ export default function OwnerAddBikeView() {
                 type="text"
                 name="model"
                 required
-                value={model}
+                {...fieldAttributes('model', errors)} aria-label="Model" value={model}
                 onChange={(e) => setModel(e.target.value)}
                 placeholder="e.g. Himalayan 450, Duke 390"
                 style={{ width: '100%', padding: '11px 14px', borderRadius: '10px', border: '1px solid rgba(9, 9, 11, 0.15)', background: 'rgba(0, 0, 0, 0.4)', color: '#fff', fontSize: '14px', outline: 'none' }}
@@ -349,14 +367,14 @@ export default function OwnerAddBikeView() {
             </div>
             <div>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'rgba(9, 9, 11, 0.6)', marginBottom: '6px' }}>
-                Model Year
+                Model Year (required to publish)
               </label>
               <input
                 type="number"
                 name="year"
                 min="1885"
                 max={new Date().getUTCFullYear() + 1}
-                value={year}
+                {...fieldAttributes('year', errors)} aria-label="Model Year" value={year}
                 onChange={(e) => setYear(e.target.value)}
                 style={{ width: '100%', padding: '11px 14px', borderRadius: '10px', border: '1px solid rgba(9, 9, 11, 0.15)', background: 'rgba(0, 0, 0, 0.4)', color: '#fff', fontSize: '14px', outline: 'none' }}
               />
@@ -369,7 +387,7 @@ export default function OwnerAddBikeView() {
                 type="number"
                 min="1"
                 max="10000"
-                value={displacementCc}
+                {...fieldAttributes('displacementCc', errors)} aria-label="Engine Displacement (cc)" value={displacementCc}
                 onChange={(e) => setDisplacementCc(e.target.value)}
                 placeholder="e.g. 452"
                 style={{ width: '100%', padding: '11px 14px', borderRadius: '10px', border: '1px solid rgba(9, 9, 11, 0.15)', background: 'rgba(0, 0, 0, 0.4)', color: '#fff', fontSize: '14px', outline: 'none' }}
@@ -383,7 +401,7 @@ export default function OwnerAddBikeView() {
             </label>
             <input
               type="text"
-              value={bikeTitle}
+              {...fieldAttributes('bikeTitle', errors)} aria-label="Listing Title" value={bikeTitle}
               onChange={(e) => setBikeTitle(e.target.value)}
               placeholder="e.g. Royal Enfield Himalayan 450 - Adventure Ready"
               style={{ width: '100%', padding: '11px 14px', borderRadius: '10px', border: '1px solid rgba(9, 9, 11, 0.15)', background: 'rgba(0, 0, 0, 0.4)', color: '#fff', fontSize: '14px', outline: 'none' }}
@@ -412,9 +430,9 @@ export default function OwnerAddBikeView() {
                 <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'rgba(9, 9, 11, 0.5)' }}>₹</span>
                 <input
                   type="number"
-                  name="dailyRate"
+                  name="dailyRate" step="0.01"
                   disabled={!dailyEnabled}
-                  value={dailyPrice}
+                  {...fieldAttributes('dailyPrice', errors)} aria-label="Daily price" value={dailyPrice}
                   onChange={(e) => setDailyPrice(e.target.value)}
                   placeholder="1500"
                   style={{ width: '100%', padding: '10px 14px 10px 28px', borderRadius: '10px', border: '1px solid rgba(9, 9, 11, 0.15)', background: dailyEnabled ? 'rgba(0, 0, 0, 0.4)' : 'rgba(9, 9, 11, 0.02)', color: '#fff', outline: 'none' }}
@@ -433,8 +451,8 @@ export default function OwnerAddBikeView() {
                 <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'rgba(9, 9, 11, 0.5)' }}>₹</span>
                 <input
                   type="number"
-                  disabled={!hourlyEnabled}
-                  value={hourlyPrice}
+                  step="0.01" disabled={!hourlyEnabled}
+                  {...fieldAttributes('hourlyPrice', errors)} aria-label="Hourly price" value={hourlyPrice}
                   onChange={(e) => setHourlyPrice(e.target.value)}
                   placeholder="200"
                   style={{ width: '100%', padding: '10px 14px 10px 28px', borderRadius: '10px', border: '1px solid rgba(9, 9, 11, 0.15)', background: hourlyEnabled ? 'rgba(0, 0, 0, 0.4)' : 'rgba(9, 9, 11, 0.02)', color: '#fff', outline: 'none' }}
@@ -453,8 +471,8 @@ export default function OwnerAddBikeView() {
                 <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'rgba(9, 9, 11, 0.5)' }}>₹</span>
                 <input
                   type="number"
-                  disabled={!monthlyEnabled}
-                  value={monthlyPrice}
+                  step="0.01" disabled={!monthlyEnabled}
+                  {...fieldAttributes('monthlyPrice', errors)} aria-label="Monthly price" value={monthlyPrice}
                   onChange={(e) => setMonthlyPrice(e.target.value)}
                   placeholder="28000"
                   style={{ width: '100%', padding: '10px 14px 10px 28px', borderRadius: '10px', border: '1px solid rgba(9, 9, 11, 0.15)', background: monthlyEnabled ? 'rgba(0, 0, 0, 0.4)' : 'rgba(9, 9, 11, 0.02)', color: '#fff', outline: 'none' }}
@@ -538,6 +556,7 @@ export default function OwnerAddBikeView() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <LocationSearchAutocomplete
                   onSelect={(loc) => {
+                    setPinEdited(true);
                     setLat(loc.latitude);
                     setLon(loc.longitude);
                   }}
@@ -547,6 +566,7 @@ export default function OwnerAddBikeView() {
                   lat={lat}
                   lng={lon}
                   onChange={(newLat, newLng) => {
+                    setPinEdited(true);
                     setLat(newLat);
                     setLon(newLng);
                   }}
@@ -556,22 +576,23 @@ export default function OwnerAddBikeView() {
                   <input
                     type="number"
                     step="any"
-                    value={lat}
-                    readOnly
+                    {...fieldAttributes('latitude', errors)} aria-label="Latitude" value={lat}
+                    onChange={e => { setPinEdited(true); setLat(e.target.value); }}
                     placeholder="Latitude"
                     style={{ flex: 1, padding: '11px 14px', borderRadius: '10px', border: '1px solid rgba(9, 9, 11, 0.15)', background: 'rgba(0, 0, 0, 0.4)', color: '#fff', fontSize: '14px', outline: 'none' }}
                   />
                   <input
                     type="number"
                     step="any"
-                    value={lon}
-                    readOnly
+                    {...fieldAttributes('longitude', errors)} aria-label="Longitude" value={lon}
+                    onChange={e => { setPinEdited(true); setLon(e.target.value); }}
                     placeholder="Longitude"
                     style={{ flex: 1, padding: '11px 14px', borderRadius: '10px', border: '1px solid rgba(9, 9, 11, 0.15)', background: 'rgba(0, 0, 0, 0.4)', color: '#fff', fontSize: '14px', outline: 'none' }}
                   />
                 </div>
               </div>
-              {myAgency?.latitude && myAgency?.longitude && (
+              {geoLoc && <button type="button" onClick={() => { setPinEdited(true); setLat(geoLoc.latitude); setLon(geoLoc.longitude); }}>Use current location</button>}
+              {myAgency?.latitude != null && myAgency?.longitude != null && (
                 <button
                   type="button"
                   onClick={() => { setLat(myAgency.latitude); setLon(myAgency.longitude); }}
@@ -587,11 +608,11 @@ export default function OwnerAddBikeView() {
               <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', marginTop: '12px' }}>
                 <input
                   type="checkbox"
-                  checked={hasRentalPermission}
+                  {...fieldAttributes('hasRentalPermission', errors)} checked={hasRentalPermission}
                   onChange={(e) => setHasRentalPermission(e.target.checked)}
                   style={{ width: '16px', height: '16px', accentColor: '#09090b', marginTop: '2px' }}
                 />
-                <span style={{ fontSize: '13px', color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.5 }}>
+                <span style={{ fontSize: '13px', color: '#3f3f46', lineHeight: 1.5 }}>
                   I confirm that this motorcycle has explicit legal permission to be rented and carries the appropriate commercial insurance.
                 </span>
               </label>
@@ -599,10 +620,12 @@ export default function OwnerAddBikeView() {
           </div>
         </div>
 
+        <ListingErrors errors={errors} />
+        {errors.agencyId && <Link to="/rental-owner/agency">Set up rental agency</Link>}
         {/* Submit */}
         <button
           type="submit"
-          disabled={createListingMutation.isPending || uploadingImage}
+          value="ACTIVE" disabled={pending || uploadingImage}
           style={{
             padding: '16px',
             borderRadius: '12px',
@@ -620,7 +643,10 @@ export default function OwnerAddBikeView() {
             boxShadow: '0 4px 20px rgba(0, 0, 0, 0.4)',
           }}
         >
-          {createListingMutation.isPending ? 'Publishing Listing...' : 'Publish Bike to Rental Market'}
+          {pending ? 'Saving…' : listing?.status === 'ACTIVE' ? 'Save changes' : 'Publish Bike to Rental Market'}
+        </button>
+        <button type="submit" value="INACTIVE" disabled={pending || uploadingImage}>
+          {listing?.status === 'ACTIVE' ? 'Save and hide listing' : 'Save as draft'}
         </button>
       </form>
     </div>

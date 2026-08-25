@@ -46,6 +46,8 @@ class RentalPaginationIntegrationTest {
         for (int i=0;i<2;i++) {
             RentalListing listing=new RentalListing();listing.setOwnerUserId(owner);listing.setMotorcycleId(UUID.randomUUID());listing.setAgency(agency);
             listing.setListingType(ListingType.AGENCY);listing.setBikeTitle("Agency bike "+i);listing.setStatus(ListingStatus.ACTIVE);listing.setHasRentalPermission(true);
+            listing.setMake("Honda"); listing.setModel("CB"); listing.setYear(2020);
+            listing.setDailyPrice(BigDecimal.TEN);
             var point=new GeometryFactory().createPoint(new Coordinate(76+i*0.01,9));point.setSRID(4326);listing.setLocation(point);
             listings.save(listing);
         }
@@ -60,6 +62,7 @@ class RentalPaginationIntegrationTest {
         for(int i=0;i<5;i++) {
             RentalListing listing=new RentalListing();listing.setOwnerUserId(owner);listing.setMotorcycleId(UUID.randomUUID());listing.setAgency(agency);
             listing.setListingType(ListingType.AGENCY);listing.setStatus(ListingStatus.ACTIVE);listing.setHasRentalPermission(true);
+            listing.setMake("Honda"); listing.setModel("CB"); listing.setYear(2020);
             listing.setDailyPrice(BigDecimal.valueOf(100+i));listing.setBikeTitle("Bike "+i);
             var point=new GeometryFactory().createPoint(new Coordinate(76+i*0.001,9));point.setSRID(4326);listing.setLocation(point);
             listing=listings.save(listing);

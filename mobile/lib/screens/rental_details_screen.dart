@@ -208,8 +208,7 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                                     const RentalBookingsScreen())),
                                         child: const Text('View my bookings')),
                                   ])))
-                    else if (_listing!.status != 'ACTIVE' ||
-                        _listing!.rates.isEmpty)
+                    else if (!_listing!.canBook)
                       const StatePanel(
                           icon: Icons.event_busy,
                           title: 'Currently unavailable',

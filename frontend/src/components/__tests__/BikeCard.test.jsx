@@ -17,6 +17,9 @@ vi.mock('react-router-dom', async () => {
 
 const baseListing = {
   id: 'listing-123',
+  make: 'Honda',
+  model: 'CB350',
+  year: 2025,
   listingType: 'INDIVIDUAL',
   status: 'ACTIVE',
   latitude: 10.5,
@@ -60,9 +63,9 @@ describe('BikeCard', () => {
     expect(screen.getByText(/Available/i)).toBeTruthy();
   });
 
-  it('shows non-active status', () => {
+  it('hides an inactive listing from renters', () => {
     renderCard({ listing: { ...baseListing, status: 'INACTIVE' } });
-    expect(screen.getByText('INACTIVE')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('does not render monthlyPrice when null', () => {
@@ -98,10 +101,16 @@ describe('BikeCard', () => {
     expect(card.style.outline).toContain('var(--accent-teal)');
   });
 
-  it('renders without crashing when no prices are set', () => {
-    const noPriceListing = { ...baseListing, hourlyPrice: null, dailyPrice: null, monthlyPrice: null };
-    renderCard({ listing: noPriceListing });
-    expect(screen.getByText('Price on request')).toBeTruthy();
+  it.each([null, 0, -10, Infinity, 0.001])('hides listings with an unsupported daily rate of %s', (dailyPrice) => {
+    renderCard({ listing: { ...baseListing, hourlyPrice: null, dailyPrice } });
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByText(/Available|Price on request/i)).toBeNull();
+  });
+
+  it('shows a fractional rate and pickup coordinates on the equator', () => {
+    renderCard({ listing: { ...baseListing, dailyPrice: 12.50, latitude: 0 } });
+    expect(screen.getAllByText(/₹12\.5/).length).toBeGreaterThan(0);
+    expect(screen.getByText('0.000°, 76.200°')).toBeTruthy();
   });
 
   it('renders custom bike title and specs if provided', () => {

@@ -16,6 +16,11 @@ import 'package:roadsync_mobile/theme/app_theme.dart';
 final listing = {
   'id': 'bike-1',
   'bikeTitle': 'Royal Enfield Classic',
+  'make': 'Royal Enfield',
+  'model': 'Classic',
+  'year': 2024,
+  'latitude': 10.0,
+  'longitude': 76.0,
   'status': 'ACTIVE',
   'hourlyPrice': 100,
   'dailyPrice': 600,
@@ -176,6 +181,89 @@ void main() {
     expect(find.text('Choose a rate, pickup time, and return time.'),
         findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('unavailable bikes do not hide the next page of priced rentals',
+      (tester) async {
+    ApiClient.client = MockClient((request) async {
+      final page = request.url.queryParameters['page'];
+      return ok({
+        'data': page == '0'
+            ? [
+                {...listing, 'status': 'INACTIVE', 'bikeTitle': 'Owner draft'},
+                {
+                  ...listing,
+                  'bikeTitle': 'Unpriced bike',
+                  'dailyPrice': 0,
+                  'monthlyPrice': -1,
+                  'hourlyPrice': 'Infinity',
+                },
+              ]
+            : [listing],
+        'total_pages': 2,
+      });
+    });
+    await host(
+        tester,
+        RentalsScreen(
+            initialPlace: GeocodingResult(
+                id: 'test',
+                title: 'Kochi',
+                subtitle: 'Kerala',
+                location: const LatLng(10, 76))));
+    await reveal(tester, find.text('Next'));
+    expect(find.text('Owner draft'), findsNothing);
+    expect(find.text('Unpriced bike'), findsNothing);
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    await reveal(tester, find.text('Royal Enfield Classic'));
+    expect(find.text('₹600 / day'), findsOneWidget);
+  });
+
+  testWidgets('a stale detail link with unusable rates cannot start a booking',
+      (tester) async {
+    ApiClient.client = MockClient((_) async => ok({
+          ...listing,
+          'dailyPrice': 'Infinity',
+          'monthlyPrice': 0,
+          'hourlyPrice': null,
+        }));
+    await host(tester, const RentalDetailsScreen(id: 'bike-1'));
+    expect(find.text('Currently unavailable'), findsOneWidget);
+    expect(find.text('Review booking'), findsNothing);
+  });
+
+  test('only complete active bikes with supported rupee rates can be booked',
+      () {
+    final minimum = {
+      ...listing,
+      'latitude': 0,
+      'longitude': 0,
+      'dailyPrice': .01,
+      'hourlyPrice': null,
+      'monthlyPrice': null
+    };
+    expect(RentalListing(minimum).canBook, isTrue);
+    for (final invalid in <Map<String, Object?>>[
+      {'make': '  '},
+      {'make': '\u0085'},
+      {'model': 'x' * 101},
+      {'hasRentalPermission': false},
+      {'displacementCc': -1},
+      {'model': ''},
+      {'year': null},
+      {'year': 1884},
+      {'year': DateTime.now().toUtc().year + 2},
+      {'longitude': -181},
+      {'latitude': 91},
+      {'latitude': null},
+      {'hourlyPrice': .001},
+      {'monthlyPrice': 100000000},
+      {'monthlyPrice': double.nan},
+    ]) {
+      expect(RentalListing({...minimum, ...invalid}).canBook, isFalse,
+          reason: invalid.toString());
+    }
   });
 
   testWidgets('pickup and return pickers produce a reviewed booking request',

@@ -337,6 +337,7 @@ export function useCreateListingMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myListings() });
       queryClient.invalidateQueries({ queryKey: ['rent', 'bikes'] });
+      queryClient.invalidateQueries({ queryKey: ['rent', 'agency-bikes'] });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerStatus() });
     },
@@ -351,6 +352,7 @@ export function useUpdateListingMutation() {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myListings() });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.bikeDetail(variables.id) });
       queryClient.invalidateQueries({ queryKey: ['rent', 'bikes'] });
+      queryClient.invalidateQueries({ queryKey: ['rent', 'agency-bikes'] });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
     },
   });
@@ -363,6 +365,7 @@ export function useUpdateListingStatusMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myListings() });
       queryClient.invalidateQueries({ queryKey: ['rent', 'bikes'] });
+      queryClient.invalidateQueries({ queryKey: ['rent', 'agency-bikes'] });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
     },
   });
@@ -375,6 +378,7 @@ export function useDeleteListingMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myListings() });
       queryClient.invalidateQueries({ queryKey: ['rent', 'bikes'] });
+      queryClient.invalidateQueries({ queryKey: ['rent', 'agency-bikes'] });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
     },
   });

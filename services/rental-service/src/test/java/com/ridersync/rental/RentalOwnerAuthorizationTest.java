@@ -64,7 +64,7 @@ public class RentalOwnerAuthorizationTest {
 
     @Test
     void testAttackerCannotUpdateListing() {
-        when(rentalListingRepository.findById(listingId)).thenReturn(Optional.of(listing));
+        when(rentalListingRepository.findForUpdate(listingId)).thenReturn(Optional.of(listing));
 
         RentalListingDto updateDto = new RentalListingDto();
         updateDto.setDailyPrice(BigDecimal.valueOf(500));
@@ -76,7 +76,7 @@ public class RentalOwnerAuthorizationTest {
 
     @Test
     void testAttackerCannotUpdateListingStatus() {
-        when(rentalListingRepository.findById(listingId)).thenReturn(Optional.of(listing));
+        when(rentalListingRepository.findForUpdate(listingId)).thenReturn(Optional.of(listing));
 
         assertThrows(SecurityException.class, () -> {
             rentalListingService.updateListingStatus(listingId, attackerId, ListingStatus.INACTIVE);
@@ -114,7 +114,7 @@ public class RentalOwnerAuthorizationTest {
 
     @Test
     void testOwnerCanSuccessfullyUpdateStatus() {
-        when(rentalListingRepository.findById(listingId)).thenReturn(Optional.of(listing));
+        when(rentalListingRepository.findForUpdate(listingId)).thenReturn(Optional.of(listing));
 
         rentalListingService.updateListingStatus(listingId, ownerId, ListingStatus.INACTIVE);
 

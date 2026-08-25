@@ -52,12 +52,78 @@ class AgencyAccountIntegrationTest extends AbstractIntegrationTest {
         assertThat(dashboard.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat((Map)dashboard.getBody().get("overview")).containsEntry("totalBikes",0);
     }
+    private Map<String,Object> publishableBike(String agency, String title) {
+        var body = new java.util.HashMap<String,Object>();
+        body.put("agencyId", agency);
+        body.put("make", "Royal Enfield");
+        body.put("model", "Classic");
+        body.put("year", 2020);
+        body.put("latitude", 0);
+        body.put("longitude", 0);
+        body.put("hasRentalPermission", true);
+        body.put("dailyPrice", 100);
+        body.put("bikeTitle", title);
+        return body;
+    }
+
+    @Test void validatesPublicationBeforeStorageAndOwnersCanRepairTheirPrivateDraft() {
+        String owner = token(UUID.randomUUID()), outsider = token(UUID.randomUUID());
+        String agency = (String) call(HttpMethod.POST, "/api/v1/rent/agencies", owner, Map.of("name", "Publication test")).getBody().get("id");
+        String bikes = "/api/v1/rent/bikes";
+        var good = publishableBike(agency, "Club classic");
+        var badValues = Map.<String,java.util.List<?>>of(
+                "make", java.util.List.of("   ", 17, "x".repeat(101)),
+                "model", java.util.List.of(" ", true),
+                "year", java.util.List.of(1884, java.time.Year.now().getValue() + 2, 2020.5),
+                "displacementCc", java.util.List.of(0, 2.5),
+                "latitude", java.util.List.of(90.01, "NaN"), "longitude", java.util.List.of(-180.1),
+                "hourlyPrice", java.util.List.of(0, -1, 0.001, "NaN", 100000000));
+        for (var entry : badValues.entrySet()) {
+            for (Object value : entry.getValue()) {
+                var bad = new java.util.HashMap<>(good);
+                bad.put(entry.getKey(), value);
+                var rejected = call(HttpMethod.POST, bikes, owner, bad);
+                assertThat(rejected.getStatusCode()).as("%s=%s", entry.getKey(), value).isEqualTo(HttpStatus.BAD_REQUEST);
+                assertThat(rejected.getBody()).containsEntry("field", entry.getKey());
+            }
+        }
+        for (String field : java.util.List.of("make", "model", "year", "latitude", "longitude", "dailyPrice", "hasRentalPermission")) {
+            var incomplete = new java.util.HashMap<>(good);
+            incomplete.remove(field);
+            assertThat(call(HttpMethod.POST, bikes, owner, incomplete).getBody()).containsEntry("field", field);
+        }
+        var draft = call(HttpMethod.POST, bikes, owner, Map.of("status","INACTIVE", "agencyId", agency)).getBody();
+        assertThat(draft).containsEntry("status", "INACTIVE");
+        String path = bikes + "/" + draft.get("id");
+        assertThat(call(HttpMethod.GET, path, owner, null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.GET, path, null, null).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(call(HttpMethod.GET, path + "/photos", outsider, null).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(call(HttpMethod.GET, "/api/v1/rent/agencies/" + agency + "/bikes?paginate=true", null, null).getBody()).containsEntry("total", 0);
+        assertThat(call(HttpMethod.PATCH, path + "/status?status=ACTIVE", owner, null).getBody()).containsEntry("field", "make");
+        good.put("make", " Royal Enfield　");
+        good.put("status", "ACTIVE");
+        var saved = call(HttpMethod.PATCH, path, owner, good);
+        assertThat(saved.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(saved.getBody()).containsEntry("make", "Royal Enfield").containsEntry("motorcycleId", draft.get("motorcycleId"));
+        var removeRate = new java.util.HashMap<String,Object>();
+        removeRate.put("dailyPrice", null);
+        assertThat(call(HttpMethod.PATCH, path, owner, removeRate).getBody()).containsEntry("field", "dailyPrice");
+        assertThat(call(HttpMethod.GET, path, null, null).getBody()).containsEntry("status", "ACTIVE");
+        assertThat(call(HttpMethod.PATCH, path, owner, Map.of("longitude", 25)).getBody()).containsEntry("field", "latitude");
+        removeRate.put("monthlyPrice", 0.01);
+        var updated = call(HttpMethod.PATCH, path, owner, removeRate).getBody();
+        assertThat(updated.get("dailyPrice")).isNull();
+        assertThat(updated).containsEntry("monthlyPrice", 0.01);
+        assertThat(call(HttpMethod.GET, "/api/v1/rent/agencies/" + agency + "/bikes?paginate=true", null, null).getBody()).containsEntry("total", 1);
+    }
+
     @Test void publicAgencyFleetIsPaginatedAndExcludesInactiveAndOtherAgencyBikes() {
         String owner=token(UUID.randomUUID()), other=token(UUID.randomUUID());
         String agency=(String)call(HttpMethod.POST,"/api/v1/rent/agencies",owner,Map.of("name","Fleet Agency")).getBody().get("id");
         String otherAgency=(String)call(HttpMethod.POST,"/api/v1/rent/agencies",other,Map.of("name","Other Agency")).getBody().get("id");
         for (int i=0;i<3;i++) {
-            var body=Map.<String,Object>of("agencyId",i==2?otherAgency:agency,"motorcycleId",UUID.randomUUID().toString(),"hasRentalPermission",true,"dailyPrice",100,"bikeTitle","Fleet Bike "+i,"status",i==1?"INACTIVE":"ACTIVE");
+            var body=publishableBike(i==2?otherAgency:agency, "Fleet Bike "+i);
+            body.put("status",i==1?"INACTIVE":"ACTIVE");
             assertThat(call(HttpMethod.POST,"/api/v1/rent/bikes",i==2?other:owner,body).getStatusCode()).isEqualTo(HttpStatus.OK);
         }
         var found=http.getForEntity("/api/v1/rent/agencies/"+agency+"/bikes?page=0&limit=1",java.util.List.class);
@@ -71,7 +137,7 @@ class AgencyAccountIntegrationTest extends AbstractIntegrationTest {
     @Test void ownerBookingLifecycleUpdatesDashboardAndRejectsOtherAccounts() {
         String owner=token(UUID.randomUUID()), renter=token(UUID.randomUUID()), other=token(UUID.randomUUID());
         String agency=(String)call(HttpMethod.POST,"/api/v1/rent/agencies",owner,Map.of("name","Booking Agency")).getBody().get("id");
-        var listing=call(HttpMethod.POST,"/api/v1/rent/bikes",owner,Map.of("agencyId",agency,"motorcycleId",UUID.randomUUID().toString(),"hasRentalPermission",true,"dailyPrice",100,"bikeTitle","Touring Motorcycle"));
+        var listing=call(HttpMethod.POST,"/api/v1/rent/bikes",owner,publishableBike(agency,"Touring Motorcycle"));
         var start=java.time.ZonedDateTime.now().plusDays(2);
         var booking=call(HttpMethod.POST,"/api/v1/rent/bookings",renter,Map.of("listingId",listing.getBody().get("id"),"startTime",start.toString(),"endTime",start.plusDays(1).toString(),"pricingUnit","DAILY"));
         assertThat(booking.getStatusCode()).isEqualTo(HttpStatus.OK);
