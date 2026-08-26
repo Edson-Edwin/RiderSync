@@ -71,6 +71,9 @@ function MyListingCard({ listing }) {
           </p>
         )}
 
+        {listing.documentReviewRequired && (
+          <p>An earlier edit may have cleared this bike’s document declarations. Review all four against your records.</p>
+        )}
         {statusError && <p role="alert">{statusError}</p>}
         {/* Actions */}
         <div style={{ display: 'flex', gap: '8px', marginTop: '14px', flexWrap: 'wrap' }}>
@@ -80,7 +83,7 @@ function MyListingCard({ listing }) {
           >
             <Eye size={13} /> View
           </button>}
-          <Link to={editUrl}>{needsDetails ? 'Complete draft' : 'Edit listing'}</Link>
+          <Link to={editUrl}>{listing.documentReviewRequired ? 'Review documents' : needsDetails ? 'Complete draft' : 'Edit listing'}</Link>
           {!needsDetails && <button
             onClick={toggleStatus}
             disabled={updateStatus.isPending}

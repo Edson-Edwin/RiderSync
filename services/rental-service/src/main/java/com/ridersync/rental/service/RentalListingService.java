@@ -54,10 +54,6 @@ public class RentalListingService {
             throw new SecurityException("User does not own this agency");
         }
         listing.setAgency(agency);
-        listing.setHasRc(dto.isHasRc());
-        listing.setHasPermit(dto.isHasPermit());
-        listing.setHasInsurance(dto.isHasInsurance());
-        listing.setHasPuc(dto.isHasPuc());
 
         listing.setBikeTitle(dto.getBikeTitle() == null ? null : dto.getBikeTitle().strip());
         applyListingDetails(listing, dto);
@@ -85,12 +81,12 @@ public class RentalListingService {
         saveOutboxEvent("listing", listing.getId().toString(), "LISTING_CREATED",
                 "{\"listingId\":\"" + listing.getId() + "\",\"ownerUserId\":\"" + ownerUserId + "\"}");
 
-        return toDto(listing);
+        return toDto(listing, ownerUserId);
     }
 
     @Transactional(readOnly = true)
     public RentalListingDto getListingById(UUID id, UUID viewer) {
-        return toDto(readableListing(id, viewer));
+        return toDto(readableListing(id, viewer), viewer);
     }
 
     private RentalListing readableListing(UUID id, UUID viewer) {
@@ -115,14 +111,14 @@ public class RentalListingService {
         if (!Double.isFinite(lon) || !Double.isFinite(lat) || Math.abs(lon)>180 || Math.abs(lat)>90 || !Double.isFinite(radius) || radius<0 || radius>500000 || page<0 || page>100000 || limit<1 || limit>100 || !List.of("ALL","HOURLY","DAILY","MONTHLY").contains(pricing) || !List.of("distance","price_asc","price_desc","type_agency").contains(sort)) {
             throw new IllegalArgumentException("Invalid location, pagination or filters");
         }
-        return toListDtos(rentalListingRepository.findActivePage(lon,lat,radius,pricing,sort,limit,page*limit));
+        return toListDtos(rentalListingRepository.findActivePage(lon,lat,radius,pricing,sort,limit,page*limit), null);
     }
 
     @Transactional(readOnly = true)
     public List<RentalListingDto> findActiveForAgency(UUID agencyId, int page, int limit) {
         if (page < 0 || page > 100000 || limit < 1 || limit > 100) throw new IllegalArgumentException("Invalid pagination");
         if (!agencyRepository.existsById(agencyId)) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Agency not found");
-        return toListDtos(rentalListingRepository.findByAgencyIdAndStatusOrderByCreatedAtDescIdDesc(agencyId, ListingStatus.ACTIVE, org.springframework.data.domain.PageRequest.of(page, limit)));
+        return toListDtos(rentalListingRepository.findByAgencyIdAndStatusOrderByCreatedAtDescIdDesc(agencyId, ListingStatus.ACTIVE, org.springframework.data.domain.PageRequest.of(page, limit)), null);
     }
 
     @Transactional(readOnly = true)
@@ -139,7 +135,7 @@ public class RentalListingService {
         return java.util.Map.of("data", data, "total", total, "total_pages", (total + limit - 1) / limit);
     }
 
-    private List<RentalListingDto> toListDtos(List<RentalListing> listings) {
+    private List<RentalListingDto> toListDtos(List<RentalListing> listings, UUID viewer) {
         if (listings.isEmpty()) return List.of();
         List<UUID> ids=listings.stream().map(RentalListing::getId).collect(Collectors.toList());
         java.util.Map<UUID,List<RentalListingPhotoDto>> photos=new java.util.HashMap<>();
@@ -149,12 +145,12 @@ public class RentalListingService {
         }
         List<UUID> agencies=listings.stream().filter(l -> l.getAgency()!=null).map(l -> l.getAgency().getId()).distinct().collect(Collectors.toList());
         java.util.Map<UUID,String> names=agencyRepository.findAllById(agencies).stream().collect(Collectors.toMap(Agency::getId,Agency::getName));
-        return listings.stream().map(l -> toDto(l,photos.getOrDefault(l.getId(),List.of()),names)).collect(Collectors.toList());
+        return listings.stream().map(l -> toDto(l,photos.getOrDefault(l.getId(),List.of()),names,viewer)).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public List<RentalListingDto> getMyListings(UUID ownerUserId) {
-        return toListDtos(rentalListingRepository.findByOwnerUserId(ownerUserId));
+        return toListDtos(rentalListingRepository.findByOwnerUserId(ownerUserId), ownerUserId);
     }
 
     @Transactional
@@ -174,19 +170,15 @@ public class RentalListingService {
                 || (dto.getBikeTitle() == null && oldDerivedTitle.equals(listing.getBikeTitle()))) {
             listing.setBikeTitle(deriveBikeTitle(listing, null));
         }
-        if (dto.getDescription() != null) listing.setDescription(dto.getDescription());
+        if (dto.supplied("description")) listing.setDescription(dto.getDescription());
         if (dto.getPrimaryImageUrl() != null) listing.setPrimaryImageUrl(dto.getPrimaryImageUrl());
-        listing.setHasRc(dto.isHasRc());
-        listing.setHasPermit(dto.isHasPermit());
-        listing.setHasInsurance(dto.isHasInsurance());
-        listing.setHasPuc(dto.isHasPuc());
 
         listing = rentalListingRepository.save(listing);
 
         saveOutboxEvent("listing", listing.getId().toString(), "LISTING_UPDATED",
                 "{\"listingId\":\"" + listing.getId() + "\",\"ownerUserId\":\"" + ownerUserId + "\"}");
 
-        return toDto(listing);
+        return toDto(listing, ownerUserId);
     }
 
     @Transactional
@@ -324,6 +316,20 @@ public class RentalListingService {
         if (dto.supplied("hourlyPrice")) bike.setHourlyPrice(dto.getHourlyPrice());
         if (dto.supplied("dailyPrice")) bike.setDailyPrice(dto.getDailyPrice());
         if (dto.supplied("monthlyPrice")) bike.setMonthlyPrice(dto.getMonthlyPrice());
+        if (dto.isDocumentsReviewed()) {
+            // Legacy clients may echo all four values when saving unrelated edits.
+            // Only a deliberate review of the complete set resolves the audit.
+            for (String field : RentalListingDto.DOCUMENT_FIELDS) {
+                if (!dto.supplied(field)) {
+                    throw new ListingFieldException(field, "Supply the current declaration for each document to finish the review.");
+                }
+            }
+            bike.setDocumentReviewRequired(false);
+        }
+        if (dto.supplied("hasRc")) bike.setHasRc(dto.isHasRc());
+        if (dto.supplied("hasPermit")) bike.setHasPermit(dto.isHasPermit());
+        if (dto.supplied("hasInsurance")) bike.setHasInsurance(dto.isHasInsurance());
+        if (dto.supplied("hasPuc")) bike.setHasPuc(dto.isHasPuc());
         if (dto.supplied("hasRentalPermission")) bike.setHasRentalPermission(dto.isHasRentalPermission());
 
         if (dto.supplied("latitude") || dto.supplied("longitude")) {
@@ -342,6 +348,9 @@ public class RentalListingService {
                 bike.setLocation(point);
             }
         }
+        // A document-only review also needs to work for legacy inventory
+        // withdrawn by V10, which can still contain an invalid old rate.
+        if (bike.getId() != null && bike.getStatus() == ListingStatus.INACTIVE && dto.reviewsOnlyDocuments()) return;
         ListingPublication.validate(bike);
     }
 
@@ -364,11 +373,11 @@ public class RentalListingService {
         outboxEventRepository.save(event);
     }
 
-    public RentalListingDto toDto(RentalListing listing) {
-        return toDto(listing, photosForListing(listing.getId()), null);
+    private RentalListingDto toDto(RentalListing listing, UUID viewer) {
+        return toDto(listing, photosForListing(listing.getId()), null, viewer);
     }
 
-    private RentalListingDto toDto(RentalListing listing, List<RentalListingPhotoDto> photos, java.util.Map<UUID,String> agencyNames) {
+    private RentalListingDto toDto(RentalListing listing, List<RentalListingPhotoDto> photos, java.util.Map<UUID,String> agencyNames, UUID viewer) {
         RentalListingDto dto = new RentalListingDto();
         dto.setId(listing.getId());
         dto.setMotorcycleId(listing.getMotorcycleId());
@@ -387,6 +396,9 @@ public class RentalListingService {
         dto.setDailyPrice(listing.getDailyPrice());
         dto.setMonthlyPrice(listing.getMonthlyPrice());
         dto.setHasRentalPermission(listing.isHasRentalPermission());
+        if (viewer != null && viewer.equals(listing.getOwnerUserId())) {
+            dto.setDocumentReviewRequired(listing.isDocumentReviewRequired());
+        }
         dto.setHasRc(listing.isHasRc());
         dto.setHasPermit(listing.isHasPermit());
         dto.setHasInsurance(listing.isHasInsurance());

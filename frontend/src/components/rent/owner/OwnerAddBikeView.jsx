@@ -21,6 +21,36 @@ import {
   Upload
 } from 'lucide-react';
 
+const documentLabels = {
+  hasRc: 'Registration certificate (RC)',
+  hasPermit: 'Rental permit',
+  hasInsurance: 'Commercial insurance',
+  hasPuc: 'Pollution under control (PUC) certificate',
+};
+
+const numericFields = ['year', 'displacementCc', 'latitude', 'longitude', 'hourlyPrice', 'dailyPrice', 'monthlyPrice'];
+
+function fieldValue(field, value) {
+  if (numericFields.includes(field)) return value == null || value === '' ? null : Number(value);
+  if (field === 'hasRentalPermission' || Object.hasOwn(documentLabels, field)) return value ?? false;
+  return typeof value === 'string' ? trimListingText(value) : value ?? '';
+}
+
+function editedFields(original, payload) {
+  const changes = {};
+  for (const [field, value] of Object.entries(payload)) {
+    if (field !== 'agencyId' && fieldValue(field, original[field]) !== fieldValue(field, value)) {
+      changes[field] = value;
+    }
+  }
+  // Both coordinates identify one pickup point in the API.
+  if ('latitude' in changes || 'longitude' in changes) {
+    changes.latitude = payload.latitude;
+    changes.longitude = payload.longitude;
+  }
+  return changes;
+}
+
 function ensureLeaflet() {
   return new Promise((resolve) => {
     if (window.L) return resolve(window.L);
@@ -126,7 +156,14 @@ function EditFleetBike({ id }) {
   return <FleetBikeForm key={id} listing={listing} />;
 }
 
-function FleetBikeForm({ listing }) {
+function FleetBikeForm({ listing: currentListing }) {
+  // Compare edits with the record the owner opened, including across background refetches.
+  const [listing] = useState(currentListing);
+  const [documents, setDocuments] = useState(() => Object.fromEntries(
+    Object.keys(documentLabels).map(field => [field, listing?.[field] ?? false])
+  ));
+  const [reviewed, setReviewed] = useState(false);
+
   const navigate = useNavigate();
   const createListingMutation = useCreateListingMutation();
   const updateListingMutation = useUpdateListingMutation();
@@ -195,27 +232,29 @@ function FleetBikeForm({ listing }) {
     const data = {
       agencyId: listing?.agencyId ?? myAgency?.id,
       status, make: trimListingText(make), model: trimListingText(model), year, displacementCc, hasRentalPermission,
-      latitude: lat, longitude: lon, bikeTitle: bikeTitle.trim() || [trimListingText(make), trimListingText(model)].filter(Boolean).join(' '),
-      primaryImageUrl: primaryImageUrl.trim() || null, description: description.trim() || null,
+      latitude: lat, longitude: lon, bikeTitle: listing ? bikeTitle.trim() : bikeTitle.trim() || [trimListingText(make), trimListingText(model)].filter(Boolean).join(' '),
+      primaryImageUrl: primaryImageUrl.trim() || null, description: description.trim(), ...documents,
       hourlyPrice: hourlyEnabled ? hourlyPrice : null, dailyPrice: dailyEnabled ? dailyPrice : null,
       monthlyPrice: monthlyEnabled ? monthlyPrice : null,
     };
+    const payload = { ...data };
+    for (const field of numericFields) payload[field] = fieldValue(field, data[field]);
+
+    const changes = listing ? editedFields(listing, payload) : null;
+    if (changes && reviewed && currentListing?.documentReviewRequired) {
+      Object.assign(changes, documents, { documentsReviewed: true });
+    }
+    const onlyDraftDocuments = status === 'INACTIVE' && changes && Object.keys(changes)
+      .every(field => field === 'documentsReviewed' || Object.hasOwn(documentLabels, field));
     const enabledRates = [hourlyEnabled && 'hourlyPrice', dailyEnabled && 'dailyPrice', monthlyEnabled && 'monthlyPrice'].filter(Boolean);
-    const validation = rentalListingErrors(data, { enabledRates });
+    const validation = onlyDraftDocuments ? {} : rentalListingErrors(data, { enabledRates });
     setErrors(validation);
     setErrorMsg(null);
     if (Object.keys(validation).length) return;
-    const payload = { ...data };
-    for (const field of ['year', 'displacementCc', 'latitude', 'longitude', 'hourlyPrice', 'dailyPrice', 'monthlyPrice']) {
-      payload[field] = data[field] === '' || data[field] == null ? null : Number(data[field]);
-    }
 
     try {
       if (listing) {
-        await updateListingMutation.mutateAsync({
-          id: listing.id, ...payload,
-          hasRc: listing.hasRc, hasPermit: listing.hasPermit, hasInsurance: listing.hasInsurance, hasPuc: listing.hasPuc,
-        });
+        if (Object.keys(changes).length) await updateListingMutation.mutateAsync({ id: listing.id, ...changes });
       } else {
         await createListingMutation.mutateAsync({
           ...payload, listingType: 'AGENCY', ...(selectedGarageId && { motorcycleId: selectedGarageId }),
@@ -536,11 +575,11 @@ function FleetBikeForm({ listing }) {
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'rgba(9, 9, 11, 0.6)', marginBottom: '6px' }}>
+              <label htmlFor="fleet-bike-description" style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'rgba(9, 9, 11, 0.6)', marginBottom: '6px' }}>
                 Bike Description & Features
               </label>
               <textarea
-                rows={3}
+                id="fleet-bike-description" rows={3}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Mention helmet inclusion, crash guards, panniers, tank bag, or pickup instructions."
@@ -619,6 +658,30 @@ function FleetBikeForm({ listing }) {
             </div>
           </div>
         </div>
+
+        <fieldset style={{ padding: 20, border: '1px solid #d4d4d8', borderRadius: 12 }}>
+          <legend>Vehicle documents</legend>
+          {currentListing?.documentReviewRequired && (
+            <p role="status">An earlier listing edit may have cleared these declarations. Check them against this motorcycle’s documents.</p>
+          )}
+          {Object.entries(documentLabels).map(([field, label]) => (
+            <label key={field} style={{ display: 'flex', gap: 8, padding: '6px 0' }}>
+              <input type="checkbox" checked={documents[field]} {...fieldAttributes(field, errors)}
+                onChange={e => {
+                  setDocuments({ ...documents, [field]: e.target.checked });
+                  setReviewed(false);
+                }} />
+              {label}
+            </label>
+          ))}
+          {currentListing?.documentReviewRequired && (
+            <label style={{ display: 'flex', gap: 8, paddingTop: 12 }}>
+              <input type="checkbox" checked={reviewed} {...fieldAttributes('documentsReviewed', errors)}
+                onChange={e => setReviewed(e.target.checked)} />
+              I have reviewed all four document declarations.
+            </label>
+          )}
+        </fieldset>
 
         <ListingErrors errors={errors} />
         {errors.agencyId && <Link to="/rental-owner/agency">Set up rental agency</Link>}

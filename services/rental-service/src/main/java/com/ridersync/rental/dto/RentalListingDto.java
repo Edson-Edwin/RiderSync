@@ -1,5 +1,6 @@
 package com.ridersync.rental.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.ridersync.rental.domain.ListingType;
 import com.ridersync.rental.domain.ListingStatus;
 import java.math.BigDecimal;
@@ -8,9 +9,12 @@ import java.util.List;
 import java.util.UUID;
 
 public class RentalListingDto {
+    public static final List<String> DOCUMENT_FIELDS = List.of("hasRc", "hasPermit", "hasInsurance", "hasPuc");
+
     // PATCH distinguishes an omitted property from a request to clear it.
     private final java.util.Set<String> supplied = new java.util.HashSet<>();
     public boolean supplied(String field) { return supplied.contains(field); }
+    public boolean reviewsOnlyDocuments() { return documentsReviewed && DOCUMENT_FIELDS.containsAll(supplied); }
 
     private UUID id;
     private UUID motorcycleId;
@@ -24,6 +28,9 @@ public class RentalListingDto {
     private BigDecimal hourlyPrice;
     private BigDecimal dailyPrice;
     private BigDecimal monthlyPrice;
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    private boolean documentsReviewed;
+    private Boolean documentReviewRequired;
     private boolean hasRentalPermission;
     private boolean hasRc;
     private boolean hasPermit;
@@ -60,7 +67,7 @@ public class RentalListingDto {
     public void setListingType(ListingType listingType) { this.listingType = listingType; }
 
     public ListingStatus getStatus() { return status; }
-    public void setStatus(ListingStatus status) { this.status = status; }
+    public void setStatus(ListingStatus status) { supplied.add("status"); this.status = status; }
 
     public Double getLatitude() { return latitude; }
     public void setLatitude(Double latitude) { supplied.add("latitude"); this.latitude = latitude; }
@@ -90,13 +97,13 @@ public class RentalListingDto {
     public void setDisplacementCc(Integer displacementCc) { supplied.add("displacementCc"); this.displacementCc = displacementCc; }
 
     public String getBikeTitle() { return bikeTitle; }
-    public void setBikeTitle(String bikeTitle) { this.bikeTitle = bikeTitle; }
+    public void setBikeTitle(String bikeTitle) { supplied.add("bikeTitle"); this.bikeTitle = bikeTitle; }
 
     public String getPrimaryImageUrl() { return primaryImageUrl; }
-    public void setPrimaryImageUrl(String primaryImageUrl) { this.primaryImageUrl = primaryImageUrl; }
+    public void setPrimaryImageUrl(String primaryImageUrl) { supplied.add("primaryImageUrl"); this.primaryImageUrl = primaryImageUrl; }
 
     public String getDescription() { return description; }
-    public void setDescription(String description) { this.description = description; }
+    public void setDescription(String description) { supplied.add("description"); this.description = description; }
 
     public List<RentalListingPhotoDto> getPhotos() { return photos; }
     public void setPhotos(List<RentalListingPhotoDto> photos) { this.photos = photos; }
@@ -104,18 +111,26 @@ public class RentalListingDto {
     public Double getDistanceMeters() { return distanceMeters; }
     public void setDistanceMeters(Double distanceMeters) { this.distanceMeters = distanceMeters; }
 
+    public boolean isDocumentsReviewed() { return documentsReviewed; }
+    public void setDocumentsReviewed(boolean reviewed) { this.documentsReviewed = reviewed; }
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    public Boolean getDocumentReviewRequired() { return documentReviewRequired; }
+    public void setDocumentReviewRequired(boolean required) { this.documentReviewRequired = required; }
+
     public boolean isHasRentalPermission() { return hasRentalPermission; }
     public void setHasRentalPermission(boolean hasRentalPermission) { supplied.add("hasRentalPermission"); this.hasRentalPermission = hasRentalPermission; }
 
     public boolean isHasRc() { return hasRc; }
-    public void setHasRc(boolean hasRc) { this.hasRc = hasRc; }
+    public void setHasRc(boolean hasRc) { supplied.add("hasRc"); this.hasRc = hasRc; }
 
     public boolean isHasPermit() { return hasPermit; }
-    public void setHasPermit(boolean hasPermit) { this.hasPermit = hasPermit; }
+    public void setHasPermit(boolean hasPermit) { supplied.add("hasPermit"); this.hasPermit = hasPermit; }
 
     public boolean isHasInsurance() { return hasInsurance; }
-    public void setHasInsurance(boolean hasInsurance) { this.hasInsurance = hasInsurance; }
+    public void setHasInsurance(boolean hasInsurance) { supplied.add("hasInsurance"); this.hasInsurance = hasInsurance; }
 
     public boolean isHasPuc() { return hasPuc; }
-    public void setHasPuc(boolean hasPuc) { this.hasPuc = hasPuc; }
+    public void setHasPuc(boolean hasPuc) { supplied.add("hasPuc"); this.hasPuc = hasPuc; }
 }

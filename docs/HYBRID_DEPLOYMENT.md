@@ -289,6 +289,36 @@ compatibility. Never automatically undo database migrations during a code rollba
 
 These are local test results, not a completed cloud deployment or provider load test.
 
+## Rental listing document review
+
+During the upgrade from rental V10 to V11, drain listing edits on older rental
+service instances before the new service starts its migration. Resume listing
+edits on the upgraded instances and deploy the updated rental-owner portal.
+This keeps edits made during the rollout within the audit.
+
+V11 flags existing listings with any unchecked RC, permit, insurance or PUC
+declaration. Earlier partial edits could clear these values. The database stores
+only their current state, and listing update events carry no declaration
+history. A flag therefore asks for confirmation and may include a listing whose
+owner intentionally left a document unchecked. The migration preserves the
+declarations, bookings and publication status.
+
+After V11, this read-only query counts the listings and owners awaiting review
+in that database. Record the initial count after migration and repeat the query
+to follow up on outstanding reviews.
+
+```sql
+SELECT count(*) AS listings_awaiting_review,
+       count(DISTINCT owner_user_id) AS owners_with_listings_to_review
+FROM rental_schema.rental_listings
+WHERE document_review_required;
+```
+
+Each affected owner sees a notice in their fleet. They can open the listing,
+compare all four declarations with their records, and submit the review.
+An unchecked document is a valid answer. Saving an unrelated edit keeps the
+review open.
+
 ## Administrator account deletion
 
 In the shared PostgreSQL deployment, rides migration V10 links participants,

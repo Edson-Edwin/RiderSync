@@ -247,7 +247,8 @@ export default function OwnerBikesView() {
 
                   {/* Action buttons */}
                   <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    <Link to={`/rental-owner/bikes/${bike.id}/edit`}><Edit3 size={14} /> Edit listing</Link>
+                    {bike.documentReviewRequired && <p>Review this motorcycle’s document declarations.</p>}
+                    <Link to={`/rental-owner/bikes/${bike.id}/edit`}><Edit3 size={14} /> {bike.documentReviewRequired ? 'Review documents' : 'Edit listing'}</Link>
                     {statusError?.id === bike.id && <p role="alert">{statusError.message}</p>}
                     {/* Toggle Active Switch */}
                     <button

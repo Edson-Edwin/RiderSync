@@ -112,6 +112,89 @@ it('saves a garage bike with an unknown year and no prices as a private draft', 
     make: 'Honda', model: 'CB350', year: null, dailyPrice: null, hasRentalPermission: false }));
 });
 
+const published = {
+  id: 'bike', status: 'ACTIVE', agencyId: agency.id, make: 'Honda', model: 'CB350', year: 2025,
+  bikeTitle: 'Honda CB350 (2025)', hourlyPrice: 200, latitude: 0, longitude: 0, hasRentalPermission: true,
+  description: 'Meet at the depot.', hasRc: true, hasPermit: false, hasInsurance: true, hasPuc: false,
+};
+
+function editBike(listing = published) {
+  fleet.push({ ...listing });
+  queryClient = new QueryClient();
+  const form = () => <QueryClientProvider client={queryClient}>
+    <MemoryRouter initialEntries={[`/bikes/${listing.id}/edit`]}>
+      <Routes>
+        <Route path="/bikes/:id/edit" element={<OwnerAddBikeView />} />
+        <Route path="/rental-owner/bikes" element={<p>Fleet</p>} />
+      </Routes>
+    </MemoryRouter>
+  </QueryClientProvider>;
+  const view = render(form());
+  return { user: userEvent.setup(), refresh: () => view.rerender(form()) };
+}
+
+it('sends only the changed description even if the fleet refreshes while the owner types', async () => {
+  const { user, refresh } = editBike();
+  await user.clear(screen.getByLabelText('Bike Description & Features'));
+  await user.type(screen.getByLabelText('Bike Description & Features'), 'Pickup at the station.');
+  fleet[0] = { ...fleet[0], hasPermit: true, dailyPrice: 900, longitude: 2 };
+  refresh();
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(updateListing).toHaveBeenCalledWith({ id: 'bike', description: 'Pickup at the station.' });
+});
+
+it('lets the owner explicitly add and withdraw individual declarations', async () => {
+  const { user } = editBike();
+  const rc = screen.getByLabelText('Registration certificate (RC)');
+  const permit = screen.getByLabelText('Rental permit');
+  expect(rc).toBeChecked();
+  expect(permit).not.toBeChecked();
+  await user.click(rc);
+  await user.click(permit);
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(updateListing).toHaveBeenCalledWith({ id: 'bike', hasRc: false, hasPermit: true });
+});
+
+it('keeps the review outstanding when the owner saves a different change', async () => {
+  const { user } = editBike({ ...published, documentReviewRequired: true });
+  expect(screen.getByText(/earlier listing edit/i)).toBeVisible();
+  await user.type(screen.getByLabelText('Bike Description & Features'), ' Bring ID.');
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(updateListing).toHaveBeenCalledWith({ id: 'bike', description: 'Meet at the depot. Bring ID.' });
+});
+
+it('can reconfirm four unchecked documents and retains the review after a failed save', async () => {
+  const { user } = editBike({ ...published, hasRc: false, hasInsurance: false, documentReviewRequired: true });
+  const review = screen.getByLabelText('I have reviewed all four document declarations.');
+  expect(review).not.toBeChecked();
+  await user.click(review);
+  const save = screen.getByRole('button', { name: 'Save changes' });
+  updateListing.mockRejectedValueOnce(new Error('Connection lost'));
+  await user.click(save);
+  expect(await screen.findByText('Connection lost')).toBeVisible();
+  expect(review).toBeChecked();
+  await user.click(save);
+  expect(updateListing).toHaveBeenLastCalledWith({ id: 'bike', documentsReviewed: true,
+    hasRc: false, hasPermit: false, hasInsurance: false, hasPuc: false });
+});
+
+it('allows review on a private legacy draft that still needs its rate repaired', async () => {
+  const { user } = editBike({ ...published, status: 'INACTIVE', hourlyPrice: -5, documentReviewRequired: true });
+  await user.click(screen.getByLabelText('I have reviewed all four document declarations.'));
+  await user.click(screen.getByRole('button', { name: 'Save as draft' }));
+  expect(updateListing).toHaveBeenCalledWith({ id: 'bike', documentsReviewed: true,
+    hasRc: true, hasPermit: false, hasInsurance: true, hasPuc: false });
+});
+
+it('sends both pickup coordinates when just one axis changes', async () => {
+  const { user } = editBike();
+  const longitude = screen.getByLabelText('Longitude');
+  await user.clear(longitude);
+  await user.type(longitude, '76');
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(updateListing).toHaveBeenCalledWith({ id: 'bike', latitude: 0, longitude: 76 });
+});
+
 it('repairs an incomplete listing and activates it with the corrected fields in one request', async () => {
   fleet.push({ id: 'draft', status: 'INACTIVE', agencyId: agency.id, make: 'Honda', model: 'CB350',
     year: 2025, dailyPrice: null, hourlyPrice: -4, latitude: 0, longitude: 0, hasRentalPermission: true,
@@ -133,8 +216,7 @@ it('repairs an incomplete listing and activates it with the corrected fields in 
   expect(await screen.findByText('Check the daily rate.')).toBeVisible();
   expect(screen.getByLabelText('Daily price')).toHaveValue(1200.5);
   await user.click(publishButton);
-  expect(updateListing).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'draft', status: 'ACTIVE',
-    dailyPrice: 1200.5, hourlyPrice: null, latitude: 0, longitude: 0, hasRc: true, hasInsurance: true }));
+  expect(updateListing).toHaveBeenLastCalledWith({ id: 'draft', status: 'ACTIVE', dailyPrice: 1200.5, hourlyPrice: null });
 });
 
 it('saves an unpublished listing from the Garage listing route with its agency and motorcycle identity', async () => {

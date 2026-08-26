@@ -13,12 +13,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class AgencyAccountIntegrationTest extends AbstractIntegrationTest {
     @Autowired TestRestTemplate http;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate db;
+
+    @org.junit.jupiter.api.BeforeEach void allowHttpPatch() {
+        http.getRestTemplate().setRequestFactory(new org.springframework.http.client.JdkClientHttpRequestFactory());
+    }
     private String token(UUID id) {
         return Jwts.builder().subject(id.toString()).claim("role","ROLE_USER").expiration(new java.util.Date(System.currentTimeMillis()+60000))
             .signWith(Keys.hmacShaKeyFor("test-jwt-secret-at-least-32-characters-long-for-testing".getBytes(StandardCharsets.UTF_8))).compact();
     }
     private ResponseEntity<Map> call(HttpMethod method, String path, String token, Map<String,?> body) {
-        http.getRestTemplate().setRequestFactory(new org.springframework.http.client.JdkClientHttpRequestFactory());
         var headers=new HttpHeaders(); headers.setContentType(MediaType.APPLICATION_JSON);
         if(token!=null)headers.setBearerAuth(token);
         return http.exchange(path,method,new HttpEntity<>(body,headers),Map.class);
@@ -64,6 +68,97 @@ class AgencyAccountIntegrationTest extends AbstractIntegrationTest {
         body.put("dailyPrice", 100);
         body.put("bikeTitle", title);
         return body;
+    }
+
+    @Test void ownerPatchesPreserveOmittedDeclarationsAndRequireExplicitBooleans() {
+        String owner = token(UUID.randomUUID());
+        String bikes = "/api/v1/rent/bikes";
+        String agency = (String) call(HttpMethod.POST, "/api/v1/rent/agencies", owner,
+                Map.of("name", "Vehicle records")).getBody().get("id");
+        var bike = publishableBike(agency, "Club motorcycle");
+        var original = Map.of("hasRc", true, "hasPermit", true, "hasInsurance", true, "hasPuc", true);
+        bike.putAll(original);
+        String path = bikes + "/" + call(HttpMethod.POST, bikes, owner, bike).getBody().get("id");
+
+        var edited = call(HttpMethod.PATCH, path, owner, Map.of("description", "Weekend pickup"));
+        assertThat(edited.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(edited.getBody()).containsAllEntriesOf(original);
+        assertThat(call(HttpMethod.GET, path, owner, null).getBody()).containsAllEntriesOf(original);
+
+        // Two editors change different documents. Both changes must survive the row lock.
+        var rc = java.util.concurrent.CompletableFuture.supplyAsync(() ->
+                call(HttpMethod.PATCH, path, owner, Map.of("hasRc", false)));
+        assertThat(call(HttpMethod.PATCH, path, owner, Map.of("hasPuc", false)).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(rc.join().getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.GET, path, owner, null).getBody())
+                .containsAllEntriesOf(Map.of("hasRc", false, "hasPuc", false, "hasInsurance", true, "hasPermit", true));
+        for (String field : original.keySet()) {
+            for (Object invalid : java.util.Arrays.asList(null, 0, 1, "false", 0.5)) {
+                var bad = new java.util.HashMap<String,Object>();
+                bad.put("description", "Should never persist");
+                bad.put(field, invalid);
+                var rejected = call(HttpMethod.PATCH, path, owner, bad);
+                assertThat(rejected.getStatusCode()).as("%s=%s", field, invalid).isEqualTo(HttpStatus.BAD_REQUEST);
+                assertThat(rejected.getBody()).containsEntry("field", field);
+            }
+        }
+        for (int retry = 0; retry < 2; retry++) {
+            var saved = call(HttpMethod.PATCH, path, owner, Map.of("hasRc", true));
+            assertThat(saved.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(saved.getBody()).containsEntry("hasRc", true).containsEntry("hasPuc", false)
+                    .containsEntry("description", "Weekend pickup");
+        }
+        var cleared = call(HttpMethod.PATCH, path, owner, java.util.Collections.singletonMap("description", null));
+        assertThat(cleared.getStatusCode()).isEqualTo(HttpStatus.OK);
+        var reloaded = call(HttpMethod.GET, path, owner, null).getBody();
+        assertThat(reloaded).containsEntry("description", null)
+                .containsAllEntriesOf(Map.of("hasRc", true, "hasPuc", false, "hasInsurance", true, "hasPermit", true));
+    }
+
+    @Test void onlyAnExplicitFullOwnerReviewResolvesALegacyWarning() {
+        String owner = token(UUID.randomUUID()), outsider = token(UUID.randomUUID());
+        String agency = (String) call(HttpMethod.POST, "/api/v1/rent/agencies", owner,
+                Map.of("name", "Review my documents")).getBody().get("id");
+        var saved = call(HttpMethod.POST, "/api/v1/rent/bikes", owner, publishableBike(agency, "Legacy bike")).getBody();
+        UUID id = UUID.fromString((String) saved.get("id"));
+        String path = "/api/v1/rent/bikes/" + id;
+        db.update("UPDATE rental_schema.rental_listings SET document_review_required=true WHERE id=?", id);
+        assertThat(call(HttpMethod.GET, path, outsider, null).getBody()).doesNotContainKey("documentReviewRequired");
+        var publicFleet = call(HttpMethod.GET, "/api/v1/rent/agencies/" + agency + "/bikes?paginate=true",
+                owner, null).getBody();
+        assertThat((Map)((java.util.List)publicFleet.get("data")).get(0)).doesNotContainKey("documentReviewRequired");
+        var docs = Map.of("hasRc", false, "hasPermit", false, "hasInsurance", false, "hasPuc", false);
+        assertThat(call(HttpMethod.PATCH, path, owner, Map.of("description", "Pickup at depot")).getBody())
+                .containsEntry("documentReviewRequired", true);
+        assertThat(call(HttpMethod.PATCH, path, owner, docs).getBody()).containsEntry("documentReviewRequired", true);
+        var review = new java.util.HashMap<String,Object>(docs);
+        review.put("documentsReviewed", true);
+        for (String field : docs.keySet()) {
+            var incomplete = new java.util.HashMap<>(review);
+            incomplete.remove(field);
+            var rejected = call(HttpMethod.PATCH, path, owner, incomplete);
+            assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(rejected.getBody()).containsEntry("field", field);
+        }
+        assertThat(call(HttpMethod.PATCH, path, outsider, review).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.GET, path, owner, null).getBody()).containsEntry("documentReviewRequired", true);
+
+        // Previously withdrawn drafts can still have an invalid old rate. Only the
+        // review of the documents can bypass revalidation of those existing fields.
+        db.update("UPDATE rental_schema.rental_listings SET status='INACTIVE',daily_price=-1 WHERE id=?", id);
+        var withPrice = new java.util.HashMap<>(review);
+        withPrice.put("hourlyPrice", -10);
+        assertThat(call(HttpMethod.PATCH, path, owner, withPrice).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(call(HttpMethod.GET, path, owner, null).getBody()).containsEntry("documentReviewRequired", true);
+        for (int retry = 0; retry < 2; retry++) {
+            var reviewed = call(HttpMethod.PATCH, path, owner, review);
+            assertThat(reviewed.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(reviewed.getBody()).containsAllEntriesOf(docs).doesNotContainKey("documentsReviewed");
+        }
+        assertThat(call(HttpMethod.GET, path, owner, null).getBody())
+                .containsEntry("status", "INACTIVE").containsAllEntriesOf(docs);
+        assertThat(db.queryForObject("SELECT document_review_required FROM rental_schema.rental_listings WHERE id=?",
+                Boolean.class, id)).isFalse();
     }
 
     @Test void validatesPublicationBeforeStorageAndOwnersCanRepairTheirPrivateDraft() {
