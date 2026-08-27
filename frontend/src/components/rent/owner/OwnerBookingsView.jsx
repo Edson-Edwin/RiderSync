@@ -1,3 +1,4 @@
+import ConfirmBookingButton from './ConfirmBookingButton';
 import AppPagination from '../../core/AppPagination';
 import { useCollectionPage } from '../../../hooks/useCollectionPage';
 import React, { useState } from 'react';
@@ -230,8 +231,9 @@ export default function OwnerBookingsView() {
                 <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', borderTop: '1px solid #d4d4d8', paddingTop: '12px' }}>
                   {b.status === 'PENDING' && (
                     <>
-                      <button
-                        onClick={() => handleAction(b.id, 'CONFIRMED')}
+                      <ConfirmBookingButton
+                        startTime={b.startTime}
+                        onConfirm={() => handleAction(b.id, 'CONFIRMED')}
                         disabled={updateStatusMutation.isPending}
                         style={{
                           padding: '9px 18px',
@@ -243,9 +245,7 @@ export default function OwnerBookingsView() {
                           border: 'none',
                           cursor: 'pointer',
                         }}
-                      >
-                        Confirm Booking
-                      </button>
+                      />
                       <button
                         onClick={() => handleAction(b.id, 'CANCELLED')}
                         disabled={updateStatusMutation.isPending}

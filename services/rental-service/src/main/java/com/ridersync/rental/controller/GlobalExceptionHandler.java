@@ -45,6 +45,11 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(Map.of("field", ex.getField(), "message", ex.getMessage()));
     }
 
+    @ExceptionHandler(com.ridersync.rental.service.BookingTimeException.class)
+    public ResponseEntity<Map<String, String>> handleBookingTime(com.ridersync.rental.service.BookingTimeException ex) {
+        return ResponseEntity.status(ex.getStatus()).body(Map.of("field", ex.getField(), "message", ex.getMessage()));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> handleIllegalArgumentException(IllegalArgumentException ex) {
         Map<String, String> response = new HashMap<>();

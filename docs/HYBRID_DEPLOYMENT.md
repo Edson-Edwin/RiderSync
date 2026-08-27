@@ -289,6 +289,15 @@ compatibility. Never automatically undo database migrations during a code rollba
 
 These are local test results, not a completed cloud deployment or provider load test.
 
+## Rental pickup deadlines
+
+New requests need at least 15 minutes before pickup according to the rental
+service clock. Return must be strictly later than pickup. The API compares
+instants, so a timestamp expressed in India Standard Time has the same cutoff
+as its UTC equivalent. Owners can confirm a pending request until the pickup
+instant. A late approval returns HTTP 409 and leaves the request pending.
+The owner can still decline it.
+
 ## Rental listing document review
 
 During the upgrade from rental V10 to V11, drain listing edits on older rental

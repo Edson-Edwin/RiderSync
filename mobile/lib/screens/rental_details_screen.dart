@@ -7,7 +7,9 @@ import 'rentals_screen.dart';
 
 class RentalDetailsScreen extends StatefulWidget {
   final String id;
-  const RentalDetailsScreen({super.key, required this.id});
+  final DateTime Function() now;
+  const RentalDetailsScreen(
+      {super.key, required this.id, this.now = DateTime.now});
   @override
   State<RentalDetailsScreen> createState() => _RentalDetailsScreenState();
 }
@@ -19,7 +21,7 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
   String? _unit;
   DateTime? _start, _end;
   Map<String, dynamic>? _booking;
-  final _request = RentalBookingRequest();
+  late final _request = RentalBookingRequest(now: widget.now);
   @override
   void initState() {
     super.initState();
@@ -47,18 +49,27 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
   }
 
   Future<void> _pickTime(bool pickup) async {
-    final now = DateTime.now();
+    final now = widget.now().toLocal();
+    final earliestPickup = now.add(RentalService.pickupLeadTime);
+    final first = pickup || _start == null || _start!.isBefore(earliestPickup)
+        ? earliestPickup
+        : _start!;
     final current = pickup ? _start : _end;
-    final initial = current != null && current.isAfter(now)
+    final lastDay = DateTime(now.year + 3, 12, 31);
+    final preferred = current != null && !current.isBefore(first)
         ? current
         : (pickup
             ? now.add(const Duration(hours: 1))
-            : (_start ?? now).add(const Duration(days: 1)));
+            : first.add(const Duration(days: 1)));
+    final initial = DateUtils.dateOnly(preferred).isAfter(lastDay)
+        ? DateTime(lastDay.year, lastDay.month, lastDay.day, 23, 59)
+        : preferred;
     final day = await showDatePicker(
         context: context,
+        currentDate: now,
         initialDate: initial,
-        firstDate: DateTime(now.year, now.month, now.day),
-        lastDate: DateTime(now.year + 3, 12, 31));
+        firstDate: DateUtils.dateOnly(first),
+        lastDate: lastDay);
     if (day == null || !mounted) return;
     final time = await showTimePicker(
         context: context, initialTime: TimeOfDay.fromDateTime(initial));
@@ -71,7 +82,7 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
       } else {
         _end = selected;
       }
-      _bookingError = null;
+      _bookingError = RentalService.periodError(_start, _end, widget.now());
     });
   }
 
@@ -87,12 +98,9 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
           () => _bookingError = 'Choose a rate, pickup time, and return time.');
       return;
     }
-    if (!_start!.isAfter(DateTime.now())) {
-      setState(() => _bookingError = 'Pickup must be in the future.');
-      return;
-    }
-    if (_units == null) {
-      setState(() => _bookingError = 'Return time must be after pickup.');
+    final error = RentalService.periodError(_start, _end, widget.now());
+    if (error != null) {
+      setState(() => _bookingError = error);
       return;
     }
     final estimate = _listing!.rates[_unit]! * _units!;
@@ -238,11 +246,19 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                               ? null
                                               : (_) => setState(() {
                                                     _unit = rate.key;
-                                                    _bookingError = null;
+                                                    _bookingError =
+                                                        RentalService
+                                                            .periodError(
+                                                                _start,
+                                                                _end,
+                                                                widget.now());
                                                   }),
                                         )
                                     ]),
                                     const SizedBox(height: 16),
+                                    Text(
+                                        'Times use your device’s local time. Choose pickup at least ${RentalService.pickupLeadTime.inMinutes} minutes ahead.'),
+                                    const SizedBox(height: 8),
                                     OutlinedButton.icon(
                                         onPressed: _busy
                                             ? null

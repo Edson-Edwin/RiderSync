@@ -23,14 +23,16 @@ class BookingPricingTest {
         when(bookings.saveAndFlush(any())).thenAnswer(i->{Booking booking=i.getArgument(0);booking.setId(UUID.randomUUID());return booking;});
         var request=new BookingRequest(); request.setListingId(listing.getId()); request.setPricingUnit(unit);
         request.setStartTime(ZonedDateTime.parse("2026-11-01T10:00:00Z"));request.setEndTime(request.getStartTime().plusMinutes(minutes));
-        var service=new BookingService(bookings,listings,mock(OutboxEventRepository.class));
+        var service=new BookingService(bookings,listings,mock(OutboxEventRepository.class),
+                Clock.fixed(Instant.parse("2026-10-31T00:00:00Z"), ZoneOffset.UTC));
         assertEquals(0,new BigDecimal(expected).compareTo(service.createBooking(request,UUID.randomUUID(),null).getTotalAmount()));
     }
     @Test void rejectsEmptyPeriodsBeforeSaving() {
         var bookings=mock(BookingRepository.class);
         var request=new BookingRequest();request.setListingId(UUID.randomUUID());request.setPricingUnit(PricingUnit.DAILY);
         request.setStartTime(ZonedDateTime.now());request.setEndTime(request.getStartTime());
-        var service=new BookingService(bookings,mock(RentalListingRepository.class),mock(OutboxEventRepository.class));
+        var service=new BookingService(bookings,mock(RentalListingRepository.class),mock(OutboxEventRepository.class),
+                Clock.fixed(Instant.parse("2026-10-31T00:00:00Z"), ZoneOffset.UTC));
         assertThrows(IllegalArgumentException.class,()->service.createBooking(request,UUID.randomUUID(),null));
         verifyNoInteractions(bookings);
     }

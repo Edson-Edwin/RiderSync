@@ -1,4 +1,6 @@
 import { isPublicRentalOffer, isRentalRate } from '../../lib/rentalListing';
+import { rentalPeriodError, RENTAL_LEAD_TIME_MS } from '../../lib/rentalBookingTime';
+import { useRefreshAt } from '../../hooks/useRefreshAt';
 import DateRangeField from '../core/DateRangeField';
 import { formatLocalDate, localDateTimeToISO } from '../../lib/localDate';
 /**
@@ -33,14 +35,17 @@ function BookingForm({ listing, onSuccess }) {
   const [endDate, setEndDate] = useState('');
   const [endTimeStr, setEndTimeStr] = useState('10:00');
   const [step, setStep] = useState(1); // 1=select, 2=confirm, 3=done
+  const [requestError, setRequestError] = useState('');
   const [bookingResult, setBookingResult] = useState(null);
 
   const startTime = localDateTimeToISO(startDate, pricingUnit === 'HOURLY' ? startTimeStr : '10:00') || '';
   const endTime = localDateTimeToISO(endDate, pricingUnit === 'HOURLY' ? endTimeStr : '10:00') || '';
   const startObj = startTime ? new Date(startTime) : null;
   const endObj = endTime ? new Date(endTime) : null;
-  const validPeriod = Boolean(startTime && endTime && endObj > startObj
-    && startDate >= formatLocalDate(new Date()) && (pricingUnit === 'HOURLY' || endDate > startDate));
+  useRefreshAt(Date.parse(startTime) - RENTAL_LEAD_TIME_MS + 1);
+  const periodError = rentalPeriodError(startTime, endTime);
+  const validPeriod = !periodError;
+  React.useEffect(() => setRequestError(''), [startTime, endTime, pricingUnit]);
 
   React.useEffect(() => {
     if (startObj && endObj && startObj < endObj) {
@@ -79,19 +84,22 @@ function BookingForm({ listing, onSuccess }) {
       setShowAuthModal(true);
       return;
     }
-    if (!startTime || !endTime) return;
-    if (startDate < formatLocalDate(new Date()) || (pricingUnit !== 'HOURLY' && endDate <= startDate)) {
-      alert('Choose a future booking period. Daily and monthly bookings need at least one day.');
+    const error = rentalPeriodError(startTime, endTime);
+    if (error) {
+      setRequestError(error);
       return;
     }
-    if (new Date(endTime) <= new Date(startTime)) {
-      alert("End time must be after start time");
-      return;
-    }
+    setRequestError('');
     setStep(2);
   };
 
   const handleConfirm = async () => {
+    const error = rentalPeriodError(startTime, endTime);
+    if (error) {
+      setRequestError(error);
+      setStep(1);
+      return;
+    }
     try {
       const result = await createBooking.mutateAsync({
         listingId: listing.id,
@@ -116,7 +124,7 @@ function BookingForm({ listing, onSuccess }) {
       }
       setStep(1); // Go back to start if failed
       createBooking.reset();
-      alert(userMsg); 
+      setRequestError(userMsg);
     }
   };
 
@@ -189,8 +197,10 @@ function BookingForm({ listing, onSuccess }) {
           </div>
         </div>
         
+        {periodError && !createBooking.isPending && <p role="alert">{periodError} Go back to edit your rental dates.</p>}
         <div style={{ display: 'flex', gap: '10px' }}>
           <button
+            disabled={createBooking.isPending}
             onClick={() => setStep(1)}
             style={{ flex: 1, padding: '12px', background: 'transparent', border: '1px solid var(--border-color)', borderRadius: '10px', fontWeight: 600, color: 'var(--text-sub)', cursor: 'pointer' }}
           >
@@ -198,8 +208,8 @@ function BookingForm({ listing, onSuccess }) {
           </button>
           <button
             onClick={handleConfirm}
-            disabled={createBooking.isPending}
-            style={{ flex: 2, padding: '12px', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 700, cursor: createBooking.isPending ? 'wait' : 'pointer' }}
+            disabled={createBooking.isPending || !validPeriod}
+            style={{ flex: 2, padding: '12px', background: validPeriod ? 'var(--text-main)' : 'var(--bg-card-subtle)', color: validPeriod ? '#fff' : 'var(--text-muted)', border: 'none', borderRadius: '10px', fontWeight: 700, cursor: createBooking.isPending ? 'wait' : !validPeriod ? 'not-allowed' : 'pointer' }}
           >
             {createBooking.isPending ? 'Processing...' : 'Confirm & Pay'}
           </button>
@@ -250,7 +260,7 @@ function BookingForm({ listing, onSuccess }) {
         <DateRangeField label="Rental dates" startName="rental_start_date" endName="rental_end_date" start={startDate} end={endDate}
           onChange={({ start, end }) => { setStartDate(start); setEndDate(end); }} min={formatLocalDate(new Date())}
           minimumDaysBetween={pricingUnit === 'HOURLY' ? 0 : 1} required
-          description={pricingUnit === 'HOURLY' ? 'Choose pickup and return dates, then set the times below.' : 'Choose pickup and return dates. Return must be at least one day later.'} />
+          description={pricingUnit === 'HOURLY' ? 'Choose pickup and return dates. Book at least 15 minutes before pickup.' : 'Pickup and return are at 10:00 AM local time on separate days. Book at least 15 minutes before pickup.'} />
         {pricingUnit === 'HOURLY' && <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
           {pricingUnit === 'HOURLY' && (
             <div>
@@ -298,6 +308,7 @@ function BookingForm({ listing, onSuccess }) {
         </div>
       )}
 
+      {(requestError || (startDate && endDate && periodError)) && <p role="alert">{requestError || periodError}</p>}
       {/* CTA */}
       <button
         onClick={handleNext}

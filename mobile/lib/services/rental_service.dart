@@ -77,6 +77,18 @@ class RentalPage {
 }
 
 class RentalService {
+  static const pickupLeadTime = Duration(minutes: 15);
+
+  static String? periodError(DateTime? start, DateTime? end, DateTime now) {
+    if (start != null && start.isBefore(now.add(pickupLeadTime))) {
+      return 'Choose a pickup at least ${pickupLeadTime.inMinutes} minutes from now.';
+    }
+    if (start != null && end != null && !end.isAfter(start)) {
+      return 'Return time must be after pickup.';
+    }
+    return null;
+  }
+
   static Future<RentalPage> nearby(
       {required double latitude,
       required double longitude,
@@ -132,12 +144,16 @@ class RentalService {
 /// Reuses the request key when retrying an unchanged booking after a lost response.
 /// A changed period or rate creates a fresh key. Keep this object for the form's lifetime.
 class RentalBookingRequest {
+  RentalBookingRequest({this.now = DateTime.now});
+  final DateTime Function() now;
   String? _fingerprint, _key;
   Future<Map<String, dynamic>> submit(
       {required String listingId,
       required DateTime start,
       required DateTime end,
       required String pricingUnit}) async {
+    final error = RentalService.periodError(start, end, now());
+    if (error != null) throw FormatException(error);
     RentalService.billableUnits(pricingUnit, start, end);
     final body = {
       'listingId': listingId,

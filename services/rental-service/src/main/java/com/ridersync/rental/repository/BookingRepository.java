@@ -18,6 +18,9 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     @Query(value = "UPDATE rental_schema.bookings SET status=:next, updated_at=now() WHERE id=:id AND status=:expected", nativeQuery = true)
     int transitionStatus(@Param("id") UUID id, @Param("expected") String expected, @Param("next") String next);
 
+    @Query(value = "SELECT lower(rental_period) FROM rental_schema.bookings WHERE id=:id FOR UPDATE", nativeQuery = true)
+    Optional<java.time.Instant> lockPickupForConfirmation(@Param("id") UUID id);
+
     interface OwnerTotals {
         long getTotalBookings();
         long getPending(); long getConfirmed(); long getActive();

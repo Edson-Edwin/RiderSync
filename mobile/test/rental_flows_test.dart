@@ -69,6 +69,50 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> acceptDateAndTime(WidgetTester tester, Finder button) async {
+    await reveal(tester, button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+  }
+
+  test(
+      'rental pickup lead time crosses midnight in Kolkata and includes the exact cutoff',
+      () async {
+    final now = DateTime.parse('2026-11-19T23:55:00+05:30');
+    final pickup = DateTime.parse('2026-11-20T00:10:00+05:30');
+    final end = pickup.add(const Duration(hours: 1));
+    var submissions = 0;
+    ApiClient.client = MockClient((request) async {
+      submissions++;
+      expect(jsonDecode(request.body)['startTime'], '2026-11-19T18:40:00.000Z');
+      return ok(booking);
+    });
+    final request = RentalBookingRequest(now: () => now);
+    Future<Map<String, dynamic>> submit(DateTime from, DateTime until) =>
+        request.submit(
+            listingId: 'bike-1',
+            start: from,
+            end: until,
+            pricingUnit: 'HOURLY');
+    for (final invalid in [
+      now.subtract(const Duration(days: 1)),
+      now.subtract(const Duration(minutes: 30)),
+      now,
+      pickup.subtract(const Duration(microseconds: 1)),
+    ]) {
+      await expectLater(submit(invalid, end), throwsFormatException);
+    }
+    await expectLater(submit(pickup, pickup), throwsFormatException);
+    await expectLater(submit(pickup, now), throwsFormatException);
+    expect(submissions, 0);
+    await submit(pickup, end);
+    expect(submissions, 1);
+  });
+
   test('billing rounds fractional hours, days and thirty-day months up', () {
     final start = DateTime.utc(2028, 1, 1);
     expect(
@@ -125,7 +169,8 @@ void main() {
       if (keys.length == 1) throw http.ClientException('lost response');
       return ok(booking);
     });
-    final draft = RentalBookingRequest();
+    final draft = RentalBookingRequest(
+        now: () => start.subtract(const Duration(days: 1)));
     Future<Map<String, dynamic>> submit(DateTime end) => draft.submit(
         listingId: 'bike-1', start: start, end: end, pricingUnit: 'DAILY');
     await expectLater(
@@ -312,6 +357,51 @@ void main() {
     expect(find.text('Booking requested'), findsOneWidget);
     expect(find.text('Review booking'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'a stale review keeps the rate and return while the renter corrects pickup',
+      (tester) async {
+    var now = DateTime(2026, 11, 19, 23, 55);
+    Map<String, dynamic>? submitted;
+    ApiClient.client = MockClient((request) async {
+      if (request.method == 'POST') {
+        submitted = jsonDecode(request.body);
+        return ok(booking);
+      }
+      return ok(listing);
+    });
+    await host(tester, RentalDetailsScreen(id: 'bike-1', now: () => now));
+    await reveal(tester, find.text('₹600 / day'));
+    await tester.tap(find.text('₹600 / day'));
+    await acceptDateAndTime(tester, find.text('Choose pickup date and time'));
+    await acceptDateAndTime(tester, find.text('Choose return date and time'));
+    await reveal(tester, find.text('Review booking'));
+    await tester.tap(find.text('Review booking'));
+    await tester.pumpAndSettle();
+    expect(find.text('Review booking request'), findsOneWidget);
+    now = now.add(const Duration(minutes: 46));
+    await tester.tap(find.text('Send request'));
+    await tester.pumpAndSettle();
+    expect(submitted, isNull);
+    expect(find.text('Choose a pickup at least 15 minutes from now.'),
+        findsOneWidget);
+    expect(find.text('Pickup: 20 Nov · 00:55'), findsOneWidget);
+    expect(find.text('Return: 21 Nov · 00:55'), findsOneWidget);
+    await tester.tap(find.text('Review booking'));
+    await tester.pumpAndSettle();
+    expect(find.text('Review booking request'), findsNothing);
+    await acceptDateAndTime(tester, find.text('Pickup: 20 Nov · 00:55'));
+    await reveal(tester, find.text('Review booking'));
+    await tester.tap(find.text('Review booking'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send request'));
+    await tester.pumpAndSettle();
+    expect(submitted?['pricingUnit'], 'DAILY');
+    expect(DateTime.parse(submitted!['endTime']).toLocal(),
+        DateTime(2026, 11, 21, 0, 55));
+    expect(DateTime.parse(submitted!['startTime']).toLocal(),
+        DateTime(2026, 11, 20, 1, 41));
   });
 
   testWidgets('inactive listings cannot be booked', (tester) async {

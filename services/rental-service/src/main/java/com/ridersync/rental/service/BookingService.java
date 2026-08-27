@@ -11,13 +11,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.time.temporal.ChronoUnit;
+import java.time.Clock;
+import java.time.Duration;
+import org.springframework.http.HttpStatus;
 import java.util.Optional;
 import java.util.UUID;
 
 @Service
 public class BookingService {
 
+    private static final Duration MINIMUM_PICKUP_LEAD = Duration.ofMinutes(15);
+
+    private final Clock clock;
     private final BookingRepository bookingRepository;
     private final RentalListingRepository rentalListingRepository;
     private final OutboxEventRepository outboxEventRepository;
@@ -25,7 +30,9 @@ public class BookingService {
     public BookingService(
             BookingRepository bookingRepository,
             RentalListingRepository rentalListingRepository,
-            OutboxEventRepository outboxEventRepository) {
+            OutboxEventRepository outboxEventRepository,
+            Clock clock) {
+        this.clock = clock;
         this.bookingRepository = bookingRepository;
         this.rentalListingRepository = rentalListingRepository;
         this.outboxEventRepository = outboxEventRepository;
@@ -33,11 +40,14 @@ public class BookingService {
 
     @Transactional
     public BookingResponse createBooking(BookingRequest request, UUID renterUserId, String idempotencyKey) {
-        if (request.getListingId() == null || request.getStartTime() == null || request.getEndTime() == null || request.getPricingUnit() == null) {
-            throw new IllegalArgumentException("Listing, start/end times and pricing unit are required");
+        if (request.getListingId() == null || request.getPricingUnit() == null) {
+            throw new IllegalArgumentException("Listing and pricing unit are required");
         }
-        if (!request.getEndTime().isAfter(request.getStartTime())) {
-            throw new IllegalArgumentException("End time must be after start time");
+        if (request.getStartTime() == null) {
+            throw new BookingTimeException(HttpStatus.BAD_REQUEST, "startTime", "Choose a pickup time.");
+        }
+        if (request.getEndTime() == null || !request.getEndTime().isAfter(request.getStartTime())) {
+            throw new BookingTimeException(HttpStatus.BAD_REQUEST, "endTime", "Choose a return time after pickup.");
         }
         if (idempotencyKey != null) {
             Optional<Booking> existingBooking = bookingRepository.findByIdempotencyKey(idempotencyKey);
@@ -48,6 +58,11 @@ public class BookingService {
                 }
                 return toResponse(booking);
             }
+        }
+
+        if (request.getStartTime().toInstant().isBefore(clock.instant().plus(MINIMUM_PICKUP_LEAD))) {
+            throw new BookingTimeException(HttpStatus.BAD_REQUEST, "startTime",
+                    "Choose a pickup time at least " + MINIMUM_PICKUP_LEAD.toMinutes() + " minutes from now.");
         }
 
         RentalListing listing = rentalListingRepository.findById(request.getListingId())
@@ -128,6 +143,14 @@ public class BookingService {
         // Validate state machine transitions
         switch (newStatus) {
             case CONFIRMED:
+                if (booking.getStatus() != BookingStatus.PENDING) throw transitionConflict();
+                // Read the clock after acquiring the lock. Another writer may hold it past pickup.
+                var pickup = bookingRepository.lockPickupForConfirmation(bookingId).orElseThrow(this::transitionConflict);
+                if (!pickup.isAfter(clock.instant())) {
+                    throw new BookingTimeException(HttpStatus.CONFLICT, "startTime",
+                            "Pickup time has passed. Ask the renter to choose a new pickup time.");
+                }
+                break;
             case EXPIRED:
                 if (booking.getStatus() != BookingStatus.PENDING) throw transitionConflict();
                 break;

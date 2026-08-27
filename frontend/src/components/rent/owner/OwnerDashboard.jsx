@@ -1,3 +1,4 @@
+import ConfirmBookingButton from './ConfirmBookingButton';
 
 
 
@@ -506,8 +507,9 @@ export default function OwnerDashboard() {
                   {/* Actions for PENDING bookings */}
                   {b.status === 'PENDING' && (
                     <div style={{ display: 'flex', gap: '8px', borderTop: '1px solid #d4d4d8', paddingTop: '10px' }}>
-                      <button
-                        onClick={() => handleBookingAction(b.id, 'CONFIRMED')}
+                      <ConfirmBookingButton
+                        startTime={b.startTime}
+                        onConfirm={() => handleBookingAction(b.id, 'CONFIRMED')}
                         disabled={updateStatusMutation.isPending}
                         style={{
                           flex: 1,
@@ -520,9 +522,7 @@ export default function OwnerDashboard() {
                           border: 'none',
                           cursor: 'pointer',
                         }}
-                      >
-                        Confirm Booking
-                      </button>
+                      />
                       <button
                         onClick={() => handleBookingAction(b.id, 'CANCELLED')}
                         disabled={updateStatusMutation.isPending}
