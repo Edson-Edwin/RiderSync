@@ -109,6 +109,17 @@ describe('rentApi.js API Clients', () => {
       expect(booking.id).toBe(500);
     });
     
+    it('forwards the caller’s retry key only in the header', async () => {
+      fetch.mockResolvedValueOnce(new Response(JSON.stringify({ id: 'original' }), {
+        headers: { 'content-type': 'application/json' },
+      }));
+      const data = { listingId: 'bike', pricingUnit: 'DAILY', startTime: '2030-01-01T10:00:00Z', endTime: '2030-01-02T10:00:00Z' };
+      await RentalBookingsAPI.create(data, 'rider-attempt-1');
+      const options = fetch.mock.lastCall[1];
+      expect(options.headers['Idempotency-Key']).toBe('rider-attempt-1');
+      expect(JSON.parse(options.body)).toEqual(data);
+    });
+
     it('updateStatus should make a PATCH request', async () => {
       fetch.mockResolvedValueOnce({
         ok: true,

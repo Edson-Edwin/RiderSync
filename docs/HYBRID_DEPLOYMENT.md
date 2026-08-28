@@ -298,6 +298,20 @@ as its UTC equivalent. Owners can confirm a pending request until the pickup
 instant. A late approval returns HTTP 409 and leaves the request pending.
 The owner can still decline it.
 
+## Rental booking retries
+
+Before V12 starts taking bookings, drain booking writes on older rental
+instances. V11 looks up retry keys globally. V12 allows separate renters to
+use the same key and preserves keys on existing reservations.
+
+When a booking response is lost, resend the same `Idempotency-Key`, listing,
+pickup, return, and pricing unit. The service returns the original booking,
+including its current status, even if the pickup deadline has since passed.
+Times are compared as UTC instants at microsecond precision. Changing any of
+the four booking details with the original key returns HTTP 409 with
+`field: idempotencyKey`. Check My Rentals before sending a new request with
+edited details and a fresh key. The earlier booking may already exist.
+
 ## Rental listing document review
 
 During the upgrade from rental V10 to V11, drain listing edits on older rental

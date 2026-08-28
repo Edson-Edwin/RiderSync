@@ -19,7 +19,7 @@ class BookingPricingTest {
         var listing=new RentalListing(); listing.setId(UUID.randomUUID()); listing.setStatus(ListingStatus.ACTIVE);
         listing.setHourlyPrice(new BigDecimal("100")); listing.setDailyPrice(new BigDecimal("100")); listing.setMonthlyPrice(new BigDecimal("100"));
         var listings=mock(RentalListingRepository.class); var bookings=mock(BookingRepository.class);
-        when(listings.findById(listing.getId())).thenReturn(Optional.of(listing));
+        when(listings.findForUpdate(listing.getId())).thenReturn(Optional.of(listing));
         when(bookings.saveAndFlush(any())).thenAnswer(i->{Booking booking=i.getArgument(0);booking.setId(UUID.randomUUID());return booking;});
         var request=new BookingRequest(); request.setListingId(listing.getId()); request.setPricingUnit(unit);
         request.setStartTime(ZonedDateTime.parse("2026-11-01T10:00:00Z"));request.setEndTime(request.getStartTime().plusMinutes(minutes));

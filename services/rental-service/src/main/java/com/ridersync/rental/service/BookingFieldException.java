@@ -2,11 +2,11 @@ package com.ridersync.rental.service;
 
 import org.springframework.http.HttpStatus;
 
-public class BookingTimeException extends IllegalArgumentException {
+public class BookingFieldException extends IllegalArgumentException {
     private final HttpStatus status;
     private final String field;
 
-    public BookingTimeException(HttpStatus status, String field, String message) {
+    public BookingFieldException(HttpStatus status, String field, String message) {
         super(message);
         this.status = status;
         this.field = field;

@@ -12,7 +12,8 @@ import java.time.ZonedDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(name = "bookings", schema = "rental_schema")
+@Table(name = "bookings", schema = "rental_schema", uniqueConstraints =
+        @UniqueConstraint(name = "uq_bookings_renter_key", columnNames = {"renter_user_id", "idempotency_key"}))
 public class Booking {
 
     @Id
@@ -48,7 +49,7 @@ public class Booking {
     @Column(name = "total_amount", nullable = false)
     private BigDecimal totalAmount;
 
-    @Column(name = "idempotency_key", unique = true)
+    @Column(name = "idempotency_key")
     private String idempotencyKey;
 
     @CreationTimestamp

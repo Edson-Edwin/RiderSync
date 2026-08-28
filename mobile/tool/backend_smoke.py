@@ -443,7 +443,10 @@ class Smoke:
         require(booking['status'] == 'PENDING' and booking['totalAmount'] == 2400 and booking['paymentStatus'] == 'UNPAID', 'Booking quote/status did not match 25-hour two-day request.')
         retry = self.call('POST', '/api/v1/rent/bookings', 'rider', body, headers={'Idempotency-Key': key})
         require(retry['id'] == booking['id'], 'Repeated booking created duplicate reservation.')
-        self.call('POST', '/api/v1/rent/bookings', 'outsider', body, headers={'Idempotency-Key': key}, expect=(403,))
+        changed = {**body, 'endTime': (start + dt.timedelta(hours=26)).isoformat()}
+        conflict = self.call('POST', '/api/v1/rent/bookings', 'rider', changed, headers={'Idempotency-Key': key}, expect=(409,))
+        require(conflict.get('field') == 'idempotencyKey', 'Changed booking details must conflict with the original retry key.')
+        self.call('POST', '/api/v1/rent/bookings', 'outsider', body, headers={'Idempotency-Key': key}, expect=(409,))
         self.call('POST', '/api/v1/rent/bookings', 'outsider', body, headers={'Idempotency-Key': key + '-conflict'}, expect=(409,))
         self.call('PATCH', f'/api/v1/rent/bookings/{booking["id"]}/status?status=CONFIRMED', 'rider', expect=(403,))
         self.call('PATCH', f'/api/v1/rent/bookings/{booking["id"]}/status?status=CONFIRMED', 'owner')

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:roadsync_mobile/core/network/api_client.dart';
+import 'package:roadsync_mobile/core/storage/secure_storage.dart';
+import 'package:roadsync_mobile/core/errors/exceptions.dart';
 import 'package:roadsync_mobile/screens/rentals_screen.dart';
 import 'package:roadsync_mobile/screens/rental_details_screen.dart';
 import 'package:roadsync_mobile/screens/rental_bookings_screen.dart';
@@ -37,10 +40,16 @@ final booking = {
   'totalAmount': 600
 };
 
+String tokenFor(String sub) =>
+    'header.${base64UrlEncode(utf8.encode(jsonEncode({
+          'sub': sub
+        })))}.signature';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
-    FlutterSecureStorage.setMockInitialValues({'access_token': 'access'});
+    FlutterSecureStorage.setMockInitialValues(
+        {'access_token': tokenFor('first-rider')});
     ApiClient.setBaseUrl('http://localhost/api/v1');
   });
   tearDown(() => ApiClient.client.close());
@@ -166,7 +175,7 @@ void main() {
       keys.add(request.headers['Idempotency-Key']!);
       expect(request.method, 'POST');
       expect(jsonDecode(request.body)['startTime'], '2028-01-01T10:00:00.000Z');
-      if (keys.length == 1) throw http.ClientException('lost response');
+      if (keys.length <= 2) throw http.ClientException('lost response');
       return ok(booking);
     });
     final draft = RentalBookingRequest(
@@ -175,10 +184,153 @@ void main() {
         listingId: 'bike-1', start: start, end: end, pricingUnit: 'DAILY');
     await expectLater(
         submit(start.add(const Duration(days: 1))), throwsException);
-    await submit(start.add(const Duration(days: 1)));
+    await expectLater(
+        submit(start.add(const Duration(days: 1))), throwsException);
     await submit(start.add(const Duration(days: 2)));
     expect(keys[0], keys[1]);
     expect(keys[2], isNot(keys[1]));
+  });
+
+  test(
+      'ambiguous rental retries survive a screen reopen and account or backend switch',
+      () async {
+    final start = DateTime.utc(2028, 1, 1);
+    final end = start.add(const Duration(days: 1));
+    var now = start.subtract(const Duration(days: 1));
+    final keys = <String>[];
+    var status = 503;
+    ApiClient.client = MockClient((request) async {
+      keys.add(request.headers['Idempotency-Key']!);
+      if (status != 200) {
+        return http.Response('{"message":"try again"}', status);
+      }
+      return ok(booking);
+    });
+    RentalBookingRequest draft() => RentalBookingRequest(now: () => now);
+    Future<Map<String, dynamic>> submit(RentalBookingRequest draft,
+            {DateTime? returnTime}) =>
+        draft.submit(
+            listingId: 'bike-1',
+            start: start,
+            end: returnTime ?? end,
+            pricingUnit: 'DAILY');
+    final original = draft();
+    await expectLater(submit(original), throwsA(isA<ServerException>()));
+    final first = keys.single;
+    expect((await draft().restore('bike-1'))?.key, first);
+    expect(await draft().restore('other-bike'), isNull);
+    await SecureStorage.saveTokens(accessToken: tokenFor('second-rider'));
+    expect(await draft().restore('bike-1'), isNull);
+    await expectLater(submit(original), throwsA(isA<UnauthorizedException>()));
+    await SecureStorage.saveTokens(accessToken: tokenFor('first-rider'));
+    ApiClient.setBaseUrl('http://alternate/api/v1');
+    expect(await draft().restore('bike-1'), isNull);
+    ApiClient.setBaseUrl('http://localhost/api/v1');
+    now = start.add(const Duration(minutes: 1));
+    await expectLater(
+        submit(draft(), returnTime: end.add(const Duration(hours: 1))),
+        throwsFormatException);
+    expect(keys, [first]);
+    status = 200;
+    await submit(draft());
+    expect(keys, [first, first]);
+    expect(await draft().restore('bike-1'), isNull);
+    now = start.subtract(const Duration(days: 1));
+    status = 409;
+    await expectLater(submit(draft()), throwsA(isA<ServerException>()));
+    expect(keys.last, isNot(first));
+    expect(await draft().restore('bike-1'), isNull);
+  });
+
+  test('corrupt retry data is cleared without losing other booking attempts',
+      () async {
+    const storage = FlutterSecureStorage();
+    final start = DateTime.utc(2028, 1, 1);
+    final end = start.add(const Duration(days: 1));
+    RentalBookingRequest draft() => RentalBookingRequest(
+        now: () => start.subtract(const Duration(days: 1)));
+    ApiClient.client =
+        MockClient((request) async => http.Response('busy', 503));
+    for (final bike in ['bike-1', 'bike-2']) {
+      await expectLater(
+          draft().submit(
+              listingId: bike, start: start, end: end, pricingUnit: 'DAILY'),
+          throwsA(isA<ServerException>()));
+    }
+    final entries = await storage.readAll();
+    final name = entries.entries
+        .singleWhere((e) => e.value.contains('"listingId":"bike-1"'))
+        .key;
+    for (final damaged in [
+      '{',
+      '[]',
+      '{"key":42}',
+      entries[name]!.replaceFirst('2028-01-01', 'invalid')
+    ]) {
+      await storage.write(key: name, value: damaged);
+      expect(await draft().restore('bike-1'), isNull);
+      expect(await storage.read(key: name), isNull);
+      expect((await draft().restore('bike-2'))?.listingId, 'bike-2');
+    }
+  });
+
+  test(
+      'signing into a different account before the response hides the old booking',
+      () async {
+    final sent = Completer<void>();
+    final response = Completer<http.Response>();
+    final start = DateTime.utc(2028, 1, 1);
+    final draft = RentalBookingRequest(
+        now: () => start.subtract(const Duration(days: 1)));
+    ApiClient.client = MockClient((request) async {
+      sent.complete();
+      return response.future;
+    });
+    final result = draft.submit(
+        listingId: 'bike-1',
+        start: start,
+        end: start.add(const Duration(days: 1)),
+        pricingUnit: 'DAILY');
+    await sent.future;
+    await SecureStorage.saveTokens(accessToken: tokenFor('second-rider'));
+    final check = expectLater(result, throwsA(isA<UnauthorizedException>()));
+    response.complete(ok(booking));
+    await check;
+    expect(draft.pending, isNull);
+    expect(await RentalBookingRequest().restore('bike-1'), isNull);
+  });
+
+  testWidgets(
+      'a reopened listing can recover the original booking after pickup passes',
+      (tester) async {
+    var now = DateTime(2028, 3, 14, 10);
+    final start = now.add(const Duration(hours: 1));
+    final end = start.add(const Duration(days: 1));
+    final payloads = <String>[];
+    final keys = <String>[];
+    ApiClient.client = MockClient((request) async {
+      if (request.method == 'GET') {
+        return ok({...listing, 'status': 'INACTIVE'});
+      }
+      payloads.add(request.body);
+      keys.add(request.headers['Idempotency-Key']!);
+      if (keys.length == 1) throw http.ClientException('connection lost');
+      return ok({...booking, 'status': 'CONFIRMED'});
+    });
+    await expectLater(
+        RentalBookingRequest(now: () => now).submit(
+            listingId: 'bike-1', start: start, end: end, pricingUnit: 'DAILY'),
+        throwsException);
+    now = start.add(const Duration(hours: 3));
+    await host(tester, RentalDetailsScreen(id: 'bike-1', now: () => now));
+    await reveal(tester, find.text('Retry original request'));
+    await tester.tap(find.text('Retry original request'));
+    await tester.pumpAndSettle();
+    await reveal(tester, find.text('Status: CONFIRMED'));
+    expect(find.textContaining('Await the owner'), findsNothing);
+    expect(keys.last, keys.first);
+    expect(payloads.last, payloads.first);
+    expect(find.text('Retry original request'), findsNothing);
   });
 
   testWidgets('rental search retries failure and opens motorcycle details',

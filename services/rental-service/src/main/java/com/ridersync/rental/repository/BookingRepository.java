@@ -50,7 +50,11 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     List<Booking> findByListingId(UUID listingId);
 
-    Optional<Booking> findByIdempotencyKey(String idempotencyKey);
+    // Also serialize first uses of a key, before a booking row exists.
+    @Query(value = "SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(:scope, 0))", nativeQuery = true)
+    int lockBookingIntent(@Param("scope") String scope);
+
+    Optional<Booking> findByRenterUserIdAndIdempotencyKey(UUID renterUserId, String idempotencyKey);
 
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "listing")
     List<Booking> findByListingOwnerUserIdOrderByCreatedAtDesc(UUID ownerUserId);

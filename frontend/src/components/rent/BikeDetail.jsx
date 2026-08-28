@@ -1,5 +1,7 @@
 import { isPublicRentalOffer, isRentalRate } from '../../lib/rentalListing';
 import { rentalPeriodError, RENTAL_LEAD_TIME_MS } from '../../lib/rentalBookingTime';
+import { clearBookingAttempt, readBookingAttempt, sameBooking, saveBookingAttempt } from '../../lib/rentalBookingAttempt';
+import { v4 as uuidv4 } from 'uuid';
 import { useRefreshAt } from '../../hooks/useRefreshAt';
 import DateRangeField from '../core/DateRangeField';
 import { formatLocalDate, localDateTimeToISO } from '../../lib/localDate';
@@ -11,8 +13,8 @@ import { formatLocalDate, localDateTimeToISO } from '../../lib/localDate';
  *   Fields: listingId, startTime, endTime, pricingUnit
  */
 
-import React, { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { useRef, useState } from 'react';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useBikeDetailQuery, useCreateBookingMutation, estimateTotal, formatPrice, pricingUnitLabel } from '../../rentApi';
 import { ArrowLeft, MapPin, RefreshCw, AlertTriangle, CheckCircle } from 'lucide-react';
@@ -24,16 +26,26 @@ const PRICING_UNITS = [
 ];
 
 // ─── Booking form ─────────────────────────────────────────────────────────────
-function BookingForm({ listing, onSuccess }) {
+function BookingForm({ listing, guestDraft, onSuccess }) {
   const { user, setShowAuthModal } = useAuth();
   const navigate = useNavigate();
 
   const availableUnits = PRICING_UNITS.filter((u) => isRentalRate(listing[u.field]));
-  const [pricingUnit, setPricingUnit] = useState(availableUnits[0]?.value || 'DAILY');
-  const [startDate, setStartDate] = useState('');
-  const [startTimeStr, setStartTimeStr] = useState('10:00');
-  const [endDate, setEndDate] = useState('');
-  const [endTimeStr, setEndTimeStr] = useState('10:00');
+  const scope = `ridersync:rental-booking:${user?.id}:${listing.id}`;
+  const [restored] = useState(() => user?.id ? readBookingAttempt(scope) : null);
+  const previousAttempt = useRef(restored);
+  const [unconfirmed, setUnconfirmed] = useState(restored);
+  const submitting = useRef(null);
+  React.useEffect(() => () => submitting.current?.abort(), []);
+  const restoredStart = restored && new Date(restored.bookingData.startTime);
+  const restoredEnd = restored && new Date(restored.bookingData.endTime);
+  const draft = user && guestDraft.current?.listingId === listing.id ? guestDraft.current : null;
+  const [pricingUnit, setPricingUnit] = useState(restored?.bookingData.pricingUnit ?? draft?.pricingUnit ?? availableUnits[0]?.value ?? 'DAILY');
+  const [startDate, setStartDate] = useState(restoredStart ? formatLocalDate(restoredStart) : draft?.startDate ?? '');
+  const [startTimeStr, setStartTimeStr] = useState(restoredStart ? restoredStart.toTimeString().slice(0, 5) : draft?.startTimeStr ?? '10:00');
+  const [endDate, setEndDate] = useState(restoredEnd ? formatLocalDate(restoredEnd) : draft?.endDate ?? '');
+  const [endTimeStr, setEndTimeStr] = useState(restoredEnd ? restoredEnd.toTimeString().slice(0, 5) : draft?.endTimeStr ?? '10:00');
+  React.useEffect(() => { if (user) guestDraft.current = null; }, [guestDraft, user]);
   const [step, setStep] = useState(1); // 1=select, 2=confirm, 3=done
   const [requestError, setRequestError] = useState('');
   const [bookingResult, setBookingResult] = useState(null);
@@ -48,7 +60,7 @@ function BookingForm({ listing, onSuccess }) {
   React.useEffect(() => setRequestError(''), [startTime, endTime, pricingUnit]);
 
   React.useEffect(() => {
-    if (startObj && endObj && startObj < endObj) {
+    if (!unconfirmed && startObj && endObj && startObj < endObj) {
       const ms = endObj - startObj;
       const hours = ms / (1000 * 60 * 60);
       let best = pricingUnit;
@@ -81,6 +93,7 @@ function BookingForm({ listing, onSuccess }) {
 
   const handleNext = () => {
     if (!user) {
+      guestDraft.current = { listingId: listing.id, startDate, endDate, startTimeStr, endTimeStr, pricingUnit };
       setShowAuthModal(true);
       return;
     }
@@ -94,49 +107,82 @@ function BookingForm({ listing, onSuccess }) {
   };
 
   const handleConfirm = async () => {
-    const error = rentalPeriodError(startTime, endTime);
-    if (error) {
+    if (submitting.current || !user?.id) return;
+    const bookingData = unconfirmed?.bookingData ?? { listingId: listing.id, startTime, endTime, pricingUnit };
+    const error = rentalPeriodError(bookingData.startTime, bookingData.endTime);
+    if (!unconfirmed && error) {
       setRequestError(error);
       setStep(1);
       return;
     }
+
+    const previous = previousAttempt.current;
+    const attempt = sameBooking(previous?.bookingData, bookingData)
+      ? previous : { idempotencyKey: uuidv4(), bookingData };
+    const controller = new AbortController();
+    submitting.current = controller;
+    previousAttempt.current = attempt;
+    saveBookingAttempt(scope, attempt);
     try {
-      const result = await createBooking.mutateAsync({
-        listingId: listing.id,
-        startTime: new Date(startTime).toISOString(),
-        endTime: new Date(endTime).toISOString(),
-        pricingUnit,
-      });
+      const result = await createBooking.mutateAsync({ ...attempt, signal: controller.signal });
+      if (controller.signal.aborted) return;
+      if (!result?.id) throw new Error('Missing booking confirmation');
+      clearBookingAttempt(scope, attempt);
+      setUnconfirmed(null);
       setBookingResult(result);
       setStep(3);
       if (onSuccess) onSuccess(result);
     } catch (err) {
-      const msg = err.message || '';
-      let userMsg = 'Booking failed. Please try again.';
-      if (msg.toLowerCase().includes('overlap') || msg.toLowerCase().includes('conflict') || msg.toLowerCase().includes('constraint')) {
-        userMsg = 'Bike is no longer available for this time. Please choose a different slot.';
-      } else if (msg.toLowerCase().includes('unauthorized') || msg.toLowerCase().includes('401')) {
-        userMsg = 'You need to be logged in to book a bike.';
-      } else if (msg.toLowerCase().includes('active') || msg.toLowerCase().includes('not active')) {
-        userMsg = 'This listing is no longer active.';
-      } else if (msg) {
-        userMsg = msg;
+      if (controller.signal.aborted) return;
+      if (!err.status || err.status === 408 || err.status === 429 || err.status >= 500) {
+        setUnconfirmed(attempt);
+        return;
       }
-      setStep(1); // Go back to start if failed
+      clearBookingAttempt(scope, attempt);
+      setUnconfirmed(null);
+      const msg = err.message || '';
+      let userMsg = msg || 'Booking failed. Please try again.';
+      if (err.field === 'idempotencyKey') {
+        previousAttempt.current = null;
+        userMsg = <>This request key was already used for different booking details. Check <Link to="/rent/bookings">My Rentals</Link> before sending a new request.</>;
+      } else if (err.status === 409 || msg.toLowerCase().includes('overlap')) {
+        userMsg = 'Bike is no longer available for this time. Please choose a different slot.';
+      } else if (err.status === 401) {
+        userMsg = 'You need to be logged in to book a bike.';
+      }
+      setStep(1);
       createBooking.reset();
       setRequestError(userMsg);
+    } finally {
+      submitting.current = null;
     }
   };
+
+  if (unconfirmed) {
+    const { startTime: pickup, endTime: dropoff, pricingUnit: rate } = unconfirmed.bookingData;
+    return <div style={{ display: 'grid', gap: 12 }}>
+      <h4>Booking confirmation unavailable</h4>
+      <p role="status">The owner may already have your request. Retry to check its status.</p>
+      <p>{new Date(pickup).toLocaleString()} – {new Date(dropoff).toLocaleString()} ({rate.toLowerCase()})</p>
+      <button className="btn-epic-pill" type="button" disabled={createBooking.isPending} onClick={handleConfirm}>Retry original request</button>
+      <button className="btn-epic-outline" type="button" disabled={createBooking.isPending} onClick={() => {
+        setUnconfirmed(null);
+        setStep(1);
+        setRequestError(<>Check <Link to="/rent/bookings">My Rentals</Link> before requesting a different booking. Your previous request may have succeeded.</>);
+      }}>Edit booking details</button>
+      <Link to="/rent/bookings">View My Rentals</Link>
+    </div>;
+  }
 
   if (step === 3 && bookingResult) {
     return (
       <div style={{ textAlign: 'center', padding: '32px 24px' }}>
         <CheckCircle size={48} color="#10b981" style={{ margin: '0 auto 16px' }} />
         <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '1.2rem', fontWeight: 800, marginBottom: '8px' }}>
-          Booking Requested!
+          {bookingResult.status === 'PENDING' ? 'Booking Requested!' : 'Booking status'}
         </h3>
         <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '20px' }}>
-          Your booking is <strong>{bookingResult.status}</strong>. The owner will confirm shortly.
+          Your booking is <strong>{bookingResult.status}</strong>. {bookingResult.status === 'PENDING' && 'Awaiting owner confirmation.'}
         </p>
         <div style={{ background: 'var(--bg-card-subtle)', borderRadius: '10px', padding: '16px', marginBottom: '20px', textAlign: 'left' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
@@ -341,6 +387,8 @@ function BookingForm({ listing, onSuccess }) {
 
 // ─── Main page ────────────────────────────────────────────────────────────────
 export default function BikeDetail() {
+  const { user } = useAuth();
+  const guestDraft = useRef(null);
   const { id } = useParams();
   const navigate = useNavigate();
   const [selectedPhoto, setSelectedPhoto] = useState(null);
@@ -532,7 +580,7 @@ export default function BikeDetail() {
               <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '16px', fontWeight: 800, marginBottom: '20px' }}>
                 Book This Bike
               </h3>
-              <BookingForm key={[listing.id, listing.hourlyPrice, listing.dailyPrice, listing.monthlyPrice].join(':')} listing={listing} />
+              <BookingForm key={[user?.id, listing.id, listing.hourlyPrice, listing.dailyPrice, listing.monthlyPrice].join(':')} listing={listing} guestDraft={guestDraft} />
             </div>
           </div>
         </div>

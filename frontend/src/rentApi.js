@@ -145,11 +145,11 @@ export const RentalAgenciesAPI = {
 };
 
 export const RentalBookingsAPI = {
-  create: async (bookingData) => {
-    const idempotencyKey = uuidv4();
+  create: async (bookingData, idempotencyKey = uuidv4(), signal) => {
     return await apiFetch('/rent/bookings', {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
+      signal,
       body: JSON.stringify(bookingData),
     });
   },
@@ -387,7 +387,7 @@ export function useDeleteListingMutation() {
 export function useCreateBookingMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (bookingData) => RentalBookingsAPI.create(bookingData),
+    mutationFn: ({ bookingData, idempotencyKey, signal }) => RentalBookingsAPI.create(bookingData, idempotencyKey, signal),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myBookings() });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });

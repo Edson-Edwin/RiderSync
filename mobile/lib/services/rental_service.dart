@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:math';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../core/errors/exceptions.dart';
 import '../core/network/api_client.dart';
+import '../core/storage/secure_storage.dart';
 
 String rentalMoney(num amount) =>
     '₹${amount.toStringAsFixed(amount % 1 == 0 ? 0 : 2)}';
@@ -141,34 +144,185 @@ class RentalService {
   }
 }
 
-/// Reuses the request key when retrying an unchanged booking after a lost response.
-/// A changed period or rate creates a fresh key. Keep this object for the form's lifetime.
+class PendingRentalRequest {
+  final String key;
+  final String listingId;
+  final DateTime start, end;
+  final String pricingUnit;
+
+  PendingRentalRequest(
+      this.key, this.listingId, this.start, this.end, this.pricingUnit);
+
+  Map<String, String> get body => {
+        'listingId': listingId,
+        'startTime': start.toUtc().toIso8601String(),
+        'endTime': end.toUtc().toIso8601String(),
+        'pricingUnit': pricingUnit,
+      };
+
+  bool matches(
+          String listing, DateTime pickup, DateTime dropoff, String unit) =>
+      listingId == listing &&
+      start.isAtSameMomentAs(pickup) &&
+      end.isAtSameMomentAs(dropoff) &&
+      pricingUnit == unit;
+}
+
 class RentalBookingRequest {
   RentalBookingRequest({this.now = DateTime.now});
   final DateTime Function() now;
-  String? _fingerprint, _key;
+  static const _storage = FlutterSecureStorage();
+  static final _keyFormat = RegExp(r'^[A-Za-z0-9_-]{32}$');
+  static final _sending = <String>{};
+  PendingRentalRequest? pending;
+  String? _account;
+
+  Future<String?> _storageKey(String listing) async {
+    final token = await SecureStorage.getAccessToken();
+    final parts = token?.split('.');
+    if (parts == null || parts.length != 3) return null;
+    try {
+      final claims = jsonDecode(
+          utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+      if (claims is! Map || claims['sub'] is! String || claims['sub'].isEmpty) {
+        return null;
+      }
+      // The subject partitions local drafts. The API authenticates every submission.
+      final account = jsonEncode([ApiClient.baseUrl, claims['sub']]);
+      if (_account != null && _account != account) {
+        pending = null;
+        throw UnauthorizedException(
+            'Reopen this motorcycle for the current account.');
+      }
+      _account = account;
+      final scope = jsonEncode([ApiClient.baseUrl, claims['sub'], listing]);
+      return 'rental_retry_${base64UrlEncode(utf8.encode(scope))}';
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<PendingRentalRequest?> _read(String name, String listing) async {
+    final saved = await _storage.read(key: name);
+    if (saved == null) return null;
+    try {
+      final data = jsonDecode(saved);
+      if (data is Map &&
+          data['key'] is String &&
+          _keyFormat.hasMatch(data['key']) &&
+          data['listingId'] == listing &&
+          data['startTime'] is String &&
+          data['endTime'] is String &&
+          const {'HOURLY', 'DAILY', 'MONTHLY'}.contains(data['pricingUnit'])) {
+        final start = DateTime.tryParse(data['startTime']);
+        final end = DateTime.tryParse(data['endTime']);
+        if (start != null &&
+            end != null &&
+            start.isUtc &&
+            end.isUtc &&
+            end.isAfter(start) &&
+            start.toIso8601String() == data['startTime'] &&
+            end.toIso8601String() == data['endTime']) {
+          return PendingRentalRequest(
+              data['key'], listing, start, end, data['pricingUnit']);
+        }
+      }
+    } on FormatException {
+      // Invalid local JSON cannot identify a recoverable request.
+    }
+    await _storage.delete(key: name);
+    return null;
+  }
+
+  void _checkSession(int generation, String backend) {
+    if (generation != SecureStorage.sessionGeneration ||
+        backend != ApiClient.baseUrl) {
+      pending = null;
+      throw UnauthorizedException(
+          'Reopen this motorcycle for the current account.');
+    }
+  }
+
+  Future<PendingRentalRequest?> restore(String listing) async {
+    final generation = SecureStorage.sessionGeneration;
+    final backend = ApiClient.baseUrl;
+    final name = await _storageKey(listing);
+    final saved = name == null ? null : await _read(name, listing);
+    _checkSession(generation, backend);
+    return pending = saved;
+  }
+
   Future<Map<String, dynamic>> submit(
       {required String listingId,
       required DateTime start,
       required DateTime end,
-      required String pricingUnit}) async {
-    final error = RentalService.periodError(start, end, now());
-    if (error != null) throw FormatException(error);
-    RentalService.billableUnits(pricingUnit, start, end);
-    final body = {
-      'listingId': listingId,
-      'startTime': start.toUtc().toIso8601String(),
-      'endTime': end.toUtc().toIso8601String(),
-      'pricingUnit': pricingUnit
-    };
-    final fingerprint = jsonEncode(body);
-    if (_fingerprint != fingerprint) {
-      _fingerprint = fingerprint;
-      final random = Random.secure();
-      _key =
-          List.generate(32, (_) => random.nextInt(16).toRadixString(16)).join();
+      required String pricingUnit,
+      String? retryKey}) async {
+    final generation = SecureStorage.sessionGeneration;
+    final backend = ApiClient.baseUrl;
+    final name = await _storageKey(listingId);
+    if (name == null) {
+      throw UnauthorizedException('Sign in before requesting a rental.');
     }
-    return Map<String, dynamic>.from(await ApiClient.post('/rent/bookings',
-        body: body, headers: {'Idempotency-Key': _key!}));
+    if (!_sending.add(name)) {
+      throw const FormatException(
+          'A request for this motorcycle is already being sent.');
+    }
+    try {
+      final saved = pending = await _read(name, listingId);
+      final replay =
+          saved != null && saved.matches(listingId, start, end, pricingUnit);
+      if (retryKey != null && (!replay || saved.key != retryKey)) {
+        throw const FormatException(
+            'This request has already been handled. Check My bookings.');
+      }
+      late final PendingRentalRequest attempt;
+      if (replay) {
+        attempt = saved;
+      } else {
+        final error = RentalService.periodError(start, end, now());
+        if (error != null) throw FormatException(error);
+        RentalService.billableUnits(pricingUnit, start, end);
+        final random = Random.secure();
+        final key =
+            base64UrlEncode(List.generate(24, (_) => random.nextInt(256)));
+        attempt = PendingRentalRequest(key, listingId, start, end, pricingUnit);
+        // Save before sending so a terminated app can recover a committed booking.
+        await _storage.write(
+            key: name, value: jsonEncode({'key': key, ...attempt.body}));
+        pending = attempt;
+      }
+      _checkSession(generation, backend);
+      late final Map<String, dynamic> result;
+      try {
+        result = Map<String, dynamic>.from(await ApiClient.post(
+            '/rent/bookings',
+            body: attempt.body,
+            headers: {'Idempotency-Key': attempt.key}));
+        if (result['id'] is! String || (result['id'] as String).isEmpty) {
+          throw const FormatException('The booking response was incomplete.');
+        }
+      } on ServerException catch (e) {
+        final status = e.statusCode;
+        if (status != null &&
+            status >= 400 &&
+            status < 500 &&
+            status != 408 &&
+            status != 429) {
+          await _storage.delete(key: name);
+          pending = null;
+        }
+        rethrow;
+      }
+      await _storage.delete(key: name);
+      pending = null;
+      _checkSession(generation, backend);
+      return result;
+    } catch (_) {
+      _checkSession(generation, backend);
+      rethrow;
+    } finally {
+      _sending.remove(name);
+    }
   }
 }
