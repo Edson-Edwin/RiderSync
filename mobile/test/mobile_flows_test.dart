@@ -138,7 +138,8 @@ void main() {
         find.widgetWithText(TextFormField, 'Brand'), 'Honda');
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Model'), 'CB350');
-    await tester.enterText(find.widgetWithText(TextFormField, 'Year (optional)'), '2024');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Year (optional)'), '2024');
     await tester.ensureVisible(find.text('Save'));
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
@@ -310,9 +311,9 @@ void main() {
     expect(saved, isNull);
     await tester.ensureVisible(find.text('Private ride'));
     await tester.tap(find.text('Private ride'));
-    await tester.scrollUntilVisible(find.text('Departure'), -200,
+    await tester.scrollUntilVisible(find.text('Departure date and time'), -200,
         scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.text('Departure'));
+    await tester.tap(find.text('Departure date and time'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Next month'));
     await tester.pumpAndSettle();
@@ -326,6 +327,7 @@ void main() {
     await tester.tap(find.text('Create ride'));
     await tester.pumpAndSettle();
     expect(saved!['privacy'], 'PRIVATE');
+    expect(saved!['departure_mode'], 'SCHEDULED');
     expect(saved!['title'], 'Sunday with friends');
     expect(saved!['waypoints'], [
       {
@@ -347,6 +349,95 @@ void main() {
     expect(
         DateTime.parse(saved!['scheduled_at']).isAfter(DateTime.now()), isTrue);
     expect(find.text('Ride details'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('stale departure and server rejection keep the route editable',
+      (tester) async {
+    var now = DateTime(2026, 11, 19, 23, 55);
+    final attempts = <Map<String, dynamic>>[];
+    ApiClient.client = MockClient((req) async {
+      if (req.url.path.endsWith('/rides') && req.method == 'POST') {
+        final body = Map<String, dynamic>.from(jsonDecode(req.body));
+        attempts.add(body);
+        if (attempts.length == 1) {
+          return http.Response(
+              jsonEncode({
+                'field': 'scheduled_at',
+                'message': 'Departure must be in the future.'
+              }),
+              400);
+        }
+        return response({...ride, ...body, 'scheduled_at': null});
+      }
+      if (req.url.path.endsWith('/rides/ride-1')) {
+        return response({...ride, ...attempts.last, 'scheduled_at': null});
+      }
+      if (req.url.path.endsWith('/membership')) {
+        return response({'member': true, 'user_id': 'me'});
+      }
+      return defaults(req);
+    });
+    await host(
+        tester,
+        CreateRideScreen(
+          now: () => now,
+          start: GeocodingResult(
+              id: 'start',
+              title: 'Kochi',
+              subtitle: 'Kerala',
+              location: const LatLng(9.93, 76.26)),
+          destination: GeocodingResult(
+              id: 'end',
+              title: 'Cherai',
+              subtitle: 'Kerala',
+              location: const LatLng(10.14, 76.18)),
+        ));
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Ride name'), 'Midnight club ride');
+    Future<void> tap(String text) async {
+      final button = find.text(text);
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> chooseDefault() async {
+      await tap('Departure date and time');
+      await tap('OK');
+      await tap('OK');
+    }
+
+    await chooseDefault();
+    expect(find.text('20 Nov · 00:55'), findsOneWidget);
+    now = DateTime(2026, 11, 20, 0, 55);
+    await tap('Create ride');
+    expect(find.text('Choose a departure time in the future.'), findsOneWidget);
+    expect(attempts, isEmpty);
+
+    await chooseDefault();
+    expect(find.text('Choose a departure time in the future.'), findsNothing);
+    await tap('Departure date and time');
+    await tap('OK');
+    now = DateTime(2026, 11, 20, 2);
+    await tap('OK');
+    expect(find.text('Choose a departure time in the future.'), findsOneWidget);
+    expect(attempts, isEmpty);
+
+    await chooseDefault();
+    await tap('Create ride');
+    expect(attempts.single['departure_mode'], 'SCHEDULED');
+    expect(attempts.single['scheduled_at'],
+        DateTime(2026, 11, 20, 3).toUtc().toIso8601String());
+    expect(find.text('Departure must be in the future.'), findsOneWidget);
+    await tap('Leave now');
+    expect(find.text('Departure must be in the future.'), findsNothing);
+    await tap('Create ride');
+    expect(attempts.last['departure_mode'], 'IMMEDIATE');
+    expect(attempts.last.containsKey('scheduled_at'), isFalse);
+    expect(attempts.last['title'], 'Midnight club ride');
+    expect(attempts.last['waypoints'], attempts.first['waypoints']);
+    expect(find.text('Immediate departure'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   testWidgets(

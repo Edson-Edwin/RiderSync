@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../models/ride_model.dart';
 
 String friendlyError(Object error) =>
     error.toString().replaceFirst(RegExp(r'^\w*Exception:\s*'), '');
 void showMessage(BuildContext context, Object message) =>
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(friendlyError(message))));
+String rideDepartureLabel(RideModel ride) => ride.departureMode == 'IMMEDIATE'
+    ? 'Immediate departure'
+    : shortDate(ride.date);
+
 String shortDate(DateTime? date) {
   if (date == null) return 'Date to be decided';
   final local = date.toLocal();

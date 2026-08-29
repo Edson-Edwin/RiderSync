@@ -8,6 +8,7 @@ import 'package:roadsync_mobile/core/network/api_client.dart';
 import 'package:roadsync_mobile/core/storage/secure_storage.dart';
 import 'package:roadsync_mobile/features/auth/repositories/auth_repository.dart';
 import 'package:roadsync_mobile/models/ride_model.dart';
+import 'package:roadsync_mobile/widgets/app_ui.dart';
 import 'package:roadsync_mobile/services/api_service.dart';
 import 'package:roadsync_mobile/services/routing_service.dart';
 import 'package:latlong2/latlong.dart';
@@ -52,6 +53,15 @@ void main() {
     final cached = RideModel.fromJson(ride.toJson());
     expect(cached.waypoints.single.name, 'Fort Kochi');
     expect(cached.distanceMeters, 42500);
+  });
+  test('only explicitly immediate rides show the immediate departure label',
+      () {
+    final legacy = RideModel.fromJson({'id': 'legacy'});
+    expect(rideDepartureLabel(legacy), 'Date to be decided');
+    final immediate =
+        RideModel.fromJson({'id': 'quick', 'departure_mode': 'IMMEDIATE'});
+    expect(rideDepartureLabel(RideModel.fromJson(immediate.toJson())),
+        'Immediate departure');
   });
   test(
       'login uses JSON endpoint and stores access and refresh tokens for all features',

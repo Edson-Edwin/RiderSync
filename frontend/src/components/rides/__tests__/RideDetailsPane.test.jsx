@@ -63,6 +63,12 @@ it('handles absent route data without inventing stops and remains safe when the 
   expect(screen.getByText('Not scheduled')).toBeVisible();
 });
 
+it('shows an explicitly immediate departure while the leader is preparing to start', () => {
+  load({ selectedRide: { ...ride, departure_mode: 'IMMEDIATE', scheduled_at: null, status: 'PLANNED' } });
+  expect(screen.getByText('Immediate departure')).toBeVisible();
+  expect(screen.getByText('PLANNED')).toBeVisible();
+});
+
 it('keeps join and exit actions gated by membership and prevents repeated pending actions', () => {
   const join = vi.fn(), leave = vi.fn();
   const outsiderRide = { ...ride, creator_id: 'leader', participants: [] };

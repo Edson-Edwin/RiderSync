@@ -101,7 +101,7 @@ class RideCard extends StatelessWidget {
                 ]),
               ],
               const SizedBox(height: 5),
-              Text(shortDate(ride.date),
+              Text(rideDepartureLabel(ride),
                   style: const TextStyle(
                       color: _muted, fontSize: 12, height: 1.4)),
               const SizedBox(height: 10),

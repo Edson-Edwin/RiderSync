@@ -187,6 +187,7 @@ function InnerApp() {
                     rideToLoad={selectedRideForMap}
                     setRideToLoad={setSelectedRideForMap}
                     rideDraft={rideDraft}
+                    onChangeRideDeparture={departure => setRideDraft(draft => ({ ...draft, ...departure }))}
                     onCancelRideDraft={() => setRideDraft(null)}
                     onRideCreatedSuccess={(createdRide) => {
                       setRideDraft(null);
@@ -217,6 +218,7 @@ function InnerApp() {
                     navigate(`/maps/${ride.id}`);
                   }}
                   onStartMapRideDraft={(draft) => {
+                    setSelectedRideForMap(null);
                     setRideDraft(draft);
                     navigate('/maps');
                   }}

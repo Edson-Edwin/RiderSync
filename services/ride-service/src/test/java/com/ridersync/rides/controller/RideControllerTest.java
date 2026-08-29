@@ -53,6 +53,16 @@ public class RideControllerTest {
     }
 
     @Test
+    void reportsTimeFieldForALocalTimestampWithoutAnOffset() throws Exception {
+        mockMvc.perform(post("/api/v1/rides").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"scheduled_at\":\"2026-11-20T00:00:00\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.field").value("scheduled_at"))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+        org.mockito.Mockito.verifyNoInteractions(rideService);
+    }
+
+    @Test
     @DisplayName("Should return 200 OK when creating a ride")
     public void testCreateRide() throws Exception {
         UUID rideId = UUID.randomUUID();

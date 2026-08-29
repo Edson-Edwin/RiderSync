@@ -64,6 +64,8 @@ public class RideDto {
         private String vehicleProfile;
         private String imageUrl;
         private ZonedDateTime scheduledAt;
+        private String departureMode;
+        private boolean scheduledAtSupplied;
         @NotEmpty
         @jakarta.validation.constraints.Size(min = 2, max = 25)
         @Valid
@@ -79,7 +81,7 @@ public class RideDto {
             this.endLocationName = endLocationName;
             this.vehicleProfile = vehicleProfile;
             this.imageUrl = imageUrl;
-            this.scheduledAt = scheduledAt;
+            setScheduledAt(scheduledAt);
             this.waypoints = waypoints;
         }
 
@@ -104,8 +106,16 @@ public class RideDto {
         public String getImageUrl() { return imageUrl; }
         public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
 
+        public String getDepartureMode() { return departureMode; }
+        public void setDepartureMode(String departureMode) { this.departureMode = departureMode; }
+
         public ZonedDateTime getScheduledAt() { return scheduledAt; }
-        public void setScheduledAt(ZonedDateTime scheduledAt) { this.scheduledAt = scheduledAt; }
+        public void setScheduledAt(ZonedDateTime scheduledAt) {
+            this.scheduledAt = scheduledAt;
+            this.scheduledAtSupplied = true;
+        }
+
+        public boolean suppliesDeparture() { return departureMode != null || scheduledAtSupplied; }
 
         public List<WaypointRequest> getWaypoints() { return waypoints; }
         public void setWaypoints(List<WaypointRequest> waypoints) { this.waypoints = waypoints; }
@@ -186,6 +196,7 @@ public class RideDto {
         private String vehicleProfile;
         private String imageUrl;
         private ZonedDateTime scheduledAt;
+        private String departureMode;
         private Integer participantCount;
         private List<WaypointResponse> waypoints;
         private ZonedDateTime createdAt;
@@ -254,6 +265,9 @@ public class RideDto {
 
         public String getImageUrl() { return imageUrl; }
         public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
+
+        public String getDepartureMode() { return departureMode; }
+        public void setDepartureMode(String value) { this.departureMode = value; }
 
         public ZonedDateTime getScheduledAt() { return scheduledAt; }
         public void setScheduledAt(ZonedDateTime scheduledAt) { this.scheduledAt = scheduledAt; }

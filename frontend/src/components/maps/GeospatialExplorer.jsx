@@ -1,6 +1,8 @@
 import DecisionDialog from '../core/DecisionDialog';
 import { mapViewportPadding } from '../../lib/mapViewport';
-import { localDateTimeToISO } from '../../lib/localDate';
+import { initialRideDeparture, rideDeparture } from '../rides/rideDeparture';
+import RideDepartureFields from '../rides/RideDepartureFields';
+import { useRefreshAt } from '../../hooks/useRefreshAt';
 import { escapeHtml } from '../../lib/safeHtml';
 import React, { useState, useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
@@ -25,12 +27,16 @@ export default function GeospatialExplorer({
   rideToLoad = null,
   onRideUpdated = null,
   rideDraft = null,
+  onChangeRideDeparture,
   onCancelRideDraft = null,
   onRideCreatedSuccess = null
 }) {
   const [publishingRide, setPublishingRide] = useState(false);
   const [publishError, setPublishError] = useState('');
   const [showReviewModal, setShowReviewModal] = useState(false);
+  const departure = initialRideDeparture(rideDraft);
+  const schedule = rideDeparture(departure);
+  useRefreshAt(showReviewModal ? Date.parse(schedule.scheduled_at) : NaN);
   const reviewFocus = useRef(null);
   const publishingPending = useRef(false);
   const [mapLoaded, setMapLoaded] = useState(false);
@@ -52,7 +58,7 @@ export default function GeospatialExplorer({
   const [routeNotice, setRouteNotice] = useState('');
   const [voiceEnabled, setVoiceEnabled] = useState(true);
 
-  const [waypoints, setWaypoints] = useState([
+  const [waypoints, setWaypoints] = useState(() => rideDraft?.waypoints?.length >= 2 ? normalizeWaypoints(rideDraft) : [
     { id: '1', name: '', lat: null, lon: null },
     { id: '2', name: '', lat: null, lon: null }
   ]);
@@ -293,9 +299,12 @@ export default function GeospatialExplorer({
         throw new Error('Please set at least a Start and Destination location on the map.');
       }
 
+      const { departure_mode, scheduled_at, error } = rideDeparture(initialRideDeparture(rideDraft));
+      if (error) throw new Error(error);
       const payload = {
         title: rideDraft.title,
-        scheduled_at: rideDraft.rideDate ? localDateTimeToISO(rideDraft.rideDate, rideDraft.rideTime || '08:30') : rideDraft.scheduled_at || null,
+        departure_mode,
+        scheduled_at,
         description: rideDraft.description || '',
         image_url: rideDraft.imageUrl || rideDraft.image_url || '',
         privacy: rideDraft.privacy || 'PUBLIC',
@@ -469,12 +478,12 @@ export default function GeospatialExplorer({
       <DecisionDialog open={showReviewModal && Boolean(rideDraft)} onOpenChange={setShowReviewModal}
         title="Review Ride Details" description="Review the ride information and selected map route before publishing to riders."
         confirmLabel={publishingRide ? 'Publishing…' : 'Publish Ride'} cancelLabel="Edit Route on Map"
-        onConfirm={handlePublishDraftRideFromMap} busy={publishingRide} error={publishError} returnFocusRef={reviewFocus}>
+        onConfirm={handlePublishDraftRideFromMap} busy={publishingRide} confirmDisabled={Boolean(schedule.error)} error={publishError || schedule.error} returnFocusRef={reviewFocus}>
         {rideDraft && <>
           {(rideDraft.imageUrl || rideDraft.image_url) && <img src={rideDraft.imageUrl || rideDraft.image_url} alt="Ride cover" style={{ width: '100%', maxHeight: 180, objectFit: 'cover', borderRadius: 16, marginBottom: 16 }} />}
           <dl className="decision-summary">
             <div><dt>Ride title</dt><dd>{rideDraft.title}</dd></div>
-            <div><dt>Departure · your local time</dt><dd>{rideDraft.rideDate ? `${rideDraft.rideDate} · ${rideDraft.rideTime || '08:30'}` : (rideDraft.scheduled_at ? new Date(rideDraft.scheduled_at).toLocaleString() : 'Future date to be set')}</dd></div>
+
             <div><dt>Vehicle & visibility</dt><dd>{rideDraft.vehicleProfile || 'motorcycle'} · {rideDraft.privacy || 'PUBLIC'}</dd></div>
             <div><dt>Route distance & time</dt><dd>{routeResult ? `${(routeResult.distance_meters / 1000).toFixed(1)} km · ${routeResult.eta_formatted}` : 'Route not calculated'}</dd></div>
             {rideDraft.description && <div><dt>Description</dt><dd>{rideDraft.description}</dd></div>}
@@ -482,6 +491,10 @@ export default function GeospatialExplorer({
               {waypoint.name || `Waypoint ${index + 1}`}<br /><small>{Number(waypoint.lat).toFixed(4)}, {Number(waypoint.lon).toFixed(4)}</small>
             </li>)}</ol></dd></div>
           </dl>
+          <RideDepartureFields value={departure} disabled={publishingRide} onChange={value => {
+            onChangeRideDeparture(value);
+            setPublishError('');
+          }} />
         </>}
       </DecisionDialog>
 

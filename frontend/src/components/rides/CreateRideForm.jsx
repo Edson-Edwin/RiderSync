@@ -1,30 +1,13 @@
 import { Dialog, DialogTrigger, DialogClose, DialogContent } from '../arc/dialog/dialog';
 import '../core/DecisionDialog.css';
-import DateField from '../core/DateField';
-import { formatLocalDate, localDateTimeToISO } from '../../lib/localDate';
+import RideDepartureFields from './RideDepartureFields';
+import { initialRideDeparture, rideDeparture } from './rideDeparture';
+import { useRefreshAt } from '../../hooks/useRefreshAt';
 import { uploadImage } from '../../lib/uploadImage';
 import React, { useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapPin, Compass, Trash2, Shield, Plus, Check, Calendar, Clock, Navigation, CheckCircle2, Upload, ImageIcon } from 'lucide-react';
 import { RidesAPI, RoutingAPI } from '../../api';
-import ClockTimePicker from './ClockTimePicker';
-
-function format24hTo12h(time24) {
-  if (!time24) return '08:30 AM';
-  const [hStr, mStr] = time24.split(':');
-  let h = parseInt(hStr, 10);
-  if (isNaN(h)) return '08:30 AM';
-  const period = h >= 12 ? 'PM' : 'AM';
-  h = h % 12;
-  if (h === 0) h = 12;
-  return `${String(h).padStart(2, '0')}:${mStr || '00'} ${period}`;
-}
-
-function isFutureDateTime(dateStr, timeStr) {
-  if (!dateStr || !timeStr) return false;
-  const selected = new Date(`${dateStr}T${timeStr}:00`);
-  return selected > new Date();
-}
 
 export default function CreateRideForm({
   onStartMapRideDraft,
@@ -42,15 +25,9 @@ export default function CreateRideForm({
   const [privacy, setPrivacy] = useState('PUBLIC');
   const [vehicleProfile, setVehicleProfile] = useState('motorcycle');
 
-  // Default to tomorrow's date at 08:30 AM so it is strictly in the future
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = formatLocalDate(tomorrow);
-  const todayStr = formatLocalDate(new Date());
-
-  const [rideDate, setRideDate] = useState(tomorrowStr);
-  const [rideTime, setRideTime] = useState('08:30');
-  const [showClockModal, setShowClockModal] = useState(false);
+  const [departure, setDeparture] = useState(initialRideDeparture);
+  const schedule = rideDeparture(departure);
+  useRefreshAt(reviewOpen ? Date.parse(schedule.scheduled_at) : NaN);
 
   const validateStep1 = () => {
     if (!title.trim()) {
@@ -58,9 +35,10 @@ export default function CreateRideForm({
       if (onError) onError('Please enter a Ride Title.');
       return false;
     }
-    if (!isFutureDateTime(rideDate, rideTime)) {
-      setReviewError('Ride date and departure time must be in the future.');
-      if (onError) onError('Ride date and departure time must be in the future.');
+    const { error } = rideDeparture(departure);
+    if (error) {
+      setReviewError(error);
+      if (onError) onError(error);
       return false;
     }
     setReviewError('');
@@ -132,7 +110,9 @@ export default function CreateRideForm({
         };
       }));
 
-      const scheduledAt = localDateTimeToISO(rideDate, rideTime);
+      // Resolving waypoint coordinates may take the ride past its departure.
+      const { departure_mode, scheduled_at, error } = rideDeparture(departure);
+      if (error) throw new Error(error);
 
       const payload = {
         title,
@@ -140,7 +120,8 @@ export default function CreateRideForm({
         privacy,
         vehicle_profile: vehicleProfile,
         image_url: imageUrl,
-        scheduled_at: scheduledAt,
+        departure_mode,
+        scheduled_at,
         waypoints: processedWaypoints
       };
 
@@ -282,41 +263,7 @@ export default function CreateRideForm({
                 />
               </div>
 
-              <div>
-                <div style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
-                  Ride Date & Time
-                </div>
-                <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                  <DateField id="rideDate" label="Ride Date & Time" name="rideDate" min={todayStr} value={rideDate} onChange={setRideDate} required className="ride-date-field" />
-
-                  {/* Interactive Clock Time Picker Button */}
-                  <button
-                    type="button"
-                    onClick={() => setShowClockModal(true)}
-                    style={{
-                      width: '100%',
-                      boxSizing: 'border-box',
-                      padding: '9px 12px',
-                      background: '#f3f4f6',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '9px',
-                      fontSize: '13px',
-                      fontWeight: 700,
-                      color: '#111827',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between'
-                    }}
-                  >
-                    <span>{format24hTo12h(rideTime)}</span>
-                    <Clock size={15} color="#374151" />
-                  </button>
-                </div>
-                <span style={{ fontSize: '11px', color: '#6b7280', marginTop: '4px', display: 'block' }}>
-                  Click clock button to select hours & minutes on clock dial.
-                </span>
-              </div>
+              <RideDepartureFields value={departure} onChange={value => { setDeparture(value); setReviewError(''); onError?.(''); }} />
             </div>
 
 
@@ -615,8 +562,7 @@ export default function CreateRideForm({
                       vehicleProfile,
                       privacy,
                       imageUrl,
-                      rideDate,
-                      rideTime,
+                      ...departure,
                       waypoints
                     });
                   }
@@ -652,28 +598,21 @@ export default function CreateRideForm({
 
       </AnimatePresence>
 
-      {/* Clock Time Picker Modal */}
-      {showClockModal && (
-        <ClockTimePicker
-          value={rideTime}
-          onChange={(newTime) => setRideTime(newTime)}
-          onClose={() => setShowClockModal(false)}
-        />
-      )}
+
     </div>
       <DialogContent title="Review your ride" description="Check the departure details and route before publishing to riders." busy={creating} aria-busy={creating}
         onCloseAutoFocus={event => { if (reviewFocus.current?.isConnected) { event.preventDefault(); reviewFocus.current.focus({ preventScroll: true }); } }}>
         <dl className="decision-summary">
           <div><dt>Ride title</dt><dd>{title}</dd></div>
-          <div><dt>Departure · your local time</dt><dd>{rideDate} · {format24hTo12h(rideTime)}</dd></div>
+          <div><dt>Departure · your local time</dt><dd>{departure.departure_mode === 'IMMEDIATE' ? 'Leave now' : new Date(schedule.scheduled_at).toLocaleString()}</dd></div>
           <div><dt>Vehicle & visibility</dt><dd>{vehicleProfile} · {privacy === 'PRIVATE' ? 'Private · invite code only' : 'Public · open to community'}</dd></div>
           {description && <div><dt>Description</dt><dd>{description}</dd></div>}
           <div><dt>Route · {waypoints.length} stops</dt><dd><ol className="decision-route">{waypoints.map((waypoint, index) => <li key={index}>{waypoint.name || 'Unnamed stop'}</li>)}</ol></dd></div>
         </dl>
-        {reviewError && <p role="alert" className="decision-error">{reviewError}</p>}
+        {(reviewError || schedule.error) && <p role="alert" className="decision-error">{reviewError || schedule.error}</p>}
         <div className="decision-actions">
-          <DialogClose asChild><button type="button" className="decision-secondary" disabled={creating}>Back to editing</button></DialogClose>
-          <button type="button" className="decision-primary" onClick={handleCreateRide} disabled={creating || uploadingImage}>{creating ? 'Publishing…' : 'Publish Ride'}</button>
+          <DialogClose asChild><button type="button" className="decision-secondary" disabled={creating} onClick={() => { if (schedule.error || reviewError) setCreateStep(1); }}>Back to editing</button></DialogClose>
+          <button type="button" className="decision-primary" onClick={handleCreateRide} disabled={creating || uploadingImage || Boolean(schedule.error)}>{creating ? 'Publishing…' : 'Publish Ride'}</button>
         </div>
       </DialogContent>
     </Dialog>

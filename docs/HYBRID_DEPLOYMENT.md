@@ -289,6 +289,19 @@ compatibility. Never automatically undo database migrations during a code rollba
 
 These are local test results, not a completed cloud deployment or provider load test.
 
+## Ride departures
+
+Deploy the updated ride service before the updated apps. When publishing a
+ride, the apps send `departure_mode` as `SCHEDULED` or `IMMEDIATE`. A scheduled
+ride requires a `scheduled_at` timestamp with an offset that is still in the
+future when the service saves the ride. Immediate rides omit the timestamp.
+Both modes publish a planned ride. The leader uses Start to begin it.
+
+Older clients can send a future timestamp without specifying the mode.
+Existing undated rides keep their unspecified departure. A rejected schedule
+returns HTTP 400 with the field name so the leader can correct the time and
+publish the same route.
+
 ## Rental pickup deadlines
 
 New requests need at least 15 minutes before pickup according to the rental

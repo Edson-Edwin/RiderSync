@@ -159,7 +159,7 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
                                               .textTheme
                                               .headlineMedium),
                                       const SizedBox(height: 8),
-                                      Text(shortDate(_ride.date),
+                                      Text(rideDepartureLabel(_ride),
                                           style: const TextStyle(
                                               color: AppTheme.muted)),
                                       if (_ride.secretCode != null && member)

@@ -97,7 +97,7 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
     {notice && <p className="ride-details-notice" role="status">{notice}</p>}
     {selectedRide.description && <p className="ride-details-description">{selectedRide.description}</p>}
     <dl className="ride-details-facts">
-      <div><dt>Departure · local time</dt><dd>{dateLabel(selectedRide.scheduled_at || selectedRide.scheduledAt)}</dd></div>
+      <div><dt>Departure · local time</dt><dd>{selectedRide.departure_mode === 'IMMEDIATE' ? 'Immediate departure' : dateLabel(selectedRide.scheduled_at || selectedRide.scheduledAt)}</dd></div>
       <div><dt>Distance</dt><dd>{selectedRide.total_distance_km != null ? `${Number(selectedRide.total_distance_km).toLocaleString()} km` : 'Not calculated'}</dd></div>
       <div><dt>Estimated duration</dt><dd>{durationLabel(selectedRide.estimated_duration_min)}</dd></div>
       <div><dt>Visibility</dt><dd>{privateRide ? 'Private · invite code' : 'Public'}</dd></div>

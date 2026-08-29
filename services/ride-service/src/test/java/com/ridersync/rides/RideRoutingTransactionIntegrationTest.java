@@ -19,6 +19,13 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import java.util.UUID;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZonedDateTime;
+import com.ridersync.rides.service.RideDepartureException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.junit.jupiter.api.Assertions.*;
 
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.jpa.properties.hibernate.generate_statistics=true"})
@@ -39,6 +46,96 @@ class RideRoutingTransactionIntegrationTest {
     @MockBean RideEventPublisher publisher;
     @MockBean JspritOptimizerService optimizer;
     @MockBean AuthServiceClient auth;
+    @MockBean Clock clock;
+    @Autowired JdbcTemplate jdbc;
+
+    private static final ZonedDateTime MIDNIGHT = ZonedDateTime.parse("2026-11-20T00:00:00+05:30");
+
+    @Test void rejectsPastOrAmbiguousSchedulesBeforeRouting() {
+        when(clock.instant()).thenReturn(MIDNIGHT.toInstant());
+        var req = request();
+        req.setDepartureMode("SCHEDULED");
+        for (var departure : java.util.List.of(MIDNIGHT.minusDays(1), MIDNIGHT.minusSeconds(1), MIDNIGHT)) {
+            req.setScheduledAt(departure.withZoneSameInstant(java.time.ZoneOffset.UTC));
+            assertEquals("scheduled_at", assertThrows(RideDepartureException.class,
+                    () -> service.createRide(UUID.randomUUID(), req)).getField());
+        }
+        req.setScheduledAt(null);
+        assertEquals("scheduled_at", assertThrows(RideDepartureException.class,
+                () -> service.createRide(UUID.randomUUID(), req)).getField());
+        req.setDepartureMode("IMMEDIATE");
+        req.setScheduledAt(MIDNIGHT.plusMinutes(1));
+        assertEquals("scheduled_at", assertThrows(RideDepartureException.class,
+                () -> service.createRide(UUID.randomUUID(), req)).getField());
+        req.setDepartureMode("INVALID");
+        assertEquals("departure_mode", assertThrows(RideDepartureException.class,
+                () -> service.createRide(UUID.randomUUID(), req)).getField());
+        req.setDepartureMode(null);
+        req.setScheduledAt(MIDNIGHT.minusMinutes(1));
+        assertEquals("scheduled_at", assertThrows(RideDepartureException.class,
+                () -> service.createRide(UUID.randomUUID(), req)).getField());
+        verifyNoInteractions(graphHopper, publisher);
+    }
+
+    @Test void departureReachedWhilePublishingRollsBackRouteAndMembership() {
+        var req = request();
+        req.setDepartureMode("SCHEDULED");
+        req.setScheduledAt(MIDNIGHT);
+        Instant departure = MIDNIGHT.toInstant();
+        when(clock.instant()).thenReturn(departure.minusSeconds(1), departure);
+        when(graphHopper.calculateRoute(anyList())).thenAnswer(call -> route());
+        long before = rides.count();
+        long participantsBefore = jdbc.queryForObject("select count(*) from rides_schema.ride_participants", Long.class);
+        long stopsBefore = jdbc.queryForObject("select count(*) from rides_schema.waypoints", Long.class);
+        assertEquals("scheduled_at", assertThrows(RideDepartureException.class,
+                () -> service.createRide(UUID.randomUUID(), req)).getField());
+        assertEquals(before, rides.count());
+        assertEquals(participantsBefore, jdbc.queryForObject("select count(*) from rides_schema.ride_participants", Long.class));
+        assertEquals(stopsBefore, jdbc.queryForObject("select count(*) from rides_schema.waypoints", Long.class));
+        verifyNoInteractions(publisher);
+    }
+
+    @Test void immediateAndLegacyUnscheduledRidesRetainTheirMeaningOnReload() {
+        UUID owner = UUID.randomUUID();
+        when(graphHopper.calculateRoute(anyList())).thenAnswer(call -> route());
+        var legacy = service.createRide(owner, request());
+        assertNull(service.getRideById(legacy.getId(), owner).getDepartureMode());
+
+        var req = request();
+        req.setDepartureMode("IMMEDIATE");
+        var immediate = service.createRide(owner, req);
+        var saved = service.getRideById(immediate.getId(), owner);
+        assertEquals("IMMEDIATE", saved.getDepartureMode());
+        assertEquals("PLANNED", saved.getStatus());
+        assertNull(saved.getScheduledAt());
+        assertEquals("IMMEDIATE", service.updateRide(saved.getId(), owner, request()).getDepartureMode());
+        assertEquals("ACTIVE", service.startRide(saved.getId(), owner).getStatus());
+    }
+
+    @Test void permitsFutureInstantsAcrossMidnightAndPreservesHistoricalDeparturesOnRouteEdits() {
+        UUID owner = UUID.randomUUID();
+        when(clock.instant()).thenReturn(MIDNIGHT.toInstant().minus(1, java.time.temporal.ChronoUnit.MICROS));
+        when(graphHopper.calculateRoute(anyList())).thenAnswer(call -> route());
+        var req = request();
+        req.setScheduledAt(MIDNIGHT);
+        var created = service.createRide(owner, req);
+        var saved = service.getRideById(created.getId(), owner);
+        assertEquals("SCHEDULED", saved.getDepartureMode());
+        assertEquals(MIDNIGHT.toInstant(), saved.getScheduledAt().toInstant());
+
+        when(clock.instant()).thenReturn(MIDNIGHT.plusHours(1).toInstant());
+        var routeOnly = service.updateRide(saved.getId(), owner, request());
+        assertEquals(MIDNIGHT.toInstant(), routeOnly.getScheduledAt().toInstant());
+        req.setTitle("Updated route note");
+        req.setScheduledAt(MIDNIGHT.withZoneSameInstant(java.time.ZoneOffset.UTC));
+        assertEquals("Updated route note", service.updateRide(saved.getId(), owner, req).getTitle());
+        req.setScheduledAt(MIDNIGHT.minusMinutes(5));
+        assertEquals("scheduled_at", assertThrows(RideDepartureException.class,
+                () -> service.updateRide(saved.getId(), owner, req)).getField());
+        assertEquals(MIDNIGHT.toInstant(), service.getRideById(saved.getId(), owner).getScheduledAt().toInstant());
+        req.setScheduledAt(null);
+        assertNull(service.updateRide(saved.getId(), owner, req).getDepartureMode());
+    }
 
     private com.ridersync.rides.dto.RideDto.CreateRideRequest request() {
         var request = new com.ridersync.rides.dto.RideDto.CreateRideRequest();

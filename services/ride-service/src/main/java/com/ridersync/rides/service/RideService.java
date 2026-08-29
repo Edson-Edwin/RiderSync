@@ -18,6 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.dao.DataIntegrityViolationException;
 
+import java.time.Clock;
+import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Collections;
@@ -31,6 +34,7 @@ import com.ridersync.rides.util.Base58Encoder;
 @SuppressWarnings("null")
 public class RideService {
 
+    private final Clock clock;
     private final RideRepository rideRepository;
     private final WaypointRepository waypointRepository;
     private final RideParticipantRepository participantRepository;
@@ -42,7 +46,8 @@ public class RideService {
     private final org.springframework.transaction.support.TransactionTemplate readTransactions;
     private final org.springframework.transaction.support.TransactionTemplate writeTransactions;
 
-    public RideService(RideRepository rideRepository, WaypointRepository waypointRepository, RideParticipantRepository participantRepository, RideLocationSnapshotRepository locationSnapshotRepository, GraphHopperClient graphHopperClient, RideEventPublisher eventPublisher, JspritOptimizerService optimizerService, AuthServiceClient authServiceClient, org.springframework.transaction.PlatformTransactionManager transactionManager) {
+    public RideService(RideRepository rideRepository, WaypointRepository waypointRepository, RideParticipantRepository participantRepository, RideLocationSnapshotRepository locationSnapshotRepository, GraphHopperClient graphHopperClient, RideEventPublisher eventPublisher, JspritOptimizerService optimizerService, AuthServiceClient authServiceClient, org.springframework.transaction.PlatformTransactionManager transactionManager, Clock clock) {
+        this.clock = clock;
         this.rideRepository = rideRepository;
         this.waypointRepository = waypointRepository;
         this.participantRepository = participantRepository;
@@ -58,6 +63,7 @@ public class RideService {
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public RideDto.RideResponse createRide(UUID creatorId, RideDto.CreateRideRequest request) {
+        validateDeparture(request, null, true);
         var routeResult = graphHopperClient.calculateRoute(request.getWaypoints());
         return writeTransactions.execute(tx -> persistNewRide(creatorId, request, routeResult));
     }
@@ -88,6 +94,7 @@ public class RideService {
                 .estimatedDurationMin(routeResult.getDurationMin())
                 .build();
 
+        ride.setImmediateDeparture("IMMEDIATE".equals(request.getDepartureMode()));
         ride = rideRepository.save(ride);
 
         for (RideDto.WaypointRequest wpReq : request.getWaypoints()) {
@@ -111,9 +118,37 @@ public class RideService {
                 .build();
         participantRepository.saveAndFlush(creatorParticipant);
 
+        // The route request or the database flush may have outlasted the chosen time.
+        // An exception here rolls back the ride, waypoints and leader membership together.
+        validateDeparture(request, null, true);
         eventPublisher.publishRideCreated(ride.getId(), creatorId, ride.getTitle());
 
         return mapToRideResponse(ride, creatorId);
+    }
+
+    private void validateDeparture(RideDto.CreateRideRequest request, ZonedDateTime previous, boolean planned) {
+        var departure = request.getScheduledAt();
+        String mode = request.getDepartureMode();
+        if (mode != null) {
+            switch (mode) {
+                case "IMMEDIATE" -> {
+                    if (departure != null) {
+                        throw new RideDepartureException("scheduled_at", "Remove the scheduled departure or choose a scheduled ride.");
+                    }
+                }
+                case "SCHEDULED" -> {
+                    if (departure == null) {
+                        throw new RideDepartureException("scheduled_at", "Choose a departure date and time for the scheduled ride.");
+                    }
+                }
+                default -> throw new RideDepartureException("departure_mode", "Choose IMMEDIATE or SCHEDULED for the departure mode.");
+            }
+        }
+        // A route-only edit may retain its original departure, including on older rides.
+        if (!planned || departure == null || (previous != null && departure.isEqual(previous))) return;
+        if (!departure.toInstant().truncatedTo(ChronoUnit.MICROS).isAfter(clock.instant())) {
+            throw new RideDepartureException("scheduled_at", "Choose a future departure date and time, or choose an immediate ride.");
+        }
     }
 
     @Transactional(readOnly = true)
@@ -187,6 +222,8 @@ public class RideService {
 
     private RideDto.RideResponse persistRideUpdate(UUID rideId, UUID userId, java.time.ZonedDateTime revision, RideDto.CreateRideRequest request, GraphHopperClient.RouteCalculationResult routeResult) {
         Ride ride = lockUnchangedRide(rideId, userId, revision);
+        boolean planned = "PLANNED".equals(ride.getStatus()) || "PUBLISHED".equals(ride.getStatus());
+        validateDeparture(request, ride.getScheduledAt(), planned);
         ride.setUpdatedAt(java.time.ZonedDateTime.now());
         ride.setTitle(request.getTitle());
         ride.setDescription(request.getDescription());
@@ -194,7 +231,13 @@ public class RideService {
         ride.setEndLocationName(request.getEndLocationName());
         ride.setVehicleProfile(request.getVehicleProfile());
         ride.setImageUrl(request.getImageUrl());
-        ride.setScheduledAt(request.getScheduledAt());
+        if (request.suppliesDeparture()) {
+            ride.setScheduledAt(request.getScheduledAt());
+            // Legacy clients can clear a scheduled time but cannot declare an immediate ride.
+            if (request.getDepartureMode() != null || request.getScheduledAt() != null) {
+                ride.setImmediateDeparture("IMMEDIATE".equals(request.getDepartureMode()));
+            }
+        }
         ride.setTotalDistanceKm(routeResult.getDistanceKm());
         ride.setEstimatedDurationMin(routeResult.getDurationMin());
 
@@ -654,7 +697,7 @@ public class RideService {
             safeJoinCode = ride.getJoinCode();
         }
 
-        return RideDto.RideResponse.builder()
+        var response = RideDto.RideResponse.builder()
                 .id(ride.getId())
                 .creatorId(ride.getCreatorId())
                 .title(ride.getTitle())
@@ -674,6 +717,8 @@ public class RideService {
                 .createdAt(ride.getCreatedAt())
                 .updatedAt(ride.getUpdatedAt())
                 .build();
+        response.setDepartureMode(ride.getDepartureMode());
+        return response;
     }
 
     private String generateJoinCode() {

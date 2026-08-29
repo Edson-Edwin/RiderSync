@@ -45,6 +45,7 @@ class RideModel {
 
   // UI related / inferred fields
   final DateTime? date;
+  final String? departureMode;
   final String difficulty;
   final int riderCount;
   final String organizerName;
@@ -63,6 +64,7 @@ class RideModel {
     this.isPrivate = false,
     this.secretCode,
     this.date,
+    this.departureMode,
     this.difficulty = 'Medium',
     this.riderCount = 1,
     this.organizerName = 'Organizer',
@@ -92,6 +94,7 @@ class RideModel {
           : (json['duration_seconds'] as num?)?.toInt() ?? 0,
       isPrivate: json['privacy'] == 'PRIVATE' || json['is_private'] == true,
       secretCode: json['join_code'] ?? json['secret_code'],
+      departureMode: json['departure_mode'] as String?,
       date: DateTime.tryParse(
           (json['scheduled_at'] ?? json['date'] ?? '').toString()),
       difficulty: json['difficulty'] ?? 'Medium',
@@ -114,6 +117,7 @@ class RideModel {
       'duration_seconds': durationSeconds,
       'is_private': isPrivate,
       'secret_code': secretCode,
+      if (departureMode != null) 'departure_mode': departureMode,
       if (date != null) 'date': date!.toIso8601String(),
       'difficulty': difficulty,
       'rider_count': riderCount,

@@ -53,6 +53,9 @@ public class Ride {
     @Column(name = "scheduled_at")
     private ZonedDateTime scheduledAt;
 
+    @Column(name = "immediate_departure", nullable = false)
+    private boolean immediateDeparture;
+
     @OneToMany(mappedBy = "ride", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @OrderBy("sequenceOrder ASC")
     private List<Waypoint> waypoints = new ArrayList<>();
@@ -129,6 +132,13 @@ public class Ride {
 
     public ZonedDateTime getScheduledAt() { return scheduledAt; }
     public void setScheduledAt(ZonedDateTime scheduledAt) { this.scheduledAt = scheduledAt; }
+
+    public void setImmediateDeparture(boolean value) { this.immediateDeparture = value; }
+
+    public String getDepartureMode() {
+        if (scheduledAt != null) return "SCHEDULED";
+        return immediateDeparture ? "IMMEDIATE" : null;
+    }
 
     public List<Waypoint> getWaypoints() { return waypoints; }
     public void setWaypoints(List<Waypoint> waypoints) { this.waypoints = waypoints; }

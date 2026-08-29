@@ -3,6 +3,9 @@ package com.ridersync.rides.controller;
 import com.ridersync.rides.domain.RideLocationSnapshot;
 import com.ridersync.rides.dto.RideDto;
 import com.ridersync.rides.service.RideService;
+import com.ridersync.rides.service.RideDepartureException;
+import com.fasterxml.jackson.databind.JsonMappingException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,6 +24,28 @@ public class RideController {
 
     public RideController(RideService rideService) {
         this.rideService = rideService;
+    }
+
+    @ExceptionHandler(RideDepartureException.class)
+    public ResponseEntity<Map<String, String>> invalidDeparture(RideDepartureException ex) {
+        return ResponseEntity.badRequest().body(Map.of("field", ex.getField(), "message", ex.getMessage()));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, String>> unreadableDeparture(HttpMessageNotReadableException ex) {
+        if (ex.getCause() instanceof JsonMappingException mapping) {
+            for (var field : mapping.getPath()) {
+                if ("scheduled_at".equals(field.getFieldName())) {
+                    return ResponseEntity.badRequest().body(Map.of("field", "scheduled_at",
+                            "message", "Use a departure date and time with a UTC offset."));
+                }
+                if ("departure_mode".equals(field.getFieldName())) {
+                    return ResponseEntity.badRequest().body(Map.of("field", "departure_mode",
+                            "message", "Choose IMMEDIATE or SCHEDULED for the departure mode."));
+                }
+            }
+        }
+        throw ex;
     }
 
     @PostMapping

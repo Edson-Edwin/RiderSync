@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures/test';
+import { chooseDate } from './fixtures/datePicker';
 import { installMobileFixtures, mobileRide, mobileUser } from './fixtures/mobile';
 
 test.beforeEach(({ page }) => {
@@ -48,6 +49,79 @@ for (const width of [320, 1280]) {
     complete(); await expect(dialog).toHaveCount(0); expect(payloads[1]).toEqual(payloads[0]); expect(errors).toEqual([]);
   });
 }
+
+test.describe('India ride planning', () => {
+  test.use({ timezoneId: 'Asia/Kolkata' });
+
+  test('Back to editing from an expired review preserves the title and route', async ({ page }) => {
+    await installMobileFixtures(page);
+    await page.clock.setFixedTime(new Date('2027-01-15T23:58:00+05:30'));
+    const requests = [];
+    await page.route('**/api/v1/rides', async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({ status: 201, json: { ...mobileRide, ...requests[0] } });
+    });
+    await page.goto('/rides');
+    await page.getByRole('button', { name: 'Plan a ride', exact: true }).click();
+    await page.getByLabel('Ride Title').fill('Kochi club departure');
+    await page.getByRole('button', { name: 'Next: Route Details' }).click();
+    await page.getByPlaceholder('Search destination...').fill('Kochi International Airport');
+    await page.getByRole('button', { name: 'Next: Review Ride' }).click();
+    const review = page.getByRole('dialog', { name: 'Review your ride' });
+    await expect(review).toContainText('Kochi International Airport');
+    await page.clock.setFixedTime(new Date('2027-01-16T08:31:00+05:30'));
+    await review.getByRole('button', { name: 'Publish Ride' }).click();
+    await expect(review.getByRole('alert')).toContainText('must be in the future');
+    expect(requests).toHaveLength(0);
+    await review.getByRole('button', { name: 'Back to editing' }).click();
+    await expect(review).toBeHidden();
+    await expect(page.getByLabel('Ride Title')).toHaveValue('Kochi club departure');
+    await page.getByLabel('Departure', { exact: true }).selectOption('IMMEDIATE');
+    await page.getByRole('button', { name: 'Next: Route Details' }).click();
+    await expect(page.getByPlaceholder('Search destination...')).toHaveValue('Kochi International Airport');
+    await page.getByRole('button', { name: 'Next: Review Ride' }).click();
+    await review.getByRole('button', { name: 'Publish Ride' }).click();
+    await expect.poll(() => requests.length).toBe(1);
+    expect(requests[0]).toMatchObject({ title: 'Kochi club departure', departure_mode: 'IMMEDIATE', scheduled_at: null });
+  });
+
+  test('a stale map review keeps the route while the leader changes departure', async ({ page }) => {
+    await installMobileFixtures(page);
+    await page.clock.setFixedTime(new Date('2027-01-15T23:59:00+05:30'));
+    const requests = [];
+    await page.route('**/api/v1/rides', async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({ status: 201, json: { ...mobileRide, ...requests[0] } });
+    });
+    await page.goto('/rides');
+    await page.getByRole('button', { name: 'Plan a ride', exact: true }).click();
+    await page.getByLabel('Ride Title').fill('Vagamon breakfast ride');
+    await page.getByRole('button', { name: 'Next: Route Details' }).click();
+    await page.getByRole('button', { name: 'Open Map' }).click();
+    await page.getByRole('button', { name: 'Review Ride', exact: true }).click();
+    const review = page.getByRole('dialog', { name: 'Review Ride Details' });
+    const publish = review.getByRole('button', { name: 'Publish Ride' });
+    await expect(publish).toBeEnabled();
+    // Simulate resuming a sleeping tab after its chosen local departure.
+    await page.clock.setFixedTime(new Date('2027-01-16T08:30:00+05:30'));
+    await publish.click();
+    await expect(review.getByRole('alert')).toContainText('must be in the future');
+    await expect(publish).toBeDisabled();
+    expect(requests).toHaveLength(0);
+    await chooseDate(page, 'Ride Date & Time', '2027-01-17');
+    await expect(publish).toBeEnabled();
+    await expect(review.getByRole('alert')).toHaveCount(0);
+    await review.getByLabel('Departure', { exact: true }).selectOption('IMMEDIATE');
+    await publish.click();
+    await expect.poll(() => requests.length).toBe(1);
+    expect(requests[0]).toMatchObject({
+      title: 'Vagamon breakfast ride', departure_mode: 'IMMEDIATE', scheduled_at: null,
+      waypoints: [{ location_name: 'Kollam, Kerala, India' }, { location_name: 'Vagamon Heights, Kerala, India' }],
+    });
+  });
+});
 
 test('ride deletion cancels without a request and keeps failures available for retry', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 }); await installMobileFixtures(page); let deleted = 0;

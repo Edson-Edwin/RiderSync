@@ -614,7 +614,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                         <div className="ride-row-content">
                           <h3>{ride.title}</h3>
                           <p><MapPin size={13} style={{ flexShrink: 0 }} /> {rideLocation(ride)}</p>
-                          <p style={{ fontSize: 12, color: '#9ca3af', marginBottom: 4 }}>{formatRideDate(ride.scheduled_at)}</p>
+                          <p style={{ fontSize: 12, color: '#9ca3af', marginBottom: 4 }}>{ride.departure_mode === 'IMMEDIATE' ? 'Immediate departure' : formatRideDate(ride.scheduled_at)}</p>
                           <RideMeta ride={ride} />
                         </div>
                         
