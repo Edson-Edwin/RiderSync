@@ -30,6 +30,10 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
     List<Ride> findByCreatorId(UUID creatorId);
     List<Ride> findByStatus(String status);
     Optional<Ride> findByJoinCode(String joinCode);
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM Ride r WHERE r.joinCode=:code AND r.privacy='PRIVATE'")
+    Optional<Ride> findPrivateForJoin(@Param("code") String code);
+
     List<Ride> findByPrivacy(String privacy);
     List<Ride> findByStatusAndPrivacy(String status, String privacy);
 

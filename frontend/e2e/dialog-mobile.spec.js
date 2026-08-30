@@ -123,6 +123,46 @@ test.describe('India ride planning', () => {
   });
 });
 
+test('a restored map draft preserves visibility and requires a choice for an unsupported setting', async ({ page }) => {
+  await installMobileFixtures(page);
+  let submitted;
+  await page.route('**/api/v1/rides', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    submitted = route.request().postDataJSON();
+    return route.fulfill({ status: 201, json: { ...mobileRide, ...submitted } });
+  });
+  await page.goto('/rides');
+  await page.getByRole('button', { name: 'Plan a ride', exact: true }).click();
+  await page.getByLabel('Ride Title').fill('Club members ride');
+  await page.getByLabel('Visibility').selectOption('PRIVATE');
+  await page.getByRole('button', { name: 'Next: Route Details' }).click();
+  await page.getByRole('button', { name: 'Open Map' }).click();
+  const openReview = page.getByRole('button', { name: 'Review Ride', exact: true });
+  const review = page.getByRole('dialog', { name: 'Review Ride Details' });
+  await openReview.click();
+  await expect(review.getByLabel('Visibility')).toHaveValue('PRIVATE');
+  await page.reload();
+  await openReview.click();
+  await expect(review.getByLabel('Visibility')).toHaveValue('PRIVATE');
+  // Simulate an older client whose saved draft uses a retired audience.
+  await page.evaluate(() => {
+    const key = Object.keys(sessionStorage).find(key => key.startsWith('ridersync:ride-draft:'));
+    const draft = JSON.parse(sessionStorage.getItem(key));
+    sessionStorage.setItem(key, JSON.stringify({ ...draft, privacy: 'publıc' }));
+  });
+  await page.reload();
+  await openReview.click();
+  await expect(review.getByLabel('Visibility')).toHaveValue('');
+  await expect(review.getByRole('alert')).toContainText('Choose Public or Private');
+  await expect(review.getByRole('button', { name: 'Publish Ride' })).toBeDisabled();
+  expect(submitted).toBeUndefined();
+  await review.getByLabel('Visibility').selectOption('PRIVATE');
+  await review.getByRole('button', { name: 'Publish Ride' }).click();
+  await expect.poll(() => submitted?.privacy).toBe('PRIVATE');
+  expect(submitted.title).toBe('Club members ride');
+  await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('ridersync:ride-draft:')))).toEqual([]);
+});
+
 test('ride deletion cancels without a request and keeps failures available for retry', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 }); await installMobileFixtures(page); let deleted = 0;
   await page.route('**/api/v1/rides/ride-one', route => {
@@ -206,4 +246,29 @@ test('deleting an account removes its created rides and refreshes other ride par
   await sheet.getByRole('button', { name: 'Expand sheet' }).click();
   await expect(sheet.getByRole('heading', { name: 'Participants (1)' })).toBeVisible();
   await expect(sheet.getByText('Removed Rider', { exact: true })).toHaveCount(0);
+});
+
+test('reopening a ride from an old public listing rechecks access before showing its details', async ({ page }) => {
+  await installMobileFixtures(page);
+  const ride = { ...mobileRide, privacy: 'PUBLIC', creator_id: 'another-leader' };
+  let isPrivate = false;
+  await page.route('**/api/v1/rides?**', route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('mineOnly') === 'true') return route.fulfill({ json: [] });
+    return route.fulfill({ json: { data: [ride], page: 0, total: 1, total_pages: 1 } });
+  });
+  await page.route('**/api/v1/rides/ride-one', route => isPrivate
+    ? route.fulfill({ status: 403, json: { message: 'Only ride members can view this private ride' } })
+    : route.fulfill({ json: ride }));
+  await page.goto('/rides');
+  const title = page.getByRole('heading', { name: ride.title, exact: true });
+  await title.click();
+  const sheet = page.getByRole('dialog', { name: ride.title, exact: true });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: 'Close ride details' }).click();
+  await expect(sheet).toHaveCount(0);
+  isPrivate = true;
+  await title.click();
+  await expect(page.getByText('Only ride members can view this private ride', { exact: true })).toBeVisible();
+  await expect(sheet).toHaveCount(0);
 });

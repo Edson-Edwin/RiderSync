@@ -40,7 +40,7 @@ class RideModel {
   final List<WaypointModel> waypoints;
   final double distanceMeters;
   final int durationSeconds;
-  final bool isPrivate;
+  final bool? isPrivate;
   final String? secretCode;
 
   // UI related / inferred fields
@@ -61,7 +61,7 @@ class RideModel {
     this.waypoints = const [],
     this.distanceMeters = 0.0,
     this.durationSeconds = 0,
-    this.isPrivate = false,
+    this.isPrivate,
     this.secretCode,
     this.date,
     this.departureMode,
@@ -92,7 +92,15 @@ class RideModel {
       durationSeconds: json['estimated_duration_min'] != null
           ? ((json['estimated_duration_min'] as num) * 60).round()
           : (json['duration_seconds'] as num?)?.toInt() ?? 0,
-      isPrivate: json['privacy'] == 'PRIVATE' || json['is_private'] == true,
+      isPrivate: json.containsKey('privacy')
+          ? switch (json['privacy']) {
+              'PRIVATE' => true,
+              'PUBLIC' => false,
+              _ => null,
+            }
+          : json['is_private'] is bool
+              ? json['is_private'] as bool
+              : null,
       secretCode: json['join_code'] ?? json['secret_code'],
       departureMode: json['departure_mode'] as String?,
       date: DateTime.tryParse(

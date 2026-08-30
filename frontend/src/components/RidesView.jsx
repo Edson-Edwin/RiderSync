@@ -258,7 +258,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     setLiveLocations([]);
     setError('');
     try {
-      const ride = await queryClient.fetchQuery({ queryKey: ['rides', 'detail', user.id, rideId], queryFn: () => RidesAPI.get(rideId), staleTime: 30000 });
+      // A leader may have made this ride private since the last time its sheet was open.
+      const ride = await queryClient.fetchQuery({ queryKey: ['rides', 'detail', user.id, rideId], queryFn: () => RidesAPI.get(rideId), staleTime: 0 });
       if (request !== detailsRequest.current) return;
       setSelectedRide(ride);
       // Optional panels must not delay opening the ride.

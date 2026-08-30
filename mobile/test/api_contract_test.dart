@@ -51,8 +51,19 @@ void main() {
     expect(ride.waypoints.single.name, 'Fort Kochi');
     expect(ride.date, DateTime.utc(2026, 10, 20, 8));
     final cached = RideModel.fromJson(ride.toJson());
+    expect(cached.isPrivate, true);
     expect(cached.waypoints.single.name, 'Fort Kochi');
     expect(cached.distanceMeters, 42500);
+  });
+  test('unknown ride visibility stays unknown through a cache round trip', () {
+    for (final value in ['FRIENDS', '', null, true]) {
+      final ride = RideModel.fromJson({'privacy': value, 'is_private': false});
+      expect(ride.isPrivate, isNull);
+      expect(RideModel.fromJson(ride.toJson()).isPrivate, isNull);
+    }
+    expect(RideModel.fromJson({'privacy': 'PUBLIC'}).isPrivate, false);
+    expect(RideModel.fromJson({'is_private': true}).isPrivate, true);
+    expect(RideModel.fromJson({'is_private': false}).isPrivate, false);
   });
   test('only explicitly immediate rides show the immediate departure label',
       () {

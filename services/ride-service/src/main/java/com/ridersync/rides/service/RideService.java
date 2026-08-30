@@ -14,6 +14,7 @@ import com.ridersync.rides.repository.RideRepository;
 import com.ridersync.rides.repository.WaypointRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -70,12 +71,8 @@ public class RideService {
 
     private RideDto.RideResponse persistNewRide(UUID creatorId, RideDto.CreateRideRequest request, GraphHopperClient.RouteCalculationResult routeResult) {
 
-        String joinCode = null;
+        String privacy = request.getPrivacy() == null ? "PUBLIC" : request.getPrivacy();
         UUID rideId = UUID.randomUUID();
-
-        if ("PRIVATE".equalsIgnoreCase(request.getPrivacy())) {
-            joinCode = generateJoinCode();
-        }
 
         Ride ride = Ride.builder()
                 .id(rideId)
@@ -83,8 +80,8 @@ public class RideService {
                 .title(request.getTitle())
                 .description(request.getDescription())
                 .status("PLANNED")
-                .privacy(normalizePrivacy(request.getPrivacy()))
-                .joinCode(joinCode)
+                .privacy(privacy)
+                .joinCode("PRIVATE".equals(privacy) ? generateJoinCode() : null)
                 .startLocationName(request.getStartLocationName())
                 .endLocationName(request.getEndLocationName())
                 .vehicleProfile(request.getVehicleProfile())
@@ -151,12 +148,13 @@ public class RideService {
         }
     }
 
-    @Transactional(readOnly = true)
+    // Keep visibility checks and the subsequent waypoint fetch in the same database snapshot.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<RideDto.RideResponse> getAllRides(String status, Boolean mineOnly, UUID userId) {
         return getAllRides(status, mineOnly, userId, 0, 50, "", "all");
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<RideDto.RideResponse> getAllRides(String status, Boolean mineOnly, UUID userId, int page, int limit, String search, String view) {
         boolean mine = Boolean.TRUE.equals(mineOnly);
         if (mine && userId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
@@ -170,7 +168,7 @@ public class RideService {
         return ids.stream().filter(rides::containsKey).map(id -> mapToRideResponse(rides.get(id), userId, counts.getOrDefault(id,0L))).collect(Collectors.toList());
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Map<String,Object> getRidePage(String status, Boolean mineOnly, UUID userId, int page, int limit, String search, String view) {
         var data = getAllRides(status, mineOnly, userId, page, limit, search, view);
         long total = rideRepository.countVisibleRides(status == null || status.isBlank() ? null : status, Boolean.TRUE.equals(mineOnly), userId, search.toLowerCase(java.util.Locale.ROOT), view);
@@ -198,7 +196,7 @@ public class RideService {
         Ride ride = rideRepository.findByIdWithWaypoints(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
         
-        if ("PRIVATE".equalsIgnoreCase(ride.getPrivacy())) {
+        if (!"PUBLIC".equals(ride.getPrivacy())) {
             if (userId == null) {
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required to view private rides");
             }
@@ -227,6 +225,11 @@ public class RideService {
         ride.setUpdatedAt(java.time.ZonedDateTime.now());
         ride.setTitle(request.getTitle());
         ride.setDescription(request.getDescription());
+        String privacy = request.getPrivacy();
+        if (privacy != null && !privacy.equals(ride.getPrivacy())) {
+            ride.setPrivacy(privacy);
+            ride.setJoinCode("PRIVATE".equals(privacy) ? generateJoinCode() : null);
+        }
         ride.setStartLocationName(request.getStartLocationName());
         ride.setEndLocationName(request.getEndLocationName());
         ride.setVehicleProfile(request.getVehicleProfile());
@@ -321,7 +324,7 @@ public class RideService {
 
     @Transactional
     public RideDto.ParticipantResponse joinRide(UUID rideId, UUID userId) {
-        Ride ride = rideRepository.findById(rideId)
+        Ride ride = rideRepository.findForUpdate(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
         if (!"PLANNED".equalsIgnoreCase(ride.getStatus()) && !"PUBLISHED".equalsIgnoreCase(ride.getStatus())) {
@@ -332,7 +335,7 @@ public class RideService {
         if (existingParticipant.isPresent() && "ACCEPTED".equalsIgnoreCase(existingParticipant.get().getStatus())) {
             return mapToParticipantResponse(existingParticipant.get());
         }
-        if ("PRIVATE".equalsIgnoreCase(ride.getPrivacy())) {
+        if (!"PUBLIC".equals(ride.getPrivacy())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Use the private ride code or accept your invitation to join");
         }
         if (existingParticipant.isPresent()) {
@@ -460,7 +463,10 @@ public class RideService {
     public RideDto.RideMembershipResponse getMembership(UUID rideId, UUID userId) {
         var membership = rideRepository.findMembership(rideId, userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
-        if (membership.getUserId() != null) return new RideDto.RideMembershipResponse(rideId, userId, membership.getRole(), membership.getStatus(), true);
+        if (membership.getUserId() != null) {
+            boolean accepted = "ACCEPTED".equalsIgnoreCase(membership.getStatus());
+            return new RideDto.RideMembershipResponse(rideId, userId, membership.getRole(), membership.getStatus(), accepted);
+        }
         if (userId != null && userId.equals(membership.getCreatorId())) return new RideDto.RideMembershipResponse(rideId, userId, "CREATOR", "ACCEPTED", true);
         return new RideDto.RideMembershipResponse(rideId, userId, "GUEST", "NOT_MEMBER", false);
     }
@@ -661,10 +667,6 @@ public class RideService {
         }
     }
 
-    private String normalizePrivacy(String privacy) {
-        if (privacy == null || privacy.isBlank()) return "PUBLIC";
-        return privacy.equalsIgnoreCase("PRIVATE") ? "PRIVATE" : "PUBLIC";
-    }
 
     private String normalizeRideStatus(String status) {
         if (status == null || status.isBlank()) return "PLANNED";
@@ -736,6 +738,7 @@ public class RideService {
     @Transactional(readOnly = true)
     public RideDto.RidePreviewResponse getRideByJoinCode(String joinCode) {
         Ride ride = rideRepository.findByJoinCode(joinCode)
+                .filter(found -> "PRIVATE".equals(found.getPrivacy()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invalid join code"));
         
         List<RideDto.WaypointResponse> waypointResponses = ride.getWaypoints().stream()
@@ -762,7 +765,7 @@ public class RideService {
 
     @Transactional
     public RideDto.ParticipantResponse joinRideByCode(String joinCode, UUID userId) {
-        Ride ride = rideRepository.findByJoinCode(joinCode)
+        Ride ride = rideRepository.findPrivateForJoin(joinCode)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invalid join code"));
         if (!List.of("PLANNED", "PUBLISHED").contains(ride.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride is no longer accepting members");

@@ -121,7 +121,7 @@ class RideCard extends StatelessWidget {
                         icon: Icons.people_outline,
                         text:
                             '${ride.riderCount} ${ride.riderCount == 1 ? 'rider' : 'riders'}'),
-                    if (ride.isPrivate)
+                    if (ride.isPrivate == true)
                       const _RideMeta(
                           icon: Icons.lock_outline, text: 'Private'),
                     Row(mainAxisSize: MainAxisSize.min, children: [

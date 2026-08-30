@@ -165,7 +165,11 @@ void main() {
       }
       if (request.url.path.endsWith('/rides/ride')) {
         return member
-            ? response(ride.toJson())
+            ? response({
+                ...ride.toJson(),
+                'privacy': 'PRIVATE',
+                'join_code': 'FRIENDS01'
+              })
             : http.Response('{"error":"Private ride"}', 403);
       }
       if (request.url.path.endsWith('/users/me')) {
@@ -178,11 +182,38 @@ void main() {
     });
     await host(tester, RideDetailsScreen(ride: ride));
     expect(find.text('Live ride map'), findsOneWidget);
+    expect(find.text('Code: FRIENDS01'), findsOneWidget);
     member = false;
     await tester.tap(find.byTooltip('Refresh ride'));
     await tester.pumpAndSettle();
     expect(find.text('Live ride map'), findsNothing);
+    expect(find.text('Code: FRIENDS01'), findsNothing);
+    expect(find.text(ride.title), findsNothing);
+    expect(find.text('Route'), findsNothing);
+    expect(find.text('Join this ride'), findsNothing);
     expect(find.textContaining('Private ride'), findsWidgets);
+    member = true;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Code: FRIENDS01'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an unknown visibility does not offer public joining',
+      (tester) async {
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('/membership')) {
+        return response({'member': false, 'user_id': 'visitor'});
+      }
+      if (request.url.path.endsWith('/rides/ride')) {
+        return response({...ride.toJson(), 'privacy': 'FRIENDS'});
+      }
+      return response([]);
+    });
+    await host(tester, RideDetailsScreen(ride: ride));
+    expect(find.text('Visibility unavailable'), findsOneWidget);
+    expect(find.text('Open ride'), findsNothing);
+    expect(find.text('Join this ride'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

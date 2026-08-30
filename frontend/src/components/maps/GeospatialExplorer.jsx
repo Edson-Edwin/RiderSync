@@ -2,6 +2,7 @@ import DecisionDialog from '../core/DecisionDialog';
 import { mapViewportPadding } from '../../lib/mapViewport';
 import { initialRideDeparture, rideDeparture } from '../rides/rideDeparture';
 import RideDepartureFields from '../rides/RideDepartureFields';
+import RideVisibilityField, { rideVisibility } from '../rides/RideVisibilityField';
 import { useRefreshAt } from '../../hooks/useRefreshAt';
 import { escapeHtml } from '../../lib/safeHtml';
 import React, { useState, useEffect, useRef } from 'react';
@@ -27,7 +28,7 @@ export default function GeospatialExplorer({
   rideToLoad = null,
   onRideUpdated = null,
   rideDraft = null,
-  onChangeRideDeparture,
+  onChangeRideDraft,
   onCancelRideDraft = null,
   onRideCreatedSuccess = null
 }) {
@@ -36,6 +37,8 @@ export default function GeospatialExplorer({
   const [showReviewModal, setShowReviewModal] = useState(false);
   const departure = initialRideDeparture(rideDraft);
   const schedule = rideDeparture(departure);
+  const draftVisibility = rideVisibility(rideDraft?.privacy);
+  const visibilityError = draftVisibility ? '' : 'Choose Public or Private before publishing this ride.';
   useRefreshAt(showReviewModal ? Date.parse(schedule.scheduled_at) : NaN);
   const reviewFocus = useRef(null);
   const publishingPending = useRef(false);
@@ -53,15 +56,24 @@ export default function GeospatialExplorer({
   const isLeader = String(rideToLoad?.creatorId || rideToLoad?.creator_id) === String(user?.id);
   const [editing, setEditing] = useState(false);
   const editRevision = useRef(null);
+  const originalVisibility = useRef('');
+  const [editVisibility, setEditVisibility] = useState('');
   const editable = !rideToLoad?.id || (isLeader && editing);
   const [savingRoute, setSavingRoute] = useState(false);
   const [routeNotice, setRouteNotice] = useState('');
   const [voiceEnabled, setVoiceEnabled] = useState(true);
 
-  const [waypoints, setWaypoints] = useState(() => rideDraft?.waypoints?.length >= 2 ? normalizeWaypoints(rideDraft) : [
-    { id: '1', name: '', lat: null, lon: null },
-    { id: '2', name: '', lat: null, lon: null }
-  ]);
+  const [waypoints, setWaypoints] = useState(() => {
+    if (Array.isArray(rideDraft?.mapWaypoints) && rideDraft.mapWaypoints.length >= 2 &&
+        rideDraft.mapWaypoints.every(point => point && typeof point.name === 'string')) return rideDraft.mapWaypoints;
+    if (rideDraft?.waypoints?.length >= 2) return normalizeWaypoints(rideDraft);
+    if (rideToLoad?.waypoints?.length >= 2) return normalizeWaypoints(rideToLoad);
+    return [{ id: '1', name: '', lat: null, lon: null }, { id: '2', name: '', lat: null, lon: null }];
+  });
+  const draftActive = Boolean(rideDraft);
+  useEffect(() => {
+    if (draftActive) onChangeRideDraft({ mapWaypoints: waypoints });
+  }, [draftActive, waypoints, onChangeRideDraft]);
 
   const { isTracking, startTracking, stopTracking, myLatestLocation, trackingRideId, sharingStatus, sharingError } = useLiveTracking();
   const myTelemetryRef = useRef(null);
@@ -243,14 +255,18 @@ export default function GeospatialExplorer({
       if (waypoints.length < 2 || waypoints.some(w => w.lat == null || w.lon == null)) throw new Error('Choose valid locations for every stop.');
       const updated = await RidesAPI.update(rideToLoad.id, {
         title: rideToLoad.title, description: rideToLoad.description,
-        privacy: rideToLoad.privacy, image_url: rideToLoad.imageUrl || rideToLoad.image_url,
+        ...(editVisibility !== originalVisibility.current ? { privacy: editVisibility } : {}),
+        image_url: rideToLoad.imageUrl || rideToLoad.image_url,
         vehicle_profile: rideToLoad.vehicleProfile || rideToLoad.vehicle_profile || 'motorcycle',
         scheduled_at: rideToLoad.scheduledAt || rideToLoad.scheduled_at,
         expected_updated_at: editRevision.current,
         start_location_name: waypoints[0].name, end_location_name: waypoints.at(-1).name,
         waypoints: waypoints.map((w, i) => ({ sequence_order: i, location_name: w.name, latitude: w.lat, longitude: w.lon, is_stopover: i > 0 && i < waypoints.length - 1 })),
       });
-      onRideUpdated?.(updated); setEditing(false); setRouteNotice('Route saved. Riders receive the updated start, checkpoints and destination automatically.');
+      onRideUpdated?.(updated);
+      setEditing(false);
+      setRouteNotice(editVisibility !== originalVisibility.current
+        ? `Route saved. Visibility is now ${editVisibility.toLowerCase()}.` : 'Route saved.');
     } catch (e) { setRouteNotice(e.message || 'Unable to save route. Your edits are preserved.'); }
     finally { setSavingRoute(false); }
   };
@@ -299,6 +315,7 @@ export default function GeospatialExplorer({
         throw new Error('Please set at least a Start and Destination location on the map.');
       }
 
+      if (!draftVisibility) throw new Error(visibilityError);
       const { departure_mode, scheduled_at, error } = rideDeparture(initialRideDeparture(rideDraft));
       if (error) throw new Error(error);
       const payload = {
@@ -307,7 +324,7 @@ export default function GeospatialExplorer({
         scheduled_at,
         description: rideDraft.description || '',
         image_url: rideDraft.imageUrl || rideDraft.image_url || '',
-        privacy: rideDraft.privacy || 'PUBLIC',
+        privacy: draftVisibility,
         vehicle_profile: rideDraft.vehicleProfile || 'motorcycle',
         waypoints: validWaypoints.map((w, idx) => ({
           sequence_order: idx,
@@ -327,7 +344,7 @@ export default function GeospatialExplorer({
       publishingPending.current = false;
       setPublishingRide(false);
     }
-  }, [rideDraft, waypoints, onRideCreatedSuccess]);
+  }, [rideDraft, waypoints, onRideCreatedSuccess, draftVisibility, visibilityError]);
 
   const handleMapInit = React.useCallback((map) => {
     mapRef.current = map;
@@ -447,7 +464,15 @@ export default function GeospatialExplorer({
           isLeader={isLeader}
           hasRide={!!rideToLoad?.id}
           editing={editing}
-          onEdit={() => { editRevision.current = rideToLoad.updatedAt || rideToLoad.updated_at; setEditing(true); setRouteNotice(''); }}
+          visibilityChanged={editVisibility !== originalVisibility.current}
+          visibility={editVisibility}
+          onChangeVisibility={setEditVisibility}
+          onEdit={() => {
+            editRevision.current = rideToLoad.updatedAt || rideToLoad.updated_at;
+            originalVisibility.current = rideVisibility(rideToLoad.privacy);
+            setEditVisibility(originalVisibility.current);
+            setEditing(true); setRouteNotice('');
+          }}
           onCancelEdit={() => setEditing(false)}
           onSave={saveSharedRoute}
           saving={savingRoute}
@@ -478,21 +503,25 @@ export default function GeospatialExplorer({
       <DecisionDialog open={showReviewModal && Boolean(rideDraft)} onOpenChange={setShowReviewModal}
         title="Review Ride Details" description="Review the ride information and selected map route before publishing to riders."
         confirmLabel={publishingRide ? 'Publishing…' : 'Publish Ride'} cancelLabel="Edit Route on Map"
-        onConfirm={handlePublishDraftRideFromMap} busy={publishingRide} confirmDisabled={Boolean(schedule.error)} error={publishError || schedule.error} returnFocusRef={reviewFocus}>
+        onConfirm={handlePublishDraftRideFromMap} busy={publishingRide} confirmDisabled={Boolean(schedule.error || visibilityError)} error={publishError || visibilityError || schedule.error} returnFocusRef={reviewFocus}>
         {rideDraft && <>
           {(rideDraft.imageUrl || rideDraft.image_url) && <img src={rideDraft.imageUrl || rideDraft.image_url} alt="Ride cover" style={{ width: '100%', maxHeight: 180, objectFit: 'cover', borderRadius: 16, marginBottom: 16 }} />}
           <dl className="decision-summary">
             <div><dt>Ride title</dt><dd>{rideDraft.title}</dd></div>
 
-            <div><dt>Vehicle & visibility</dt><dd>{rideDraft.vehicleProfile || 'motorcycle'} · {rideDraft.privacy || 'PUBLIC'}</dd></div>
+            <div><dt>Vehicle</dt><dd>{rideDraft.vehicleProfile || 'motorcycle'}</dd></div>
             <div><dt>Route distance & time</dt><dd>{routeResult ? `${(routeResult.distance_meters / 1000).toFixed(1)} km · ${routeResult.eta_formatted}` : 'Route not calculated'}</dd></div>
             {rideDraft.description && <div><dt>Description</dt><dd>{rideDraft.description}</dd></div>}
             <div><dt>Selected map route</dt><dd><ol className="decision-route">{waypoints.filter(waypoint => waypoint.lat != null && waypoint.lon != null).map((waypoint, index) => <li key={index}>
               {waypoint.name || `Waypoint ${index + 1}`}<br /><small>{Number(waypoint.lat).toFixed(4)}, {Number(waypoint.lon).toFixed(4)}</small>
             </li>)}</ol></dd></div>
           </dl>
+          <RideVisibilityField value={draftVisibility} disabled={publishingRide} onChange={privacy => {
+            onChangeRideDraft({ privacy });
+            setPublishError('');
+          }} />
           <RideDepartureFields value={departure} disabled={publishingRide} onChange={value => {
-            onChangeRideDeparture(value);
+            onChangeRideDraft(value);
             setPublishError('');
           }} />
         </>}

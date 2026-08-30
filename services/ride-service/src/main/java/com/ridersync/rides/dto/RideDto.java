@@ -52,6 +52,7 @@ public class RideDto {
     }
 
     public static class CreateRideRequest {
+        public static final String INVALID_PRIVACY = "Choose PUBLIC or PRIVATE for ride privacy.";
         private ZonedDateTime expectedUpdatedAt;
         public ZonedDateTime getExpectedUpdatedAt() { return expectedUpdatedAt; }
         public void setExpectedUpdatedAt(ZonedDateTime value) { expectedUpdatedAt = value; }
@@ -76,7 +77,7 @@ public class RideDto {
         public CreateRideRequest(String title, String description, String privacy, String startLocationName, String endLocationName, String vehicleProfile, String imageUrl, ZonedDateTime scheduledAt, List<WaypointRequest> waypoints) {
             this.title = title;
             this.description = description;
-            this.privacy = privacy;
+            if (privacy != null) setPrivacy(privacy);
             this.startLocationName = startLocationName;
             this.endLocationName = endLocationName;
             this.vehicleProfile = vehicleProfile;
@@ -92,7 +93,14 @@ public class RideDto {
         public void setDescription(String description) { this.description = description; }
 
         public String getPrivacy() { return privacy; }
-        public void setPrivacy(String privacy) { this.privacy = privacy; }
+        public void setPrivacy(String privacy) {
+            // Jackson calls this setter for explicit null; an absent property leaves privacy unset.
+            this.privacy = switch (privacy == null ? "" : privacy.toLowerCase(java.util.Locale.ROOT)) {
+                case "private" -> "PRIVATE";
+                case "public" -> "PUBLIC";
+                default -> throw new IllegalArgumentException(INVALID_PRIVACY);
+            };
+        }
 
         public String getStartLocationName() { return startLocationName; }
         public void setStartLocationName(String startLocationName) { this.startLocationName = startLocationName; }

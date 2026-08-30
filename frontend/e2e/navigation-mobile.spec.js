@@ -168,6 +168,32 @@ test("navigation starts at current GPS, follows ordered ride stops, and advances
     page.getByText("Continue to stop 3", { exact: true }),
   ).toBeVisible();
 });
+test('an owner can change ride visibility in either direction and route-only edits preserve it', async ({ page }) => {
+  const state = await install(page);
+  state.ride.privacy = 'PUBLIC';
+  await page.goto('/maps/ride-one');
+  const edit = page.getByRole('button', { name: 'Edit shared ride route' });
+  const saveVisibility = page.getByRole('button', { name: 'Save visibility and route' });
+  for (const target of ['PRIVATE', 'PUBLIC']) {
+    await edit.click();
+    await expect(page.getByLabel('Visibility')).toHaveValue(state.ride.privacy);
+    await page.getByLabel('Visibility').selectOption(target);
+    await saveVisibility.click();
+    await expect.poll(() => state.saved?.privacy).toBe(target);
+    await expect(edit).toBeVisible();
+    await page.reload();
+  }
+  await edit.click();
+  await page.getByLabel('Visibility').selectOption('PRIVATE');
+  await page.getByRole('button', { name: 'Cancel edits' }).click();
+  await edit.click();
+  await expect(page.getByLabel('Visibility')).toHaveValue('PUBLIC');
+  await page.getByRole('button', { name: 'Publish route to all riders' }).click();
+  await expect(page.getByText('Route saved.', { exact: true })).toBeVisible();
+  expect(state.saved).not.toHaveProperty('privacy');
+  expect(state.ride.privacy).toBe('PUBLIC');
+});
+
 test("leader edits persist as shared stops and are visible after reload", async ({
   page,
 }) => {

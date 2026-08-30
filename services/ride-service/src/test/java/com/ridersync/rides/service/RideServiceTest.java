@@ -265,6 +265,7 @@ class RideServiceTest {
         when(participantRepository.saveAndFlush(any(RideParticipant.class))).thenReturn(creatorParticipant);
         when(participantRepository.save(any(RideParticipant.class))).thenReturn(riderParticipant);
         org.mockito.Mockito.lenient().when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        when(rideRepository.findForUpdate(rideId)).thenReturn(Optional.of(ride));
         org.mockito.Mockito.lenient().when(rideRepository.findByIdWithWaypoints(rideId)).thenReturn(Optional.of(ride));
         
         // Mock findByRideIdAndUserId to return empty when joining, and then return the participant after joining
@@ -385,7 +386,7 @@ class RideServiceTest {
     void privateRideCannotBeJoinedByIdWithoutInvitationOrCode() {
         UUID id=UUID.randomUUID(), user=UUID.randomUUID();
         Ride ride=Ride.builder().id(id).creatorId(UUID.randomUUID()).privacy("PRIVATE").status("PLANNED").build();
-        when(rideRepository.findById(id)).thenReturn(Optional.of(ride));
+        when(rideRepository.findForUpdate(id)).thenReturn(Optional.of(ride));
         when(participantRepository.findByRideIdAndUserId(id,user)).thenReturn(Optional.empty());
         ResponseStatusException error=assertThrows(ResponseStatusException.class,()->rideService.joinRide(id,user));
         assertEquals(403,error.getStatusCode().value());
@@ -397,7 +398,7 @@ class RideServiceTest {
         UUID id=UUID.randomUUID(), user=UUID.randomUUID();
         Ride ride=Ride.builder().id(id).creatorId(UUID.randomUUID()).privacy("PRIVATE").status("PLANNED").build();
         RideParticipant member=RideParticipant.builder().rideId(id).userId(user).status("ACCEPTED").role("RIDER").build();
-        when(rideRepository.findById(id)).thenReturn(Optional.of(ride));
+        when(rideRepository.findForUpdate(id)).thenReturn(Optional.of(ride));
         when(participantRepository.findByRideIdAndUserId(id,user)).thenReturn(Optional.of(member));
         assertEquals(user,rideService.joinRide(id,user).getUserId());
         verify(participantRepository,never()).save(any());

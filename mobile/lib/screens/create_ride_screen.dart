@@ -287,8 +287,9 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
                     SwitchListTile.adaptive(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Private ride'),
-                        subtitle: const Text(
-                            'Only riders with your invitation code can join.'),
+                        subtitle: Text(_private
+                            ? 'Only members can see the ride details. Riders can join by invitation or code.'
+                            : 'Anyone can find this ride. Signed-in riders can join.'),
                         value: _private,
                         onChanged:
                             _busy ? null : (v) => setState(() => _private = v)),

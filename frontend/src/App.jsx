@@ -1,8 +1,10 @@
 import HelpCenter from './components/HelpCenter';
+import { v4 as uuidv4 } from 'uuid';
+import { rideMapDraftKey, saveRideMapDraft } from './lib/rideMapDraft';
 import { importWithAssetRecovery } from './lib/importWithAssetRecovery';
 import { readBrowserStorage, writeBrowserStorage } from './lib/browserStorage';
 import React, { useEffect, Suspense, lazy } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, useMatch } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, useLocation, useMatch } from 'react-router-dom';
 
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -88,8 +90,12 @@ function RidesRouteWrapper(props) {
 }
 
 // Wrapper to extract rideId from URL params and load ride for Map
-function MapRouteWrapper(props) {
-  return <MapLoader {...props} />;
+function MapRouteWrapper() {
+  const { rideId } = useParams();
+  const { state } = useLocation();
+  const { user } = useAuth();
+  const draftKey = rideId ? null : rideMapDraftKey(user.id, state?.rideDraftId);
+  return <MapLoader key={draftKey || `${user.id}:${rideId || 'map'}`} draftKey={draftKey} />;
 }
 
 class MapErrorBoundary extends React.Component {
@@ -143,10 +149,6 @@ function InnerApp() {
   const sharedEvent = useMatch('/events/:id');
   const { data: ownerStatus } = useOwnerStatusQuery({ enabled: Boolean(user) });
 
-  // Selected ride states for Map View
-  const [selectedRideForMap, setSelectedRideForMap] = React.useState(null);
-  const [rideDraft, setRideDraft] = React.useState(null);
-
   // Determine if we should hide footer (if current route is /maps)
   const isMapRoute = window.location.pathname.startsWith('/maps');
 
@@ -182,19 +184,7 @@ function InnerApp() {
             <ProtectedRoute>
               <div style={{ height: '100%' }}>
                 <MapErrorBoundary>
-                  <MapRouteWrapper
-                    onBackToHome={() => navigate('/')}
-                    rideToLoad={selectedRideForMap}
-                    setRideToLoad={setSelectedRideForMap}
-                    rideDraft={rideDraft}
-                    onChangeRideDeparture={departure => setRideDraft(draft => ({ ...draft, ...departure }))}
-                    onCancelRideDraft={() => setRideDraft(null)}
-                    onRideCreatedSuccess={(createdRide) => {
-                      setRideDraft(null);
-                      setSelectedRideForMap(createdRide);
-                      navigate(`/rides/${createdRide.id}`);
-                    }}
-                  />
+                  <MapRouteWrapper />
                 </MapErrorBoundary>
               </div>
             </ProtectedRoute>
@@ -213,14 +203,11 @@ function InnerApp() {
               <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
                 <RidesRouteWrapper
                   initialJoinCode={readBrowserStorage('sessionStorage', 'pendingJoinCode')}
-                  onOpenMapWithRide={(ride) => {
-                    setSelectedRideForMap(ride);
-                    navigate(`/maps/${ride.id}`);
-                  }}
-                  onStartMapRideDraft={(draft) => {
-                    setSelectedRideForMap(null);
-                    setRideDraft(draft);
-                    navigate('/maps');
+                  onOpenMapWithRide={ride => navigate(`/maps/${ride.id}`)}
+                  onStartMapRideDraft={draft => {
+                    const rideDraftId = uuidv4();
+                    saveRideMapDraft(rideMapDraftKey(user.id, rideDraftId), draft);
+                    navigate('/maps', { state: { rideDraftId } });
                   }}
                 />
               </div>

@@ -37,7 +37,12 @@ it('preserves map, chat, invite, deletion, route order and unique participants',
 
 it.each([
   ['leader', user, ride, false, true, false],
-  ['new rider', user, { ...ride, creator_id: 'leader', participants: [] }, true, false, false],
+  ['new rider', user, { ...ride, privacy: 'PUBLIC', creator_id: 'leader', participants: [] }, true, false, false],
+  ['lowercase public ride visitor', user, { ...ride, privacy: 'public', creator_id: 'leader', participants: [] }, true, false, false],
+  ['lookalike public setting', user, { ...ride, privacy: 'publıc', creator_id: 'leader', participants: [] }, false, false, false],
+  ['padded public setting', user, { ...ride, privacy: ' PUBLIC ', creator_id: 'leader', participants: [] }, false, false, false],
+  ['private ride visitor', user, { ...ride, creator_id: 'leader', participants: [] }, false, false, false],
+  ['unknown visibility visitor', user, { ...ride, privacy: 'FRIENDS', creator_id: 'leader', participants: [] }, false, false, false],
   ['member', user, { ...ride, creator_id: 'leader' }, false, false, true],
   ['admin who is not leader', { ...user, role: 'ROLE_ADMIN' }, { ...ride, creator_id: 'leader' }, false, false, true],
   ['appointed leader', user, { ...ride, creator_id: 'leader', participants: [{ user_id: user.id, role: 'LEADER', status: 'ACCEPTED' }] }, false, true, true],
@@ -71,7 +76,7 @@ it('shows an explicitly immediate departure while the leader is preparing to sta
 
 it('keeps join and exit actions gated by membership and prevents repeated pending actions', () => {
   const join = vi.fn(), leave = vi.fn();
-  const outsiderRide = { ...ride, creator_id: 'leader', participants: [] };
+  const outsiderRide = { ...ride, privacy: 'PUBLIC', creator_id: 'leader', participants: [] };
   const view = load({ selectedRide: outsiderRide, onJoinRide: join, onLeaveRide: leave, joining: true });
   expect(screen.getByRole('button', { name: 'Joining…' })).toBeDisabled();
   expect(screen.queryByRole('link', { name: 'Ride group chat' })).not.toBeInTheDocument();

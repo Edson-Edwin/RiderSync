@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { MessageCircle, Trash2, MapPin, Navigation, UserPlus, Radio, Copy, Wifi, WifiOff } from 'lucide-react';
 import { useLiveTracking } from '../../context/LiveTrackingContext';
 import { TrackingAPI } from '../../api';
+import { rideVisibility } from './RideVisibilityField';
 import UserAvatar from '../core/UserAvatar';
 import './RideDetailsPane.css';
 
@@ -75,7 +76,9 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
   if (creatorId && !unique.has(creatorId)) unique.set(creatorId, { user_id: creatorId, full_name: selectedRide.creator_name || (isCreator ? displayName(user) : 'Ride leader'), status: 'ACCEPTED' });
   const riders = [...unique.values()].sort((a, b) => Number(participantId(b) === creatorId) - Number(participantId(a) === creatorId));
   const count = Math.max(riders.length, Number(selectedRide.participant_count || selectedRide.participantCount || 0));
-  const privateRide = selectedRide.privacy === 'PRIVATE';
+  const visibility = rideVisibility(selectedRide.privacy);
+  const privateRide = visibility === 'PRIVATE';
+  const publicRide = visibility === 'PUBLIC';
   const finished = ['COMPLETED', 'CANCELLED'].includes(String(selectedRide.status).toUpperCase());
   const copyCode = async () => {
     try {
@@ -88,7 +91,7 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
     <div className="ride-details-actions" aria-label="Ride actions">
       {onOpenMapWithRide ? <button type="button" onClick={() => onOpenMapWithRide(selectedRide)}><Navigation size={16} />View Map</button> : <Link to={`/maps/${selectedRide.id}`}><Navigation size={16} />View Map</Link>}
       {isMember && <Link to={`/rides/${selectedRide.id}/chat`}><MessageCircle size={16} />Ride group chat</Link>}
-      {user?.id && !isCreator && !isMember && !finished && onJoinRide && <button type="button" disabled={joining} onClick={() => onJoinRide(selectedRide.id)}>{joining ? 'Joining…' : 'Join Ride'}</button>}
+      {user?.id && publicRide && !isCreator && !isMember && !finished && onJoinRide && <button type="button" disabled={joining} onClick={() => onJoinRide(selectedRide.id)}>{joining ? 'Joining…' : 'Join Ride'}</button>}
       {!isCreator && isMember && onLeaveRide && <button type="button" disabled={leaving} onClick={() => onLeaveRide(selectedRide.id)}>{leaving ? 'Leaving…' : 'Exit Ride'}</button>}
       {isLeader && onShowInviteModal && <button type="button" onClick={event => onShowInviteModal(true, event.currentTarget)}><UserPlus size={16} />Invite</button>}
       {(isCreator || user?.role === 'ROLE_ADMIN') && onDeleteRide && <button type="button" onClick={event => onDeleteRide(selectedRide.id, event)}><Trash2 size={16} />Delete Ride</button>}
@@ -100,7 +103,7 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
       <div><dt>Departure · local time</dt><dd>{selectedRide.departure_mode === 'IMMEDIATE' ? 'Immediate departure' : dateLabel(selectedRide.scheduled_at || selectedRide.scheduledAt)}</dd></div>
       <div><dt>Distance</dt><dd>{selectedRide.total_distance_km != null ? `${Number(selectedRide.total_distance_km).toLocaleString()} km` : 'Not calculated'}</dd></div>
       <div><dt>Estimated duration</dt><dd>{durationLabel(selectedRide.estimated_duration_min)}</dd></div>
-      <div><dt>Visibility</dt><dd>{privateRide ? 'Private · invite code' : 'Public'}</dd></div>
+      <div><dt>Visibility</dt><dd>{privateRide ? 'Private · invite code' : publicRide ? 'Public' : 'Visibility unavailable'}</dd></div>
       <div><dt>Status</dt><dd>{String(selectedRide.status || 'Scheduled').replaceAll('_', ' ')}</dd></div>
       <div><dt>Vehicle</dt><dd>{selectedRide.vehicle_profile || selectedRide.vehicleProfile || 'Motorcycle'}</dd></div>
     </dl>

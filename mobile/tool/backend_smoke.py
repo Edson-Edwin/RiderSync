@@ -283,10 +283,14 @@ class Smoke:
                               for i, name in enumerate(['QA start', 'QA finish'])]}
 
     def rides(self):
+        rejected = self.call('POST', '/api/v1/rides', 'owner', self.ride_body('friends', 'FRIENDS'), expect=(400,))
+        require(rejected.get('field') == 'privacy', 'Unsupported ride visibility must identify the privacy field.')
         ride = self.call('POST', '/api/v1/rides', 'owner', self.ride_body('public'))
         self.resources['ride_id'] = ride['id']
         private = self.call('POST', '/api/v1/rides', 'owner', self.ride_body('private', 'PRIVATE'))
         self.resources.update(ride_id=ride['id'], private_ride_id=private['id'], private_join_code=private['join_code'])
+        discoverable = self.call('GET', f'/api/v1/rides?search={self.run_id}', 'outsider')
+        require({item['id'] for item in discoverable} == {ride['id']}, 'Only the deliberately public test ride should appear in discovery.')
         self.call('POST', f'/api/v1/rides/{ride["id"]}/join', 'rider', {})
         membership = self.call('GET', f'/api/v1/rides/{ride["id"]}/membership', 'rider')
         require(membership['member'] is True, 'Public join did not create membership.')

@@ -289,6 +289,21 @@ compatibility. Never automatically undo database migrations during a code rollba
 
 These are local test results, not a completed cloud deployment or provider load test.
 
+## Ride visibility
+
+Deploy the updated ride service before the updated clients. It accepts
+`PUBLIC` and `PRIVATE`. An unsupported value, an explicit null, or an empty
+string returns HTTP 400 with `field: privacy`. Older clients that omit the
+field on creation retain the public default. An update that omits the field
+keeps the ride's existing visibility.
+
+Earlier releases stored unsupported choices as `PUBLIC`. Those records are
+indistinguishable from rides whose leaders chose public visibility. To
+correct an affected ride on the web, open its map, choose **Edit shared ride
+route**, set **Visibility** to **Private**, and choose **Save visibility and
+route**. The ride leaves public discovery. Existing accepted members keep
+access. Changing a private ride to public revokes its old join code.
+
 ## Ride departures
 
 Deploy the updated ride service before the updated apps. When publishing a

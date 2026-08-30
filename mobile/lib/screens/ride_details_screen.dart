@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/ride_model.dart';
 import '../services/api_service.dart';
 import '../core/network/api_client.dart';
+import '../core/errors/exceptions.dart';
 import '../providers/app_providers.dart';
 import '../services/live_tracking_controller.dart';
 import '../theme/app_theme.dart';
@@ -26,6 +27,7 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
   Map<String, dynamic>? _membership;
   String? _error;
   bool _busy = false;
+  bool _hasDetailAccess = false;
   int _refreshVersion = 0;
   @override
   void initState() {
@@ -35,22 +37,34 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
 
   Future<void> _refresh() async {
     final version = ++_refreshVersion;
+    Map<String, dynamic>? membership;
     try {
       // Membership can change even when a private ride is no longer readable.
-      final membership = await ApiService.membership(_ride.id);
+      membership = await ApiService.membership(_ride.id);
       if (!mounted || version != _refreshVersion) return;
-      setState(() => _membership = membership);
+      setState(() {
+        _membership = membership;
+        if (_ride.isPrivate != false && !_isMember) _hasDetailAccess = false;
+      });
       final ride = await ApiService.getRide(_ride.id);
       if (mounted && version == _refreshVersion) {
         setState(() {
           _ride = ride;
           _membership = membership;
+          _hasDetailAccess = true;
           _error = null;
         });
       }
     } catch (e) {
       if (mounted && version == _refreshVersion) {
-        setState(() => _error = friendlyError(e));
+        setState(() {
+          _error = friendlyError(e);
+          if (e is UnauthorizedException ||
+              (e is ServerException && {403, 404}.contains(e.statusCode))) {
+            _hasDetailAccess = false;
+            _membership = membership;
+          }
+        });
       }
     }
   }
@@ -107,13 +121,38 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
     if (yes == true && mounted) await _action(action);
   }
 
+  bool get _isMember =>
+      _membership?['member'] == true &&
+      (_membership?['status'] == null || _membership?['status'] == 'ACCEPTED');
+
   @override
   Widget build(BuildContext context) {
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final member = _membership?['member'] == true;
+    final member = _isMember;
     final owner = _membership?['user_id'] == _ride.creatorId;
     final invited = _membership?['status'] == 'INVITED' ||
         _membership?['status'] == 'PENDING';
+    // A list or cached model is only a preview. Show the route once the
+    // detail endpoint has confirmed access for the current rider.
+    if (!_hasDetailAccess) {
+      return Scaffold(
+          appBar: AppBar(title: const Text('Ride details')),
+          body: _error == null
+              ? const LoadingPanel()
+              : ListView(children: [
+                  StatePanel(
+                    icon: Icons.lock_outline,
+                    title: 'Ride details unavailable',
+                    message: _error!,
+                    actionLabel: invited ? 'Accept invitation' : 'Try again',
+                    onAction: _busy
+                        ? null
+                        : invited
+                            ? () => _action('accept')
+                            : _refresh,
+                  ),
+                ]));
+    }
     final planned = ['PLANNED', 'PUBLISHED'].contains(_ride.status);
     return DefaultTabController(
         length: 4,
@@ -147,9 +186,11 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
                                       Wrap(spacing: 8, children: [
                                         StatusPill(_ride.status.toLowerCase(),
                                             active: _ride.status == 'ACTIVE'),
-                                        StatusPill(_ride.isPrivate
-                                            ? 'Private ride'
-                                            : 'Open ride')
+                                        StatusPill(switch (_ride.isPrivate) {
+                                          true => 'Private ride',
+                                          false => 'Open ride',
+                                          null => 'Visibility unavailable',
+                                        })
                                       ]),
                                       const SizedBox(height: 12),
                                       Text(_ride.title,
@@ -162,7 +203,9 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
                                       Text(rideDepartureLabel(_ride),
                                           style: const TextStyle(
                                               color: AppTheme.muted)),
-                                      if (_ride.secretCode != null && member)
+                                      if (_ride.isPrivate == true &&
+                                          _ride.secretCode != null &&
+                                          member)
                                         TextButton.icon(
                                             onPressed: () {
                                               Clipboard.setData(ClipboardData(
@@ -237,7 +280,7 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
                                     label: const Text('Live ride map'))
                               else if (!member &&
                                   planned &&
-                                  (invited || !_ride.isPrivate))
+                                  (invited || _ride.isPrivate == false))
                                 FilledButton(
                                     onPressed: _busy
                                         ? null

@@ -1,6 +1,7 @@
 import { Dialog, DialogTrigger, DialogClose, DialogContent } from '../arc/dialog/dialog';
 import '../core/DecisionDialog.css';
 import RideDepartureFields from './RideDepartureFields';
+import RideVisibilityField, { rideVisibility } from './RideVisibilityField';
 import { initialRideDeparture, rideDeparture } from './rideDeparture';
 import { useRefreshAt } from '../../hooks/useRefreshAt';
 import { uploadImage } from '../../lib/uploadImage';
@@ -33,6 +34,11 @@ export default function CreateRideForm({
     if (!title.trim()) {
       setReviewError('Please enter a Ride Title.');
       if (onError) onError('Please enter a Ride Title.');
+      return false;
+    }
+    if (!rideVisibility(privacy)) {
+      setReviewError('Choose Public or Private before publishing.');
+      onError?.('Choose Public or Private before publishing.');
       return false;
     }
     const { error } = rideDeparture(departure);
@@ -298,32 +304,7 @@ export default function CreateRideForm({
                 </select>
               </div>
 
-              <div>
-                <label htmlFor="privacy" style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
-                  Visibility
-                </label>
-                <select
-                  id="privacy"
-                  value={privacy}
-                  onChange={(e) => setPrivacy(e.target.value)}
-                  style={{
-                    width: '100%',
-                    boxSizing: 'border-box',
-                    padding: '10px 12px',
-                    background: '#f9fafb',
-                    border: '1px solid #e5e7eb',
-                    borderRadius: '9px',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    color: '#111827',
-                    outline: 'none',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <option value="PUBLIC">🌍 Public - Open to Community</option>
-                  <option value="PRIVATE">🔒 Private - Invite Code Only</option>
-                </select>
-              </div>
+              <RideVisibilityField value={privacy} onChange={setPrivacy} />
             </div>
 
             {/* Row 3: Cover Image Upload */}
@@ -605,7 +586,7 @@ export default function CreateRideForm({
         <dl className="decision-summary">
           <div><dt>Ride title</dt><dd>{title}</dd></div>
           <div><dt>Departure · your local time</dt><dd>{departure.departure_mode === 'IMMEDIATE' ? 'Leave now' : new Date(schedule.scheduled_at).toLocaleString()}</dd></div>
-          <div><dt>Vehicle & visibility</dt><dd>{vehicleProfile} · {privacy === 'PRIVATE' ? 'Private · invite code only' : 'Public · open to community'}</dd></div>
+          <div><dt>Vehicle & visibility</dt><dd>{vehicleProfile} · {privacy === 'PRIVATE' ? 'Private · invitation or join code' : privacy === 'PUBLIC' ? 'Public · open to community' : 'Choose visibility'}</dd></div>
           {description && <div><dt>Description</dt><dd>{description}</dd></div>}
           <div><dt>Route · {waypoints.length} stops</dt><dd><ol className="decision-route">{waypoints.map((waypoint, index) => <li key={index}>{waypoint.name || 'Unnamed stop'}</li>)}</ol></dd></div>
         </dl>

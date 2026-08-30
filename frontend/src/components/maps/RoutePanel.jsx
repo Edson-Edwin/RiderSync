@@ -1,3 +1,4 @@
+import RideVisibilityField from '../rides/RideVisibilityField';
 import useReducedMotion from '../../hooks/useReducedMotion';
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -23,7 +24,7 @@ const getCategoryIcon = (cat) => {
 };
 
 const RoutePanel = React.memo(({
-  editable = true, isLeader, hasRide, editing, onEdit, onCancelEdit, onSave, saving, notice,
+  editable = true, isLeader, hasRide, editing, visibility, visibilityChanged, onChangeVisibility, onEdit, onCancelEdit, onSave, saving, notice,
   isPanelCollapsed,
   setIsPanelCollapsed,
   routeResult,
@@ -79,7 +80,11 @@ const RoutePanel = React.memo(({
           {hasRide && <div className="route-publish-controls">
             <p>Navigation starts at your GPS location, then follows the ride start, checkpoints and destination.</p>
             {isLeader && !editing && <button type="button" onClick={onEdit}>Edit shared ride route</button>}
-            {editing && <><button type="button" onClick={onSave} disabled={saving}>{saving ? 'Saving…' : 'Publish route to all riders'}</button><button type="button" onClick={onCancelEdit} disabled={saving}>Cancel edits</button></>}
+            {editing && <>
+              <RideVisibilityField value={visibility} onChange={onChangeVisibility} disabled={saving} />
+              <button type="button" onClick={onSave} disabled={saving}>{saving ? 'Saving…' : visibilityChanged ? 'Save visibility and route' : 'Publish route to all riders'}</button>
+              <button type="button" onClick={onCancelEdit} disabled={saving}>Cancel edits</button>
+            </>}
             {!isLeader && <small>The ride leader manages these shared stops.</small>}
           </div>}
           {error && <p role="alert" style={{ color: '#b91c1c', fontSize: 13 }}>{error}</p>}

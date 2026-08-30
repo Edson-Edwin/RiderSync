@@ -32,9 +32,12 @@ public class RideController {
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<Map<String, String>> unreadableDeparture(HttpMessageNotReadableException ex) {
+    public ResponseEntity<Map<String, String>> unreadableRideField(HttpMessageNotReadableException ex) {
         if (ex.getCause() instanceof JsonMappingException mapping) {
             for (var field : mapping.getPath()) {
+                if ("privacy".equals(field.getFieldName())) {
+                    return ResponseEntity.badRequest().body(Map.of("field", "privacy", "message", RideDto.CreateRideRequest.INVALID_PRIVACY));
+                }
                 if ("scheduled_at".equals(field.getFieldName())) {
                     return ResponseEntity.badRequest().body(Map.of("field", "scheduled_at",
                             "message", "Use a departure date and time with a UTC offset."));

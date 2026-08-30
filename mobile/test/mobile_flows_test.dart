@@ -271,12 +271,18 @@ void main() {
     expect(tester.takeException(), isNull);
   });
   testWidgets(
-      'ride creation validates schedule and sends ordered stops and privacy',
+      'ride creation keeps the private choice and ordered stops after a rejected submission',
       (tester) async {
     Map<String, dynamic>? saved;
+    Map<String, dynamic>? firstAttempt;
     ApiClient.client = MockClient((req) async {
       if (req.url.path.endsWith('/rides') && req.method == 'POST') {
         saved = jsonDecode(req.body) as Map<String, dynamic>;
+        if (firstAttempt == null) {
+          firstAttempt = saved;
+          return http.Response(
+              '{"field":"privacy","message":"Choose Public or Private."}', 400);
+        }
         return response({...ride, ...saved!, 'id': 'ride-1'});
       }
       if (req.url.path.endsWith('/rides/ride-1')) {
@@ -310,7 +316,14 @@ void main() {
     expect(find.text('Choose a departure time in the future.'), findsOneWidget);
     expect(saved, isNull);
     await tester.ensureVisible(find.text('Private ride'));
+    expect(find.text('Anyone can find this ride. Signed-in riders can join.'),
+        findsOneWidget);
     await tester.tap(find.text('Private ride'));
+    await tester.pumpAndSettle();
+    expect(
+        find.text(
+            'Only members can see the ride details. Riders can join by invitation or code.'),
+        findsOneWidget);
     await tester.scrollUntilVisible(find.text('Departure date and time'), -200,
         scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Departure date and time'));
@@ -327,6 +340,13 @@ void main() {
     await tester.tap(find.text('Create ride'));
     await tester.pumpAndSettle();
     expect(saved!['privacy'], 'PRIVATE');
+    expect(find.textContaining('Choose Public or Private.'), findsOneWidget);
+    expect(
+        tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, true);
+    await tester.ensureVisible(find.text('Create ride'));
+    await tester.tap(find.text('Create ride'));
+    await tester.pumpAndSettle();
+    expect(saved, equals(firstAttempt));
     expect(saved!['departure_mode'], 'SCHEDULED');
     expect(saved!['title'], 'Sunday with friends');
     expect(saved!['waypoints'], [
