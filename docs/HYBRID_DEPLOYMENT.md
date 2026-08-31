@@ -289,6 +289,31 @@ compatibility. Never automatically undo database migrations during a code rollba
 
 These are local test results, not a completed cloud deployment or provider load test.
 
+## Ride waypoint order
+
+Each visit has its own `sequence_order`. A ride may start and finish at the
+same place, or revisit a checkpoint. Send each occurrence as a separate
+waypoint with a distinct, nonnegative integer position. The ride service sorts
+by that position before routing and saves contiguous positions starting at
+zero. This also accepts older clients that count from one or leave gaps.
+
+For the V13 rollout, drain older ride writers before running the migration.
+Before upgrading, this query identifies routes whose stops shared a position.
+The original intended order of tied stops cannot be recovered with certainty.
+
+```sql
+SELECT ride_id, sequence_order, count(*) AS visits
+FROM rides_schema.waypoints
+GROUP BY ride_id, sequence_order
+HAVING count(*) > 1
+ORDER BY ride_id, sequence_order;
+```
+
+V13 preserves the stops and their IDs, orders ties by creation time and then
+waypoint ID, and renumbers each route from zero. It updates the revision of
+each repaired ride. Leaders of affected rides can review the itinerary on the
+map and save corrections to recalculate the route and travel estimate.
+
 ## Ride visibility
 
 Deploy the updated ride service before the updated clients. It accepts

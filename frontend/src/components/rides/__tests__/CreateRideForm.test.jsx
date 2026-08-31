@@ -87,6 +87,35 @@ describe('CreateRideForm', () => {
     expect(mockOnRideCreated).toHaveBeenCalledWith({ id: '123', title: 'My Test Ride' });
   });
 
+  it('publishes the reviewed checkpoint order with repeated visits and fixed endpoints', async () => {
+    RidesAPI.create.mockResolvedValueOnce({ id: 'loop' });
+    render(<CreateRideForm onRideCreated={mockOnRideCreated} onError={mockOnError} />);
+    fillRequiredFields();
+    fireEvent.click(screen.getByRole('button', { name: /Next: Route Details/i }));
+    await fillRouteFields();
+    ['Cafe', 'Skip', 'Cafe', 'Fuel'].forEach((name, index) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add Stopover' }));
+      fireEvent.change(screen.getByPlaceholderText(`Stopover ${index + 1}`), { target: { value: name } });
+    });
+    expect(screen.getByRole('button', { name: 'Move checkpoint 1 earlier' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move checkpoint 4 later' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove checkpoint 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move checkpoint 3 earlier' }));
+    fireEvent.click(screen.getByRole('button', { name: /Next: Review Ride/i }));
+    const expected = ['Bangalore', 'Cafe', 'Fuel', 'Cafe', 'Nandi Hills'];
+    expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(expected);
+    RoutingAPI.geocode.mockResolvedValueOnce({ results: [{ latitude: 9, longitude: 76 }] })
+      .mockResolvedValueOnce({ results: [{ latitude: 10, longitude: 77 }] })
+      .mockResolvedValueOnce({ results: [{ latitude: 9, longitude: 76 }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Publish Ride' }));
+    await waitFor(() => expect(RidesAPI.create).toHaveBeenCalledOnce());
+    const { waypoints } = RidesAPI.create.mock.calls[0][0];
+    expect(waypoints.map(point => point.location_name)).toEqual(expected);
+    expect(waypoints.map(point => point.sequence_order)).toEqual([0, 1, 2, 3, 4]);
+    expect(waypoints.map(point => point.is_stopover)).toEqual([false, true, true, true, false]);
+    expect(waypoints.slice(1, -1).map(point => [point.latitude, point.longitude])).toEqual([[9, 76], [10, 77], [9, 76]]);
+  });
+
   it('keeps the route when midnight passes during review and the leader chooses an immediate departure', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2027, 0, 15, 23, 59));

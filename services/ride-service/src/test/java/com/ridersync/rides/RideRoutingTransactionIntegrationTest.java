@@ -1,6 +1,8 @@
 package com.ridersync.rides;
 
 import com.ridersync.rides.domain.Waypoint;
+import com.ridersync.rides.dto.RideDto;
+import java.util.List;
 import com.ridersync.rides.repository.RideRepository;
 import com.ridersync.rides.service.RideService;
 import com.ridersync.rides.client.AuthServiceClient;
@@ -22,7 +24,7 @@ import java.util.UUID;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZonedDateTime;
-import com.ridersync.rides.service.RideDepartureException;
+import com.ridersync.rides.service.RideFieldException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -57,22 +59,22 @@ class RideRoutingTransactionIntegrationTest {
         req.setDepartureMode("SCHEDULED");
         for (var departure : java.util.List.of(MIDNIGHT.minusDays(1), MIDNIGHT.minusSeconds(1), MIDNIGHT)) {
             req.setScheduledAt(departure.withZoneSameInstant(java.time.ZoneOffset.UTC));
-            assertEquals("scheduled_at", assertThrows(RideDepartureException.class,
+            assertEquals("scheduled_at", assertThrows(RideFieldException.class,
                     () -> service.createRide(UUID.randomUUID(), req)).getField());
         }
         req.setScheduledAt(null);
-        assertEquals("scheduled_at", assertThrows(RideDepartureException.class,
+        assertEquals("scheduled_at", assertThrows(RideFieldException.class,
                 () -> service.createRide(UUID.randomUUID(), req)).getField());
         req.setDepartureMode("IMMEDIATE");
         req.setScheduledAt(MIDNIGHT.plusMinutes(1));
-        assertEquals("scheduled_at", assertThrows(RideDepartureException.class,
+        assertEquals("scheduled_at", assertThrows(RideFieldException.class,
                 () -> service.createRide(UUID.randomUUID(), req)).getField());
         req.setDepartureMode("INVALID");
-        assertEquals("departure_mode", assertThrows(RideDepartureException.class,
+        assertEquals("departure_mode", assertThrows(RideFieldException.class,
                 () -> service.createRide(UUID.randomUUID(), req)).getField());
         req.setDepartureMode(null);
         req.setScheduledAt(MIDNIGHT.minusMinutes(1));
-        assertEquals("scheduled_at", assertThrows(RideDepartureException.class,
+        assertEquals("scheduled_at", assertThrows(RideFieldException.class,
                 () -> service.createRide(UUID.randomUUID(), req)).getField());
         verifyNoInteractions(graphHopper, publisher);
     }
@@ -87,7 +89,7 @@ class RideRoutingTransactionIntegrationTest {
         long before = rides.count();
         long participantsBefore = jdbc.queryForObject("select count(*) from rides_schema.ride_participants", Long.class);
         long stopsBefore = jdbc.queryForObject("select count(*) from rides_schema.waypoints", Long.class);
-        assertEquals("scheduled_at", assertThrows(RideDepartureException.class,
+        assertEquals("scheduled_at", assertThrows(RideFieldException.class,
                 () -> service.createRide(UUID.randomUUID(), req)).getField());
         assertEquals(before, rides.count());
         assertEquals(participantsBefore, jdbc.queryForObject("select count(*) from rides_schema.ride_participants", Long.class));
@@ -130,7 +132,7 @@ class RideRoutingTransactionIntegrationTest {
         req.setScheduledAt(MIDNIGHT.withZoneSameInstant(java.time.ZoneOffset.UTC));
         assertEquals("Updated route note", service.updateRide(saved.getId(), owner, req).getTitle());
         req.setScheduledAt(MIDNIGHT.minusMinutes(5));
-        assertEquals("scheduled_at", assertThrows(RideDepartureException.class,
+        assertEquals("scheduled_at", assertThrows(RideFieldException.class,
                 () -> service.updateRide(saved.getId(), owner, req)).getField());
         assertEquals(MIDNIGHT.toInstant(), service.getRideById(saved.getId(), owner).getScheduledAt().toInstant());
         req.setScheduledAt(null);
@@ -150,6 +152,51 @@ class RideRoutingTransactionIntegrationTest {
         assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive(),"Provider calls must release the database transaction");
         return new GraphHopperClient.RouteCalculationResult(120,180);
     }
+    @Test void leaderAndMembersSeeTheSameOrderedVisitsUsedForRouting() {
+        UUID owner = UUID.randomUUID(), member = UUID.randomUUID();
+        var request = request();
+        // Visiting the same meeting point on the way back is a distinct stop.
+        var start = new RideDto.WaypointRequest(5, "Meeting point", 9.0, 76.0, false);
+        var cafe = new RideDto.WaypointRequest(12, "Cafe", 9.5, 76.5, true);
+        var finish = new RideDto.WaypointRequest(37, "Meeting point", 9.0, 76.0, false);
+        request.setWaypoints(List.of(finish, start, cafe));
+        var routed = new java.util.ArrayList<List<String>>();
+        when(graphHopper.calculateRoute(anyList())).thenAnswer(call -> {
+            List<RideDto.WaypointRequest> points = call.getArgument(0);
+            routed.add(points.stream().map(RideDto.WaypointRequest::getLocationName).toList());
+            for (int i = 0; i < points.size(); i++) assertEquals(i, points.get(i).getSequenceOrder());
+            return route();
+        });
+
+        var saved = service.createRide(owner, request);
+        var visits = List.of("Meeting point", "Cafe", "Meeting point");
+        assertEquals(visits, routed.getFirst());
+        assertItinerary(visits, saved.getWaypoints());
+        assertItinerary(visits, service.getRideByJoinCode(saved.getJoinCode()).getWaypoints());
+        service.joinRideByCode(saved.getJoinCode(), member);
+        assertItinerary(visits, service.getRideById(saved.getId(), member).getWaypoints());
+
+        var pier = new RideDto.WaypointRequest(11, "Pier", 9.25, 76.25, true);
+        request.setWaypoints(List.of(cafe, finish, pier, start));
+        service.updateRide(saved.getId(), owner, request);
+        assertItinerary(List.of("Meeting point", "Pier", "Cafe", "Meeting point"),
+                service.getRideById(saved.getId(), member).getWaypoints());
+        cafe.setSequenceOrder(7);
+        service.updateRide(saved.getId(), owner, request);
+        assertItinerary(List.of("Meeting point", "Cafe", "Pier", "Meeting point"),
+                service.getRideById(saved.getId(), member).getWaypoints());
+
+        request.setWaypoints(List.of(finish, pier, start));
+        service.updateRide(saved.getId(), owner, request);
+        assertEquals(List.of("Meeting point", "Pier", "Meeting point"), routed.getLast());
+        assertItinerary(routed.getLast(), service.getRideById(saved.getId(), member).getWaypoints());
+    }
+
+    private void assertItinerary(List<String> names, List<RideDto.WaypointResponse> stops) {
+        assertEquals(names, stops.stream().map(RideDto.WaypointResponse::getLocationName).toList());
+        assertEquals(stops.size(), stops.stream().map(RideDto.WaypointResponse::getId).distinct().count());
+        for (int i = 0; i < stops.size(); i++) assertEquals(i, stops.get(i).getSequenceOrder());
+    }
     @Test void routingAndOptimizationRunOutsideTransactionsAndPersistAllStopsAtomically() {
         UUID owner=UUID.randomUUID();
         org.mockito.Mockito.when(graphHopper.calculateRoute(org.mockito.ArgumentMatchers.anyList())).thenAnswer(call -> route());
@@ -161,17 +208,27 @@ class RideRoutingTransactionIntegrationTest {
         assertEquals(3,created.getWaypoints().size());
         assertEquals(9.123456789012,created.getWaypoints().get(0).getLatitude());
         var modified=request(); modified.setTitle("Updated title");
+        modified.setEndLocationName("Custom finish");
         var updated=service.updateRide(created.getId(),owner,modified);
         assertEquals("Updated title",updated.getTitle()); assertEquals(3,updated.getWaypoints().size());
+        when(optimizer.optimizeWaypoints(anyList())).thenAnswer(call -> call.getArgument(0));
+        assertEquals("Custom finish", service.optimizeRideWaypoints(created.getId(), owner).getEndLocationName());
         org.mockito.Mockito.when(optimizer.optimizeWaypoints(org.mockito.ArgumentMatchers.anyList())).thenAnswer(call -> {
             assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
             java.util.List<Waypoint> stops=call.getArgument(0);
-            var reordered=java.util.List.of(stops.get(0),stops.get(2),stops.get(1));
-            for(int i=0;i<reordered.size();i++)reordered.get(i).setSequenceOrder(i+1);
-            return reordered;
+            return List.of(stops.get(0),stops.get(2),stops.get(1));
+        });
+        when(graphHopper.calculateRoute(anyList())).thenAnswer(call -> {
+            List<RideDto.WaypointRequest> route = call.getArgument(0);
+            assertEquals(List.of("Start", "End", "Middle"), route.stream().map(RideDto.WaypointRequest::getLocationName).toList());
+            assertEquals(List.of(0, 1, 2), route.stream().map(RideDto.WaypointRequest::getSequenceOrder).toList());
+            assertTrue(route.getLast().getIsStopover());
+            return route();
         });
         var optimized=service.optimizeRideWaypoints(created.getId(),owner);
-        assertEquals(java.util.List.of("Start","End","Middle"),optimized.getWaypoints().stream().map(w -> w.getLocationName()).toList());
+        assertEquals("Middle", service.getRideByJoinCode(created.getJoinCode()).getEndLocationName());
+        assertItinerary(List.of("Start", "End", "Middle"), optimized.getWaypoints());
+        assertItinerary(List.of("Start", "End", "Middle"), service.getRideById(created.getId(), owner).getWaypoints());
         assertEquals(3,rides.findByIdWithWaypoints(created.getId()).orElseThrow().getWaypoints().size());
     }
     @Test void aSlowProviderCannotOverwriteARideEditedDuringCalculation() throws Exception {

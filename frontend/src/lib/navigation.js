@@ -104,12 +104,20 @@ export function formatDuration(seconds) {
     ? `${Math.floor(minutes / 60)} hr ${minutes % 60} min`
     : `${minutes} min`;
 }
-export function normalizeWaypoints(ride) {
+export function moveCheckpoint(points, index, direction) {
+  const target = index + direction;
+  if (index < 1 || target < 1 || index >= points.length - 1 || target >= points.length - 1) return points;
+  const reordered = [...points];
+  [reordered[index], reordered[target]] = [points[target], points[index]];
+  return reordered;
+}
+
+export function normalizeWaypoints(ride, { keepUnplaced = false } = {}) {
   return [...(ride?.waypoints || [])]
     .sort(
       (a, b) =>
-        (a.sequenceOrder ?? a.sequence_order ?? 0) -
-        (b.sequenceOrder ?? b.sequence_order ?? 0),
+        (a.sequenceOrder ?? a.sequence_order ?? a.order ?? 0) -
+        (b.sequenceOrder ?? b.sequence_order ?? b.order ?? 0),
     )
     .map((w, i) => ({
       id: String(w.id || i),
@@ -117,13 +125,11 @@ export function normalizeWaypoints(ride) {
       lat: Number(w.latitude ?? w.lat ?? NaN),
       lon: Number(w.longitude ?? w.lon ?? w.lng ?? NaN),
     }))
-    .filter(
-      (w) =>
-        Number.isFinite(w.lat) &&
-        Number.isFinite(w.lon) &&
-        Math.abs(w.lat) <= 90 &&
-        Math.abs(w.lon) <= 180,
-    );
+    .flatMap(point => {
+      if (Number.isFinite(point.lat) && Number.isFinite(point.lon) &&
+          Math.abs(point.lat) <= 90 && Math.abs(point.lon) <= 180) return [point];
+      return keepUnplaced ? [{ ...point, lat: null, lon: null }] : [];
+    });
 }
 
 export function formatDistance(metres) {

@@ -229,6 +229,70 @@ test("leader edits persist as shared stops and are visible after reload", async 
     "New meeting cafe",
   );
 });
+test('map publishing keeps an unplaced checkpoint through review and reload', async ({ page }) => {
+  await installMobileFixtures(page);
+  let published;
+  await page.route('**/api/v1/rides', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    published = route.request().postDataJSON();
+    return route.fulfill({ status: 201, json: { id: 'group-loop', ...published } });
+  });
+  await page.route('**/api/v1/geocoding/search**', route => route.fulfill({
+    json: { results: [{ name: 'Lakeside Cafe', latitude: 9.42, longitude: 76.44 }] },
+  }));
+  await page.goto('/rides');
+  await page.getByRole('button', { name: 'Plan a ride', exact: true }).click();
+  await page.getByLabel('Ride Title').fill('Club coffee ride');
+  await page.getByRole('button', { name: 'Next: Route Details' }).click();
+  await page.getByRole('button', { name: 'Add Stopover' }).click();
+  await page.getByPlaceholder('Stopover 1').fill('Lakeside');
+  await page.getByRole('button', { name: 'Open Map' }).click();
+  await page.getByRole('button', { name: 'Review Ride', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Review Ride Details' });
+  await expect(review.getByRole('listitem')).toHaveCount(3);
+  await expect(review.getByRole('listitem').nth(1)).toContainText('Lakeside');
+  await expect(review.getByRole('button', { name: 'Publish Ride' })).toBeDisabled();
+  await page.reload();
+  await expect(page.getByLabel('Checkpoint 1', { exact: true })).toHaveValue('Lakeside');
+  await page.getByLabel('Checkpoint 1', { exact: true }).fill('Lakeside Cafe');
+  await page.getByRole('button', { name: 'Lakeside Cafe Landmark' }).click();
+  await page.getByRole('button', { name: 'Review Ride', exact: true }).click();
+  await review.getByRole('button', { name: 'Publish Ride' }).click();
+  await expect.poll(() => published?.waypoints.map(point => point.location_name)).toEqual([
+    'Kollam, Kerala, India', 'Lakeside Cafe', 'Vagamon Heights, Kerala, India',
+  ]);
+  expect(published.waypoints.map(point => point.sequence_order)).toEqual([0, 1, 2]);
+});
+
+test('a leader reorders repeated checkpoints without moving either endpoint', async ({ page }) => {
+  const state = await install(page);
+  const checkpoint = state.ride.waypoints[1];
+  const fuel = { ...checkpoint, latitude: 9.935, location_name: 'Fuel' };
+  state.ride.waypoints = [state.ride.waypoints[0], checkpoint, { ...checkpoint, location_name: 'Skip' },
+    checkpoint, fuel, state.ride.waypoints[2]].map((point, sequence_order) => ({ ...point, sequence_order }));
+  await page.goto('/maps/ride-one');
+  await page.getByRole('button', { name: 'Edit shared ride route' }).click();
+  await expect(page.getByRole('button', { name: 'Move checkpoint 1 earlier' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Move checkpoint 4 later' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Remove checkpoint 2' }).click();
+  await page.getByRole('button', { name: 'Move checkpoint 3 earlier' }).click();
+  await page.getByRole('button', { name: 'Add Stopover' }).click();
+  await page.getByRole('button', { name: 'Publish route to all riders' }).click();
+  await expect(page.getByText('Choose a map location for route stop 5.')).toBeVisible();
+  expect(state.saved).toBeNull();
+  await page.getByRole('button', { name: 'Remove checkpoint 4' }).click();
+  await page.getByRole('button', { name: 'Publish route to all riders' }).click();
+  await expect(page.getByText('Route saved.', { exact: true })).toBeVisible();
+  const names = ['Ride start', 'Checkpoint', 'Fuel', 'Checkpoint', 'Destination'];
+  expect(state.saved.waypoints.map(point => point.location_name)).toEqual(names);
+  expect(state.saved.waypoints.map(point => point.sequence_order)).toEqual([0, 1, 2, 3, 4]);
+  expect(state.saved.waypoints[1].latitude).toBe(state.saved.waypoints[3].latitude);
+  state.ride.waypoints.reverse();
+  await page.reload();
+  const fields = ['Ride starting point', 'Checkpoint 1', 'Checkpoint 2', 'Checkpoint 3', 'Ride destination'];
+  for (const [index, label] of fields.entries()) await expect(page.getByLabel(label, { exact: true })).toHaveValue(names[index]);
+});
+
 test("participants receive route edits, share quick status, and open a precise meeting QR", async ({
   page,
 }) => {

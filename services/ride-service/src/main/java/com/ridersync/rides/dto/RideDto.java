@@ -4,6 +4,12 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.Valid;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import java.io.IOException;
 
 import java.time.ZonedDateTime;
 import java.util.List;
@@ -12,7 +18,20 @@ import java.util.UUID;
 public class RideDto {
 
     public static class WaypointRequest {
-        @NotNull
+        public static final String INVALID_ORDER = "Give every stop a unique, nonnegative integer sequence_order.";
+
+        // Reject fractional positions instead of letting Jackson truncate them to integers.
+        public static class OrderDeserializer extends JsonDeserializer<Integer> {
+            @Override
+            public Integer deserialize(JsonParser parser, DeserializationContext context) throws IOException {
+                if (!parser.hasToken(JsonToken.VALUE_NUMBER_INT)) {
+                    return context.reportInputMismatch(Integer.class, INVALID_ORDER);
+                }
+                return parser.getIntValue();
+            }
+        }
+
+        @JsonDeserialize(using = OrderDeserializer.class)
         private Integer sequenceOrder;
         private String locationName;
         @NotNull

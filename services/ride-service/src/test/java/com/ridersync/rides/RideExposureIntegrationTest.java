@@ -141,6 +141,29 @@ public class RideExposureIntegrationTest {
                 Map.of("sequence_order", 1, "location_name", "Finish", "latitude", 10.0, "longitude", 76.3))));
     }
 
+    @Test void invalidWaypointPositionRejectsCreateAndReplacementBeforeRouting() {
+        UUID leader = UUID.randomUUID();
+        Ride saved = rideRepository.save(Ride.builder().creatorId(leader).title("Original route").privacy("PRIVATE").build());
+        long before = rideRepository.count();
+        var request = draft("Invalid itinerary");
+        var origin = Map.of("sequence_order", 0, "latitude", 9, "longitude", 76);
+        var finish = new java.util.HashMap<String, Object>(Map.of("latitude", 10, "longitude", 77));
+        request.put("waypoints", List.of(origin, finish));
+        // First iteration checks a missing key; the others check explicit JSON values.
+        for (Object value : new Object[]{null, 0, -1, 1.2, "2", true, 2147483648L}) {
+            if (value != null) finish.put("sequence_order", value);
+            for (var response : List.of(call(HttpMethod.POST, "", leader, request),
+                    call(HttpMethod.PUT, "/" + saved.getId(), leader, request))) {
+                assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+                assertThat(response.getBody().path("field").asText()).isEqualTo("waypoints");
+                assertThat(response.getBody().path("message").asText()).contains("sequence_order");
+            }
+        }
+        verifyNoInteractions(router);
+        assertThat(rideRepository.count()).isEqualTo(before);
+        assertThat(rideRepository.findById(saved.getId()).orElseThrow().getTitle()).isEqualTo("Original route");
+    }
+
     @Test void unsupportedVisibilityRejectsCreateAndEditBeforeRouting() {
         UUID leader = UUID.randomUUID();
         Ride ride = rideRepository.save(Ride.builder().creatorId(leader).title("Friends only")

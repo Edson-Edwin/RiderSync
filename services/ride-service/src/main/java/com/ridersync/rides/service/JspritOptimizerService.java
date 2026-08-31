@@ -102,11 +102,9 @@ public class JspritOptimizerService {
         // 5. Extract optimized order
         List<Waypoint> optimizedWaypoints = new ArrayList<>();
         optimizedWaypoints.add(startPoint);
-        startPoint.setSequenceOrder(1);
 
         if (bestSolution != null && !bestSolution.getRoutes().isEmpty()) {
             VehicleRoute route = bestSolution.getRoutes().iterator().next();
-            int order = 2;
             
             // Create a lookup map for faster mapping
             Map<String, Waypoint> waypointMap = waypoints.stream()
@@ -115,7 +113,6 @@ public class JspritOptimizerService {
             for (TourActivity activity : route.getActivities()) {
                 Waypoint wp = waypointMap.get(activity.getLocation().getId());
                 if (wp != null) {
-                    wp.setSequenceOrder(order++);
                     optimizedWaypoints.add(wp);
                 }
             }
@@ -123,7 +120,6 @@ public class JspritOptimizerService {
             // Add any unassigned waypoints at the end just in case
             for (Waypoint wp : pointsToVisit) {
                 if (!optimizedWaypoints.contains(wp)) {
-                    wp.setSequenceOrder(order++);
                     optimizedWaypoints.add(wp);
                 }
             }

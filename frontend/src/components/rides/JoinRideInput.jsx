@@ -1,5 +1,6 @@
 import { writeBrowserStorage } from '../../lib/browserStorage';
 import React, { useState, useEffect, useRef } from 'react';
+import { normalizeWaypoints } from '../../lib/navigation';
 import { RidesAPI } from '../../api';
 import { Scanner } from '@yudiel/react-qr-scanner';
 import MapCanvas from '../maps/MapCanvas';
@@ -16,12 +17,7 @@ export default function JoinRideInput({
   const [joining, setJoining] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
 
-  const mapWaypoints = previewRide?.waypoints?.map(wp => ({
-    id: wp.id,
-    name: wp.locationName,
-    lat: wp.latitude,
-    lon: wp.longitude
-  })) || [];
+  const mapWaypoints = normalizeWaypoints(previewRide);
 
   useEffect(() => {
     if (initialJoinCode) {
@@ -139,11 +135,11 @@ export default function JoinRideInput({
             <div className="bg-gray-50 rounded-2xl p-5 mb-6 border border-gray-100 flex flex-col gap-3 text-sm">
               <div className="flex items-center justify-between">
                 <span className="text-gray-500 font-medium">From</span>
-                <span className="font-bold text-gray-900 text-right">{previewRide.start_location_name || 'TBD'}</span>
+                <span className="font-bold text-gray-900 text-right">{previewRide.start_location_name || mapWaypoints[0]?.name || 'TBD'}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-gray-500 font-medium">To</span>
-                <span className="font-bold text-gray-900 text-right">{previewRide.end_location_name || 'TBD'}</span>
+                <span className="font-bold text-gray-900 text-right">{previewRide.end_location_name || mapWaypoints.at(-1)?.name || 'TBD'}</span>
               </div>
               <div className="flex items-center justify-between pt-3 border-t border-gray-200">
                 <span className="text-gray-500 font-medium">Distance</span>

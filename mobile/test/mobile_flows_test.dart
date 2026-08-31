@@ -5,6 +5,7 @@ import 'package:roadsync_mobile/screens/event_details_screen.dart';
 import 'package:roadsync_mobile/screens/profile_screen.dart';
 import 'package:roadsync_mobile/screens/invitations_screen.dart';
 import 'package:roadsync_mobile/screens/ride_details_screen.dart';
+import 'package:roadsync_mobile/screens/ride_details_tabs/route_tab.dart';
 import 'package:roadsync_mobile/services/geocoding_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -270,6 +271,125 @@ void main() {
             .join(' | '));
     expect(tester.takeException(), isNull);
   });
+  testWidgets(
+      'a leader can reorder and remove stopovers while keeping repeat visits and both endpoints',
+      (tester) async {
+    final places = {'Cafe': 9.5, 'Hill': 10.0, 'Tea': 10.2};
+    final attempts = <Map<String, dynamic>>[];
+    ApiClient.client = MockClient((req) async {
+      if (req.url.path.endsWith('/geocoding/search')) {
+        final name = req.url.queryParameters['q']!;
+        return response({
+          'results': [
+            {'name': name, 'latitude': places[name], 'longitude': 76.2}
+          ]
+        });
+      }
+      if (req.url.path.endsWith('/rides') && req.method == 'POST') {
+        attempts.add(jsonDecode(req.body));
+        return http.Response(
+            '{"field":"waypoints","message":"Review the route order."}', 400);
+      }
+      return defaults(req);
+    });
+    await host(
+        tester,
+        CreateRideScreen(
+          start: GeocodingResult(
+              id: 'start',
+              title: 'Kochi',
+              subtitle: '',
+              location: const LatLng(9.93, 76.26)),
+          destination: GeocodingResult(
+              id: 'finish',
+              title: 'Cherai',
+              subtitle: '',
+              location: const LatLng(10.14, 76.18)),
+        ));
+    Future<void> tap(Finder control) async {
+      await tester.ensureVisible(control);
+      await tester.tap(control);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> add(String name) async {
+      await tap(find.text('Add stopover'));
+      await tester.enterText(
+          find.byWidgetPredicate((widget) =>
+              widget is TextField &&
+              widget.decoration?.hintText == 'Search a town or place'),
+          name);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      await tap(find.widgetWithText(ListTile, name).last);
+    }
+
+    Future<void> action(int position, String label) async {
+      await tap(find.byTooltip('Edit stop $position'));
+      await tap(find.text(label));
+    }
+
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Ride name'), 'Morning loop');
+    for (final name in ['Cafe', 'Hill', 'Cafe', 'Tea']) {
+      await add(name);
+    }
+    await tap(find.text('Leave now'));
+    await tap(find.text('Create ride'));
+    expect(find.textContaining('Review the route order.'), findsOneWidget);
+    await action(4, 'Move later');
+    await action(4, 'Move earlier');
+    await action(4, 'Remove stopover');
+    await tap(find.text('Create ride'));
+
+    expect(attempts.length, 2);
+    final first = attempts.first['waypoints'] as List;
+    final revised = attempts.last['waypoints'] as List;
+    expect(first.map((w) => w['location_name']),
+        ['Kochi', 'Cafe', 'Hill', 'Cafe', 'Tea', 'Cherai']);
+    expect(revised.map((w) => w['location_name']),
+        ['Kochi', 'Cafe', 'Tea', 'Cafe', 'Cherai']);
+    expect(revised.map((w) => w['sequence_order']), [0, 1, 2, 3, 4]);
+    expect(revised.map((w) => w['latitude']), [9.93, 9.5, 10.2, 9.5, 10.14]);
+    expect(
+        revised.map((w) => w['is_stopover']), [false, true, true, true, false]);
+    expect(attempts.last['start_location_name'], 'Kochi');
+    expect(attempts.last['end_location_name'], 'Cherai');
+    expect(attempts.last['title'], 'Morning loop');
+  });
+
+  testWidgets(
+      'the route tab recalculates in the revised visit order after a ride refresh',
+      (tester) async {
+    final requests = <List>[];
+    ApiClient.client = MockClient((req) async {
+      if (req.url.path.endsWith('/routing/calculate-route')) {
+        requests.add(jsonDecode(req.body)['waypoints']);
+        return http.Response('{"message":"Route unavailable"}', 503);
+      }
+      return defaults(req);
+    });
+    RideModel itinerary(List<double> latitudes) => RideModel.fromJson({
+          ...ride,
+          'waypoints': [
+            for (var i = latitudes.length - 1; i >= 0; i--)
+              {
+                'sequence_order': i,
+                'location_name': 'Stop $i',
+                'latitude': latitudes[i],
+                'longitude': 76.2
+              }
+          ]
+        });
+    await host(tester, RouteTab(ride: itinerary([9, 10, 11, 12])));
+    await host(tester, RouteTab(ride: itinerary([9, 11, 10, 9, 12])));
+    expect(
+        requests.map((points) => points.map((p) => p['latitude']).toList()), [
+      [9, 10, 11, 12],
+      [9, 11, 10, 9, 12]
+    ]);
+  });
+
   testWidgets(
       'ride creation keeps the private choice and ordered stops after a rejected submission',
       (tester) async {

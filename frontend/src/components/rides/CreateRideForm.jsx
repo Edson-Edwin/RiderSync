@@ -3,11 +3,13 @@ import '../core/DecisionDialog.css';
 import RideDepartureFields from './RideDepartureFields';
 import RideVisibilityField, { rideVisibility } from './RideVisibilityField';
 import { initialRideDeparture, rideDeparture } from './rideDeparture';
+import { v4 as uuidv4 } from 'uuid';
+import { moveCheckpoint } from '../../lib/navigation';
 import { useRefreshAt } from '../../hooks/useRefreshAt';
 import { uploadImage } from '../../lib/uploadImage';
 import React, { useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { MapPin, Compass, Trash2, Shield, Plus, Check, Calendar, Clock, Navigation, CheckCircle2, Upload, ImageIcon } from 'lucide-react';
+import { MapPin, Compass, ArrowUp, ArrowDown, Trash2, Shield, Plus, Check, Calendar, Clock, Navigation, CheckCircle2, Upload, ImageIcon } from 'lucide-react';
 import { RidesAPI, RoutingAPI } from '../../api';
 
 export default function CreateRideForm({
@@ -57,25 +59,16 @@ export default function CreateRideForm({
   const [sendInvitesOnCreation, setSendInvitesOnCreation] = useState(true);
 
   const [waypoints, setWaypoints] = useState([
-    { order: 0, name: 'Kollam, Kerala, India', latitude: 8.8932, longitude: 76.5864 },
-    { order: 1, name: 'Vagamon Heights, Kerala, India', latitude: 9.6865, longitude: 76.9060 }
+    { id: 'start', name: 'Kollam, Kerala, India', latitude: 8.8932, longitude: 76.5864 },
+    { id: 'finish', name: 'Vagamon Heights, Kerala, India', latitude: 9.6865, longitude: 76.9060 }
   ]);
   const [creating, setCreating] = useState(false);
+  const unnamedStop = waypoints.findIndex(point => !point.name.trim());
+  const waypointError = unnamedStop < 0 ? '' : `Enter a place for route stop ${unnamedStop + 1}.`;
 
   const handleAddWaypoint = () => {
-    setWaypoints([
-      ...waypoints,
-      { order: waypoints.length, name: `Stopover ${waypoints.length}`, latitude: 37.4636, longitude: -122.4286 }
-    ]);
-  };
-
-  const handleRemoveWaypoint = (index) => {
-    if (waypoints.length <= 2) {
-      alert('At least two waypoints (Origin and Destination) are required.');
-      return;
-    }
-    const filtered = waypoints.filter((_, i) => i !== index).map((wp, idx) => ({ ...wp, order: idx }));
-    setWaypoints(filtered);
+    const stop = { id: uuidv4(), name: '', latitude: null, longitude: null };
+    setWaypoints(points => [...points.slice(0, -1), stop, points.at(-1)]);
   };
 
   const handleUpdateWaypoint = (index, field, value) => {
@@ -86,33 +79,32 @@ export default function CreateRideForm({
 
   const handleCreateRide = async (e) => {
     if (e) e.preventDefault();
-    if (publishing.current || uploadingImage || !validateStep1()) return;
+    if (publishing.current || uploadingImage || waypointError || !validateStep1()) return;
     publishing.current = true;
     setCreating(true);
 
     try {
-      const processedWaypoints = await Promise.all(waypoints.map(async (wp) => {
+      const processedWaypoints = await Promise.all(waypoints.map(async (wp, index) => {
         let lat = wp.latitude;
         let lon = wp.longitude;
-        if (!lat || !lon) {
+        if (lat == null || lon == null) {
           try {
             const res = await RoutingAPI.geocode(wp.name);
-            if (res.hits && res.hits.length > 0) {
-              lat = res.hits[0].latitude || res.hits[0].lat;
-              lon = res.hits[0].longitude || res.hits[0].lon;
-            } else {
-              throw new Error(`Could not find coordinates for: ${wp.name}`);
-            }
-          } catch (e) {
+            const match = (res.results ?? res.hits)?.[0];
+            lat = match?.latitude ?? match?.lat;
+            lon = match?.longitude ?? match?.lon;
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error('No matching coordinates');
+          } catch {
+            setCreateStep(2);
             throw new Error(`Geocoding failed for: ${wp.name}. Please try a more specific location.`);
           }
         }
         return {
-          sequence_order: wp.order,
+          sequence_order: index,
           location_name: wp.name,
           latitude: lat,
           longitude: lon,
-          is_stopover: wp.isStopover || false
+          is_stopover: index > 0 && index < waypoints.length - 1
         };
       }));
 
@@ -136,6 +128,8 @@ export default function CreateRideForm({
       setReviewOpen(false);
       if (onRideCreated) onRideCreated(created);
     } catch (err) {
+      if (err.field === 'scheduled_at' || err.field === 'privacy') setCreateStep(1);
+      if (err.field?.startsWith('waypoints')) setCreateStep(2);
       setReviewError(err.message || 'Failed to create ride');
       if (onError) onError(err.message || 'Failed to create ride');
     } finally {
@@ -487,6 +481,7 @@ export default function CreateRideForm({
                 </h4>
                 <button
                   type="button"
+                  disabled={waypoints.length >= 25}
                   onClick={handleAddWaypoint}
                   style={{ fontSize: '12px', fontWeight: 700, color: '#111827', background: '#f3f4f6', border: 'none', padding: '5px 10px', borderRadius: '7px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                 >
@@ -501,7 +496,7 @@ export default function CreateRideForm({
                   const label = isStart ? 'START' : isEnd ? 'FINISH' : `STOP ${idx}`;
 
                   return (
-                    <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '10px', background: '#f9fafb', padding: '9px 12px', borderRadius: '9px', border: '1px solid #e5e7eb' }}>
+                    <div key={wp.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', background: '#f9fafb', padding: '9px 12px', borderRadius: '9px', border: '1px solid #e5e7eb' }}>
                       <span style={{ fontSize: '10px', fontWeight: 800, letterSpacing: '0.06em', background: '#111827', color: '#ffffff', padding: '3px 7px', borderRadius: '5px' }}>
                         {label}
                       </span>
@@ -510,16 +505,17 @@ export default function CreateRideForm({
                         value={wp.name}
                         onChange={(e) => handleUpdateWaypoint(idx, 'name', e.target.value)}
                         placeholder={isStart ? 'Search starting point...' : isEnd ? 'Search destination...' : `Stopover ${idx}`}
-                        style={{ flex: 1, background: 'transparent', border: 'none', fontSize: '13px', fontWeight: 600, color: '#111827', outline: 'none' }}
+                        style={{ flex: 1, minWidth: 0, background: 'transparent', border: 'none', fontSize: '13px', fontWeight: 600, color: '#111827', outline: 'none' }}
                       />
-                      {!isStart && !isEnd && waypoints.length > 2 && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveWaypoint(idx)}
-                          style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '2px' }}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                      {!isStart && !isEnd && (
+                        <>
+                          <button type="button" aria-label={`Move checkpoint ${idx} earlier`} disabled={idx === 1}
+                            onClick={() => setWaypoints(points => moveCheckpoint(points, idx, -1))}><ArrowUp size={15} /></button>
+                          <button type="button" aria-label={`Move checkpoint ${idx} later`} disabled={idx === waypoints.length - 2}
+                            onClick={() => setWaypoints(points => moveCheckpoint(points, idx, 1))}><ArrowDown size={15} /></button>
+                          <button type="button" aria-label={`Remove checkpoint ${idx}`}
+                            onClick={() => setWaypoints(points => points.filter(point => point.id !== wp.id))}><Trash2 size={15} /></button>
+                        </>
                       )}
                     </div>
                   );
@@ -588,12 +584,12 @@ export default function CreateRideForm({
           <div><dt>Departure · your local time</dt><dd>{departure.departure_mode === 'IMMEDIATE' ? 'Leave now' : new Date(schedule.scheduled_at).toLocaleString()}</dd></div>
           <div><dt>Vehicle & visibility</dt><dd>{vehicleProfile} · {privacy === 'PRIVATE' ? 'Private · invitation or join code' : privacy === 'PUBLIC' ? 'Public · open to community' : 'Choose visibility'}</dd></div>
           {description && <div><dt>Description</dt><dd>{description}</dd></div>}
-          <div><dt>Route · {waypoints.length} stops</dt><dd><ol className="decision-route">{waypoints.map((waypoint, index) => <li key={index}>{waypoint.name || 'Unnamed stop'}</li>)}</ol></dd></div>
+          <div><dt>Route · {waypoints.length} stops</dt><dd><ol className="decision-route">{waypoints.map(waypoint => <li key={waypoint.id}>{waypoint.name || 'Unnamed stop'}</li>)}</ol></dd></div>
         </dl>
-        {(reviewError || schedule.error) && <p role="alert" className="decision-error">{reviewError || schedule.error}</p>}
+        {(reviewError || schedule.error || waypointError) && <p role="alert" className="decision-error">{reviewError || schedule.error || waypointError}</p>}
         <div className="decision-actions">
-          <DialogClose asChild><button type="button" className="decision-secondary" disabled={creating} onClick={() => { if (schedule.error || reviewError) setCreateStep(1); }}>Back to editing</button></DialogClose>
-          <button type="button" className="decision-primary" onClick={handleCreateRide} disabled={creating || uploadingImage || Boolean(schedule.error)}>{creating ? 'Publishing…' : 'Publish Ride'}</button>
+          <DialogClose asChild><button type="button" className="decision-secondary" disabled={creating} onClick={() => { if (schedule.error) setCreateStep(1); else if (waypointError) setCreateStep(2); }}>Back to editing</button></DialogClose>
+          <button type="button" className="decision-primary" onClick={handleCreateRide} disabled={creating || uploadingImage || Boolean(schedule.error || waypointError)}>{creating ? 'Publishing…' : 'Publish Ride'}</button>
         </div>
       </DialogContent>
     </Dialog>

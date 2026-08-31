@@ -29,7 +29,7 @@ const RoutePanel = React.memo(({
   setIsPanelCollapsed,
   routeResult,
   waypoints,
-  setWaypoints,
+  onChangeWaypointName,
   activeInputIndex,
   setActiveInputIndex,
   activeQuery,
@@ -121,9 +121,7 @@ const RoutePanel = React.memo(({
                       }}
                       onChange={(e) => {
                         setActiveQuery(e.target.value);
-                        const copy = [...waypoints];
-                        copy[idx] = { ...copy[idx], name: e.target.value, lat: null, lon: null };
-                        setWaypoints(copy);
+                        onChangeWaypointName(idx, e.target.value);
                       }}
                       placeholder={isStart ? 'Choose starting point...' : isEnd ? 'Choose destination...' : `Stopover ${idx}...`}
                       style={{ flex: 1, minWidth: 0, border: 'none', background: 'transparent', fontWeight: '700', fontSize: '0.85rem', color: '#0f172a', outline: 'none' }}
@@ -141,10 +139,10 @@ const RoutePanel = React.memo(({
 
                     {!isStart && !isEnd && editable && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
-                        <button aria-label={`Move checkpoint ${idx} earlier`} onClick={() => handleMoveWaypoint(idx, -1)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
+                        <button type="button" disabled={idx === 1} aria-label={`Move checkpoint ${idx} earlier`} onClick={() => handleMoveWaypoint(idx, -1)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
                           <UpIcon size={14} />
                         </button>
-                        <button aria-label={`Move checkpoint ${idx} later`} onClick={() => handleMoveWaypoint(idx, 1)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
+                        <button type="button" disabled={idx === waypoints.length - 2} aria-label={`Move checkpoint ${idx} later`} onClick={() => handleMoveWaypoint(idx, 1)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
                           <DownIcon size={14} />
                         </button>
                         <button aria-label={`Remove checkpoint ${idx}`} onClick={() => handleRemoveStopover(idx)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#ef4444' }}>

@@ -57,6 +57,75 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
     super.dispose();
   }
 
+  String get _nextStopLabel => switch (_stops.length) {
+        0 => 'Choose starting point',
+        1 => 'Choose destination',
+        _ => 'Add stopover',
+      };
+
+  Future<void> _chooseStop(String label, {int? index}) async {
+    final place = await pickPlace(context, label);
+    if (place == null || !mounted) return;
+    setState(() {
+      if (index != null) {
+        _stops[index] = place;
+      } else if (_stops.length < 2) {
+        _stops.add(place);
+      } else {
+        _stops.insert(_stops.length - 1, place);
+      }
+    });
+  }
+
+  Widget _stopTile(int index) {
+    final stop = _stops[index];
+    final first = index == 0;
+    final last = index == _stops.length - 1;
+    final role = first
+        ? 'Starting point'
+        : last
+            ? 'Destination'
+            : 'Stopover';
+    return Card(
+        child: ListTile(
+            leading: CircleAvatar(radius: 16, child: Text('${index + 1}')),
+            title: Text(stop.title),
+            subtitle: Text(
+                [role, if (stop.subtitle.isNotEmpty) stop.subtitle].join(' · '),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis),
+            onTap: _busy ? null : () => _chooseStop(role, index: index),
+            trailing: first || last
+                ? IconButton(
+                    tooltip: 'Change ${role.toLowerCase()}',
+                    icon: const Icon(Icons.edit_location_alt_outlined),
+                    onPressed:
+                        _busy ? null : () => _chooseStop(role, index: index))
+                : PopupMenuButton<String>(
+                    tooltip: 'Edit stop ${index + 1}',
+                    enabled: !_busy,
+                    onSelected: (action) {
+                      setState(() {
+                        final visit = _stops.removeAt(index);
+                        if (action == 'earlier') {
+                          _stops.insert(index - 1, visit);
+                        } else if (action == 'later') {
+                          _stops.insert(index + 1, visit);
+                        }
+                      });
+                    },
+                    itemBuilder: (_) => [
+                          if (index > 1)
+                            const PopupMenuItem(
+                                value: 'earlier', child: Text('Move earlier')),
+                          if (index < _stops.length - 2)
+                            const PopupMenuItem(
+                                value: 'later', child: Text('Move later')),
+                          const PopupMenuItem(
+                              value: 'remove', child: Text('Remove stopover')),
+                        ])));
+  }
+
   Future<void> _schedule() async {
     final now = widget.now().toLocal();
     final lastDate = now.add(const Duration(days: 730));
@@ -184,38 +253,14 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
                     Text('Your route',
                         style: Theme.of(context).textTheme.titleLarge),
                     const SizedBox(height: 10),
-                    ..._stops.asMap().entries.map((e) => Card(
-                        child: ListTile(
-                            leading: CircleAvatar(
-                                radius: 16, child: Text('${e.key + 1}')),
-                            title: Text(e.value.title),
-                            subtitle: Text(e.value.subtitle,
-                                maxLines: 1, overflow: TextOverflow.ellipsis),
-                            trailing: IconButton(
-                                tooltip: 'Remove stop',
-                                icon: const Icon(Icons.close),
-                                onPressed: _busy
-                                    ? null
-                                    : () => setState(
-                                        () => _stops.removeAt(e.key)))))),
+                    for (var i = 0; i < _stops.length; i++) _stopTile(i),
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
                         onPressed: _busy || _stops.length >= 25
                             ? null
-                            : () async {
-                                final place = await pickPlace(
-                                    context,
-                                    _stops.isEmpty
-                                        ? 'Starting point'
-                                        : 'Add a stop');
-                                if (place != null && mounted) {
-                                  setState(() => _stops.add(place));
-                                }
-                              },
+                            : () => _chooseStop(_nextStopLabel),
                         icon: const Icon(Icons.add_location_alt_outlined),
-                        label: Text(_stops.isEmpty
-                            ? 'Choose starting point'
-                            : 'Add destination or stop')),
+                        label: Text(_nextStopLabel)),
                     const SizedBox(height: 18),
                     Column(
                         key: _departureField,

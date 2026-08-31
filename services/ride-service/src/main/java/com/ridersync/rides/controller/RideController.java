@@ -3,7 +3,7 @@ package com.ridersync.rides.controller;
 import com.ridersync.rides.domain.RideLocationSnapshot;
 import com.ridersync.rides.dto.RideDto;
 import com.ridersync.rides.service.RideService;
-import com.ridersync.rides.service.RideDepartureException;
+import com.ridersync.rides.service.RideFieldException;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import jakarta.validation.Valid;
@@ -26,8 +26,8 @@ public class RideController {
         this.rideService = rideService;
     }
 
-    @ExceptionHandler(RideDepartureException.class)
-    public ResponseEntity<Map<String, String>> invalidDeparture(RideDepartureException ex) {
+    @ExceptionHandler(RideFieldException.class)
+    public ResponseEntity<Map<String, String>> invalidRideField(RideFieldException ex) {
         return ResponseEntity.badRequest().body(Map.of("field", ex.getField(), "message", ex.getMessage()));
     }
 
@@ -35,6 +35,9 @@ public class RideController {
     public ResponseEntity<Map<String, String>> unreadableRideField(HttpMessageNotReadableException ex) {
         if (ex.getCause() instanceof JsonMappingException mapping) {
             for (var field : mapping.getPath()) {
+                if ("sequence_order".equals(field.getFieldName())) {
+                    return ResponseEntity.badRequest().body(Map.of("field", "waypoints", "message", RideDto.WaypointRequest.INVALID_ORDER));
+                }
                 if ("privacy".equals(field.getFieldName())) {
                     return ResponseEntity.badRequest().body(Map.of("field", "privacy", "message", RideDto.CreateRideRequest.INVALID_PRIVACY));
                 }

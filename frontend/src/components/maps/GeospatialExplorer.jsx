@@ -16,7 +16,8 @@ import RoutePanel from './RoutePanel';
 import TelemetryOverlay from './TelemetryOverlay';
 
 import { useAuth } from '../../context/AuthContext';
-import { normalizeWaypoints } from '../../lib/navigation';
+import { v4 as uuidv4 } from 'uuid';
+import { moveCheckpoint, normalizeWaypoints } from '../../lib/navigation';
 import useRideNavigation from '../../hooks/useRideNavigation';
 import useMapRouting from '../../hooks/useMapRouting';
 import useLiveRiders from '../../hooks/useLiveRiders';
@@ -66,10 +67,12 @@ export default function GeospatialExplorer({
   const [waypoints, setWaypoints] = useState(() => {
     if (Array.isArray(rideDraft?.mapWaypoints) && rideDraft.mapWaypoints.length >= 2 &&
         rideDraft.mapWaypoints.every(point => point && typeof point.name === 'string')) return rideDraft.mapWaypoints;
-    if (rideDraft?.waypoints?.length >= 2) return normalizeWaypoints(rideDraft);
+    if (rideDraft?.waypoints?.length >= 2) return normalizeWaypoints(rideDraft, { keepUnplaced: true });
     if (rideToLoad?.waypoints?.length >= 2) return normalizeWaypoints(rideToLoad);
     return [{ id: '1', name: '', lat: null, lon: null }, { id: '2', name: '', lat: null, lon: null }];
   });
+  const missingLocation = waypoints.findIndex(point => point.lat == null || point.lon == null);
+  const waypointError = waypoints.length < 2 ? 'Choose a starting point and destination.' : missingLocation >= 0 ? `Choose a map location for route stop ${missingLocation + 1}.` : '';
   const draftActive = Boolean(rideDraft);
   useEffect(() => {
     if (draftActive) onChangeRideDraft({ mapWaypoints: waypoints });
@@ -132,6 +135,7 @@ export default function GeospatialExplorer({
   const updateWaypointMarkers = React.useCallback((map, wps) => {
     waypointMarkersRef.current.forEach((m) => m.remove());
     waypointMarkersRef.current = [];
+    if (!map) return;
 
     wps.forEach((wp, idx) => {
       if (wp.lat === null || wp.lon === null || wp.lat === undefined || wp.lon === undefined) return;
@@ -171,10 +175,10 @@ export default function GeospatialExplorer({
         } catch (_) { }
 
         setWaypoints((prev) => {
+          const stopIndex = prev.findIndex(point => point.id === wp.id);
+          if (stopIndex < 0) return prev;
           const updated = [...prev];
-          if (updated[idx]) {
-            updated[idx] = { ...updated[idx], name: newName, lat: newLat, lon: newLon };
-          }
+          updated[stopIndex] = { ...updated[stopIndex], name: newName, lat: newLat, lon: newLon };
           updateWaypointMarkers(map, updated);
           handleCalculateRoute(map, updated, isNavigating);
           return updated;
@@ -252,7 +256,7 @@ export default function GeospatialExplorer({
     if (!isLeader || savingRoute) return;
     setSavingRoute(true); setRouteNotice('');
     try {
-      if (waypoints.length < 2 || waypoints.some(w => w.lat == null || w.lon == null)) throw new Error('Choose valid locations for every stop.');
+      if (waypointError) throw new Error(waypointError);
       const updated = await RidesAPI.update(rideToLoad.id, {
         title: rideToLoad.title, description: rideToLoad.description,
         ...(editVisibility !== originalVisibility.current ? { privacy: editVisibility } : {}),
@@ -287,11 +291,13 @@ export default function GeospatialExplorer({
           if (rev && rev.name) placeName = rev.name;
         } catch (_) { }
 
-        const updated = [...waypoints];
-        updated[0] = { id: '1', name: placeName, lat, lon };
-        setWaypoints(updated);
-        updateWaypointMarkers(mapRef.current, updated);
-        handleCalculateRoute(mapRef.current, updated, isNavigating);
+        setWaypoints(current => {
+          const updated = [...current];
+          updated[0] = { ...updated[0], name: placeName, lat, lon };
+          updateWaypointMarkers(mapRef.current, updated);
+          handleCalculateRoute(mapRef.current, updated, isNavigating);
+          return updated;
+        });
 
         if (mapRef.current) {
           mapRef.current.flyTo({ center: [lon, lat], zoom: 14 });
@@ -300,7 +306,7 @@ export default function GeospatialExplorer({
       (err) => console.warn('GPS Error:', err.message),
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
-  }, [waypoints, isNavigating, updateWaypointMarkers, handleCalculateRoute]);
+  }, [isNavigating, updateWaypointMarkers, handleCalculateRoute]);
 
   const handlePublishDraftRideFromMap = React.useCallback(async () => {
     if (!rideDraft || !rideDraft.title || publishingPending.current) return;
@@ -308,13 +314,7 @@ export default function GeospatialExplorer({
     setPublishingRide(true);
     setPublishError('');
     try {
-      // Filter out any waypoints that haven't been assigned coordinates
-      const validWaypoints = waypoints.filter(w => w.lat != null && w.lon != null);
-
-      if (validWaypoints.length < 2) {
-        throw new Error('Please set at least a Start and Destination location on the map.');
-      }
-
+      if (waypointError) throw new Error(waypointError);
       if (!draftVisibility) throw new Error(visibilityError);
       const { departure_mode, scheduled_at, error } = rideDeparture(initialRideDeparture(rideDraft));
       if (error) throw new Error(error);
@@ -326,12 +326,12 @@ export default function GeospatialExplorer({
         image_url: rideDraft.imageUrl || rideDraft.image_url || '',
         privacy: draftVisibility,
         vehicle_profile: rideDraft.vehicleProfile || 'motorcycle',
-        waypoints: validWaypoints.map((w, idx) => ({
+        waypoints: waypoints.map((w, idx) => ({
           sequence_order: idx,
           location_name: w.name || `Waypoint ${idx + 1}`,
           latitude: w.lat,
           longitude: w.lon,
-          is_stopover: idx !== 0 && idx !== validWaypoints.length - 1
+          is_stopover: idx !== 0 && idx !== waypoints.length - 1
         }))
       };
 
@@ -344,7 +344,7 @@ export default function GeospatialExplorer({
       publishingPending.current = false;
       setPublishingRide(false);
     }
-  }, [rideDraft, waypoints, onRideCreatedSuccess, draftVisibility, visibilityError]);
+  }, [rideDraft, waypoints, onRideCreatedSuccess, draftVisibility, visibilityError, waypointError]);
 
   const handleMapInit = React.useCallback((map) => {
     mapRef.current = map;
@@ -376,34 +376,29 @@ export default function GeospatialExplorer({
     if (mapRef.current) mapRef.current.flyTo({ center: [item.longitude, item.latitude], zoom: 13.5 });
   }, [waypoints, isNavigating, updateWaypointMarkers, handleCalculateRoute, setActiveInputIndex, setActiveQuery, setSearchResults]);
 
-  const handleMoveWaypoint = React.useCallback((idx, dir) => {
-    const newIdx = idx + dir;
-    if (newIdx < 0 || newIdx >= waypoints.length) return;
-    const copy = [...waypoints];
-    const temp = copy[idx];
-    copy[idx] = copy[newIdx];
-    copy[newIdx] = temp;
-    setWaypoints(copy);
-    updateWaypointMarkers(mapRef.current, copy);
-    handleCalculateRoute(mapRef.current, copy, isNavigating);
-  }, [waypoints, isNavigating, updateWaypointMarkers, handleCalculateRoute]);
-
-  const handleRemoveStopover = React.useCallback((idx) => {
-    if (waypoints.length <= 2) { alert('Origin and Destination are required.'); return; }
-    const updated = waypoints.filter((_, i) => i !== idx);
+  const updateStops = updated => {
+    setActiveInputIndex(null);
+    setActiveQuery('');
+    setSearchResults([]);
     setWaypoints(updated);
     updateWaypointMarkers(mapRef.current, updated);
     handleCalculateRoute(mapRef.current, updated, isNavigating);
-  }, [waypoints, isNavigating, updateWaypointMarkers, handleCalculateRoute]);
+  };
 
-  const handleAddStopover = React.useCallback(() => {
-    const nextIdx = waypoints.length - 1;
-    const newStop = { id: String(Date.now()), name: `Stopover ${nextIdx}`, lat: (waypoints[0].lat + waypoints[nextIdx].lat) / 2, lon: (waypoints[0].lon + waypoints[nextIdx].lon) / 2 };
-    const updated = [...waypoints.slice(0, nextIdx), newStop, waypoints[nextIdx]];
-    setWaypoints(updated);
-    updateWaypointMarkers(mapRef.current, updated);
-    handleCalculateRoute(mapRef.current, updated, isNavigating);
-  }, [waypoints, isNavigating, updateWaypointMarkers, handleCalculateRoute]);
+  const handleMoveWaypoint = (index, direction) => {
+    const updated = moveCheckpoint(waypoints, index, direction);
+    if (updated !== waypoints) updateStops(updated);
+  };
+
+  const handleRemoveStopover = index => {
+    if (index <= 0 || index >= waypoints.length - 1) return;
+    updateStops(waypoints.filter((_, i) => i !== index));
+  };
+
+  const handleAddStopover = () => {
+    const stop = { id: uuidv4(), name: '', lat: null, lon: null };
+    updateStops([...waypoints.slice(0, -1), stop, waypoints.at(-1)]);
+  };
 
   const handleRoutePanelCalculate = React.useCallback(() => {
     handleCalculateRoute(mapRef.current, waypoints, isNavigating);
@@ -481,7 +476,12 @@ export default function GeospatialExplorer({
           setIsPanelCollapsed={setIsPanelCollapsed}
           routeResult={routeResult}
           waypoints={waypoints}
-          setWaypoints={setWaypoints}
+          onChangeWaypointName={(index, name) => {
+            const updated = waypoints.map((point, i) => i === index ? { ...point, name, lat: null, lon: null } : point);
+            setWaypoints(updated);
+            updateWaypointMarkers(mapRef.current, updated);
+            handleCalculateRoute(mapRef.current, updated, false);
+          }}
           activeInputIndex={activeInputIndex}
           setActiveInputIndex={setActiveInputIndex}
           activeQuery={activeQuery}
@@ -503,7 +503,7 @@ export default function GeospatialExplorer({
       <DecisionDialog open={showReviewModal && Boolean(rideDraft)} onOpenChange={setShowReviewModal}
         title="Review Ride Details" description="Review the ride information and selected map route before publishing to riders."
         confirmLabel={publishingRide ? 'Publishing…' : 'Publish Ride'} cancelLabel="Edit Route on Map"
-        onConfirm={handlePublishDraftRideFromMap} busy={publishingRide} confirmDisabled={Boolean(schedule.error || visibilityError)} error={publishError || visibilityError || schedule.error} returnFocusRef={reviewFocus}>
+        onConfirm={handlePublishDraftRideFromMap} busy={publishingRide} confirmDisabled={Boolean(schedule.error || visibilityError || waypointError)} error={publishError || visibilityError || schedule.error || waypointError} returnFocusRef={reviewFocus}>
         {rideDraft && <>
           {(rideDraft.imageUrl || rideDraft.image_url) && <img src={rideDraft.imageUrl || rideDraft.image_url} alt="Ride cover" style={{ width: '100%', maxHeight: 180, objectFit: 'cover', borderRadius: 16, marginBottom: 16 }} />}
           <dl className="decision-summary">
@@ -512,8 +512,8 @@ export default function GeospatialExplorer({
             <div><dt>Vehicle</dt><dd>{rideDraft.vehicleProfile || 'motorcycle'}</dd></div>
             <div><dt>Route distance & time</dt><dd>{routeResult ? `${(routeResult.distance_meters / 1000).toFixed(1)} km · ${routeResult.eta_formatted}` : 'Route not calculated'}</dd></div>
             {rideDraft.description && <div><dt>Description</dt><dd>{rideDraft.description}</dd></div>}
-            <div><dt>Selected map route</dt><dd><ol className="decision-route">{waypoints.filter(waypoint => waypoint.lat != null && waypoint.lon != null).map((waypoint, index) => <li key={index}>
-              {waypoint.name || `Waypoint ${index + 1}`}<br /><small>{Number(waypoint.lat).toFixed(4)}, {Number(waypoint.lon).toFixed(4)}</small>
+            <div><dt>Selected map route</dt><dd><ol className="decision-route">{waypoints.map((waypoint, index) => <li key={waypoint.id}>
+              {waypoint.name || `Waypoint ${index + 1}`}<br /><small>{waypoint.lat == null || waypoint.lon == null ? 'Location required' : `${Number(waypoint.lat).toFixed(4)}, ${Number(waypoint.lon).toFixed(4)}`}</small>
             </li>)}</ol></dd></div>
           </dl>
           <RideVisibilityField value={draftVisibility} disabled={publishingRide} onChange={privacy => {

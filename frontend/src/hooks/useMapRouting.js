@@ -65,8 +65,7 @@ export default function useMapRouting() {
   }, []);
 
   const handleCalculateRoute = useCallback(async (targetMap, waypoints, isNavigating) => {
-    const validWps = (waypoints || []).filter(w => w.lat !== null && w.lon !== null && w.lat !== undefined && w.lon !== undefined);
-    if (!validWps || validWps.length < 2) {
+    if (!waypoints || waypoints.length < 2 || waypoints.some(w => w.lat == null || w.lon == null)) {
       activeRequest.current?.abort();
       activeRequest.current = null;
       setCalculating(false);
@@ -90,7 +89,7 @@ export default function useMapRouting() {
     }
     try {
       const payload = {
-        waypoints: validWps.map((w) => ({ latitude: w.lat, longitude: w.lon })),
+        waypoints: waypoints.map((w) => ({ latitude: w.lat, longitude: w.lon })),
         vehicle_profile: 'motorcycle',
       };
       const res = await apiFetch('/routing/calculate-route', {

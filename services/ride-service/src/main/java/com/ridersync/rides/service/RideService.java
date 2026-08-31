@@ -24,6 +24,8 @@ import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.TreeMap;
 import java.util.Collections;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -65,11 +67,33 @@ public class RideService {
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public RideDto.RideResponse createRide(UUID creatorId, RideDto.CreateRideRequest request) {
         validateDeparture(request, null, true);
-        var routeResult = graphHopperClient.calculateRoute(request.getWaypoints());
-        return writeTransactions.execute(tx -> persistNewRide(creatorId, request, routeResult));
+        var itinerary = orderedWaypoints(request.getWaypoints());
+        var routeResult = graphHopperClient.calculateRoute(itinerary);
+        return writeTransactions.execute(tx -> persistNewRide(creatorId, request, itinerary, routeResult));
     }
 
-    private RideDto.RideResponse persistNewRide(UUID creatorId, RideDto.CreateRideRequest request, GraphHopperClient.RouteCalculationResult routeResult) {
+    private List<RideDto.WaypointRequest> orderedWaypoints(List<RideDto.WaypointRequest> submitted) {
+        var byOrder = new TreeMap<Integer, RideDto.WaypointRequest>();
+        for (var point : submitted) {
+            if (point == null || point.getSequenceOrder() == null || point.getSequenceOrder() < 0) {
+                throw new RideFieldException("waypoints", RideDto.WaypointRequest.INVALID_ORDER);
+            }
+            if (byOrder.putIfAbsent(point.getSequenceOrder(), point) != null) {
+                throw new RideFieldException("waypoints", "Multiple stops have sequence_order "
+                        + point.getSequenceOrder() + ". Give each visit its own position.");
+            }
+        }
+        // Older clients may number from one or leave gaps between stops.
+        var itinerary = new ArrayList<RideDto.WaypointRequest>(byOrder.size());
+        for (var point : byOrder.values()) {
+            itinerary.add(new RideDto.WaypointRequest(itinerary.size(), point.getLocationName(),
+                    point.getLatitude(), point.getLongitude(), point.getIsStopover()));
+        }
+        return itinerary;
+    }
+
+    private RideDto.RideResponse persistNewRide(UUID creatorId, RideDto.CreateRideRequest request,
+            List<RideDto.WaypointRequest> itinerary, GraphHopperClient.RouteCalculationResult routeResult) {
 
         String privacy = request.getPrivacy() == null ? "PUBLIC" : request.getPrivacy();
         UUID rideId = UUID.randomUUID();
@@ -94,7 +118,7 @@ public class RideService {
         ride.setImmediateDeparture("IMMEDIATE".equals(request.getDepartureMode()));
         ride = rideRepository.save(ride);
 
-        for (RideDto.WaypointRequest wpReq : request.getWaypoints()) {
+        for (RideDto.WaypointRequest wpReq : itinerary) {
             Waypoint wp = Waypoint.builder()
                     .ride(ride)
                     .sequenceOrder(wpReq.getSequenceOrder())
@@ -130,21 +154,21 @@ public class RideService {
             switch (mode) {
                 case "IMMEDIATE" -> {
                     if (departure != null) {
-                        throw new RideDepartureException("scheduled_at", "Remove the scheduled departure or choose a scheduled ride.");
+                        throw new RideFieldException("scheduled_at", "Remove the scheduled departure or choose a scheduled ride.");
                     }
                 }
                 case "SCHEDULED" -> {
                     if (departure == null) {
-                        throw new RideDepartureException("scheduled_at", "Choose a departure date and time for the scheduled ride.");
+                        throw new RideFieldException("scheduled_at", "Choose a departure date and time for the scheduled ride.");
                     }
                 }
-                default -> throw new RideDepartureException("departure_mode", "Choose IMMEDIATE or SCHEDULED for the departure mode.");
+                default -> throw new RideFieldException("departure_mode", "Choose IMMEDIATE or SCHEDULED for the departure mode.");
             }
         }
         // A route-only edit may retain its original departure, including on older rides.
         if (!planned || departure == null || (previous != null && departure.isEqual(previous))) return;
         if (!departure.toInstant().truncatedTo(ChronoUnit.MICROS).isAfter(clock.instant())) {
-            throw new RideDepartureException("scheduled_at", "Choose a future departure date and time, or choose an immediate ride.");
+            throw new RideFieldException("scheduled_at", "Choose a future departure date and time, or choose an immediate ride.");
         }
     }
 
@@ -214,11 +238,13 @@ public class RideService {
         var snapshot = readRouteSnapshot(rideId, userId);
         if (request.getExpectedUpdatedAt() != null && !request.getExpectedUpdatedAt().toInstant().equals(snapshot.revision().toInstant()))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "The ride changed on another device. Reload the latest route before saving.");
-        var result = graphHopperClient.calculateRoute(request.getWaypoints());
-        return writeTransactions.execute(tx -> persistRideUpdate(rideId, userId, snapshot.revision(), request, result));
+        var itinerary = orderedWaypoints(request.getWaypoints());
+        var result = graphHopperClient.calculateRoute(itinerary);
+        return writeTransactions.execute(tx -> persistRideUpdate(rideId, userId, snapshot.revision(), request, itinerary, result));
     }
 
-    private RideDto.RideResponse persistRideUpdate(UUID rideId, UUID userId, java.time.ZonedDateTime revision, RideDto.CreateRideRequest request, GraphHopperClient.RouteCalculationResult routeResult) {
+    private RideDto.RideResponse persistRideUpdate(UUID rideId, UUID userId, java.time.ZonedDateTime revision, RideDto.CreateRideRequest request,
+            List<RideDto.WaypointRequest> itinerary, GraphHopperClient.RouteCalculationResult routeResult) {
         Ride ride = lockUnchangedRide(rideId, userId, revision);
         boolean planned = "PLANNED".equals(ride.getStatus()) || "PUBLISHED".equals(ride.getStatus());
         validateDeparture(request, ride.getScheduledAt(), planned);
@@ -247,7 +273,7 @@ public class RideService {
         waypointRepository.deleteByRideId(rideId);
         ride.getWaypoints().clear();
 
-        for (RideDto.WaypointRequest wpReq : request.getWaypoints()) {
+        for (RideDto.WaypointRequest wpReq : itinerary) {
             Waypoint wp = Waypoint.builder()
                     .ride(ride)
                     .sequenceOrder(wpReq.getSequenceOrder())
@@ -301,18 +327,23 @@ public class RideService {
         var waypoints = snapshot.waypoints();
         waypoints.sort(java.util.Comparator.comparingInt(Waypoint::getSequenceOrder));
         var optimized = optimizerService.optimizeWaypoints(waypoints);
-        var points = optimized.stream().map(wp -> {
-            var point = new RideDto.WaypointRequest();
-            point.setLatitude(wp.getLatitude()); point.setLongitude(wp.getLongitude());
-            return point;
-        }).toList();
+        var points = new ArrayList<RideDto.WaypointRequest>(optimized.size());
+        for (var stop : optimized) {
+            points.add(new RideDto.WaypointRequest(points.size(), stop.getLocationName(), stop.getLatitude(),
+                    stop.getLongitude(), stop.getIsStopover()));
+        }
         var result = graphHopperClient.calculateRoute(points);
         return writeTransactions.execute(tx -> {
             Ride ride = lockUnchangedRide(rideId, userId, snapshot.revision());
             Map<UUID, Waypoint> current = ride.getWaypoints().stream().collect(Collectors.toMap(Waypoint::getId, wp -> wp));
             var ids = optimized.stream().map(Waypoint::getId).collect(Collectors.toSet());
             if (optimized.size() != current.size() || !ids.equals(current.keySet())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride stops changed during optimization. Reload and retry.");
-            for (Waypoint point : optimized) current.get(point.getId()).setSequenceOrder(point.getSequenceOrder());
+            for (int index = 0; index < optimized.size(); index++) {
+                current.get(optimized.get(index).getId()).setSequenceOrder(index);
+            }
+            if (!optimized.isEmpty() && !waypoints.getLast().getId().equals(optimized.getLast().getId())) {
+                ride.setEndLocationName(optimized.getLast().getLocationName());
+            }
             ride.setTotalDistanceKm(result.getDistanceKm());
             ride.setEstimatedDurationMin(result.getDurationMin());
             ride.setUpdatedAt(java.time.ZonedDateTime.now());
