@@ -3,7 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { rideMapDraftKey, saveRideMapDraft } from './lib/rideMapDraft';
 import { importWithAssetRecovery } from './lib/importWithAssetRecovery';
 import { readBrowserStorage, writeBrowserStorage } from './lib/browserStorage';
-import React, { useEffect, Suspense, lazy } from 'react';
+import React, { useCallback, useEffect, useState, Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, useLocation, useMatch } from 'react-router-dom';
 
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
@@ -68,19 +68,31 @@ function GlobalLoader() {
   );
 }
 
-// Join Route Handler to parse code and redirect
-function JoinRoute() {
-  const { code } = useParams();
-  const navigate = useNavigate();
-  
-  useEffect(() => {
-    if (code) {
-      writeBrowserStorage('sessionStorage', 'pendingJoinCode', code);
-    }
-    navigate('/rides', { replace: true });
-  }, [code, navigate]);
+// Preserve case for current Base58 codes and older alphanumeric invitations.
+function validJoinCode(code) {
+  return typeof code === 'string' && /^[A-Za-z0-9]{5,15}$/.test(code) ? code : null;
+}
 
-  return null;
+function JoinRoute({ rememberInvite }) {
+  const { code } = useParams();
+  const { user, loading } = useAuth();
+  const navigate = useNavigate();
+  const joinCode = validJoinCode(code);
+
+  useEffect(() => {
+    rememberInvite(joinCode);
+    if (joinCode && user) navigate('/rides', { replace: true });
+  }, [joinCode, user, navigate, rememberInvite]);
+
+  if (!joinCode) {
+    return <div className="page-container-responsive">
+      <h1>Invalid ride invitation</h1>
+      <p>Ask the ride leader to send a new invite link.</p>
+      <a href="/">RiderSync home</a>
+    </div>;
+  }
+  if (loading || user) return <GlobalLoader />;
+  return <HeroSection joinCode={joinCode} webHref="/rides" showProducts />;
 }
 
 // Wrapper to extract rideId from URL params and pass to RidesView
@@ -147,6 +159,11 @@ function InnerApp() {
   useChatDelivery(user?.id);
   const navigate = useNavigate();
   const sharedEvent = useMatch('/events/:id');
+  const [pendingJoinCode, setPendingJoinCode] = useState(() => validJoinCode(readBrowserStorage('sessionStorage', 'pendingJoinCode')));
+  const rememberInvite = useCallback(code => {
+    writeBrowserStorage('sessionStorage', 'pendingJoinCode', code);
+    setPendingJoinCode(code);
+  }, []);
   const { data: ownerStatus } = useOwnerStatusQuery({ enabled: Boolean(user) });
 
   // Determine if we should hide footer (if current route is /maps)
@@ -163,6 +180,7 @@ function InnerApp() {
           <Routes>
           <Route path="/" element={
             <HeroSection
+              joinCode={pendingJoinCode}
               onOpenMap={() => navigate('/maps')}
               onGetStarted={() => {
                 if (user) {
@@ -178,7 +196,7 @@ function InnerApp() {
           {['privacy','terms','cancellations','support','location-sharing'].map(path => <Route key={path} path={`/${path}`} element={<HelpCenter />} />)}
           <Route path="/help/:topic?" element={<HelpCenter />} />
           <Route path="/storage" element={<StoragePolicy />} />
-          <Route path="/join/:code" element={<JoinRoute />} />
+          <Route path="/join/:code" element={<JoinRoute rememberInvite={rememberInvite} />} />
 
           <Route path="/maps/:rideId?" element={
             <ProtectedRoute>
@@ -202,7 +220,8 @@ function InnerApp() {
             <ProtectedRoute>
               <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
                 <RidesRouteWrapper
-                  initialJoinCode={readBrowserStorage('sessionStorage', 'pendingJoinCode')}
+                  initialJoinCode={pendingJoinCode}
+                  onClearJoinCode={() => rememberInvite(null)}
                   onOpenMapWithRide={ride => navigate(`/maps/${ride.id}`)}
                   onStartMapRideDraft={draft => {
                     const rideDraftId = uuidv4();

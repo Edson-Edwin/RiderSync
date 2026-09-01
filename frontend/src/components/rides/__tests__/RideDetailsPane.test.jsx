@@ -104,3 +104,12 @@ it('preserves sharing control and displays server/GPS failures inside the sheet'
   expect(screen.getByText('Sharing unavailable; retrying')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Stop Sharing' })); expect(tracking.stopTracking).toHaveBeenCalledOnce();
 });
+
+it('copies a shareable install and join URL preserving the code supplied by the leader', async () => {
+  const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+  load({ selectedRide: { ...ride, join_code: 'aB3xY7kQ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Invite link copied');
+  expect(clipboard.writeText).toHaveBeenCalledWith(`${window.location.origin}/join/aB3xY7kQ`);
+});

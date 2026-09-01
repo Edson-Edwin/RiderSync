@@ -403,7 +403,8 @@ class _JoinCodeDialogState extends State<_JoinCodeDialog> {
                 onSubmitted: (_) {
                   if (!_busy) _join();
                 },
-                textCapitalization: TextCapitalization.characters,
+                autocorrect: false,
+                enableSuggestions: false,
                 decoration:
                     InputDecoration(labelText: 'Ride code', errorText: _error))
           ]),

@@ -1,9 +1,9 @@
-import { writeBrowserStorage } from '../../lib/browserStorage';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { normalizeWaypoints } from '../../lib/navigation';
 import { RidesAPI } from '../../api';
 import { Scanner } from '@yudiel/react-qr-scanner';
 import MapCanvas from '../maps/MapCanvas';
+import DecisionDialog from '../core/DecisionDialog';
 import { QrCode, X } from 'lucide-react';
 
 export default function JoinRideInput({ 
@@ -15,6 +15,7 @@ export default function JoinRideInput({
   const [previewRide, setPreviewRide] = useState(null);
   const [loading, setLoading] = useState(false);
   const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState('');
   const [isScanning, setIsScanning] = useState(false);
 
   const mapWaypoints = normalizeWaypoints(previewRide);
@@ -22,7 +23,6 @@ export default function JoinRideInput({
   useEffect(() => {
     if (initialJoinCode) {
       handlePreviewJoinCode(initialJoinCode);
-      writeBrowserStorage('sessionStorage', 'pendingJoinCode', null);
     }
   }, [initialJoinCode]);
 
@@ -32,6 +32,7 @@ export default function JoinRideInput({
     setLoading(true);
     try {
       const data = await RidesAPI.getByJoinCode(code);
+      setJoinError('');
       setPreviewRide({ ...data, code });
     } catch (err) {
       if (onError) onError(err.message || 'Invalid or expired join code');
@@ -43,13 +44,14 @@ export default function JoinRideInput({
   const handleConfirmJoin = async () => {
     if (!previewRide) return;
     setJoining(true);
+    setJoinError('');
     try {
       await RidesAPI.joinByCode(previewRide.code);
       setPreviewRide(null);
       setJoinCodeInput('');
-      if (onJoinSuccess) onJoinSuccess(`Successfully joined ${previewRide.title}!`);
+      if (onJoinSuccess) onJoinSuccess(previewRide);
     } catch (err) {
-      if (onError) onError(err.message || 'Failed to join ride');
+      setJoinError(err.message || 'Failed to join ride');
     } finally {
       setJoining(false);
     }
@@ -77,7 +79,10 @@ export default function JoinRideInput({
             value={joinCodeInput}
             onChange={(e) => setJoinCodeInput(e.target.value.trim())}
             className="flex-1 bg-white border border-gray-300 text-gray-900 px-4 py-3 rounded-xl outline-none tracking-widest font-mono text-lg focus:ring-2 focus:ring-[var(--accent-teal)] transition-all"
-            maxLength={8}
+            maxLength={15}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
           />
           <button 
             onClick={() => setIsScanning(!isScanning)}
@@ -112,26 +117,10 @@ export default function JoinRideInput({
       </div>
 
       {previewRide && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 bg-black/60 backdrop-blur-md">
-          <div className="bg-white p-8 rounded-[32px] max-w-lg w-full shadow-2xl flex flex-col overflow-hidden relative">
-            
-            <div className="flex justify-between items-start mb-2">
-              <span className="inline-block px-3 py-1 bg-teal-100 text-[var(--accent-teal)] text-xs font-bold uppercase tracking-wider rounded-full">
-                Private Ride Invitation
-              </span>
-              <button 
-                onClick={() => setPreviewRide(null)}
-                className="text-gray-400 hover:text-gray-800 bg-gray-100 hover:bg-gray-200 rounded-full p-2 transition-colors cursor-pointer border-none"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            
-            <h2 className="text-3xl font-extrabold text-gray-900 mb-2">{previewRide.title}</h2>
-            <p className="text-gray-500 text-sm mb-6 leading-relaxed">
-              {previewRide.description || 'No description provided.'}
-            </p>
-
+        <DecisionDialog open onOpenChange={open => { if (!open) setPreviewRide(null); }}
+          title={previewRide.title} description={previewRide.description || 'Private ride invitation'}
+          confirmLabel={joining ? 'Joining Ride…' : 'Confirm & Join'} onConfirm={handleConfirmJoin}
+          busy={joining} error={joinError}>
             <div className="bg-gray-50 rounded-2xl p-5 mb-6 border border-gray-100 flex flex-col gap-3 text-sm">
               <div className="flex items-center justify-between">
                 <span className="text-gray-500 font-medium">From</span>
@@ -162,15 +151,7 @@ export default function JoinRideInput({
               </div>
             )}
 
-            <button 
-              onClick={handleConfirmJoin}
-              disabled={joining}
-              className={`w-full py-4 bg-[var(--accent-teal)] hover:bg-[#059669] text-gray-900 border-none rounded-2xl font-extrabold text-lg transition-all shadow-lg shadow-teal-500/30 ${joining ? 'opacity-70 cursor-wait scale-[0.98]' : 'cursor-pointer hover:-translate-y-1'}`}
-            >
-              {joining ? 'Joining Ride...' : 'Confirm & Join'}
-            </button>
-          </div>
-        </div>
+        </DecisionDialog>
       )}
     </>
   );

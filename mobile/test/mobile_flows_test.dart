@@ -5,6 +5,7 @@ import 'package:roadsync_mobile/screens/event_details_screen.dart';
 import 'package:roadsync_mobile/screens/profile_screen.dart';
 import 'package:roadsync_mobile/screens/invitations_screen.dart';
 import 'package:roadsync_mobile/screens/ride_details_screen.dart';
+import 'package:roadsync_mobile/screens/rides_screen.dart';
 import 'package:roadsync_mobile/screens/ride_details_tabs/route_tab.dart';
 import 'package:roadsync_mobile/services/geocoding_service.dart';
 import 'package:flutter/material.dart';
@@ -106,6 +107,40 @@ void main() {
     await tester.tap(find.text('Forgot password?'));
     await tester.pumpAndSettle();
     expect(find.text('Send reset instructions'), findsOneWidget);
+  });
+
+  testWidgets('a rider can enter a mixed-case web invite and open that ride',
+      (tester) async {
+    String? submittedCode;
+    ApiClient.client = MockClient((req) async {
+      final path = req.url.path;
+      if (req.method == 'POST' && path.contains('/join-by-code/')) {
+        submittedCode = req.url.pathSegments.last;
+        return response({'ride_id': ride['id']});
+      }
+      if (path.endsWith('/rides/ride-1')) return response(ride);
+      if (path.endsWith('/membership')) return response({'member': true});
+      return defaults(req);
+    });
+    await host(tester, const RidesScreen());
+    final join = find.text('Join by code');
+    await tester.scrollUntilVisible(join, 200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(join);
+    await tester.pumpAndSettle();
+    final input = find.descendant(
+        of: find.byType(AlertDialog), matching: find.byType(TextField));
+    final keyboard = tester.widget<TextField>(input);
+    expect(keyboard.textCapitalization, TextCapitalization.none);
+    expect(keyboard.autocorrect, isFalse);
+    expect(keyboard.enableSuggestions, isFalse);
+    await tester.enterText(input, 'aB3xY7kQ');
+    await tester.tap(find.text('Join ride'));
+    await tester.pumpAndSettle();
+    expect(submittedCode, 'aB3xY7kQ');
+    final details = tester.widget<RideDetailsScreen>(find.byType(RideDetailsScreen));
+    expect(details.ride.id, ride['id']);
+    expect(tester.takeException(), isNull);
   });
   testWidgets('garage errors offer retry and never invent motorcycles',
       (tester) async {

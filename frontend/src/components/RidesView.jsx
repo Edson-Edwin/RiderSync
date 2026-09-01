@@ -94,7 +94,7 @@ function RideMeta({ ride }) {
   );
 }
 
-export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, initialJoinCode, rideIdFromUrl }) {
+export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, initialJoinCode, onClearJoinCode, rideIdFromUrl }) {
   const { user, setShowAuthModal } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -474,12 +474,13 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                 setSuccessMsg(`Joined "${ride.title || 'ride'}" successfully.`);
                 queryClient.invalidateQueries({ queryKey: ['rides'] });
                 queryClient.invalidateQueries({ queryKey: ['my_rides'] });
-                setSelectedRide(ride);
+                onClearJoinCode?.();
                 setShowJoinModal(false);
+                handleSelectRide(ride.id);
               }}
               onError={setError}
             />
-            <button type="button" onClick={() => setShowJoinModal(false)}><XCircle size={16} /></button>
+            <button type="button" aria-label="Dismiss ride invitation" onClick={() => { onClearJoinCode?.(); setShowJoinModal(false); }}><XCircle size={16} /></button>
           </div>
         )}
 

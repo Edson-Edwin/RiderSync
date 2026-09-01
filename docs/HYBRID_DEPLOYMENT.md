@@ -202,6 +202,29 @@ No Nginx gateway is required by this web frontend. Mobile clients that assume on
 API origin need equivalent per-service routing or a separately deployed gateway.
 `VITE_WS_URL` is unused and has been removed from the example.
 
+### Native install links on the homepage
+
+Leave `VITE_ANDROID_INSTALL_URL` and `VITE_IOS_INSTALL_URL` empty until each
+platform has a public release. Riders can continue in the browser while
+native distribution is unavailable. The Android workflow uploads a temporary
+QA artifact signed with the debug key. Keep that artifact internal.
+
+When a release is ready, set its URL in the Vercel build environment or the
+environment used by Docker Compose, then rebuild the frontend. Android accepts
+the Google Play listing for the app's package ID. If the production package
+replaces `com.example.roadsync_mobile`, update the native application ID and
+the frontend's accepted Play package together. iOS accepts a public TestFlight
+invitation or App Store listing. Open the product link signed out on a
+supported phone in India and confirm that the listing names RiderSync and
+accepts installs or beta enrollment. If enrollment closes or a release is
+withdrawn, clear the variable and rebuild.
+
+Check device requirements against the distributed build when changing either
+URL. The current Android build requires Android 7.0 (API 24) or later, and
+the QA APK contains only 64-bit ARM code. The iOS project has a deployment
+minimum of iOS 15. Installing through TestFlight currently requires iOS 16
+or later. [TestFlight compatibility in India](https://apps.apple.com/in/app/testflight/id899247664)
+
 ## Tracking and failure behavior
 
 Realtime validates the JWT and calls rides' lightweight membership endpoint. Normal

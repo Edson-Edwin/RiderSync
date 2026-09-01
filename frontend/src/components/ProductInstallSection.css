@@ -1,0 +1,82 @@
+.product-install {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2rem;
+  padding: clamp(2.5rem, 7vw, 6rem) 1rem;
+  background: white;
+  color: var(--text-main);
+  text-align: center;
+}
+
+.product-install h2 {
+  font-size: clamp(2rem, 4vw, 3rem);
+  line-height: 1.2;
+  letter-spacing: -.04em;
+}
+
+.install-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  width: min(100%, 48rem);
+}
+
+.install-card, .install-invite {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .8rem;
+  padding: 2rem 1.25rem;
+  border: 1px solid var(--border-color);
+  border-radius: 1.5rem;
+}
+
+.install-card h3, .install-invite h3 { font-size: 1.35rem; }
+.install-card p, .install-invite p { color: var(--text-sub); }
+.install-icon {
+  display: grid;
+  place-items: center;
+  width: 4rem;
+  height: 4rem;
+  border-radius: 1.1rem;
+  background: #18181b;
+  color: white;
+}
+.install-icon svg { width: 2rem; height: 2rem; }
+.install-unavailable { margin-top: auto; padding-top: .75rem; }
+
+.product-install .install-action, .install-code button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: .65rem 1.1rem;
+  border: 0;
+  border-radius: .7rem;
+  background: #18181b;
+  color: white;
+  text-decoration: none;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.install-card .install-action { margin-top: auto; }
+.product-install :is(a, input, button):focus-visible {
+  outline: 3px solid #0e7490;
+  outline-offset: 3px;
+}
+.install-invite { width: min(100%, 48rem); background: #f5f8f7; }
+.install-code { display: flex; align-items: end; justify-content: center; flex-wrap: wrap; gap: .5rem; }
+.install-code label { display: grid; gap: .25rem; text-align: left; font-weight: 600; }
+.install-code input {
+  width: 11rem;
+  min-height: 44px;
+  padding: .5rem;
+  background: white;
+  border: 1px solid var(--border-active);
+  border-radius: .4rem;
+  font: 1rem monospace;
+}
+.install-invite [role="status"]:empty { margin: 0; }

@@ -80,11 +80,12 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
   const privateRide = visibility === 'PRIVATE';
   const publicRide = visibility === 'PUBLIC';
   const finished = ['COMPLETED', 'CANCELLED'].includes(String(selectedRide.status).toUpperCase());
-  const copyCode = async () => {
+  const copyInvite = async (value, label) => {
     try {
-      await navigator.clipboard.writeText(selectedRide.join_code);
-      setNotice('Join code copied to clipboard!'); onSuccessMsg?.('Join code copied to clipboard!');
-    } catch { setNotice(`Copy this join code: ${selectedRide.join_code}`); }
+      await navigator.clipboard.writeText(value);
+      const confirmation = `${label} copied to clipboard!`;
+      setNotice(confirmation); onSuccessMsg?.(confirmation);
+    } catch { setNotice(`Copy this ${label.toLowerCase()}: ${value}`); }
   };
 
   return <div className="ride-details-content">
@@ -116,7 +117,10 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
     </section>
     <section className="ride-details-section" aria-label="Ride participants">
       <div className="ride-details-section-heading"><h3>Participants ({count})</h3>
-        {privateRide && selectedRide.join_code && <button type="button" onClick={copyCode}><Copy size={14} />Code: {selectedRide.join_code}</button>}
+        {privateRide && selectedRide.join_code && <>
+          <button type="button" onClick={() => copyInvite(selectedRide.join_code, 'Join code')}><Copy size={14} />Code: {selectedRide.join_code}</button>
+          {isLeader && !finished && <button type="button" onClick={() => copyInvite(new URL(`/join/${encodeURIComponent(selectedRide.join_code)}`, window.location.origin).href, 'Invite link')}><Copy size={14} />Copy invite link</button>}
+        </>}
       </div>
       <ul className="ride-details-riders">{riders.map(participant => {
           const id = participantId(participant), leader = id === creatorId || String(participant.role).toUpperCase() === 'LEADER';
