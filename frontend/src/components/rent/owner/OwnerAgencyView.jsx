@@ -279,12 +279,12 @@ export default function OwnerAgencyView() {
 
             <div>
               <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: 'rgba(9, 9, 11, 0.8)', marginBottom: '8px' }}>
-                Contact Information (Phone, Address, Pickup Instructions)
+                Public agency contact information
               </label>
               <textarea
                 aria-label="Contact Information" value={formData.contactInfo}
                 onChange={(e) => setFormData({ ...formData, contactInfo: e.target.value })}
-                placeholder="Desk Phone: +91 98765 43210&#10;Address: Shop 4, Old Manali Road, Manali, HP"
+                placeholder="Public desk phone or business email"
                 rows={3}
                 style={{
                   width: '100%',

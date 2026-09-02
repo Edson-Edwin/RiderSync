@@ -35,6 +35,9 @@ function BookingForm({ listing, guestDraft, onSuccess }) {
   const [restored] = useState(() => user?.id ? readBookingAttempt(scope) : null);
   const previousAttempt = useRef(restored);
   const [unconfirmed, setUnconfirmed] = useState(restored);
+  const [renterName, setRenterName] = useState(restored?.bookingData.renterName ?? user?.full_name ?? user?.fullName ?? '');
+  const pickupName = renterName.trim();
+  const validPickupName = pickupName.length > 0 && [...pickupName].length <= 120 && !/\p{Cc}/u.test(pickupName);
   const submitting = useRef(null);
   React.useEffect(() => () => submitting.current?.abort(), []);
   const restoredStart = restored && new Date(restored.bookingData.startTime);
@@ -108,7 +111,8 @@ function BookingForm({ listing, guestDraft, onSuccess }) {
 
   const handleConfirm = async () => {
     if (submitting.current || !user?.id) return;
-    const bookingData = unconfirmed?.bookingData ?? { listingId: listing.id, startTime, endTime, pricingUnit };
+    if (!unconfirmed && !validPickupName) return;
+    const bookingData = unconfirmed?.bookingData ?? { listingId: listing.id, startTime, endTime, pricingUnit, renterName: pickupName };
     const error = rentalPeriodError(bookingData.startTime, bookingData.endTime);
     if (!unconfirmed && error) {
       setRequestError(error);
@@ -204,6 +208,7 @@ function BookingForm({ listing, guestDraft, onSuccess }) {
         >
           View My Rentals
         </button>
+        <Link to={`/rent/bookings/${encodeURIComponent(bookingResult.id)}`}>View booking details</Link>
       </div>
     );
   }
@@ -243,6 +248,14 @@ function BookingForm({ listing, guestDraft, onSuccess }) {
           </div>
         </div>
         
+        <label className="input-label-faang">Name for pickup
+          <input className="input-faang" autoComplete="name" value={renterName} required
+            onChange={event => setRenterName(event.target.value)} disabled={createBooking.isPending}
+            aria-describedby="pickup-name-help" />
+        </label>
+        <p id="pickup-name-help" className="text-sm" style={{ margin: '6px 0 14px' }}>
+          {validPickupName ? 'The rental owner will use this name to identify your booking.' : 'Enter a pickup name of up to 120 characters.'}
+        </p>
         {periodError && !createBooking.isPending && <p role="alert">{periodError} Go back to edit your rental dates.</p>}
         <div style={{ display: 'flex', gap: '10px' }}>
           <button
@@ -254,7 +267,7 @@ function BookingForm({ listing, guestDraft, onSuccess }) {
           </button>
           <button
             onClick={handleConfirm}
-            disabled={createBooking.isPending || !validPeriod}
+            disabled={createBooking.isPending || !validPeriod || !validPickupName}
             style={{ flex: 2, padding: '12px', background: validPeriod ? 'var(--text-main)' : 'var(--bg-card-subtle)', color: validPeriod ? '#fff' : 'var(--text-muted)', border: 'none', borderRadius: '10px', fontWeight: 700, cursor: createBooking.isPending ? 'wait' : !validPeriod ? 'not-allowed' : 'pointer' }}
           >
             {createBooking.isPending ? 'Processing...' : 'Confirm & Pay'}
@@ -547,6 +560,11 @@ export default function BikeDetail() {
                 <span>{locationName || `Approx. ${listing.latitude.toFixed(3)}°, ${listing.longitude.toFixed(3)}°`}</span>
               </div>
             )}
+
+            {listing.rentalTerms && <section className="mb-5" aria-label="Rental terms">
+              <h2 className="font-semibold">Rental terms</h2>
+              <p className="whitespace-pre-wrap break-words">{listing.rentalTerms}</p>
+            </section>}
 
             {/* Pricing breakdown */}
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '20px', marginBottom: '24px' }}>

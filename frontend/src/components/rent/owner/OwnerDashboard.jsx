@@ -478,8 +478,9 @@ export default function OwnerDashboard() {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                     <div>
                       <h4 style={{ fontSize: '15px', fontWeight: 700, marginBottom: '2px' }}>
-                        {b.bikeTitle || 'Motorcycle Listing'}
+                        <Link to={`/rental-owner/bookings/${encodeURIComponent(b.id)}`}>{b.bikeTitle || 'View booking details'}</Link>
                       </h4>
+                      <p style={{ fontSize: '13px' }}>Name for pickup · {b.renterName || 'Unavailable'}</p>
                       <p style={{ fontSize: '12px', color: '#71717a' }}>
                         Slot: {new Date(b.startTime).toLocaleDateString('en-IN')} → {new Date(b.endTime).toLocaleDateString('en-IN')}
                       </p>

@@ -473,7 +473,10 @@ export default function OwnerCalendarView() {
               <p style={{ fontSize: '12px', color: '#71717a', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Vehicle</p>
               <h4 style={{ fontSize: '16px', fontWeight: 700, color: '#09090b' }}>{activeEvent.bikeTitle || 'Motorcycle Rental'}</h4>
               <p style={{ fontSize: '12px', color: '#71717a', marginTop: '2px', fontFamily: 'monospace' }}>
-                ID: {activeEvent.listingId}
+                Booking reference {activeEvent.bookingId}
+              </p>
+              <p style={{ fontSize: '13px', marginTop: 4 }}>
+                Name for pickup · {activeEvent.renterName || 'Unavailable'}
               </p>
             </div>
 
@@ -506,7 +509,7 @@ export default function OwnerCalendarView() {
 
             <div style={{ display: 'flex', gap: '10px' }}>
               <Link
-                to="/rental-owner/bookings"
+                to={`/rental-owner/bookings/${encodeURIComponent(activeEvent.bookingId)}`}
                 style={{
                   flex: 1,
                   display: 'flex',
@@ -522,7 +525,7 @@ export default function OwnerCalendarView() {
                   fontSize: '14px'
                 }}
               >
-                Go to Bookings Ledger
+                View booking details
                 <ExternalLink size={16} />
               </Link>
               <button

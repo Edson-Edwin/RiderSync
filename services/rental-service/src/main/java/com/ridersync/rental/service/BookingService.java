@@ -17,6 +17,9 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.web.server.ResponseStatusException;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -56,6 +59,14 @@ public class BookingService {
         // the same instants that PostgreSQL preserves, including for pre-V12 bookings.
         Instant pickup = request.getStartTime().toInstant().truncatedTo(ChronoUnit.MICROS);
         Instant dropoff = request.getEndTime().toInstant().truncatedTo(ChronoUnit.MICROS);
+        String renterName = request.getRenterName();
+        if (renterName != null) {
+            renterName = renterName.strip();
+            if (renterName.codePointCount(0, renterName.length()) > 120 || renterName.codePoints().anyMatch(Character::isISOControl)) {
+                throw new BookingFieldException(HttpStatus.BAD_REQUEST, "renterName", "Use a pickup name of at most 120 characters without control characters.");
+            }
+            if (renterName.isEmpty()) renterName = null;
+        }
         if (idempotencyKey != null) {
             if (idempotencyKey.isBlank() || idempotencyKey.codePointCount(0, idempotencyKey.length()) > 255) {
                 throw new BookingFieldException(HttpStatus.BAD_REQUEST, "idempotencyKey",
@@ -66,7 +77,8 @@ public class BookingService {
             if (existingBooking.isPresent()) {
                 Booking booking = existingBooking.get();
                 var period = booking.getRentalPeriod();
-                if (!booking.getListing().getId().equals(request.getListingId())
+                if (!Objects.equals(renterName, booking.getRenterName())
+                        || !booking.getListing().getId().equals(request.getListingId())
                         || booking.getPricingUnit() != request.getPricingUnit()
                         || period.lower() == null || !pickup.equals(period.lower().toInstant())
                         || period.upper() == null || !dropoff.equals(period.upper().toInstant())) {
@@ -95,6 +107,7 @@ public class BookingService {
         Booking booking = new Booking();
         booking.setListing(listing);
         booking.setRenterUserId(renterUserId);
+        booking.setRenterName(renterName);
         booking.setRentalPeriod(Range.closedOpen(pickup.atZone(ZoneOffset.UTC), dropoff.atZone(ZoneOffset.UTC)));
         booking.setStatus(BookingStatus.PENDING);
         booking.setPaymentStatus(PaymentStatus.UNPAID);
@@ -145,6 +158,14 @@ public class BookingService {
         res.setPricingUnit(booking.getPricingUnit());
         res.setUnitPrice(booking.getUnitPrice());
         res.setTotalAmount(booking.getTotalAmount());
+        res.setBikeTitle(booking.getBikeTitle());
+        res.setAgencyName(booking.getAgencyName());
+        res.setPickupAddress(booking.getPickupAddress());
+        res.setPickupInstructions(booking.getPickupInstructions());
+        res.setPickupContact(booking.getPickupContact());
+        res.setRentalTerms(booking.getRentalTerms());
+        res.setHistoricalDetailsAvailable(booking.isHistoricalDetailsAvailable());
+        res.setRenterName(booking.getRenterName());
         return res;
     }
 
@@ -209,6 +230,17 @@ public class BookingService {
         return bookingRepository.findByRenterUserId(renterUserId).stream()
                 .map(this::toResponse)
                 .collect(java.util.stream.Collectors.toList());
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public BookingResponse getBooking(UUID id, UUID caller) {
+        Booking booking = bookingRepository.findVisibleBooking(id, caller)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found."));
+        BookingResponse response = toResponse(booking);
+        response.setStatusHistory(bookingRepository.getHistory(id).stream()
+                .map(entry -> new BookingResponse.StatusChange(BookingStatus.valueOf(entry.getStatus()), entry.getChangedAt()))
+                .toList());
+        return response;
     }
 
     private void saveOutboxEvent(String aggregateType, String aggregateId, String eventType, String payload) {

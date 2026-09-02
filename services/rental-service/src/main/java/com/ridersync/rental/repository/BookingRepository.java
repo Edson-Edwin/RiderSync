@@ -48,6 +48,17 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     List<Booking> findTop5ByListingOwnerUserIdAndStatusInOrderByCreatedAtDesc(UUID ownerUserId, List<BookingStatus> statuses);
     List<Booking> findByRenterUserId(UUID renterUserId);
 
+    @Query("select b from Booking b where b.id = :id and (b.renterUserId = :caller or b.listing.ownerUserId = :caller)")
+    Optional<Booking> findVisibleBooking(@Param("id") UUID id, @Param("caller") UUID caller);
+
+    interface StatusChange {
+        String getStatus();
+        java.time.Instant getChangedAt();
+    }
+
+    @Query(value = "SELECT status, changed_at AS \"changedAt\" FROM rental_schema.booking_status_history WHERE booking_id=:id ORDER BY id", nativeQuery = true)
+    List<StatusChange> getHistory(@Param("id") UUID id);
+
     List<Booking> findByListingId(UUID listingId);
 
     // Also serialize first uses of a key, before a booking row exists.

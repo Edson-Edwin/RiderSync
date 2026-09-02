@@ -1,3 +1,4 @@
+import ListingPickupFields, { listingPickupValues } from '../ListingPickupFields';
 import ListingErrors, { fieldAttributes } from '../ListingErrors';
 import { rentalListingErrors, trimListingText } from '../../../lib/rentalListing';
 import { garageNumberError } from '../../../lib/garageSpecs';
@@ -185,6 +186,7 @@ function FleetBikeForm({ listing: currentListing }) {
   const [bikeTitle, setBikeTitle] = useState(listing?.bikeTitle ?? '');
   const [primaryImageUrl, setPrimaryImageUrl] = useState(listing?.primaryImageUrl ?? '');
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [pickupDetails, setPickupDetails] = useState(() => listingPickupValues(listing));
   const [description, setDescription] = useState(listing?.description ?? '');
 
   // Pricing
@@ -233,7 +235,7 @@ function FleetBikeForm({ listing: currentListing }) {
       agencyId: listing?.agencyId ?? myAgency?.id,
       status, make: trimListingText(make), model: trimListingText(model), year, displacementCc, hasRentalPermission,
       latitude: lat, longitude: lon, bikeTitle: listing ? bikeTitle.trim() : bikeTitle.trim() || [trimListingText(make), trimListingText(model)].filter(Boolean).join(' '),
-      primaryImageUrl: primaryImageUrl.trim() || null, description: description.trim(), ...documents,
+      primaryImageUrl: primaryImageUrl.trim() || null, description: description.trim(), ...pickupDetails, ...documents,
       hourlyPrice: hourlyEnabled ? hourlyPrice : null, dailyPrice: dailyEnabled ? dailyPrice : null,
       monthlyPrice: monthlyEnabled ? monthlyPrice : null,
     };
@@ -582,10 +584,12 @@ function FleetBikeForm({ listing: currentListing }) {
                 id="fleet-bike-description" rows={3}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Mention helmet inclusion, crash guards, panniers, tank bag, or pickup instructions."
+                placeholder="Mention helmet inclusion, crash guards, panniers, or a tank bag."
                 style={{ width: '100%', padding: '11px 14px', borderRadius: '10px', border: '1px solid rgba(9, 9, 11, 0.15)', background: 'rgba(0, 0, 0, 0.4)', color: '#fff', fontSize: '14px', outline: 'none', resize: 'none' }}
               />
             </div>
+
+            <ListingPickupFields value={pickupDetails} onChange={setPickupDetails} />
 
             {/* Location Inputs */}
             <div>

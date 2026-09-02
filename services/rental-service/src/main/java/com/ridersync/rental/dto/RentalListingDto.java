@@ -45,6 +45,14 @@ public class RentalListingDto {
     private String bikeTitle;
     private String primaryImageUrl;
     private String description;
+
+    private String pickupAddress;
+
+    private String pickupContact;
+
+    private String pickupInstructions;
+
+    private String rentalTerms;
     private List<RentalListingPhotoDto> photos = new ArrayList<>();
     private Double distanceMeters; // populated by nearby query
 
@@ -101,6 +109,18 @@ public class RentalListingDto {
 
     public String getPrimaryImageUrl() { return primaryImageUrl; }
     public void setPrimaryImageUrl(String primaryImageUrl) { supplied.add("primaryImageUrl"); this.primaryImageUrl = primaryImageUrl; }
+
+    public String getPickupAddress() { return pickupAddress; }
+    public void setPickupAddress(String value) { supplied.add("pickupAddress"); this.pickupAddress = value; }
+
+    public String getPickupContact() { return pickupContact; }
+    public void setPickupContact(String value) { supplied.add("pickupContact"); this.pickupContact = value; }
+
+    public String getPickupInstructions() { return pickupInstructions; }
+    public void setPickupInstructions(String value) { supplied.add("pickupInstructions"); this.pickupInstructions = value; }
+
+    public String getRentalTerms() { return rentalTerms; }
+    public void setRentalTerms(String value) { supplied.add("rentalTerms"); this.rentalTerms = value; }
 
     public String getDescription() { return description; }
     public void setDescription(String description) { supplied.add("description"); this.description = description; }

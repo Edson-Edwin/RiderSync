@@ -17,6 +17,7 @@ export const rentalQueryKeys = {
   nearbyBikes: (lat, lon, radius) => ['rent', 'bikes', 'nearby', { lat, lon, radius }],
   bikeDetail: (id) => ['rent', 'bikes', id],
   nearbyAgencies: (lat, lon, radius) => ['rent', 'agencies', 'nearby', { lat, lon, radius }],
+  bookingDetail: (id) => ['rent', 'booking-detail', id],
   myBookings: () => ['rent', 'bookings', 'me'],
   myListings: () => ['rent', 'listings', 'me'],
   agencyDetail: (id) => ['rent', 'agencies', id],
@@ -154,6 +155,8 @@ export const RentalBookingsAPI = {
     });
   },
 
+  get: (id, options = {}) => apiFetch(`/rent/bookings/${encodeURIComponent(id)}`, options),
+
   mine: async () => {
     return await apiFetch('/rent/bookings/me');
   },
@@ -252,6 +255,15 @@ export function useMyBookingsQuery(options = {}) {
     queryFn: () => RentalBookingsAPI.mine(),
     staleTime: 60 * 1000,
     ...options,
+  });
+}
+
+export function useBookingDetailQuery(id, userId) {
+  return useQuery({
+    queryKey: [...rentalQueryKeys.bookingDetail(id), userId],
+    queryFn: ({ signal }) => RentalBookingsAPI.get(id, { signal }),
+    enabled: Boolean(id && userId),
+    retry: false,
   });
 }
 
@@ -400,7 +412,8 @@ export function useUpdateBookingStatusMutation() {
   return useMutation({
     mutationFn: ({ bookingId, status }) =>
       RentalBookingsAPI.updateStatus(bookingId, status),
-    onSuccess: () => {
+    onSuccess: (_, { bookingId }) => {
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.bookingDetail(bookingId) });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myBookings() });
       queryClient.invalidateQueries({ queryKey: ['rent', 'owner', 'bookings'] });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });

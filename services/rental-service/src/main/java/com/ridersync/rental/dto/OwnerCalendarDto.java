@@ -10,17 +10,19 @@ public class OwnerCalendarDto {
     private UUID listingId;
     private String bikeTitle;
     private UUID renterUserId;
+    private String renterName;
     private ZonedDateTime startTime;
     private ZonedDateTime endTime;
     private BookingStatus status;
 
     public OwnerCalendarDto() {}
 
-    public OwnerCalendarDto(UUID bookingId, UUID listingId, String bikeTitle, UUID renterUserId, ZonedDateTime startTime, ZonedDateTime endTime, BookingStatus status) {
+    public OwnerCalendarDto(UUID bookingId, UUID listingId, String bikeTitle, UUID renterUserId, String renterName, ZonedDateTime startTime, ZonedDateTime endTime, BookingStatus status) {
         this.bookingId = bookingId;
         this.listingId = listingId;
         this.bikeTitle = bikeTitle;
         this.renterUserId = renterUserId;
+        this.renterName = renterName;
         this.startTime = startTime;
         this.endTime = endTime;
         this.status = status;
@@ -34,6 +36,8 @@ public class OwnerCalendarDto {
 
     public String getBikeTitle() { return bikeTitle; }
     public void setBikeTitle(String bikeTitle) { this.bikeTitle = bikeTitle; }
+
+    public String getRenterName() { return renterName; }
 
     public UUID getRenterUserId() { return renterUserId; }
     public void setRenterUserId(UUID renterUserId) { this.renterUserId = renterUserId; }

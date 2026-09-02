@@ -1,3 +1,4 @@
+import ListingPickupFields, { listingPickupValues } from './ListingPickupFields';
 /**
  * ListBikeForm.jsx — "Rent My Bike (Agency)" listing creation form.
  *
@@ -83,6 +84,7 @@ export default function ListBikeForm() {
   const createListing = useCreateListingMutation();
 
   // Form state
+  const [pickupDetails, setPickupDetails] = useState(() => listingPickupValues());
   const [selectedMotoId, setSelectedMotoId] = useState('');
   const { data: agency } = useMyAgencyQuery();
   const [identity, setIdentity] = useState({ make: '', model: '', year: '' });
@@ -124,6 +126,7 @@ export default function ListBikeForm() {
     e.preventDefault();
     setSubmitError(null);
     const payload = {
+      ...pickupDetails,
       motorcycleId: selectedMotoId, agencyId: agency?.id, listingType,
       make: trimListingText(identity.make), model: trimListingText(identity.model), year: identity.year === '' ? null : Number(identity.year),
       hasRentalPermission, hasRc, hasPermit, hasInsurance, hasPuc, status,
@@ -241,6 +244,8 @@ export default function ListBikeForm() {
           <PriceInput errorProps={fieldAttributes('dailyPrice', errors)} label="Daily" checked={dailyEnabled} onChecked={setDailyEnabled} value={dailyPrice} onChange={setDailyPrice} unit="per day" />
           <PriceInput errorProps={fieldAttributes('monthlyPrice', errors)} label="Monthly" checked={monthlyEnabled} onChecked={setMonthlyEnabled} value={monthlyPrice} onChange={setMonthlyPrice} unit="per month" />
         </FormSection>
+
+        <ListingPickupFields value={pickupDetails} onChange={setPickupDetails} />
 
         {/* Location */}
         <FormSection title="Location" subtitle="Set the primary pickup location. Exact address is not shown publicly.">

@@ -25,7 +25,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   sessionStorage.clear();
-  auth.user = { id: 'rider' };
+  auth.user = { id: 'rider', full_name: 'Meera Nair' };
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ json: async () => ({}) }));
 });
 afterEach(() => {
@@ -90,7 +90,7 @@ it('shows a server-side timing rejection inline and lets the rider correct their
     idempotencyKey: expect.any(String),
     signal: expect.any(AbortSignal),
     bookingData: {
-      listingId: 'bike', pricingUnit: 'HOURLY',
+      listingId: 'bike', pricingUnit: 'HOURLY', renterName: 'Meera Nair',
       startTime: new Date(2027, 0, 20, 10, 0).toISOString(),
       endTime: new Date(2027, 0, 20, 11, 0).toISOString(),
     },
@@ -126,6 +126,22 @@ async function clickSubmission(name) {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
 }
 
+it('requires a pickup name and includes the edited name on the booking', async () => {
+  auth.user = { id: 'rider' };
+  reviewHourlyRental();
+  const name = screen.getByLabelText('Name for pickup');
+  expect(name).toHaveValue('');
+  const confirm = screen.getByRole('button', { name: 'Confirm & Pay' });
+  fireEvent.change(name, { target: { value: '  ' } });
+  expect(confirm).toBeDisabled();
+  fireEvent.change(name, { target: { value: '  Anu Jose  ' } });
+  expect(confirm).toBeEnabled();
+  create.mockResolvedValueOnce({ id: 'booking-new', status: 'PENDING' });
+  await clickSubmission('Confirm & Pay');
+  expect(create.mock.calls[0][0].bookingData.renterName).toBe('Anu Jose');
+  expect(screen.getByRole('link', { name: 'View booking details' })).toHaveAttribute('href', '/rent/bookings/booking-new');
+});
+
 it('restores an uncertain submission only for its rider and replays it after pickup', async () => {
   const firstView = reviewHourlyRental();
   create.mockRejectedValueOnce(new TypeError('Network error'));
@@ -139,7 +155,7 @@ it('restores an uncertain submission only for its rider and replays it after pic
   const secondView = render(<MemoryRouter><BikeDetail /></MemoryRouter>);
   expect(screen.queryByText('Booking confirmation unavailable')).toBeNull();
   expect(screen.getByRole('button', { name: 'Book Now' })).toBeDisabled();
-  auth.user = { id: 'rider' };
+  auth.user = { id: 'rider', full_name: 'Meera Nair' };
   secondView.rerender(<MemoryRouter><BikeDetail /></MemoryRouter>);
   create.mockResolvedValueOnce({ id: 'original-booking', status: 'CONFIRMED', pricingUnit: 'HOURLY' });
   await clickSubmission('Retry original request');
@@ -179,7 +195,7 @@ it('stops in-flight retries when the signed-in rider changes', async () => {
   expect(signal.aborted).toBe(true);
   await act(async () => { rejectRequest(new DOMException('Aborted', 'AbortError')); });
   expect(screen.queryByText('Booking confirmation unavailable')).toBeNull();
-  auth.user = { id: 'rider' };
+  auth.user = { id: 'rider', full_name: 'Meera Nair' };
   view.rerender(<MemoryRouter><BikeDetail /></MemoryRouter>);
   expect(screen.getByText('Booking confirmation unavailable')).toBeVisible();
 });
@@ -189,7 +205,7 @@ it('treats any change to the bike, pickup, return or rate as a new booking inten
     endTime: '2030-01-02T10:00:00.000Z', pricingUnit: 'DAILY' };
   expect(sameBooking(original, { ...original })).toBe(true);
   for (const change of [{ listingId: 'second-bike' }, { startTime: '2030-01-01T11:00:00.000Z' },
-    { endTime: '2030-01-02T11:00:00.000Z' }, { pricingUnit: 'HOURLY' }]) {
+    { endTime: '2030-01-02T11:00:00.000Z' }, { pricingUnit: 'HOURLY' }, { renterName: 'Meera' }]) {
     expect(sameBooking(original, { ...original, ...change })).toBe(false);
   }
 });

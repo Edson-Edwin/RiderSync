@@ -1,27 +1,10 @@
 import AppPagination from '../core/AppPagination';
 import { useCollectionPage } from '../../hooks/useCollectionPage';
-/**
- * MyRentals.jsx — Authenticated user's bookings screen.
- *
- * NOTE: GET /api/v1/rent/bookings/me is NOT yet implemented in the backend.
- * Shows a clear pending state explaining the dependency.
- * Tab structure and UI are fully ready.
- *
- * Backend BookingResponse fields:
- *   id, listingId, renterUserId, startTime, endTime,
- *   status (PENDING|CONFIRMED|ACTIVE|COMPLETED|CANCELLED|EXPIRED),
- *   paymentStatus, pricingUnit, unitPrice, totalAmount
- *
- * Status that can be updated (owner action only via PATCH):
- *   CONFIRMED, EXPIRED (from PENDING)
- *   ACTIVE (from CONFIRMED)
- *   COMPLETED (from ACTIVE)
- *   CANCELLED (from PENDING or CONFIRMED)
- */
-
 import React, { useState } from 'react';
-import { useMyBookingsQuery, useUpdateBookingStatusMutation } from '../../rentApi';
-import { RefreshCw, Clock, CheckCircle, XCircle, AlertTriangle, Calendar, CreditCard } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import CancelBookingButton from './CancelBookingButton';
+import { useMyBookingsQuery } from '../../rentApi';
+import { RefreshCw, AlertTriangle, Calendar, CreditCard } from 'lucide-react';
 
 const BOOKING_TABS = [
   { key: 'UPCOMING', label: 'Upcoming', statuses: ['PENDING', 'CONFIRMED'] },
@@ -48,20 +31,7 @@ function formatDateTime(iso) {
 }
 
 function BookingCard({ booking }) {
-  const updateStatus = useUpdateBookingStatusMutation();
   const colors = STATUS_COLORS[booking.status] || STATUS_COLORS.PENDING;
-
-  const handleCancel = async () => {
-    if (!window.confirm('Cancel this booking?')) return;
-    try {
-      await updateStatus.mutateAsync({ bookingId: booking.id, status: 'CANCELLED' });
-    } catch (err) {
-      alert(err.message || 'Failed to cancel booking');
-    }
-  };
-
-  // Cancellation is only allowed if backend state allows: PENDING or CONFIRMED
-  const canCancel = booking.status === 'PENDING' || booking.status === 'CONFIRMED';
 
   return (
     <div
@@ -69,6 +39,10 @@ function BookingCard({ booking }) {
       style={{ padding: '20px', marginBottom: '12px' }}
     >
       <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '12px', overflowWrap: 'anywhere' }}>{booking.bikeTitle || 'Rental booking'}</h3>
+      <p>{booking.agencyName || 'Agency name unavailable'}</p>
+      <p>Pickup address · {booking.pickupAddress || 'Address unavailable'}</p>
+      {booking.pickupInstructions && <p>{booking.pickupInstructions}</p>}
+      <p style={{ marginBottom: 12, overflowWrap: 'anywhere' }}>Booking reference <strong>{booking.id}</strong></p>
       {/* Status badge */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
         <span
@@ -118,25 +92,10 @@ function BookingCard({ booking }) {
         </div>
       </div>
 
-      {/* Actions — only based on backend state machine */}
-      {canCancel && (
-        <button
-          onClick={handleCancel}
-          disabled={updateStatus.isPending}
-          style={{
-            padding: '8px 18px',
-            background: 'none',
-            border: '1px solid #fecaca',
-            borderRadius: '8px',
-            color: '#991b1b',
-            fontSize: '13px',
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
-        >
-          {updateStatus.isPending ? 'Cancelling...' : 'Cancel Booking'}
-        </button>
-      )}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <Link className="btn-epic-outline" to={`/rent/bookings/${encodeURIComponent(booking.id)}`}>View booking details</Link>
+        <CancelBookingButton booking={booking} />
+      </div>
     </div>
   );
 }
@@ -204,7 +163,7 @@ export default function MyRentals() {
         </div>
       )}
 
-      {/* Error — backend endpoint not ready */}
+      {/* Error */}
       {isError && (
         <div style={{ textAlign: 'center', padding: '48px 20px' }}>
           <AlertTriangle size={40} color="#f59e0b" style={{ margin: '0 auto 16px' }} />
@@ -212,9 +171,6 @@ export default function MyRentals() {
             Could not load bookings
           </h3>
           <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '6px' }}>{error?.message}</p>
-          <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '20px' }}>
-            The GET /api/v1/rent/bookings/me endpoint may not yet be implemented in the backend.
-          </p>
           <button
             onClick={() => refetch()}
             style={{ padding: '10px 20px', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}

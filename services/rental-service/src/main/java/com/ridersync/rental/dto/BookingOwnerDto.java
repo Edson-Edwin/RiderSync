@@ -25,6 +25,10 @@ public class BookingOwnerDto {
 
     public BookingOwnerDto() {}
 
+    private String renterName;
+    public String getRenterName() { return renterName; }
+    public void setRenterName(String renterName) { this.renterName = renterName; }
+
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
 

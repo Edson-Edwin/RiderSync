@@ -126,6 +126,9 @@ class RentalService {
       (await ApiClient.get('/rent/bookings/me') as List)
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
+  static Future<Map<String, dynamic>> booking(String id) async =>
+      Map<String, dynamic>.from(
+          await ApiClient.get('/rent/bookings/${Uri.encodeComponent(id)}'));
   static Future<void> cancel(String id) async => ApiClient.patch(
       '/rent/bookings/${Uri.encodeComponent(id)}/status?status=CANCELLED');
 
@@ -149,23 +152,26 @@ class PendingRentalRequest {
   final String listingId;
   final DateTime start, end;
   final String pricingUnit;
+  final String? renterName;
 
-  PendingRentalRequest(
-      this.key, this.listingId, this.start, this.end, this.pricingUnit);
+  PendingRentalRequest(this.key, this.listingId, this.start, this.end,
+      this.pricingUnit, this.renterName);
 
   Map<String, String> get body => {
         'listingId': listingId,
         'startTime': start.toUtc().toIso8601String(),
         'endTime': end.toUtc().toIso8601String(),
         'pricingUnit': pricingUnit,
+        if (renterName != null) 'renterName': renterName!,
       };
 
-  bool matches(
-          String listing, DateTime pickup, DateTime dropoff, String unit) =>
+  bool matches(String listing, DateTime pickup, DateTime dropoff, String unit,
+          String? name) =>
       listingId == listing &&
       start.isAtSameMomentAs(pickup) &&
       end.isAtSameMomentAs(dropoff) &&
-      pricingUnit == unit;
+      pricingUnit == unit &&
+      renterName == name;
 }
 
 class RentalBookingRequest {
@@ -213,6 +219,7 @@ class RentalBookingRequest {
           data['listingId'] == listing &&
           data['startTime'] is String &&
           data['endTime'] is String &&
+          (data['renterName'] == null || data['renterName'] is String) &&
           const {'HOURLY', 'DAILY', 'MONTHLY'}.contains(data['pricingUnit'])) {
         final start = DateTime.tryParse(data['startTime']);
         final end = DateTime.tryParse(data['endTime']);
@@ -223,8 +230,8 @@ class RentalBookingRequest {
             end.isAfter(start) &&
             start.toIso8601String() == data['startTime'] &&
             end.toIso8601String() == data['endTime']) {
-          return PendingRentalRequest(
-              data['key'], listing, start, end, data['pricingUnit']);
+          return PendingRentalRequest(data['key'], listing, start, end,
+              data['pricingUnit'], data['renterName']);
         }
       }
     } on FormatException {
@@ -257,6 +264,7 @@ class RentalBookingRequest {
       required DateTime start,
       required DateTime end,
       required String pricingUnit,
+      String? renterName,
       String? retryKey}) async {
     final generation = SecureStorage.sessionGeneration;
     final backend = ApiClient.baseUrl;
@@ -270,8 +278,8 @@ class RentalBookingRequest {
     }
     try {
       final saved = pending = await _read(name, listingId);
-      final replay =
-          saved != null && saved.matches(listingId, start, end, pricingUnit);
+      final replay = saved != null &&
+          saved.matches(listingId, start, end, pricingUnit, renterName);
       if (retryKey != null && (!replay || saved.key != retryKey)) {
         throw const FormatException(
             'This request has already been handled. Check My bookings.');
@@ -286,7 +294,8 @@ class RentalBookingRequest {
         final random = Random.secure();
         final key =
             base64UrlEncode(List.generate(24, (_) => random.nextInt(256)));
-        attempt = PendingRentalRequest(key, listingId, start, end, pricingUnit);
+        attempt = PendingRentalRequest(
+            key, listingId, start, end, pricingUnit, renterName);
         // Save before sending so a terminated app can recover a committed booking.
         await _storage.write(
             key: name, value: jsonEncode({'key': key, ...attempt.body}));

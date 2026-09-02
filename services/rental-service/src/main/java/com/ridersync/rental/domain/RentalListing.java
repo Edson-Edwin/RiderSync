@@ -68,6 +68,18 @@ public class RentalListing {
     @Column(columnDefinition = "TEXT")
     private String description;
 
+    @Column(name = "pickup_address", length = 1000)
+    private String pickupAddress;
+
+    @Column(name = "pickup_contact", length = 1000)
+    private String pickupContact;
+
+    @Column(name = "pickup_instructions", length = 2000)
+    private String pickupInstructions;
+
+    @Column(name = "rental_terms", length = 4000)
+    private String rentalTerms;
+
     @Column(name = "has_rental_permission", nullable = false)
     private boolean hasRentalPermission = false;
 
@@ -148,6 +160,18 @@ public class RentalListing {
 
     public String getPrimaryImageUrl() { return primaryImageUrl; }
     public void setPrimaryImageUrl(String primaryImageUrl) { this.primaryImageUrl = primaryImageUrl; }
+
+    public String getPickupAddress() { return pickupAddress; }
+    public void setPickupAddress(String value) { this.pickupAddress = value; }
+
+    public String getPickupContact() { return pickupContact; }
+    public void setPickupContact(String value) { this.pickupContact = value; }
+
+    public String getPickupInstructions() { return pickupInstructions; }
+    public void setPickupInstructions(String value) { this.pickupInstructions = value; }
+
+    public String getRentalTerms() { return rentalTerms; }
+    public void setRentalTerms(String value) { this.rentalTerms = value; }
 
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }

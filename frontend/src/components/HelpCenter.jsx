@@ -120,7 +120,7 @@ export default function HelpCenter() {
     client = useQueryClient();
   const [category, setCategory] = useState("SUPPORT"),
     [subject, setSubject] = useState(""),
-    [reference, setReference] = useState(""),
+    [reference, setReference] = useState(() => typeof location.state?.bookingReference === "string" ? location.state.bookingReference.slice(0, 200) : ""),
     [description, setDescription] = useState(""),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);

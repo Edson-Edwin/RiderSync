@@ -40,6 +40,7 @@ const MyTickets = lazy(() => import('./components/events/MyTickets'));
 // Rent — lazy loaded
 const RentLanding = lazy(() => import('./components/rent/RentLanding'));
 const BikeDetail = lazy(() => import('./components/rent/BikeDetail'));
+const RentalBookingDetail = lazy(() => import('./components/rent/RentalBookingDetail'));
 const MyRentals = lazy(() => import('./components/rent/MyRentals'));
 const MyRentalBikes = lazy(() => import('./components/rent/MyRentalBikes'));
 const ListBikeForm = lazy(() => import('./components/rent/ListBikeForm'));
@@ -132,7 +133,7 @@ class MapErrorBoundary extends React.Component {
 }
 
 // Protected Route Wrapper
-const ProtectedRoute = ({ children, requireAdmin = false }) => {
+const ProtectedRoute = ({ children, requireAdmin = false, bookingSignIn = false }) => {
   const { user, loading, authError, checkAuth, setShowAuthModal } = useAuth();
 
   React.useEffect(() => {
@@ -143,6 +144,10 @@ const ProtectedRoute = ({ children, requireAdmin = false }) => {
   if (authError && !user) return <div role="alert" className="page-container-responsive"><p>{authError}</p><button onClick={checkAuth}>Retry connection</button></div>;
 
   if (!user) {
+    if (bookingSignIn) return <div className="page-container-responsive">
+      <h1>Booking details</h1>
+      <button className="btn-epic-pill" onClick={() => setShowAuthModal(true)}>Sign in to view booking</button>
+    </div>;
     return <Navigate to="/" replace />;
   }
   if (requireAdmin && user.role !== 'ROLE_ADMIN') {
@@ -159,6 +164,8 @@ function InnerApp() {
   useChatDelivery(user?.id);
   const navigate = useNavigate();
   const sharedEvent = useMatch('/events/:id');
+  const renterBooking = useMatch('/rent/bookings/:bookingId');
+  const ownerBooking = useMatch('/rental-owner/bookings/:bookingId');
   const [pendingJoinCode, setPendingJoinCode] = useState(() => validJoinCode(readBrowserStorage('sessionStorage', 'pendingJoinCode')));
   const rememberInvite = useCallback(code => {
     writeBrowserStorage('sessionStorage', 'pendingJoinCode', code);
@@ -271,6 +278,9 @@ function InnerApp() {
               </div>
             </ProtectedRoute>
           } />
+          <Route path="/rent/bookings/:bookingId" element={
+            <ProtectedRoute bookingSignIn><RentalBookingDetail /></ProtectedRoute>
+          } />
           <Route path="/rent/my-listings" element={
             <ProtectedRoute>
               <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
@@ -292,7 +302,7 @@ function InnerApp() {
           <Route path="/rental-owner/auth" element={<Navigate to="/agency/login" replace />} />
           <Route path="/rental-owner/register" element={<Navigate to="/agency/login" replace />} />
           <Route path="/rental-owner" element={
-            <ProtectedRoute>
+            <ProtectedRoute bookingSignIn={Boolean(ownerBooking)}>
               <OwnerGuard>
                 <OwnerLayout />
               </OwnerGuard>
@@ -304,6 +314,7 @@ function InnerApp() {
             <Route path="bikes/new" element={<OwnerAddBikeView />} />
             <Route path="bikes/:id/edit" element={<OwnerAddBikeView />} />
             <Route path="bookings" element={<OwnerBookingsView />} />
+            <Route path="bookings/:bookingId" element={<RentalBookingDetail owner />} />
             <Route path="calendar" element={<OwnerCalendarView />} />
 
             <Route path="analytics" element={<OwnerAnalyticsView />} />
@@ -358,7 +369,7 @@ function InnerApp() {
           handleAuthSuccess(authenticatedUser);
           if (isNewRegistration) {
             navigate('/setup-profile');
-          } else if (!sharedEvent || sharedEvent.params.id === 'create') {
+          } else if (!renterBooking && !ownerBooking && (!sharedEvent || sharedEvent.params.id === 'create')) {
             navigate('/rides');
           }
         }}

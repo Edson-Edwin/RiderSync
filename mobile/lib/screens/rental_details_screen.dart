@@ -3,13 +3,15 @@ import '../services/rental_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 import 'rental_bookings_screen.dart';
+import 'rental_booking_detail_screen.dart';
 import 'rentals_screen.dart';
 
 class RentalDetailsScreen extends StatefulWidget {
   final String id;
+  final String? pickupName;
   final DateTime Function() now;
   const RentalDetailsScreen(
-      {super.key, required this.id, this.now = DateTime.now});
+      {super.key, required this.id, this.pickupName, this.now = DateTime.now});
   @override
   State<RentalDetailsScreen> createState() => _RentalDetailsScreenState();
 }
@@ -21,11 +23,18 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
   String? _unit;
   DateTime? _start, _end;
   Map<String, dynamic>? _booking;
+  late final _pickupName = TextEditingController(text: widget.pickupName);
   late final _request = RentalBookingRequest(now: widget.now);
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _pickupName.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -39,6 +48,9 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
       if (mounted) {
         setState(() {
           _listing = listing;
+          if (pending?.renterName != null) {
+            _pickupName.text = pending!.renterName!;
+          }
           _unit = listing.rates.containsKey(pending?.pricingUnit)
               ? pending!.pricingUnit
               : listing.rates.keys.firstOrNull;
@@ -108,6 +120,14 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
       setState(() => _bookingError = error);
       return;
     }
+    final renterName = _pickupName.text.trim();
+    if (renterName.isEmpty ||
+        renterName.runes.length > 120 ||
+        RegExp(r'[\x00-\x1f\x7f-\x9f]').hasMatch(renterName)) {
+      setState(
+          () => _bookingError = 'Enter a pickup name of up to 120 characters.');
+      return;
+    }
     final estimate = _listing!.rates[_unit]! * _units!;
     final confirmed = await showDialog<bool>(
         context: context,
@@ -119,6 +139,7 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(_listing!.title),
+                    Text('Pickup name: $renterName'),
                     if (_request.pending != null)
                       const Text(
                           'An earlier request is unconfirmed. Sending changed details starts a separate booking request.'),
@@ -141,11 +162,11 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
               ],
             ));
     if (confirmed != true || !mounted) return;
-    await _submit(_start!, _end!, _unit!);
+    await _submit(_start!, _end!, _unit!, renterName: renterName);
   }
 
   Future<void> _submit(DateTime start, DateTime end, String unit,
-      {String? retryKey}) async {
+      {String? renterName, String? retryKey}) async {
     if (_busy) return;
     setState(() {
       _busy = true;
@@ -157,6 +178,7 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
           start: start,
           end: end,
           pricingUnit: unit,
+          renterName: renterName,
           retryKey: retryKey);
       if (mounted) setState(() => _booking = booking);
     } catch (e) {
@@ -234,8 +256,10 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                             context,
                                             MaterialPageRoute(
                                                 builder: (_) =>
-                                                    const RentalBookingsScreen())),
-                                        child: const Text('View my bookings')),
+                                                    RentalBookingDetailScreen(
+                                                        id: _booking!['id']))),
+                                        child:
+                                            const Text('View booking details')),
                                   ])))
                     else if (!_listing!.canBook)
                       const StatePanel(
@@ -251,10 +275,32 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: [
+                                    if (_listing!.data['rentalTerms']
+                                        case final String terms
+                                        when terms.trim().isNotEmpty) ...[
+                                      Text('Rental terms',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium),
+                                      Text(terms),
+                                      const SizedBox(height: 16),
+                                    ],
                                     Text('Plan your rental',
                                         style: Theme.of(context)
                                             .textTheme
                                             .titleLarge),
+                                    const SizedBox(height: 12),
+                                    TextField(
+                                      controller: _pickupName,
+                                      enabled: !_busy,
+                                      autofillHints: const [AutofillHints.name],
+                                      textCapitalization:
+                                          TextCapitalization.words,
+                                      decoration: const InputDecoration(
+                                          labelText: 'Name for pickup',
+                                          helperText:
+                                              'Shared with the rental provider.'),
+                                    ),
                                     const SizedBox(height: 12),
                                     Wrap(spacing: 8, runSpacing: 8, children: [
                                       for (final rate
@@ -355,6 +401,7 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                                 attempt.start,
                                                 attempt.end,
                                                 attempt.pricingUnit,
+                                                renterName: attempt.renterName,
                                                 retryKey: attempt.key),
                                         child: const Text(
                                             'Retry original request')),

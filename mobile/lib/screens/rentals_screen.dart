@@ -10,7 +10,8 @@ import 'rental_details_screen.dart';
 
 class RentalsScreen extends StatefulWidget {
   final GeocodingResult? initialPlace;
-  const RentalsScreen({super.key, this.initialPlace});
+  final String? pickupName;
+  const RentalsScreen({super.key, this.initialPlace, this.pickupName});
   @override
   State<RentalsScreen> createState() => _RentalsScreenState();
 }
@@ -160,8 +161,9 @@ class _RentalsScreenState extends State<RentalsScreen> {
                               onTap: () => Navigator.push(
                                   context,
                                   MaterialPageRoute(
-                                      builder: (_) =>
-                                          RentalDetailsScreen(id: listing.id))),
+                                      builder: (_) => RentalDetailsScreen(
+                                          id: listing.id,
+                                          pickupName: widget.pickupName))),
                               child: Column(
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,

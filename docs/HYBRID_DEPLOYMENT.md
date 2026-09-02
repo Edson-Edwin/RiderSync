@@ -365,6 +365,26 @@ Existing undated rides keep their unspecified departure. A rejected schedule
 returns HTTP 400 with the field name so the leader can correct the time and
 publish the same route.
 
+## Rental booking pickup details
+
+Deploy the account-erasure update in auth first, then the rental service,
+then the web and mobile clients. Rental migrations V13 and V14 add listing
+pickup fields, booking snapshots, and status history. The new auth service
+also supports the earlier rental schema during rollout.
+
+The listing's rental terms are visible before checkout. Its private pickup
+address, contact and instructions are available to its owner and through
+authorized booking views. With no address or contact override, new bookings
+use the agency's published depot address or contact. Providers should check
+both on their fleet listings. A booking keeps the values recorded when it
+was made. If pickup arrangements change, the provider should notify
+affected renters directly.
+
+The upgrade labels earlier bookings and fills in the bike and agency details
+available at migration time. It preserves recorded prices and the last known
+status. Older pickup names, private instructions, terms and transition times
+may be unavailable. The full booking reference can be used with Support.
+
 ## Rental pickup deadlines
 
 New requests need at least 15 minutes before pickup according to the rental

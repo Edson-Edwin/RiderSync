@@ -213,8 +213,9 @@ public class RentalOwnerService {
                 .map(b -> new OwnerCalendarDto(
                         b.getId(),
                         b.getListing().getId(),
-                        b.getListing().getBikeTitle(),
+                        b.getBikeTitle(),
                         b.getRenterUserId(),
+                        b.getRenterName(),
                         b.getRentalPeriod() != null ? b.getRentalPeriod().lower() : null,
                         b.getRentalPeriod() != null ? b.getRentalPeriod().upper() : null,
                         b.getStatus()
@@ -263,7 +264,8 @@ public class RentalOwnerService {
         BookingOwnerDto dto = new BookingOwnerDto();
         dto.setId(b.getId());
         dto.setListingId(b.getListing().getId());
-        dto.setBikeTitle(b.getListing().getBikeTitle());
+        dto.setBikeTitle(b.getBikeTitle());
+        dto.setRenterName(b.getRenterName());
         dto.setPrimaryImageUrl(b.getListing().getPrimaryImageUrl());
         dto.setRenterUserId(b.getRenterUserId());
         if (b.getRentalPeriod() != null) {

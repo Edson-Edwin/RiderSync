@@ -172,7 +172,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   Icons.key_outlined,
                   'Rent a bike',
                   'Find a motorcycle for your next ride',
-                  () => _open(const RentalsScreen())),
+                  () => _open(RentalsScreen(
+                      pickupName: profile.valueOrNull?.fullName))),
               const Divider(height: 1, indent: 56),
               _row(
                   Icons.two_wheeler,

@@ -212,6 +212,32 @@ class AgencyAccountIntegrationTest extends AbstractIntegrationTest {
         assertThat(call(HttpMethod.GET, "/api/v1/rent/agencies/" + agency + "/bikes?paginate=true", null, null).getBody()).containsEntry("total", 1);
     }
 
+    @Test void onlyTheListingOwnerCanReadOrChangePrivatePickupFields() {
+        String owner = token(UUID.randomUUID()), other = token(UUID.randomUUID());
+        String agency = (String) call(HttpMethod.POST, "/api/v1/rent/agencies", owner, Map.of("name", "Kochi Rides")).getBody().get("id");
+        var bike = publishableBike(agency, "Himalayan");
+        bike.put("pickupAddress", "  Door 12  ");
+        bike.put("pickupInstructions", "Use the staff entrance");
+        bike.put("pickupContact", "dispatch@example.test");
+        bike.put("rentalTerms", "Return with a full tank");
+        var saved = call(HttpMethod.POST, "/api/v1/rent/bikes", owner, bike).getBody();
+        String url = "/api/v1/rent/bikes/" + saved.get("id");
+        assertThat(saved).containsEntry("pickupAddress", "Door 12");
+        for (String viewer : new String[]{null, other}) {
+            var publicBike = call(HttpMethod.GET, url, viewer, null).getBody();
+            assertThat(publicBike.get("pickupAddress")).isNull();
+            assertThat(publicBike.get("pickupInstructions")).isNull();
+            assertThat(publicBike.get("pickupContact")).isNull();
+            assertThat(publicBike).containsEntry("rentalTerms", "Return with a full tank");
+        }
+        var clear = Map.of("pickupInstructions", "  ");
+        assertThat(call(HttpMethod.PATCH, url, other, clear).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.PATCH, url, owner, Map.of("pickupAddress", "x".repeat(1001))).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        var edited = call(HttpMethod.PATCH, url, owner, clear).getBody();
+        assertThat(edited.get("pickupInstructions")).isNull();
+        assertThat(edited).containsEntry("pickupAddress", "Door 12").containsEntry("pickupContact", "dispatch@example.test");
+    }
+
     @Test void publicAgencyFleetIsPaginatedAndExcludesInactiveAndOtherAgencyBikes() {
         String owner=token(UUID.randomUUID()), other=token(UUID.randomUUID());
         String agency=(String)call(HttpMethod.POST,"/api/v1/rent/agencies",owner,Map.of("name","Fleet Agency")).getBody().get("id");

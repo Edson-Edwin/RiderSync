@@ -12,6 +12,7 @@ import 'package:roadsync_mobile/core/errors/exceptions.dart';
 import 'package:roadsync_mobile/screens/rentals_screen.dart';
 import 'package:roadsync_mobile/screens/rental_details_screen.dart';
 import 'package:roadsync_mobile/screens/rental_bookings_screen.dart';
+import 'package:roadsync_mobile/screens/rental_booking_detail_screen.dart';
 import 'package:roadsync_mobile/services/geocoding_service.dart';
 import 'package:roadsync_mobile/services/rental_service.dart';
 import 'package:roadsync_mobile/theme/app_theme.dart';
@@ -319,7 +320,11 @@ void main() {
     });
     await expectLater(
         RentalBookingRequest(now: () => now).submit(
-            listingId: 'bike-1', start: start, end: end, pricingUnit: 'DAILY'),
+            listingId: 'bike-1',
+            start: start,
+            end: end,
+            pricingUnit: 'DAILY',
+            renterName: 'Asha Nair'),
         throwsException);
     now = start.add(const Duration(hours: 3));
     await host(tester, RentalDetailsScreen(id: 'bike-1', now: () => now));
@@ -330,6 +335,7 @@ void main() {
     expect(find.textContaining('Await the owner'), findsNothing);
     expect(keys.last, keys.first);
     expect(payloads.last, payloads.first);
+    expect(jsonDecode(payloads.last)['renterName'], 'Asha Nair');
     expect(find.text('Retry original request'), findsNothing);
   });
 
@@ -472,9 +478,10 @@ void main() {
         expect(request.headers['Idempotency-Key'], isNotEmpty);
         return ok(booking);
       }
-      return ok(listing);
+      return ok({...listing, 'rentalTerms': 'Return with a full tank.'});
     });
     await host(tester, const RentalDetailsScreen(id: 'bike-1'));
+    await reveal(tester, find.text('Return with a full tank.'));
     await reveal(tester, find.text('Choose pickup date and time'));
     await tester.tap(find.text('Choose pickup date and time'));
     await tester.pumpAndSettle();
@@ -495,11 +502,23 @@ void main() {
     await reveal(tester, find.text('Review booking'));
     await tester.tap(find.text('Review booking'));
     await tester.pumpAndSettle();
+    expect(find.text('Enter a pickup name of up to 120 characters.'),
+        findsOneWidget);
     expect(submitted, isNull);
+    await reveal(tester, find.byType(TextField));
+    await tester.enterText(find.byType(TextField), '  Asha Nair  ');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await reveal(tester, find.text('Review booking'));
+    await tester.tap(find.text('Review booking'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pickup name: Asha Nair'), findsOneWidget);
+
     expect(find.text('Review booking request'), findsOneWidget);
     await tester.tap(find.text('Send request'));
     await tester.pumpAndSettle();
     expect(submitted!['listingId'], 'bike-1');
+    expect(submitted!['renterName'], 'Asha Nair');
     expect(submitted!['pricingUnit'], 'HOURLY');
     expect(
         DateTime.parse(submitted!['endTime'])
@@ -523,7 +542,10 @@ void main() {
       }
       return ok(listing);
     });
-    await host(tester, RentalDetailsScreen(id: 'bike-1', now: () => now));
+    await host(
+        tester,
+        RentalDetailsScreen(
+            id: 'bike-1', pickupName: 'Asha Nair', now: () => now));
     await reveal(tester, find.text('₹600 / day'));
     await tester.tap(find.text('₹600 / day'));
     await acceptDateAndTime(tester, find.text('Choose pickup date and time'));
@@ -562,6 +584,102 @@ void main() {
     await host(tester, const RentalDetailsScreen(id: 'bike-1'));
     expect(find.text('Currently unavailable'), findsOneWidget);
     expect(find.text('Review booking'), findsNothing);
+  });
+
+  testWidgets(
+      'opens the selected booking for pickup, then reopens its cancelled receipt',
+      (tester) async {
+    var cancelled = false;
+    final opened = <String>[];
+    final booked = {
+      ...booking,
+      'bikeTitle': 'Himalayan',
+      'agencyName': 'Ghat Rentals',
+      'pickupAddress': '14 Fort Road',
+      'renterName': 'Asha Nair'
+    };
+    ApiClient.client = MockClient((request) async {
+      final path = request.url.path;
+      if (path.endsWith('/bookings/me')) {
+        return ok([
+          {...booked, 'id': 'other-booking', 'bikeTitle': 'Classic 350'},
+          {...booked, if (cancelled) 'status': 'CANCELLED'}
+        ]);
+      }
+      if (request.method == 'PATCH') {
+        expect(path, '/api/v1/rent/bookings/booking-1/status');
+        cancelled = true;
+        return http.Response('', 200);
+      }
+      expect(path, '/api/v1/rent/bookings/booking-1');
+      opened.add(path);
+      return ok({
+        ...booked,
+        'status': cancelled ? 'CANCELLED' : 'PENDING',
+        'canCancel': !cancelled,
+        'pickupContact': '+91 98765 43210',
+        'pickupInstructions': 'Meet at the blue shutter.',
+        'rentalTerms': 'Return with a full tank.',
+        'statusHistory': [
+          {'status': 'PENDING', 'changedAt': '2028-04-15T12:00:00Z'},
+          if (cancelled)
+            {'status': 'CANCELLED', 'changedAt': '2028-04-16T12:00:00Z'},
+        ]
+      });
+    });
+    await host(tester, const RentalBookingsScreen());
+    final card =
+        find.ancestor(of: find.text('Himalayan'), matching: find.byType(Card));
+    final details =
+        find.descendant(of: card, matching: find.text('View booking details'));
+    await reveal(tester, details);
+    await tester.tap(details);
+    await tester.pumpAndSettle();
+    expect(find.text('Booking reference: booking-1'), findsOneWidget);
+    await reveal(tester, find.text('Meet at the blue shutter.'));
+    await reveal(tester, find.text('Call pickup contact'));
+    await reveal(tester, find.text('Return with a full tank.'));
+    await reveal(tester, find.text('Cancel booking'));
+    await tester.tap(find.text('Cancel booking'));
+    await tester.pumpAndSettle();
+    expect(cancelled, isFalse);
+    await tester.tap(find.widgetWithText(FilledButton, 'Cancel booking'));
+    await tester.pumpAndSettle();
+    expect(cancelled, isTrue);
+    await reveal(tester, find.textContaining('CANCELLED ·'));
+    expect(find.text('Cancel booking'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await reveal(tester, details);
+    await tester.tap(details);
+    await tester.pumpAndSettle();
+    expect(find.text('CANCELLED'), findsOneWidget);
+    expect(opened.length, 3);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'a legacy receipt reports missing terms, contact and transition time honestly',
+      (tester) async {
+    ApiClient.client = MockClient((request) async => ok({
+          ...booking,
+          'status': 'CONFIRMED',
+          'historicalDetailsAvailable': false,
+          'canCancel': false,
+          'statusHistory': [
+            {'status': 'CONFIRMED', 'changedAt': null}
+          ]
+        }));
+    await host(tester, const RentalBookingDetailScreen(id: 'booking-1'));
+    await reveal(tester, find.text('Pickup contact not recorded.'));
+    await reveal(
+        tester,
+        find.text(
+            'Open Support on the RiderSync website and include booking reference booking-1.'));
+    expect(find.text('Call pickup contact'), findsNothing);
+    await reveal(tester, find.text('Rental terms not recorded.'));
+    await reveal(tester, find.text('CONFIRMED · Time not recorded'));
+    expect(find.text('Cancel booking'), findsNothing);
   });
 
   testWidgets('renter cancellation requires confirmation and refreshes status',

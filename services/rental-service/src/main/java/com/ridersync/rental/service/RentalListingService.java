@@ -308,7 +308,20 @@ public class RentalListingService {
 
     // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+    private String optionalText(String field, String value, int limit) {
+        if (value == null || value.isBlank()) return null;
+        String text = value.strip();
+        if (text.codePointCount(0, text.length()) > limit || text.indexOf(0) >= 0) {
+            throw new ListingFieldException(field, "Use plain text up to " + limit + " characters.");
+        }
+        return text;
+    }
+
     private void applyListingDetails(RentalListing bike, RentalListingDto dto) {
+        if (dto.supplied("pickupAddress")) bike.setPickupAddress(optionalText("pickupAddress", dto.getPickupAddress(), 1000));
+        if (dto.supplied("pickupContact")) bike.setPickupContact(optionalText("pickupContact", dto.getPickupContact(), 1000));
+        if (dto.supplied("pickupInstructions")) bike.setPickupInstructions(optionalText("pickupInstructions", dto.getPickupInstructions(), 2000));
+        if (dto.supplied("rentalTerms")) bike.setRentalTerms(optionalText("rentalTerms", dto.getRentalTerms(), 4000));
         if (dto.supplied("make")) bike.setMake(dto.getMake());
         if (dto.supplied("model")) bike.setModel(dto.getModel());
         if (dto.supplied("year")) bike.setYear(dto.getYear());
@@ -397,6 +410,9 @@ public class RentalListingService {
         dto.setMonthlyPrice(listing.getMonthlyPrice());
         dto.setHasRentalPermission(listing.isHasRentalPermission());
         if (viewer != null && viewer.equals(listing.getOwnerUserId())) {
+            dto.setPickupAddress(listing.getPickupAddress());
+            dto.setPickupContact(listing.getPickupContact());
+            dto.setPickupInstructions(listing.getPickupInstructions());
             dto.setDocumentReviewRequired(listing.isDocumentReviewRequired());
         }
         dto.setHasRc(listing.isHasRc());
@@ -412,6 +428,7 @@ public class RentalListingService {
         dto.setBikeTitle(listing.getBikeTitle() != null ? listing.getBikeTitle() : "Motorcycle Listing");
         dto.setPrimaryImageUrl(listing.getPrimaryImageUrl());
         dto.setDescription(listing.getDescription());
+        dto.setRentalTerms(listing.getRentalTerms());
 
         // Attach photos
         dto.setPhotos(photos);

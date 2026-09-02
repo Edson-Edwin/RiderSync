@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import ConfirmBookingButton from './ConfirmBookingButton';
 import AppPagination from '../../core/AppPagination';
 import { useCollectionPage } from '../../../hooks/useCollectionPage';
@@ -97,6 +98,9 @@ export default function OwnerBookingsView() {
           <div style={{ fontSize: '2rem', animation: 'spin 1.5s linear infinite' }}>↻</div>
           <p style={{ marginTop: '12px', fontWeight: 600 }}>Loading bookings ledger...</p>
         </div>
+      ) : isError ? (
+        <div role="alert"><p>Could not load the booking ledger.</p>
+          <button type="button" onClick={() => refetch()}>Retry</button></div>
       ) : bookings.length === 0 ? (
         <div
           style={{
@@ -165,7 +169,7 @@ export default function OwnerBookingsView() {
                         {b.bikeTitle || 'Motorcycle Listing'}
                       </h3>
                       <p style={{ fontSize: '12px', color: '#71717a', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <User size={12} /> Renter ID: {b.renterUserId.toString().slice(0, 8)}...
+                        <User size={12} /> {b.renterName || 'Pickup name unavailable'}
                       </p>
                     </div>
                   </div>
@@ -195,6 +199,8 @@ export default function OwnerBookingsView() {
                   </div>
                 </div>
 
+                <p style={{ fontSize: '13px', overflowWrap: 'anywhere' }}>Booking reference <strong>{b.id}</strong></p>
+                <Link to={`/rental-owner/bookings/${encodeURIComponent(b.id)}`}>View booking details</Link>
                 {/* Timeline and Payment info */}
                 <div
                   style={{
