@@ -385,6 +385,28 @@ available at migration time. It preserves recorded prices and the last known
 status. Older pickup names, private instructions, terms and transition times
 may be unavailable. The full booking reference can be used with Support.
 
+## Owner booking finances
+
+Deploy the updated web frontend before the rental service. The new frontend
+shows unavailable amounts when an older API omits `financialSummary`.
+Older analytics clients may display unknown amounts as zero. This reporting
+change requires no database migration.
+
+The owner dashboard and analytics use the same all-time summary in INR.
+To reconcile it, open the owner's booking ledger and select all statuses.
+Use each reservation's current status and booked price, regardless of when
+it was created, picked up or returned.
+
+| Metric | How to reconcile it |
+| --- | --- |
+| Booked value | Sum the booking totals for confirmed, active and completed reservations. |
+| Outstanding amount | From those reservations, sum the totals flagged unpaid, payment pending or payment failed. This is a booking-ledger estimate. |
+| Collected payments, refunds, payouts | The rental service has no settlement, manual collection, refund transaction or payout records. The API returns `null` for these amounts. |
+
+A paid or refunded booking flag describes the reservation. It supplies no
+transaction amount or date. An owner with an empty ledger sees zero booked
+and outstanding value, while cash movements remain unavailable.
+
 ## Rental pickup deadlines
 
 New requests need at least 15 minutes before pickup according to the rental

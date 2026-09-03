@@ -52,8 +52,8 @@ public class RentalOwnerDashboardAggregationTest {
         when(totals.getConfirmed()).thenReturn(1L);
         when(totals.getActive()).thenReturn(2L);
         when(totals.getCompleted()).thenReturn(5L);
-        when(totals.getTotalRevenue()).thenReturn(BigDecimal.valueOf(45000));
-        when(totals.getUnpaidRevenue()).thenReturn(BigDecimal.valueOf(3000));
+        when(totals.getBookedValue()).thenReturn(BigDecimal.valueOf(45000));
+        when(totals.getOutstandingAmount()).thenReturn(BigDecimal.valueOf(3000));
         List<RentalListing> listings = new java.util.ArrayList<>();
         for (int i=0; i<4; i++) {
             RentalListing listing = new RentalListing();
@@ -72,7 +72,7 @@ public class RentalOwnerDashboardAggregationTest {
         assertEquals(4L, dashboard.getOverview().getTotalBikes());
         assertEquals(3L, dashboard.getOverview().getActiveListings());
         assertEquals(2L, dashboard.getOverview().getPendingBookings());
-        assertEquals(BigDecimal.valueOf(45000), dashboard.getOverview().getTotalRevenue());
+        assertEquals(BigDecimal.valueOf(45000), dashboard.getFinancialSummary().bookedValue());
         assertEquals(BigDecimal.valueOf(3000), dashboard.getOverview().getUnpaidAmount());
         assertEquals(50.0, dashboard.getOverview().getUtilizationRate()); // 2 active / 4 total = 50%
 

@@ -417,6 +417,7 @@ export function useUpdateBookingStatusMutation() {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myBookings() });
       queryClient.invalidateQueries({ queryKey: ['rent', 'owner', 'bookings'] });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerAnalytics() });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerCalendar() });
     },
   });

@@ -1,0 +1,10 @@
+.booking-finances { color: #18181b; }
+.booking-finances header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem; }
+.booking-finances h2 { font-size: 1.125rem; font-weight: 800; }
+.booking-finances p, .booking-finances dd span { color: #52525b; line-height: 1.5; font-size: .85rem; }
+.booking-finances a { color: inherit; text-decoration: underline; text-underline-offset: .18em; font-weight: 600; }
+.booking-finances dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .75rem; margin: 1rem 0 .6rem; }
+.booking-finances dl > div { padding: 1rem; border: 1px solid #d4d4d8; border-radius: 1rem; background: #fff; }
+.booking-finances dt { font-size: .875rem; font-weight: 600; }
+.booking-finances dd { margin: .25rem 0 0; }
+.booking-finances dd strong { display: block; margin-bottom: .35rem; font-size: 1.4rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }

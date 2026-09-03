@@ -104,6 +104,6 @@ test('an existing agency signs in and reaches its dashboard', async ({ page }) =
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();
   await expect(page).toHaveURL(/\/rental-owner\/dashboard$/);
   await expect(page.getByRole('heading', { name: 'Owner Command Center' })).toBeVisible();
-  await expect(page.getByText('Gross Revenue', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Booking finances' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('ridersync_token'))).toBe('agency-session');
 });

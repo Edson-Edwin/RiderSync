@@ -25,7 +25,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
         long getTotalBookings();
         long getPending(); long getConfirmed(); long getActive();
         long getCompleted(); long getCancelled(); long getExpired();
-        BigDecimal getTotalRevenue(); BigDecimal getPaidRevenue(); BigDecimal getUnpaidRevenue();
+        BigDecimal getBookedValue(); BigDecimal getOutstandingAmount();
     }
 
     @Query(value = """
@@ -36,9 +36,9 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
           COUNT(*) FILTER (WHERE b.status='COMPLETED') AS completed,
           COUNT(*) FILTER (WHERE b.status='CANCELLED') AS cancelled,
           COUNT(*) FILTER (WHERE b.status='EXPIRED') AS expired,
-          COALESCE(SUM(b.total_amount) FILTER (WHERE b.status IN ('CONFIRMED','ACTIVE','COMPLETED')),0) AS "totalRevenue",
-          COALESCE(SUM(b.total_amount) FILTER (WHERE b.payment_status='PAID'),0) AS "paidRevenue",
-          COALESCE(SUM(b.total_amount) FILTER (WHERE b.payment_status='UNPAID' AND b.status!='CANCELLED'),0) AS "unpaidRevenue"
+          COALESCE(SUM(b.total_amount) FILTER (WHERE b.status IN ('CONFIRMED','ACTIVE','COMPLETED')),0) AS "bookedValue",
+          COALESCE(SUM(b.total_amount) FILTER (WHERE b.status IN ('CONFIRMED','ACTIVE','COMPLETED')
+            AND b.payment_status IN ('UNPAID','PENDING','FAILED')),0) AS "outstandingAmount"
         FROM rental_schema.bookings b JOIN rental_schema.rental_listings l ON l.id=b.listing_id
         WHERE l.owner_user_id=:owner
         """, nativeQuery = true)
@@ -81,15 +81,6 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     long countByListingOwnerUserId(UUID ownerUserId);
 
     long countByListingOwnerUserIdAndStatus(UUID ownerUserId, BookingStatus status);
-
-    @Query("SELECT COALESCE(SUM(b.totalAmount), 0) FROM Booking b WHERE b.listing.ownerUserId = :ownerUserId AND b.status IN ('CONFIRMED', 'ACTIVE', 'COMPLETED')")
-    BigDecimal sumTotalRevenueByOwner(@Param("ownerUserId") UUID ownerUserId);
-
-    @Query("SELECT COALESCE(SUM(b.totalAmount), 0) FROM Booking b WHERE b.listing.ownerUserId = :ownerUserId AND b.paymentStatus = 'PAID'")
-    BigDecimal sumPaidRevenueByOwner(@Param("ownerUserId") UUID ownerUserId);
-
-    @Query("SELECT COALESCE(SUM(b.totalAmount), 0) FROM Booking b WHERE b.listing.ownerUserId = :ownerUserId AND b.paymentStatus = 'UNPAID' AND b.status != 'CANCELLED'")
-    BigDecimal sumUnpaidAmountByOwner(@Param("ownerUserId") UUID ownerUserId);
 
     @Query("SELECT b.listing.id, COUNT(b), COALESCE(SUM(b.totalAmount), 0) FROM Booking b WHERE b.listing.ownerUserId = :ownerUserId AND b.status IN ('CONFIRMED', 'ACTIVE', 'COMPLETED') GROUP BY b.listing.id")
     List<Object[]> findPerformancePerListingByOwner(@Param("ownerUserId") UUID ownerUserId);

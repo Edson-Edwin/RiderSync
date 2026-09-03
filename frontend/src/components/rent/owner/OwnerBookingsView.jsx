@@ -17,8 +17,7 @@ import {
   Calendar,
   AlertTriangle,
   CreditCard,
-  User,
-  Filter
+  User
 } from 'lucide-react';
 
 const STATUS_TABS = [
@@ -28,6 +27,7 @@ const STATUS_TABS = [
   { key: 'ACTIVE', label: 'Active Trips' },
   { key: 'COMPLETED', label: 'Completed' },
   { key: 'CANCELLED', label: 'Cancelled' },
+  { key: 'EXPIRED', label: 'Expired' },
 ];
 
 const STATUS_STYLES = {
@@ -63,7 +63,9 @@ export default function OwnerBookingsView() {
           Rental Bookings Ledger
         </h1>
         <p style={{ fontSize: '13px', color: '#71717a' }}>
-          Review pending requests, confirm reservations, manage trip handovers, and verify completion.
+          Each reservation shows its contribution to all-time booked value and outstanding amount,
+          based on its current status. Payment labels come from the booking record. Settlement,
+          refund and payout amounts are unavailable.
         </p>
       </div>
 
@@ -74,6 +76,7 @@ export default function OwnerBookingsView() {
           return (
             <button
               key={tab.key}
+              aria-pressed={isSelected}
               onClick={() => setSelectedTab(tab.key)}
               style={{
                 padding: '8px 16px',
@@ -126,10 +129,13 @@ export default function OwnerBookingsView() {
             const styles = STATUS_STYLES[b.status] || STATUS_STYLES.PENDING;
             const startDate = b.startTime ? new Date(b.startTime) : null;
             const endDate = b.endTime ? new Date(b.endTime) : null;
+            const booked = ['CONFIRMED', 'ACTIVE', 'COMPLETED'].includes(b.status);
+            const outstanding = booked && ['UNPAID', 'PENDING', 'FAILED'].includes(b.paymentStatus);
 
             return (
-              <div
+              <article
                 key={b.id}
+                aria-labelledby={`booking-title-${b.id}`}
                 style={{
                   background: '#ffffff',
                   border: '1px solid #d4d4d8',
@@ -165,7 +171,7 @@ export default function OwnerBookingsView() {
                       )}
                     </div>
                     <div>
-                      <h3 style={{ fontSize: '16px', fontWeight: 800, marginBottom: '2px', color: '#09090b' }}>
+                      <h3 id={`booking-title-${b.id}`} style={{ fontSize: '16px', fontWeight: 800, marginBottom: '2px', color: '#09090b' }}>
                         {b.bikeTitle || 'Motorcycle Listing'}
                       </h3>
                       <p style={{ fontSize: '12px', color: '#71717a', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -191,7 +197,7 @@ export default function OwnerBookingsView() {
                       ● {b.status}
                     </span>
                     <div style={{ fontSize: '18px', fontWeight: 900, fontFamily: 'var(--font-display)', color: '#09090b', marginTop: '6px' }}>
-                      {formatPrice(b.totalAmount)}
+                      Reservation total {formatPrice(b.totalAmount) ?? 'Unavailable'}
                     </div>
                     <span style={{ fontSize: '11px', color: '#71717a' }}>
                       {b.pricingUnit} ({formatPrice(b.unitPrice)}{pricingUnitLabel(b.pricingUnit)})
@@ -229,9 +235,14 @@ export default function OwnerBookingsView() {
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#71717a' }}>
                     <CreditCard size={14} />
-                    <span>Payment: <strong style={{ color: b.paymentStatus === 'PAID' ? '#09090b' : '#71717a' }}>{b.paymentStatus}</strong></span>
+                    <span>Payment status · <strong>{b.paymentStatus || 'Unavailable'}</strong></span>
                   </div>
                 </div>
+
+                <dl style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap' }}>
+                  <div><dt>Booked value</dt><dd>{formatPrice(booked ? b.totalAmount : 0) ?? 'Unavailable'}</dd></div>
+                  <div><dt>Outstanding amount</dt><dd>{formatPrice(outstanding ? b.totalAmount : 0) ?? 'Unavailable'}</dd></div>
+                </dl>
 
                 {/* State Machine Action Controls */}
                 <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', borderTop: '1px solid #d4d4d8', paddingTop: '12px' }}>
@@ -315,7 +326,7 @@ export default function OwnerBookingsView() {
                     </span>
                   )}
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>

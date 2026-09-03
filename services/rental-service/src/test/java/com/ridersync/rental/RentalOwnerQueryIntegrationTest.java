@@ -20,7 +20,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 import java.math.BigDecimal;
 import java.util.UUID;
-import java.util.HashSet;
+import java.util.Set;
+import java.util.List;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ridersync.rental.dto.BookingOwnerDto;
 import static org.junit.jupiter.api.Assertions.*;
 
 @DataJpaTest(properties={"spring.jpa.hibernate.ddl-auto=none","spring.jpa.properties.hibernate.generate_statistics=true","spring.flyway.schemas=rental_schema","spring.flyway.default-schema=rental_schema"})
@@ -59,10 +62,15 @@ class RentalOwnerQueryIntegrationTest {
     }
 
     private void booking(RentalListing listing, BookingStatus status, int index) {
+        booking(listing, status, index % 2 == 0 ? PaymentStatus.PAID : PaymentStatus.UNPAID,
+                BigDecimal.valueOf((index + 1) * 10), index);
+    }
+
+    private void booking(RentalListing listing, BookingStatus status, PaymentStatus payment, BigDecimal amount, int index) {
         var b = new Booking(); b.setListing(listing); b.setRenterUserId(UUID.randomUUID());
-        b.setStatus(status); b.setPaymentStatus(index%2==0?PaymentStatus.PAID:PaymentStatus.UNPAID);
+        b.setStatus(status); b.setPaymentStatus(payment);
         b.setPricingUnit(PricingUnit.DAILY); b.setUnitPrice(BigDecimal.TEN);
-        b.setTotalAmount(BigDecimal.valueOf((index+1)*10));
+        b.setTotalAmount(amount);
         var start = java.time.ZonedDateTime.now().plusDays(index);
         b.setRentalPeriod(io.hypersistence.utils.hibernate.type.range.Range.closedOpen(start,start.plusHours(1)));
         bookings.save(b);
@@ -83,8 +91,8 @@ class RentalOwnerQueryIntegrationTest {
         assertEquals(2,dashboard.getOverview().getTotalBikes());
         assertEquals(1,dashboard.getOverview().getActiveListings());
         assertEquals(2,dashboard.getOverview().getPendingBookings());
-        assertEquals(0,new BigDecimal("180").compareTo(dashboard.getOverview().getTotalRevenue()));
-        assertEquals(0,new BigDecimal("240").compareTo(dashboard.getOverview().getUnpaidAmount()));
+        assertEquals(0,new BigDecimal("180").compareTo(dashboard.getFinancialSummary().bookedValue()));
+        assertEquals(0,new BigDecimal("120").compareTo(dashboard.getOverview().getUnpaidAmount()));
         assertEquals(100,dashboard.getOverview().getUtilizationRate());
         assertTrue(dashboard.getUpcomingBookings().stream().allMatch(dto -> "Precision test bike".equals(dto.getBikeTitle())));
         entityManager.clear();stats.clear();
@@ -93,12 +101,62 @@ class RentalOwnerQueryIntegrationTest {
         assertEquals(12,analytics.getTotalBookings());
         assertEquals(6,analytics.getBookingsByStatus().size());
         assertTrue(analytics.getBookingsByStatus().values().stream().allMatch(count -> count==2));
-        assertEquals(0,new BigDecimal("180").compareTo(analytics.getPaidRevenue()));
-        assertEquals(0,new BigDecimal("240").compareTo(analytics.getPendingRevenue()));
+        assertEquals(dashboard.getFinancialSummary(), analytics.getFinancialSummary());
+        assertNull(analytics.getPaidRevenue());
+        assertEquals(0,new BigDecimal("120").compareTo(analytics.getPendingRevenue()));
         entityManager.clear();stats.clear();
         assertEquals(12,service.getOwnerBookings(owner,null,null).size());
         assertEquals(1,stats.getPrepareStatementCount(),"Booking details must not issue one listing query per bike");
         var empty=service.getOwnerAnalytics(UUID.randomUUID());
-        assertEquals(0,empty.getTotalBookings()); assertEquals(0,empty.getTotalRevenue().signum());
+        assertEquals(0,empty.getTotalBookings());
+        assertEquals(0,empty.getFinancialSummary().bookedValue().signum());
+        assertEquals(0,empty.getFinancialSummary().outstandingAmount().signum());
+        assertNull(empty.getFinancialSummary().getCollectedAmount());
     }
+    @Test void financialSummaryReconcilesToTheOwnersLedgerAcrossEveryBookingAndPaymentStatus() {
+        UUID owner = UUID.randomUUID();
+        var first = listing(owner, ListingStatus.ACTIVE);
+        var second = listing(owner, ListingStatus.INACTIVE);
+        int index = -18;
+        for (BookingStatus status : BookingStatus.values()) {
+            for (PaymentStatus payment : PaymentStatus.values()) {
+                BigDecimal price = new BigDecimal("1200.01").add(BigDecimal.valueOf(index, 2));
+                booking(index % 2 == 0 ? first : second, status, payment, price, index++);
+            }
+        }
+        booking(listing(UUID.randomUUID(), ListingStatus.ACTIVE), BookingStatus.COMPLETED,
+                PaymentStatus.UNPAID, new BigDecimal("87654.32"), 0);
+        entityManager.flush();
+        entityManager.clear();
+
+        var ledger = service.getOwnerBookings(owner, null, null);
+        assertEquals(30, ledger.size());
+        var accepted = Set.of(BookingStatus.CONFIRMED, BookingStatus.ACTIVE, BookingStatus.COMPLETED);
+        var openPayment = Set.of(PaymentStatus.UNPAID, PaymentStatus.PENDING, PaymentStatus.FAILED);
+        var booked = ledger.stream().filter(row -> accepted.contains(row.getStatus())).toList();
+        var outstanding = booked.stream().filter(row -> openPayment.contains(row.getPaymentStatus())).toList();
+        assertEquals(15, booked.size());
+        assertEquals(9, outstanding.size());
+        var dashboard = service.getDashboard(owner);
+        var summary = dashboard.getFinancialSummary();
+        assertEquals(0, valueOf(booked).compareTo(summary.bookedValue()));
+        assertEquals(0, valueOf(outstanding).compareTo(summary.outstandingAmount()));
+        assertEquals(summary, service.getOwnerAnalytics(owner).getFinancialSummary());
+        for (var bike : dashboard.getBikePerformance()) {
+            var rows = booked.stream().filter(row -> row.getListingId().equals(bike.getListingId())).toList();
+            assertEquals(rows.size(), bike.getBookingsCount());
+            assertEquals(0, valueOf(rows).compareTo(bike.getBookedValue()));
+            assertNull(bike.getRevenue());
+        }
+        var json = new ObjectMapper().valueToTree(summary);
+        for (String field : List.of("collectedAmount", "refundedAmount", "payoutAmount")) {
+            assertTrue(json.has(field) && json.get(field).isNull(), field + " must be explicitly unavailable");
+        }
+        assertNull(dashboard.getOverview().getTotalRevenue());
+    }
+
+    private BigDecimal valueOf(List<BookingOwnerDto> rows) {
+        return rows.stream().map(BookingOwnerDto::getTotalAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
 }
