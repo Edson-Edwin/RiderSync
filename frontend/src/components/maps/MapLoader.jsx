@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRideLeadership } from "../../hooks/useRideLeadership";
+import { applyLeadership, rideRole } from "../../lib/rideRoles";
 import { RidesAPI } from "../../api";
 import { readRideMapDraft, saveRideMapDraft } from "../../lib/rideMapDraft";
 import { useAuth } from "../../context/AuthContext";
@@ -41,8 +43,12 @@ export default function MapLoader({ draftKey }) {
     queryKey: ["rides", "map-participants", rideId, user?.id],
     enabled: !!rideId,
     queryFn: () => RidesAPI.listParticipants(rideId),
-    refetchInterval: visible ? 15000 : false,
+    refetchInterval: visible ? 5000 : false,
+    refetchOnWindowFocus: "always",
   });
+  const rideWithRoster = ride ? { ...ride, participants, participantsLoaded } : null;
+  const leadership = useRideLeadership(rideId, user?.id, Boolean(ride && (ride.privacy === 'PRIVATE' || rideRole(rideWithRoster, user?.id))));
+  const currentRide = applyLeadership(rideWithRoster, leadership.data);
   if (rideId && isPending) return <p role="status">Loading ride map…</p>;
   if (rideId && error && (!ride || error.status === 403 || error.status === 404))
     return (
@@ -67,7 +73,7 @@ export default function MapLoader({ draftKey }) {
         client.invalidateQueries({ queryKey: ["my_rides", user.id] });
         navigate(`/rides/${created.id}`, { replace: true });
       }}
-      rideToLoad={ride ? { ...ride, participants, participantsLoaded } : null}
+      rideToLoad={currentRide}
       onRideUpdated={(updated) => {
         client.setQueryData(key, updated);
         client.invalidateQueries({ queryKey: ["rides"] });

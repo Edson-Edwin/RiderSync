@@ -70,12 +70,14 @@ public class RideDto {
         public void setIsStopover(Boolean isStopover) { this.isStopover = isStopover; }
     }
 
+    public interface Create {}
+
     public static class CreateRideRequest {
         public static final String INVALID_PRIVACY = "Choose PUBLIC or PRIVATE for ride privacy.";
         private ZonedDateTime expectedUpdatedAt;
         public ZonedDateTime getExpectedUpdatedAt() { return expectedUpdatedAt; }
         public void setExpectedUpdatedAt(ZonedDateTime value) { expectedUpdatedAt = value; }
-        @NotBlank
+        @NotBlank(groups = Create.class)
         private String title;
         private String description;
         private String privacy;

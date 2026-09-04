@@ -194,6 +194,26 @@ test('an owner can change ride visibility in either direction and route-only edi
   expect(state.ride.privacy).toBe('PUBLIC');
 });
 
+test('a co-leader publishes route-only changes and loses edit access after revocation', async ({ page }) => {
+  const state = await install(page, { leader: false });
+  let role = 'CO_LEADER';
+  await page.route('**/api/v1/rides/ride-one/participants', route => route.fulfill({
+    json: [{ user_id: mobileUser.id, full_name: mobileUser.full_name, status: 'ACCEPTED', role }],
+  }));
+  await page.goto('/maps/ride-one');
+  const edit = page.getByRole('button', { name: 'Edit shared ride route' });
+  await edit.click();
+  await expect(page.getByLabel('Visibility')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Publish route to all riders' }).click();
+  await expect(page.getByText('Route saved.', { exact: true })).toBeVisible();
+  expect(Object.keys(state.saved).sort()).toEqual(['end_location_name', 'expected_updated_at', 'start_location_name', 'waypoints']);
+  await edit.click();
+  role = 'RIDER';
+  await expect(page.getByRole('button', { name: 'Publish route to all riders' })).toHaveCount(0, { timeout: 10000 });
+  await expect(edit).toHaveCount(0);
+  await expect(page.getByLabel('Ride starting point')).toHaveAttribute('readonly', '');
+});
+
 test("leader edits persist as shared stops and are visible after reload", async ({
   page,
 }) => {

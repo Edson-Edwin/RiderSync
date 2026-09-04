@@ -222,6 +222,10 @@ void main() {
       (tester) async {
     var removed = false;
     ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('/leadership')) {
+        return response(
+            {'owner_id': 'owner', 'revision': 1, 'offers': [], 'history': []});
+      }
       if (request.method == 'DELETE') {
         expect(request.url.path, '/api/v1/rides/ride/participants/member');
         removed = true;
@@ -243,8 +247,11 @@ void main() {
           }
       ]);
     });
-    await host(tester,
-        Scaffold(body: RidersTab(ride: ride, isOwner: true, isMember: true)));
+    await host(
+        tester,
+        Scaffold(
+            body: RidersTab(
+                ride: ride, userId: 'owner', isOwner: true, isMember: true)));
     await tester.tap(find.byTooltip('Manage Jamie'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Remove rider'));
@@ -255,6 +262,160 @@ void main() {
     expect(removed, isTrue);
     expect(find.text('Jamie'), findsNothing);
     expect(find.byTooltip('Manage Organizer'), findsNothing);
+  });
+
+  testWidgets(
+      'role handover needs confirmation and a stale offer disappears after refresh',
+      (tester) async {
+    var stale = false;
+    var attempts = 0;
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('/participants')) {
+        return response([
+          {
+            'user_id': 'me',
+            'role': 'RIDER',
+            'status': 'ACCEPTED',
+            'full_name': 'Anu'
+          }
+        ]);
+      }
+      if (request.method == 'POST') {
+        expect(
+            request.url.path, '/api/v1/rides/ride/leadership/offers/o1/accept');
+        expect(jsonDecode(request.body), {'revision': 3});
+        attempts++;
+        stale = true;
+        return http.Response('{"message":"Offer cancelled"}', 409);
+      }
+      return response({
+        'owner_id': 'owner',
+        'revision': stale ? 4 : 3,
+        'offers': [
+          if (!stale) {'id': 'o1', 'user_id': 'me', 'role': 'OWNER'}
+        ],
+        'history': []
+      });
+    });
+    await host(tester,
+        Scaffold(body: RidersTab(ride: ride, userId: 'me', isMember: true)));
+    expect(find.text('Invite a rider'), findsNothing);
+    await tester.tap(find.text('Accept offer'));
+    await tester.pumpAndSettle();
+    expect(attempts, 0);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(attempts, 0);
+    await tester.tap(find.text('Accept offer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Accept ownership'));
+    await tester.pumpAndSettle();
+    expect(attempts, 1);
+    expect(find.text('Accept offer'), findsNothing);
+    expect(find.textContaining('Review the latest crew'), findsOneWidget);
+    expect(find.text('Invite a rider'), findsNothing);
+  });
+
+  testWidgets(
+      'owner grants only to accepted participants and loses controls offline',
+      (tester) async {
+    bool offline = false, offered = false;
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('/participants')) {
+        return response([
+          {
+            'user_id': 'member',
+            'full_name': 'Jamie',
+            'role': 'RIDER',
+            'status': 'ACCEPTED'
+          },
+          {
+            'user_id': 'invited',
+            'full_name': 'Ash',
+            'role': 'RIDER',
+            'status': 'INVITED'
+          },
+        ]);
+      }
+      if (offline) throw http.ClientException('offline', request.url);
+      if (request.method == 'POST') {
+        expect(request.url.path, '/api/v1/rides/ride/leadership/offers');
+        expect(jsonDecode(request.body),
+            {'user_id': 'member', 'role': 'CO_LEADER', 'revision': 9});
+        offered = true;
+      }
+      return response({
+        'owner_id': 'owner',
+        'revision': offered ? 10 : 9,
+        'offers': [
+          if (offered) {'id': 'o', 'user_id': 'member', 'role': 'CO_LEADER'}
+        ],
+        'history': []
+      });
+    });
+    await host(
+        tester,
+        Scaffold(
+            body: RidersTab(
+                ride: ride, userId: 'owner', isMember: true, isOwner: true)));
+    await tester.tap(find.byTooltip('Manage Ash'));
+    await tester.pumpAndSettle();
+    expect(find.text('Offer co-leader role'), findsNothing);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Manage Jamie'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Offer co-leader role'));
+    await tester.pumpAndSettle();
+    expect(find.text('Co-leader offered to Jamie'), findsOneWidget);
+    expect(find.text('Cancel offer'), findsOneWidget);
+    offline = true;
+    await tester.tap(find.byTooltip('Refresh riders'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ride roles unavailable'), findsOneWidget);
+    expect(find.text('Cancel offer'), findsNothing);
+    expect(find.byTooltip('Manage Jamie'), findsNothing);
+  });
+
+  testWidgets(
+      'co-leader can start and finish while revocation removes the controls',
+      (tester) async {
+    var role = 'CO_LEADER';
+    var status = 'PLANNED';
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('/membership')) {
+        return response({
+          'user_id': 'me',
+          'member': true,
+          'status': 'ACCEPTED',
+          'role': role
+        });
+      }
+      if (request.url.path.endsWith('/start')) {
+        status = 'ACTIVE';
+        return response({});
+      }
+      if (request.url.path.endsWith('/rides/ride')) {
+        return response(
+            {...ride.toJson(), 'privacy': 'PRIVATE', 'status': status});
+      }
+      if (request.url.path.endsWith('/leadership')) {
+        return response(
+            {'owner_id': 'owner', 'revision': 0, 'offers': [], 'history': []});
+      }
+      return response([]);
+    });
+    await host(tester, RideDetailsScreen(ride: ride));
+    expect(find.text('Start ride'), findsOneWidget);
+    await tester.tap(find.text('Start ride'));
+    await tester.pumpAndSettle();
+    expect(find.text('Finish ride'), findsOneWidget);
+    role = 'SWEEP';
+    await tester.tap(find.byTooltip('Refresh ride'));
+    await tester.pumpAndSettle();
+    expect(find.text('Finish ride'), findsNothing);
+    expect(find.text('Live ride map'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets(

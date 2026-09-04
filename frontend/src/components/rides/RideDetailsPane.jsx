@@ -4,11 +4,11 @@ import { MessageCircle, Trash2, MapPin, Navigation, UserPlus, Radio, Copy, Wifi,
 import { useLiveTracking } from '../../context/LiveTrackingContext';
 import { TrackingAPI } from '../../api';
 import { rideVisibility } from './RideVisibilityField';
+import { canLeadRide, participantId, rideRole, roleLabel } from '../../lib/rideRoles';
 import UserAvatar from '../core/UserAvatar';
 import './RideDetailsPane.css';
 
 const EMPTY = [];
-const participantId = participant => String(participant.user_id || participant.userId || participant.id || '');
 const displayName = person => person?.full_name || person?.fullName || person?.email;
 const dateLabel = value => {
   if (!value) return 'Not scheduled';
@@ -23,7 +23,7 @@ const durationLabel = minutes => {
 
 export default function RideDetailsPane({ selectedRide, user, liveLocations = EMPTY, onDeleteRide, onOpenMapWithRide,
   onShowInviteModal, offRouteAlert, onClearOffRouteAlert, onSuccessMsg, onJoinRide, onLeaveRide,
-  joining = false, leaving = false, actionError = '', membershipKnown = false }) {
+  joining = false, leaving = false, actionError = '', membershipKnown = false, children }) {
   const { isTracking, trackingRideId, startTracking, stopTracking, sharingStatus, sharingError } = useLiveTracking();
   const [activeTelemetryUsers, setActiveTelemetryUsers] = useState(new Set());
   const [notice, setNotice] = useState('');
@@ -31,8 +31,9 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
   const creatorId = String(selectedRide?.creator_id || selectedRide?.creatorId || '');
   const participants = selectedRide?.participants || EMPTY;
   const isCreator = Boolean(user?.id) && String(user.id) === creatorId;
-  const isLeader = isCreator || Boolean(user?.id) && participants.some(participant => participantId(participant) === String(user.id) && String(participant.role).toUpperCase() === 'LEADER' && String(participant.status).toUpperCase() === 'ACCEPTED');
-  const isMember = isCreator || membershipKnown || participants.some(participant => participantId(participant) === String(user?.id) && String(participant.status).toUpperCase() === 'ACCEPTED');
+  const memberRole = rideRole(selectedRide, user?.id);
+  const isLeader = canLeadRide(memberRole);
+  const isMember = Boolean(memberRole) || membershipKnown;
   const sharing = isTracking && trackingRideId === selectedRide?.id;
 
   useEffect(() => {
@@ -94,8 +95,8 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
       {isMember && <Link to={`/rides/${selectedRide.id}/chat`}><MessageCircle size={16} />Ride group chat</Link>}
       {user?.id && publicRide && !isCreator && !isMember && !finished && onJoinRide && <button type="button" disabled={joining} onClick={() => onJoinRide(selectedRide.id)}>{joining ? 'Joining…' : 'Join Ride'}</button>}
       {!isCreator && isMember && onLeaveRide && <button type="button" disabled={leaving} onClick={() => onLeaveRide(selectedRide.id)}>{leaving ? 'Leaving…' : 'Exit Ride'}</button>}
-      {isLeader && onShowInviteModal && <button type="button" onClick={event => onShowInviteModal(true, event.currentTarget)}><UserPlus size={16} />Invite</button>}
-      {(isCreator || user?.role === 'ROLE_ADMIN') && onDeleteRide && <button type="button" onClick={event => onDeleteRide(selectedRide.id, event)}><Trash2 size={16} />Delete Ride</button>}
+      {isLeader && !finished && onShowInviteModal && <button type="button" onClick={event => onShowInviteModal(true, event.currentTarget)}><UserPlus size={16} />Invite</button>}
+      {isCreator && onDeleteRide && <button type="button" onClick={event => onDeleteRide(selectedRide.id, event)}><Trash2 size={16} />Delete Ride</button>}
     </div>
     {actionError && <p className="ride-details-notice" role="alert">{actionError}</p>}
     {notice && <p className="ride-details-notice" role="status">{notice}</p>}
@@ -123,14 +124,15 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
         </>}
       </div>
       <ul className="ride-details-riders">{riders.map(participant => {
-          const id = participantId(participant), leader = id === creatorId || String(participant.role).toUpperCase() === 'LEADER';
+          const id = participantId(participant), role = rideRole(selectedRide, id, [participant]);
           const locationAvailable = activeTelemetryUsers.has(id) || (id === String(user?.id) && sharing && sharingStatus === 'sharing');
           return <li key={id}><span className="ride-details-avatar"><UserAvatar user={id === String(user?.id) ? user : participant} /></span>
-            <div><strong>{displayName(participant) || 'Rider'}</strong><span>{leader ? 'Ride Leader' : 'Rider'}{participant.status && participant.status !== 'ACCEPTED' ? ` · ${participant.status}` : ''}</span></div>
+            <div><strong>{displayName(participant) || 'Rider'}</strong><span>{role === 'OWNER' ? 'Ride Leader' : roleLabel(role)}{participant.status && participant.status !== 'ACCEPTED' ? ` · ${participant.status}` : ''}</span></div>
             <span role="img" aria-label={locationAvailable ? 'Location available' : 'No location available'} title={locationAvailable ? 'Location available' : 'No location available'}>{locationAvailable ? <Wifi size={18} /> : <WifiOff size={18} />}</span>
           </li>;
       })}</ul>
     </section>
+    {isMember && children}
     {isMember && <section className="ride-details-section" aria-label="Live location sharing">
       <div className="ride-details-section-heading"><h3><Radio size={16} />Live GPS Stream</h3><button type="button" className={sharing ? 'ride-details-stop-sharing' : undefined} onClick={() => sharing ? stopTracking() : startTracking(selectedRide.id)}>{sharing ? 'Stop Sharing' : 'GPS Position: OFF'}</button></div>
       <p>{sharingError || (sharing ? sharingStatus === 'sharing' ? 'Your location is shared with this ride.' : 'Waiting for an accurate GPS position to share.' : 'Location sharing is off. You can still view the ride.')}</p>

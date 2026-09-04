@@ -45,7 +45,9 @@ it.each([
   ['unknown visibility visitor', user, { ...ride, privacy: 'FRIENDS', creator_id: 'leader', participants: [] }, false, false, false],
   ['member', user, { ...ride, creator_id: 'leader' }, false, false, true],
   ['admin who is not leader', { ...user, role: 'ROLE_ADMIN' }, { ...ride, creator_id: 'leader' }, false, false, true],
-  ['appointed leader', user, { ...ride, creator_id: 'leader', participants: [{ user_id: user.id, role: 'LEADER', status: 'ACCEPTED' }] }, false, true, true],
+  ['co-leader', user, { ...ride, creator_id: 'leader', participants: [{ user_id: user.id, role: 'CO_LEADER', status: 'ACCEPTED' }] }, false, true, true],
+  ['legacy leader without ownership', user, { ...ride, creator_id: 'leader', participants: [{ user_id: user.id, role: 'LEADER', status: 'ACCEPTED' }] }, false, false, true],
+  ['unaccepted co-leader', user, { ...ride, creator_id: 'leader', participants: [{ user_id: user.id, role: 'CO_LEADER', status: 'INVITED' }] }, false, false, false],
   ['finished ride visitor', user, { ...ride, creator_id: 'leader', participants: [], status: 'COMPLETED' }, false, false, false],
   ['signed out visitor', null, { ...ride, creator_id: 'leader', participants: [] }, false, false, false],
 ])('shows the correct actions for a %s', (_name, currentUser, currentRide, canJoin, canInvite, canExit) => {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,21 +23,48 @@ class RideDetailsScreen extends ConsumerStatefulWidget {
   ConsumerState<RideDetailsScreen> createState() => _RideDetailsScreenState();
 }
 
-class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
+class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
+    with WidgetsBindingObserver {
   late RideModel _ride = widget.ride;
   Map<String, dynamic>? _membership;
   String? _error;
   bool _busy = false;
   bool _hasDetailAccess = false;
   int _refreshVersion = 0;
+  int _crewVersion = 0;
+  Timer? _rolePoll;
+  bool _refreshing = false;
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refresh();
+    _rolePoll = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (!_busy &&
+          !_refreshing &&
+          _isMember &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        _refresh();
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_busy) _refresh();
+  }
+
+  @override
+  void dispose() {
+    _rolePoll?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   Future<void> _refresh() async {
     final version = ++_refreshVersion;
+    _refreshing = true;
     Map<String, dynamic>? membership;
     try {
       // Membership can change even when a private ride is no longer readable.
@@ -52,6 +80,7 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
           _ride = ride;
           _membership = membership;
           _hasDetailAccess = true;
+          _crewVersion++;
           _error = null;
         });
       }
@@ -59,6 +88,7 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
       if (mounted && version == _refreshVersion) {
         setState(() {
           _error = friendlyError(e);
+          _crewVersion++;
           if (e is UnauthorizedException ||
               (e is ServerException && {403, 404}.contains(e.statusCode))) {
             _hasDetailAccess = false;
@@ -66,6 +96,8 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
           }
         });
       }
+    } finally {
+      if (version == _refreshVersion) _refreshing = false;
     }
   }
 
@@ -95,7 +127,10 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
       }
       await _refresh();
     } catch (e) {
-      if (mounted) showMessage(context, e);
+      if (mounted) {
+        showMessage(context, e);
+        await _refresh();
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -129,7 +164,11 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
   Widget build(BuildContext context) {
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final member = _isMember;
-    final owner = _membership?['user_id'] == _ride.creatorId;
+    final owner =
+        member && _error == null && _membership?['user_id'] == _ride.creatorId;
+    final operator = member &&
+        _error == null &&
+        (owner || _membership?['role'] == 'CO_LEADER');
     final invited = _membership?['status'] == 'INVITED' ||
         _membership?['status'] == 'PENDING';
     // A list or cached model is only a preview. Show the route once the
@@ -162,7 +201,7 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
                   tooltip: 'Refresh ride',
                   onPressed: _busy ? null : _refresh,
                   icon: const Icon(Icons.refresh)),
-              if (member && !owner)
+              if (member && _error == null && !owner)
                 PopupMenuButton<String>(
                     onSelected: (action) {
                       if (!_busy) _confirm(action);
@@ -242,10 +281,27 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
                     ],
                 body: TabBarView(children: [
                   DetailsTab(ride: _ride),
-                  RouteTab(ride: _ride),
-                  RidersTab(ride: _ride, isMember: member, isOwner: owner),
+                  RouteTab(
+                      ride: _ride,
+                      onOptimize: operator &&
+                              (planned || _ride.status == 'ACTIVE') &&
+                              _ride.waypoints.length > 2 &&
+                              !_busy
+                          ? () => _action('optimize')
+                          : null),
+                  RidersTab(
+                      ride: _ride,
+                      isMember: member,
+                      isOwner: owner,
+                      canOperate: operator,
+                      userId: _membership?['user_id'],
+                      refreshVersion: _crewVersion,
+                      onChanged: _refresh),
                   member
-                      ? DiscussionTab(ride: _ride)
+                      ? DiscussionTab(
+                          ride: _ride,
+                          canPin: operator,
+                          onPermissionChanged: _refresh)
                       : const StatePanel(
                           icon: Icons.lock_outline,
                           title: 'A space for your group',
@@ -297,12 +353,12 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
                                         ? 'This ride is complete.'
                                         : 'Ask the organizer for an invitation code.',
                                     textAlign: TextAlign.center),
-                              if (owner && planned)
+                              if (operator && planned)
                                 TextButton(
                                     onPressed:
                                         _busy ? null : () => _action('start'),
                                     child: const Text('Start ride')),
-                              if (owner && _ride.status == 'ACTIVE')
+                              if (operator && _ride.status == 'ACTIVE')
                                 TextButton(
                                     onPressed:
                                         _busy ? null : () => _confirm('end'),

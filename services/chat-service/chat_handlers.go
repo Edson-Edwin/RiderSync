@@ -32,25 +32,31 @@ func chatJSON(w http.ResponseWriter, value any) {
 	json.NewEncoder(w).Encode(value)
 }
 func chatMember(w http.ResponseWriter, r *http.Request, ride string) (string, bool) {
+	user, _, ok := chatMemberRole(w, r, ride)
+	return user, ok
+}
+
+func chatMemberRole(w http.ResponseWriter, r *http.Request, ride string) (string, string, bool) {
 	user := chatIdentity(r)
 	if user == "" {
 		chatError(w, 401, "Sign in to use ride chat")
-		return "", false
+		return "", "", false
 	}
 	if strings.TrimSpace(ride) == "" || len(ride) > 128 {
 		chatError(w, 400, "A valid ride is required")
-		return "", false
+		return "", "", false
 	}
-	if err := requireRideMember(r, user, ride); err != nil {
+	role, err := acceptedRideRole(r, user, ride)
+	if err != nil {
 		status := membershipStatus(err)
 		message := "Ride membership could not be verified. Please retry."
 		if status == 403 {
 			message = "Join this ride and accept your invitation to use its group chat."
 		}
 		chatError(w, status, message)
-		return "", false
+		return "", "", false
 	}
-	return user, true
+	return user, role, true
 }
 func decodeChatBody(w http.ResponseWriter, r *http.Request, value any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 16384)

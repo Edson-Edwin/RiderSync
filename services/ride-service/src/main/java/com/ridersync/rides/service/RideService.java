@@ -235,7 +235,7 @@ public class RideService {
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public RideDto.RideResponse updateRide(UUID rideId, UUID userId, RideDto.CreateRideRequest request) {
-        var snapshot = readRouteSnapshot(rideId, userId);
+        var snapshot = readRouteSnapshot(rideId, userId, request);
         if (request.getExpectedUpdatedAt() != null && !request.getExpectedUpdatedAt().toInstant().equals(snapshot.revision().toInstant()))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "The ride changed on another device. Reload the latest route before saving.");
         var itinerary = orderedWaypoints(request.getWaypoints());
@@ -246,27 +246,12 @@ public class RideService {
     private RideDto.RideResponse persistRideUpdate(UUID rideId, UUID userId, java.time.ZonedDateTime revision, RideDto.CreateRideRequest request,
             List<RideDto.WaypointRequest> itinerary, GraphHopperClient.RouteCalculationResult routeResult) {
         Ride ride = lockUnchangedRide(rideId, userId, revision);
-        boolean planned = "PLANNED".equals(ride.getStatus()) || "PUBLISHED".equals(ride.getStatus());
-        validateDeparture(request, ride.getScheduledAt(), planned);
-        ride.setUpdatedAt(java.time.ZonedDateTime.now());
-        ride.setTitle(request.getTitle());
-        ride.setDescription(request.getDescription());
-        String privacy = request.getPrivacy();
-        if (privacy != null && !privacy.equals(ride.getPrivacy())) {
-            ride.setPrivacy(privacy);
-            ride.setJoinCode("PRIVATE".equals(privacy) ? generateJoinCode() : null);
+        if (isCreator(ride, userId)) {
+            updateRideSettings(ride, request);
         }
+        ride.setUpdatedAt(java.time.ZonedDateTime.now());
         ride.setStartLocationName(request.getStartLocationName());
         ride.setEndLocationName(request.getEndLocationName());
-        ride.setVehicleProfile(request.getVehicleProfile());
-        ride.setImageUrl(request.getImageUrl());
-        if (request.suppliesDeparture()) {
-            ride.setScheduledAt(request.getScheduledAt());
-            // Legacy clients can clear a scheduled time but cannot declare an immediate ride.
-            if (request.getDepartureMode() != null || request.getScheduledAt() != null) {
-                ride.setImmediateDeparture("IMMEDIATE".equals(request.getDepartureMode()));
-            }
-        }
         ride.setTotalDistanceKm(routeResult.getDistanceKm());
         ride.setEstimatedDurationMin(routeResult.getDurationMin());
 
@@ -290,8 +275,33 @@ public class RideService {
         return mapToRideResponse(ride, userId);
     }
 
+    private void updateRideSettings(Ride ride, RideDto.CreateRideRequest request) {
+        if (request.getTitle() == null || request.getTitle().isBlank()) {
+            throw new RideFieldException("title", "Give the ride a title.");
+        }
+        boolean planned = "PLANNED".equals(ride.getStatus()) || "PUBLISHED".equals(ride.getStatus());
+        validateDeparture(request, ride.getScheduledAt(), planned);
+        ride.setTitle(request.getTitle());
+        ride.setDescription(request.getDescription());
+        String privacy = request.getPrivacy();
+        if (privacy != null && !privacy.equals(ride.getPrivacy())) {
+            ride.setPrivacy(privacy);
+            ride.setJoinCode("PRIVATE".equals(privacy) ? generateJoinCode() : null);
+        }
+        ride.setVehicleProfile(request.getVehicleProfile());
+        ride.setImageUrl(request.getImageUrl());
+        if (request.suppliesDeparture()) {
+            ride.setScheduledAt(request.getScheduledAt());
+            // Legacy clients can clear a scheduled time but cannot declare an immediate ride.
+            if (request.getDepartureMode() != null || request.getScheduledAt() != null) {
+                ride.setImmediateDeparture("IMMEDIATE".equals(request.getDepartureMode()));
+            }
+        }
+    }
+
     @Transactional
     public void deleteRide(UUID rideId, UUID userId, boolean isAdmin) {
+        rideRepository.lockMembershipChanges(rideId, userId);
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
@@ -304,11 +314,16 @@ public class RideService {
 
     private record RouteSnapshot(java.time.ZonedDateTime revision, List<Waypoint> waypoints) {}
 
-    private RouteSnapshot readRouteSnapshot(UUID rideId, UUID userId) {
+    private RouteSnapshot readRouteSnapshot(UUID rideId, UUID userId, RideDto.CreateRideRequest request) {
         return readTransactions.execute(tx -> {
             Ride ride = rideRepository.findByIdWithWaypoints(rideId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
-            if (!isCreator(ride, userId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride creator can modify the ride");
+            ensureLeaderAccess(ride, userId);
+            if (!isCreator(ride, userId) && request != null && (request.getTitle() != null || request.getDescription() != null
+                    || request.getPrivacy() != null || request.getVehicleProfile() != null || request.getImageUrl() != null
+                    || request.suppliesDeparture())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the owner can edit ride settings. Submit route fields only.");
+            }
             return new RouteSnapshot(ride.getUpdatedAt(), new java.util.ArrayList<>(ride.getWaypoints()));
         });
     }
@@ -316,14 +331,14 @@ public class RideService {
     private Ride lockUnchangedRide(UUID rideId, UUID userId, java.time.ZonedDateTime revision) {
         Ride ride = rideRepository.findForUpdate(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
-        if (!isCreator(ride, userId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride creator can modify the ride");
+        ensureLeaderAccess(ride, userId);
         if (!java.util.Objects.equals(revision, ride.getUpdatedAt())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride changed during route calculation. Reload and retry.");
         return ride;
     }
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public RideDto.RideResponse optimizeRideWaypoints(UUID rideId, UUID userId) {
-        var snapshot = readRouteSnapshot(rideId, userId);
+        var snapshot = readRouteSnapshot(rideId, userId, null);
         var waypoints = snapshot.waypoints();
         waypoints.sort(java.util.Comparator.comparingInt(Waypoint::getSequenceOrder));
         var optimized = optimizerService.optimizeWaypoints(waypoints);
@@ -388,11 +403,12 @@ public class RideService {
 
     @Transactional
     public void leaveRide(UUID rideId, UUID userId) {
+        rideRepository.lockMembershipChanges(rideId, userId);
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
         if (isCreator(ride, userId)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Creator cannot leave the ride. Delete the ride instead.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Transfer ownership before leaving this ride.");
         }
 
         participantRepository.deleteByRideIdAndUserId(rideId, userId);
@@ -446,6 +462,7 @@ public class RideService {
 
     @Transactional
     public RideDto.ParticipantResponse inviteUser(UUID rideId, UUID inviterId, String email) {
+        rideRepository.lockMembershipChanges(rideId, inviterId);
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
         ensureLeaderAccess(ride, inviterId);
@@ -532,6 +549,7 @@ public class RideService {
 
     @Transactional
     public RideDto.RideResponse startRide(UUID rideId, UUID userId) {
+        rideRepository.lockMembershipChanges(rideId, userId);
         Ride ride = rideRepository.findByIdWithWaypoints(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
@@ -550,6 +568,7 @@ public class RideService {
 
     @Transactional
     public RideDto.RideResponse endRide(UUID rideId, UUID userId) {
+        rideRepository.lockMembershipChanges(rideId, userId);
         Ride ride = rideRepository.findByIdWithWaypoints(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
@@ -567,6 +586,7 @@ public class RideService {
 
     @Transactional
     public RideDto.ParticipantResponse acceptParticipant(UUID rideId, UUID requesterId, UUID participantUserId) {
+        rideRepository.lockMembershipChanges(rideId, requesterId);
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
@@ -591,6 +611,7 @@ public class RideService {
 
     @Transactional
     public RideDto.ParticipantResponse rejectParticipant(UUID rideId, UUID requesterId, UUID participantUserId) {
+        rideRepository.lockMembershipChanges(rideId, requesterId);
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
@@ -601,6 +622,9 @@ public class RideService {
         RideParticipant participant = participantRepository.findByRideIdAndUserId(rideId, participantUserId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Participant not found in this ride"));
 
+        if (!"INVITED".equals(participant.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "An outstanding invitation is required");
+        }
         participant.setStatus("REJECTED");
         participant = participantRepository.save(participant);
         return mapToParticipantResponse(participant);
@@ -608,10 +632,11 @@ public class RideService {
 
     @Transactional
     public void removeParticipant(UUID rideId, UUID leaderId, UUID participantUserId) {
+        rideRepository.lockMembershipChanges(rideId, leaderId);
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
-        ensureLeaderAccess(ride, leaderId);
+        ensureOwner(ride, leaderId);
 
         if (isCreator(ride, participantUserId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot remove the ride creator");
@@ -623,10 +648,11 @@ public class RideService {
 
     @Transactional
     public RideDto.RideResponse updateRideStatus(UUID rideId, UUID userId, String status) {
+        rideRepository.lockMembershipChanges(rideId, userId);
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
-        ensureLeaderAccess(ride, userId);
+        ensureOwner(ride, userId);
 
         String normalized = normalizeRideStatus(status);
         ride.setStatus(normalized);
@@ -688,11 +714,15 @@ public class RideService {
         return userId != null && userId.equals(ride.getCreatorId());
     }
 
+    private void ensureOwner(Ride ride, UUID userId) {
+        if (!isCreator(ride, userId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the ride owner can do this.");
+    }
+
     private void ensureLeaderAccess(Ride ride, UUID userId) {
         if (!isCreator(ride, userId)) {
             RideParticipant participant = participantRepository.findByRideIdAndUserId(ride.getId(), userId)
                     .orElse(null);
-            if (participant == null || !"LEADER".equalsIgnoreCase(participant.getRole())) {
+            if (ride.getCreatorId() == null || participant == null || !"ACCEPTED".equals(participant.getStatus()) || !"CO_LEADER".equals(participant.getRole())) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the ride leader can manage this ride");
             }
         }

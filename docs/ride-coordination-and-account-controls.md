@@ -17,6 +17,28 @@
 - Account export includes the profile, garage, emergency contacts and recent security/support records. Cross-service ride/chat/event/booking export is a support request. Deletion creates a tracked review request; it does not automatically erase cross-service records. Administrators must transfer responsibilities before requesting deletion.
 - Public privacy, terms, cancellation, support and location-sharing pages describe these implemented behaviors. Business retention rules and legal review remain operator responsibilities.
 
+## Ride leadership
+
+Before departure, the owner can open ride details and offer a role to a friend who has joined the ride. A club can appoint several co-leaders and one sweep. The sweep rides at the back and can report a gap in group chat. A co-leader who accepts before departure can manage the ride if the owner's phone loses signal.
+
+| Action | Owner | Co-leader | Sweep | Rider |
+| --- | --- | --- | --- | --- |
+| Follow the route, post in chat and share a personal status | Yes | Yes | Yes | Yes |
+| Invite riders and approve outstanding invitations | Yes | Yes | | |
+| Edit or optimize the shared route | Yes | Yes | | |
+| Pin or unpin a chat announcement | Yes | Yes | | |
+| Start or finish the ride | Yes | Yes | | |
+| Remove a participant or change private ride settings | Yes | | | |
+| Offer or revoke a role, transfer ownership or delete the ride | Yes | | | |
+
+The table describes roles within a ride. Platform administrators retain their existing moderation authority to delete rides.
+
+An offer grants authority when the recipient accepts. The owner can cancel a pending offer or revoke an active delegation. To replace the sweep, revoke the current sweep's role and invite the next rider. A departing or removed delegate loses their role, and the service cancels any offer addressed to them. Members can see these changes in leadership history.
+
+During a handover the current owner stays in charge until the recipient accepts. Acceptance makes the recipient the owner and the previous owner an ordinary rider in one database transaction. Outstanding offers from the previous owner expire. The current owner must transfer ownership before leaving. When a phone reconnects or a second device changes the roles, refresh the current roles before confirming another change.
+
+Deploy the ride service with Flyway V14 and deploy the chat service before releasing the updated clients. The migration keeps earlier accepted secondary leaders as co-leaders. Chat checks the rider's current accepted role on every pin or unpin request.
+
 ## Deployment order
 
 1. Back up the database. Deploy auth, ride, rental, chat and realtime services before the frontend. Flyway applies auth V8, rental V8 and ride V9. Chat's idempotent schema initialization adds message metadata, pins and reactions. No manual SQL is needed when these service migrations are enabled.

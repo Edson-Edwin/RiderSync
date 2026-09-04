@@ -394,12 +394,19 @@ export const RidesAPI = {
     return await apiFetch(`/rides/${rideId}/participants`);
   },
 
-  updateParticipantRole: async (rideId, userId, role) => {
-    return await apiFetch(`/rides/${rideId}/participants/${userId}/role`, {
-      method: 'PATCH',
-      body: JSON.stringify({ role }),
-    });
-  },
+  leadership: (id, options) => apiFetch(`/rides/${id}/leadership`, options),
+  offerRole: (id, userId, role, revision) => apiFetch(`/rides/${id}/leadership/offers`, {
+    method: 'POST', body: JSON.stringify({ user_id: userId, role, revision }),
+  }),
+  respondToRole: (id, offerId, action, revision) => apiFetch(`/rides/${id}/leadership/offers/${offerId}/${action}`, {
+    method: 'POST', body: JSON.stringify({ revision }),
+  }),
+  revokeRole: (id, userId, revision) => apiFetch(`/rides/${id}/leadership/revoke`, {
+    method: 'POST', body: JSON.stringify({ user_id: userId, revision }),
+  }),
+  removeParticipant: (id, userId) => apiFetch(`/rides/${id}/participants/${userId}`, { method: 'DELETE' }),
+  start: id => apiFetch(`/rides/${id}/start`, { method: 'POST' }),
+  end: id => apiFetch(`/rides/${id}/end`, { method: 'POST' }),
 };
 
 export const TrackingAPI = {

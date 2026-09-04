@@ -56,6 +56,7 @@ public class RideExposureIntegrationTest {
     }
     @MockBean KafkaTemplate<String, String> kafka;
     @MockBean GraphHopperClient router;
+    @MockBean com.ridersync.rides.client.AuthServiceClient auth;
     @Autowired RideParticipantRepository participants;
     @Autowired DataSource dataSource;
     @Autowired JdbcTemplate db;
@@ -270,5 +271,154 @@ public class RideExposureIntegrationTest {
     @Test void adminAnalyticsRejectAnonymousAndOrdinaryRiders() {
         assertThat(restTemplate.getForEntity("/api/v1/rides/admin/analytics/growth",String.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(call(HttpMethod.GET, "/admin/analytics/growth", UUID.randomUUID(), null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+    private String rideWithMembers(UUID owner, UUID... members) {
+        var id = UUID.randomUUID();
+        db.update("INSERT INTO rides_schema.rides(id,creator_id,title,status,privacy) VALUES (?,?,'Club ride','PLANNED','PRIVATE')", id, owner);
+        for (var member : members) {
+            db.update("INSERT INTO rides_schema.ride_participants(ride_id,user_id,role,status) VALUES (?,?,'RIDER','ACCEPTED')", id, member);
+        }
+        return "/" + id;
+    }
+
+    private JsonNode offer(String path, UUID owner, UUID target, String role, long revision) {
+        var response = call(HttpMethod.POST, path + "/leadership/offers", owner,
+                Map.of("user_id", target, "role", role, "revision", revision));
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return response.getBody();
+    }
+
+    private String decision(String path, JsonNode snapshot, UUID target, String action) {
+        for (var offer : snapshot.path("offers")) {
+            if (offer.path("user_id").asText().equals(target.toString())) {
+                return path + "/leadership/offers/" + offer.path("id").asText() + "/" + action;
+            }
+        }
+        throw new AssertionError("No pending offer for rider " + target);
+    }
+
+    @Test void delegatesOnlyAcceptedRolesAndRevokesOperationalAccess() {
+        UUID owner = UUID.randomUUID(), coleader = UUID.randomUUID(), sweep = UUID.randomUUID(), outsider = UUID.randomUUID();
+        String path = rideWithMembers(owner, coleader, sweep);
+        var base = path + "/leadership";
+        assertThat(restTemplate.getForEntity("/api/v1/rides" + base, JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(call(HttpMethod.GET, base, outsider, null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.POST, base + "/offers", owner, Map.of("user_id", coleader,"role","CO_LEADER")).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        var offered = offer(path, owner, coleader, "CO_LEADER", 0);
+        assertThat(offered.path("roles").path(owner.toString()).asText()).isEqualTo("OWNER");
+        assertThat(offered.path("roles").path(coleader.toString()).asText()).isEqualTo("RIDER");
+        assertThat(offered.path("roles").has(outsider.toString())).isFalse();
+        var accept = decision(path, offered, coleader, "accept");
+        var version = Map.of("revision", offered.path("revision").asLong());
+        assertThat(call(HttpMethod.POST, path + "/start", coleader, null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.POST, accept, sweep, version).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        var accepted = call(HttpMethod.POST, accept, coleader, version);
+        assertThat(accepted.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(accepted.getBody().path("roles").path(coleader.toString()).asText()).isEqualTo("CO_LEADER");
+        assertThat(accepted.getBody().path("history").get(0).path("action").asText()).isEqualTo("ACCEPTED");
+        assertThat(call(HttpMethod.POST, accept, coleader, version).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        var current = accepted.getBody().path("revision").asLong();
+        assertThat(call(HttpMethod.POST, base + "/offers", coleader, Map.of("user_id", sweep,"role","SWEEP","revision",current)).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        when(auth.getUserByEmail("friend@example.com")).thenReturn(Map.of("id", outsider.toString()));
+        assertThat(call(HttpMethod.POST, path + "/invite", coleader, Map.of("email", "friend@example.com")).getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(call(HttpMethod.POST, path + "/participants/" + outsider + "/accept", coleader, null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.DELETE, path, coleader, null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.DELETE, path + "/participants/" + sweep, coleader, null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.POST, path + "/participants/" + sweep + "/reject", coleader, null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        when(router.calculateRoute(anyList())).thenReturn(new GraphHopperClient.RouteCalculationResult(10, 15));
+        var route = new java.util.HashMap<String,Object>();
+        route.put("waypoints", List.of(Map.of("sequence_order",0,"latitude",12.0,"longitude",77.0),Map.of("sequence_order",1,"latitude",13.0,"longitude",78.0)));
+        route.put("start_location_name", "Club meeting point");
+        var edited = call(HttpMethod.PUT, path, coleader, route);
+        assertThat(edited.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(edited.getBody().path("title").asText()).isEqualTo("Club ride");
+        assertThat(edited.getBody().path("start_location_name").asText()).isEqualTo("Club meeting point");
+        route.put("privacy","PUBLIC");
+        assertThat(call(HttpMethod.PUT, path, coleader, route).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.POST, path + "/start", coleader, null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        var revoked = call(HttpMethod.POST, base + "/revoke", owner, Map.of("user_id",coleader,"revision",current));
+        assertThat(revoked.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(revoked.getBody().path("roles").path(coleader.toString()).asText()).isEqualTo("RIDER");
+        assertThat(call(HttpMethod.GET, base, coleader, null).getBody().path("roles")).isEqualTo(revoked.getBody().path("roles"));
+        assertThat(call(HttpMethod.POST, path + "/end", coleader, null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.POST, path + "/end", owner, null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.POST, base + "/offers", owner, Map.of("user_id",sweep,"role","SWEEP","revision",revoked.getBody().path("revision").asLong())).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test void ownershipTransferRequiresAcceptanceAndCancelsOutgoingOwnerOffers() {
+        UUID owner = UUID.randomUUID(), successor = UUID.randomUUID(), rider = UUID.randomUUID();
+        String path = rideWithMembers(owner, successor, rider);
+        var first = offer(path, owner, rider, "CO_LEADER", 0);
+        var transfer = offer(path, owner, successor, "OWNER", first.path("revision").asLong());
+        assertThat(transfer.path("owner_id").asText()).isEqualTo(owner.toString());
+        var response = call(HttpMethod.POST, decision(path, transfer, successor, "accept"), successor, Map.of("revision",transfer.path("revision").asLong()));
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        var state = response.getBody();
+        assertThat(state.path("owner_id").asText()).isEqualTo(successor.toString());
+        assertThat(state.path("roles").path(successor.toString()).asText()).isEqualTo("OWNER");
+        assertThat(state.path("roles").path(owner.toString()).asText()).isEqualTo("RIDER");
+        assertThat(state.path("offers")).isEmpty();
+        assertThat(call(HttpMethod.GET, path + "/membership", owner, null).getBody().path("role").asText()).isEqualTo("RIDER");
+        assertThat(call(HttpMethod.GET, path + "/membership", successor, null).getBody().path("role").asText()).isEqualTo("LEADER");
+        assertThat(call(HttpMethod.DELETE, path, owner, null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.POST, path + "/leave", successor, null).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(call(HttpMethod.POST, decision(path, first, rider, "accept"), rider, Map.of("revision",state.path("revision").asLong())).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(call(HttpMethod.POST, path + "/start", successor, null).getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test void concurrentSweepOffersSerializeAndMembershipLossClearsActiveAndPendingRoles() throws Exception {
+        UUID owner = UUID.randomUUID(), a = UUID.randomUUID(), b = UUID.randomUUID();
+        String path = rideWithMembers(owner,a,b);
+        String base = path + "/leadership";
+        var tasks = List.of(a,b).stream().map(target -> CompletableFuture.supplyAsync(() ->
+                call(HttpMethod.POST, base + "/offers", owner, Map.of("revision",0,"user_id",target,"role","SWEEP")))).toList();
+        var results = new java.util.ArrayList<ResponseEntity<JsonNode>>();
+        for (var task : tasks) results.add(task.get(10,TimeUnit.SECONDS));
+        assertThat(results.stream().map(r -> r.getStatusCode().value())).containsExactlyInAnyOrder(200,409);
+        var state = call(HttpMethod.GET, base, owner, null).getBody();
+        var target = UUID.fromString(state.path("offers").get(0).path("user_id").asText());
+        var other = target.equals(a) ? b : a;
+        var declinePath = decision(path, state, target, "decline");
+        state = call(HttpMethod.POST, declinePath, target, Map.of("revision",state.path("revision").asLong())).getBody();
+        assertThat(state.path("history").get(0).path("action").asText()).isEqualTo("DECLINED");
+        state = offer(path, owner,target,"SWEEP",state.path("revision").asLong());
+        state = call(HttpMethod.POST, decision(path,state,target,"accept"), target, Map.of("revision",state.path("revision").asLong())).getBody();
+        assertThat(call(HttpMethod.POST, base + "/offers", owner, Map.of("revision",state.path("revision").asLong(),"user_id",other,"role","SWEEP")).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(call(HttpMethod.POST, path + "/start", target, null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.POST, path + "/leave", target, null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        state = call(HttpMethod.GET, base, owner, null).getBody();
+        assertThat(state.path("history").get(0).path("action").asText()).isEqualTo("REVOKED");
+        assertThat(state.path("history").get(0).path("actor_id").asText()).isEqualTo(target.toString());
+        state = offer(path, owner,other,"SWEEP",state.path("revision").asLong());
+        assertThat(call(HttpMethod.DELETE, path + "/participants/" + other, owner, null).getStatusCode().is2xxSuccessful()).isTrue();
+        state = call(HttpMethod.GET, base, owner,null).getBody();
+        assertThat(state.path("offers")).isEmpty();
+        assertThat(state.path("history").get(0).path("action").asText()).isEqualTo("CANCELLED");
+        assertThat(state.path("history").get(0).path("actor_id").asText()).isEqualTo(owner.toString());
+    }
+    @Test void competingOwnershipOffersAndCancelVersusAcceptLeaveExactlyOneOwner() throws Exception {
+        UUID owner = UUID.randomUUID(), first = UUID.randomUUID(), second = UUID.randomUUID();
+        String path = rideWithMembers(owner,first,second);
+        String leadership = path + "/leadership";
+        var competing = List.of(first, second).stream().map(target -> CompletableFuture.supplyAsync(() ->
+                call(HttpMethod.POST, leadership + "/offers", owner, Map.of("revision",0,"user_id",target,"role","OWNER")))).toList();
+        var outcomes = new java.util.ArrayList<Integer>();
+        for (var response : competing) outcomes.add(response.get(10, TimeUnit.SECONDS).getStatusCode().value());
+        assertThat(outcomes).containsExactlyInAnyOrder(200,409);
+        var pending = call(HttpMethod.GET, leadership, owner, null).getBody();
+        var target = UUID.fromString(pending.path("offers").get(0).path("user_id").asText());
+        var version = Map.of("revision",pending.path("revision").asLong());
+        var accept = CompletableFuture.supplyAsync(() -> call(HttpMethod.POST,decision(path,pending,target,"accept"),target,version));
+        var cancel = CompletableFuture.supplyAsync(() -> call(HttpMethod.POST,decision(path,pending,target,"cancel"),owner,version));
+        var accepted = accept.get(10,TimeUnit.SECONDS).getStatusCode().value();
+        var cancelled = cancel.get(10,TimeUnit.SECONDS).getStatusCode().value();
+        assertThat(List.of(accepted,cancelled)).containsExactlyInAnyOrder(200,409);
+        var resulting = call(HttpMethod.GET, leadership, owner,null).getBody();
+        UUID winner = accepted == 200 ? target : owner;
+        UUID other = accepted == 200 ? owner : target;
+        assertThat(resulting.path("offers")).isEmpty();
+        assertThat(resulting.path("owner_id").asText()).isEqualTo(winner.toString());
+        assertThat(call(HttpMethod.POST, path + "/start", other, null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.POST, path + "/start", winner, null).getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 }

@@ -12,6 +12,7 @@ import { CheckCircle2, X } from 'lucide-react';
 
 import RideTools, { RiderDetails } from './RideTools';
 import MapCanvas from './MapCanvas';
+import { canLeadRide, rideRole } from '../../lib/rideRoles';
 import RoutePanel from './RoutePanel';
 import TelemetryOverlay from './TelemetryOverlay';
 
@@ -54,8 +55,10 @@ export default function GeospatialExplorer({
   const [showLayerModal, setShowLayerModal] = useState(false);
 
   const { user } = useAuth();
-  const isLeader = String(rideToLoad?.creatorId || rideToLoad?.creator_id) === String(user?.id);
+  const role = rideRole(rideToLoad, user?.id);
+  const isLeader = canLeadRide(role);
   const [editing, setEditing] = useState(false);
+  useEffect(() => { if (!isLeader) setEditing(false); }, [isLeader]);
   const editRevision = useRef(null);
   const originalVisibility = useRef('');
   const [editVisibility, setEditVisibility] = useState('');
@@ -258,11 +261,13 @@ export default function GeospatialExplorer({
     try {
       if (waypointError) throw new Error(waypointError);
       const updated = await RidesAPI.update(rideToLoad.id, {
-        title: rideToLoad.title, description: rideToLoad.description,
-        ...(editVisibility !== originalVisibility.current ? { privacy: editVisibility } : {}),
-        image_url: rideToLoad.imageUrl || rideToLoad.image_url,
-        vehicle_profile: rideToLoad.vehicleProfile || rideToLoad.vehicle_profile || 'motorcycle',
-        scheduled_at: rideToLoad.scheduledAt || rideToLoad.scheduled_at,
+        ...(role === 'OWNER' ? {
+          title: rideToLoad.title, description: rideToLoad.description,
+          ...(editVisibility !== originalVisibility.current ? { privacy: editVisibility } : {}),
+          image_url: rideToLoad.imageUrl || rideToLoad.image_url,
+          vehicle_profile: rideToLoad.vehicleProfile || rideToLoad.vehicle_profile || 'motorcycle',
+          scheduled_at: rideToLoad.scheduledAt || rideToLoad.scheduled_at,
+        } : {}),
         expected_updated_at: editRevision.current,
         start_location_name: waypoints[0].name, end_location_name: waypoints.at(-1).name,
         waypoints: waypoints.map((w, i) => ({ sequence_order: i, location_name: w.name, latitude: w.lat, longitude: w.lon, is_stopover: i > 0 && i < waypoints.length - 1 })),
@@ -457,6 +462,7 @@ export default function GeospatialExplorer({
         <RoutePanel
           editable={editable}
           isLeader={isLeader}
+          canChangeVisibility={role === 'OWNER'}
           hasRide={!!rideToLoad?.id}
           editing={editing}
           visibilityChanged={editVisibility !== originalVisibility.current}

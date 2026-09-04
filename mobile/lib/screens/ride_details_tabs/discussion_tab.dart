@@ -12,7 +12,13 @@ import '../../widgets/app_ui.dart';
 
 class DiscussionTab extends ConsumerStatefulWidget {
   final RideModel ride;
-  const DiscussionTab({super.key, required this.ride});
+  final bool canPin;
+  final Future<void> Function()? onPermissionChanged;
+  const DiscussionTab(
+      {super.key,
+      required this.ride,
+      this.canPin = false,
+      this.onPermissionChanged});
   @override
   ConsumerState<DiscussionTab> createState() => _DiscussionTabState();
 }
@@ -31,6 +37,7 @@ class _DiscussionTabState extends ConsumerState<DiscussionTab>
   bool _loading = true, _fetching = false, _sending = false, _active = true;
   bool _denied = false, _reading = false, _olderLoading = false;
   String? _error, _sendError, _sendKey, _sendContent;
+  bool _pinning = false;
   bool get _visible =>
       mounted &&
       _active &&
@@ -190,6 +197,23 @@ class _DiscussionTabState extends ConsumerState<DiscussionTab>
     }
   }
 
+  Future<void> _pin(Map<String, dynamic> message) async {
+    if (_pinning || !widget.canPin) return;
+    setState(() => _pinning = true);
+    try {
+      await ChatService.pin(
+          widget.ride.id, message['id'], message['pinned'] != true);
+      if (mounted) await _load();
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, e);
+        await widget.onPermissionChanged?.call();
+      }
+    } finally {
+      if (mounted) setState(() => _pinning = false);
+    }
+  }
+
   String _name(String id) {
     for (final r in _riders) {
       if (r['user_id'] == id) return r['full_name'] ?? 'Rider';
@@ -309,11 +333,29 @@ class _DiscussionTabState extends ConsumerState<DiscussionTab>
                                                     fontSize: 11,
                                                     color:
                                                         AppTheme.primaryTeal))),
+                                      if (message['pinned'] == true)
+                                        const Text('Pinned announcement',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.bold)),
                                       Text(message['content'],
                                           style: TextStyle(
                                               color: mine
                                                   ? Colors.white
                                                   : AppTheme.ink)),
+                                      if (widget.canPin && id != null)
+                                        TextButton(
+                                            onPressed: _pinning
+                                                ? null
+                                                : () => _pin(message),
+                                            child: Text(
+                                                message['pinned'] == true
+                                                    ? 'Unpin announcement'
+                                                    : 'Pin announcement',
+                                                style: TextStyle(
+                                                    color: mine
+                                                        ? Colors.white
+                                                        : AppTheme
+                                                            .primaryTeal))),
                                       const SizedBox(height: 5),
                                       Text(
                                           shortDate(DateTime.tryParse(

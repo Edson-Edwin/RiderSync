@@ -27,6 +27,10 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
     @Query("SELECT r FROM Ride r WHERE r.id=:id")
     Optional<Ride> findForUpdate(@Param("id") UUID id);
 
+    // Serialize membership changes with handovers and record the actor for departure history.
+    @Query(value = "SELECT set_config('rides.actor', cast(:actor AS text), true) FROM rides_schema.rides WHERE id=:rideId FOR UPDATE", nativeQuery = true)
+    Optional<String> lockMembershipChanges(@Param("rideId") UUID rideId, @Param("actor") UUID actor);
+
     List<Ride> findByCreatorId(UUID creatorId);
     List<Ride> findByStatus(String status);
     Optional<Ride> findByJoinCode(String joinCode);

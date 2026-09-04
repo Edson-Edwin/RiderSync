@@ -15,6 +15,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { RidesAPI, TrackingAPI } from '../api';
 
 import JoinRideInput from './rides/JoinRideInput';
+import { useRideLeadership } from '../hooks/useRideLeadership';
+import { applyLeadership, canLeadRide, rideRole } from '../lib/rideRoles';
+import { rideVisibility } from './rides/RideVisibilityField';
+import RideLeadershipPanel from './rides/RideLeadershipPanel';
 import RideDetailsPane from './rides/RideDetailsPane';
 import RiderAvatars from './rides/RiderAvatars';
 import SkeletonReveal from './core/SkeletonReveal';
@@ -120,12 +124,36 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  const [selectedRide, setSelectedRide] = useState(null);
+  const [openedRide, setSelectedRide] = useState(null);
+  const openRideId = openedRide?.id;
+  const detail = useQuery({
+    queryKey: ['rides', 'detail', user?.id, openRideId], queryFn: () => RidesAPI.get(openRideId),
+    enabled: Boolean(openRideId), staleTime: 5000, refetchInterval: 5000, refetchOnWindowFocus: 'always',
+  });
+  const roster = useQuery({
+    queryKey: ['rides', 'participants', user?.id, openRideId], queryFn: () => RidesAPI.listParticipants(openRideId),
+    enabled: Boolean(openRideId), refetchInterval: 5000, refetchOnWindowFocus: 'always',
+  });
+  const denied = [403, 404].includes(detail.error?.status);
+  const visibleParticipants = [403, 404].includes(roster.error?.status) ? [] : roster.data || [];
+  const rideWithRoster = openedRide && !denied ? { ...(detail.data || openedRide), participants: visibleParticipants } : null;
+  const leadership = useRideLeadership(openRideId, user?.id, Boolean(rideWithRoster && (rideVisibility(rideWithRoster.privacy) === 'PRIVATE' || rideRole(rideWithRoster, user?.id))));
+  const selectedRide = applyLeadership(rideWithRoster, leadership.data);
+  useEffect(() => {
+    if (denied && openRideId) {
+      setSelectedRide(null); setShowInviteModal(false); setError('You no longer have access to this ride.'); navigate('/rides', { replace: true });
+    }
+  }, [denied, openRideId, navigate]);
   const [liveLocations, setLiveLocations] = useState([]);
   const [offRouteAlert, setOffRouteAlert] = useState(null);
 
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
+  const viewerRole = rideRole(selectedRide, user?.id);
+  useEffect(() => {
+    if (showInviteModal && !canLeadRide(viewerRole)) setShowInviteModal(false);
+    if (deleteRideId === openRideId && viewerRole !== 'OWNER') setDeleteRideId(null);
+  }, [viewerRole, showInviteModal, openRideId, deleteRideId]);
 
   // Fetch real user rides
   const browseQuery = useQuery({
@@ -263,8 +291,6 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
       if (request !== detailsRequest.current) return;
       setSelectedRide(ride);
       // Optional panels must not delay opening the ride.
-      void queryClient.fetchQuery({ queryKey: ['rides', 'participants', user.id, rideId], queryFn: () => RidesAPI.listParticipants(rideId), staleTime: 30000 })
-        .then(participants => { if (request === detailsRequest.current) setSelectedRide(current => current?.id === ride.id ? { ...current, participants } : current); }).catch(() => {});
       void TrackingAPI.getLiveLocations(rideId).then(locations => { if (request === detailsRequest.current) setLiveLocations(locations || []); }).catch(() => {});
     } catch (error) {
       if (request !== detailsRequest.current) return;
@@ -732,7 +758,9 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
           onJoinRide={rideId => { if (!joinMutation.isPending) { setError(''); joinMutation.mutate(rideId); } }}
           onLeaveRide={rideId => { if (!leaveMutation.isPending) { setError(''); leaveMutation.mutate(rideId); } }}
           joining={joinMutation.isPending} leaving={leaveMutation.isPending} actionError={error}
-          membershipKnown={myRideIds.has(selectedRide.id)} />}
+          membershipKnown={roster.isPending && myRideIds.has(selectedRide.id)}>
+          <RideLeadershipPanel ride={selectedRide} userId={user.id} leadership={leadership} />
+        </RideDetailsPane>}
       </BottomSheet>
 
       <DecisionDialog open={deleteRideId !== null} onOpenChange={open => { if (!open) setDeleteRideId(null); }}

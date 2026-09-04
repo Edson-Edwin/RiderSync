@@ -57,7 +57,7 @@ public class RideController {
     @PostMapping
     public ResponseEntity<RideDto.RideResponse> createRide(
             @AuthenticationPrincipal UUID userId,
-            @Valid @RequestBody RideDto.CreateRideRequest request) {
+            @org.springframework.validation.annotation.Validated({jakarta.validation.groups.Default.class, RideDto.Create.class}) @RequestBody RideDto.CreateRideRequest request) {
         return ResponseEntity.ok(rideService.createRide(userId, request));
     }
 
