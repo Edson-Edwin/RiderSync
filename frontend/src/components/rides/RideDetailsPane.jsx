@@ -23,7 +23,7 @@ const durationLabel = minutes => {
 
 export default function RideDetailsPane({ selectedRide, user, liveLocations = EMPTY, onDeleteRide, onOpenMapWithRide,
   onShowInviteModal, offRouteAlert, onClearOffRouteAlert, onSuccessMsg, onJoinRide, onLeaveRide,
-  joining = false, leaving = false, actionError = '', membershipKnown = false, children }) {
+  joining = false, leaving = false, actionError = '', membershipKnown = false, rollCallPanel, children }) {
   const { isTracking, trackingRideId, startTracking, stopTracking, sharingStatus, sharingError } = useLiveTracking();
   const [activeTelemetryUsers, setActiveTelemetryUsers] = useState(new Set());
   const [notice, setNotice] = useState('');
@@ -109,6 +109,7 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
       <div><dt>Status</dt><dd>{String(selectedRide.status || 'Scheduled').replaceAll('_', ' ')}</dd></div>
       <div><dt>Vehicle</dt><dd>{selectedRide.vehicle_profile || selectedRide.vehicleProfile || 'Motorcycle'}</dd></div>
     </dl>
+    {isMember && rollCallPanel}
     <section className="ride-details-section" aria-label="Ride route">
       <h3>Route · {waypoints.length} stops</h3>
       {waypoints.length ? <ol className="ride-details-route">{waypoints.map((waypoint, index) => <li key={waypoint.id || index}>

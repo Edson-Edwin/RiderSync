@@ -421,4 +421,135 @@ public class RideExposureIntegrationTest {
         assertThat(call(HttpMethod.POST, path + "/start", other, null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(call(HttpMethod.POST, path + "/start", winner, null).getStatusCode()).isEqualTo(HttpStatus.OK);
     }
+    private JsonNode rollCall(String path, UUID actor) {
+        var response = call(HttpMethod.GET,path + "/roll-call",actor,null);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return response.getBody();
+    }
+
+    private ResponseEntity<JsonNode> rollAction(String path, UUID actor, String action, long revision, Map<String,Object> fields) {
+        var body = new java.util.HashMap<>(fields);
+        body.put("revision",revision);
+        body.put("action",action);
+        return call(HttpMethod.POST,path + "/roll-call/actions",actor,body);
+    }
+
+    private JsonNode recordAction(String path, UUID actor, String action, Map<String,Object> fields) {
+        long version = rollCall(path,actor).path("revision").asLong();
+        var response = rollAction(path,actor,action,version,fields);
+        assertThat(response.getStatusCode()).as("%s: %s",action,response.getBody()).isEqualTo(HttpStatus.OK);
+        return response.getBody();
+    }
+
+    private JsonNode attendee(JsonNode state, UUID rider) {
+        for (var member : state.path("members")) if (rider.toString().equals(member.path("user_id").asText())) return member;
+        throw new AssertionError("Missing rider " + rider);
+    }
+
+    @Test void rollCallSeparatesRsvpFromPresenceAndRequiresActualConfirmationAtEachStop() throws Exception {
+        UUID owner=UUID.randomUUID(), sweep=UUID.randomUUID(), late=UUID.randomUUID(), absent=UUID.randomUUID();
+        String path=rideWithMembers(owner,sweep,late,absent);
+        UUID id=UUID.fromString(path.substring(1));
+        db.update("UPDATE rides_schema.ride_participants SET role='SWEEP' WHERE ride_id=? AND user_id=?",id,sweep);
+        assertThat(restTemplate.getForEntity("/api/v1/rides"+path+"/roll-call",JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(call(HttpMethod.GET,path+"/roll-call",UUID.randomUUID(),null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(rollCall(path,owner).path("enabled").asBoolean()).isFalse();
+        assertThat(rollAction(path,late,"ENABLE",0,Map.of()).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        var opened=recordAction(path,sweep,"ENABLE",Map.of());
+        assertThat(opened.path("members")).hasSize(4);
+        recordAction(path,late,"RSVP_LATE",Map.of());
+        recordAction(path,absent,"RSVP_NOT_GOING",Map.of());
+        recordAction(path,absent,"RSVP_GOING",Map.of());
+        recordAction(path,absent,"RSVP_NOT_GOING",Map.of());
+        recordAction(path,sweep,"RSVP_GOING",Map.of());
+        assertThat(call(HttpMethod.POST,path+"/start",owner,null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        long seen=rollCall(path,owner).path("revision").asLong();
+        var ownerCheck=CompletableFuture.supplyAsync(()->rollAction(path,owner,"CONFIRM",seen,Map.of()));
+        var sweepCheck=CompletableFuture.supplyAsync(()->rollAction(path,sweep,"CONFIRM",seen,Map.of()));
+        assertThat(ownerCheck.get(8,TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(sweepCheck.get(8,TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(rollAction(path,owner,"CONFIRM",seen,Map.of()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(call(HttpMethod.POST,path+"/start",owner,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.POST,path+"/end",owner,null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        var checkpoint=recordAction(path,owner,"OPEN_CHECKPOINT",Map.of("checkpoint_name","Fuel stop"));
+        assertThat(checkpoint.path("phase").asText()).isEqualTo("CHECKPOINT");
+        db.update("INSERT INTO rides_schema.ride_location_snapshots(ride_id,user_id,latitude,longitude,observed_at) VALUES (?,?,12.9,77.5,now()-interval '5 minutes')",id,late);
+        var lateState=rollCall(path,late);
+        assertThat(lateState.path("members")).hasSize(1);
+        var lateMember=attendee(lateState,late);
+        assertThat(lateMember.path("last_seen_at").asText()).isNotBlank();
+        assertThat(lateMember.path("departure_confirmed").asBoolean()).isFalse();
+        assertThat(lateMember.path("checkpoint_confirmed").asBoolean()).isFalse();
+        assertThat(lateMember.has("latitude")).isFalse();
+        assertThat(rollAction(path,late,"CONFIRM",lateState.path("revision").asLong(),Map.of("user_id",owner,"note","Saw the rider")).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(rollAction(path,sweep,"CONFIRM",lateState.path("revision").asLong(),Map.of("user_id",late,"note"," ")).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        recordAction(path,sweep,"CONFIRM",Map.of("user_id",late,"note","Spoke to the rider at the fuel pump"));
+        var ownState=rollCall(path,late);
+        assertThat(ownState.path("history").get(0).path("actor_id").asText()).isEqualTo(sweep.toString());
+        assertThat(ownState.path("history").get(0).path("checkpoint_name").asText()).isEqualTo("Fuel stop");
+        assertThat(ownState.path("history").get(0).path("created_at").asText()).isNotBlank();
+        for(var event: ownState.path("history")) assertThat(event.path("user_id").asText()).isEqualTo(late.toString());
+        assertThat(rollAction(path,sweep,"OPEN_FINISH",ownState.path("revision").asLong(),Map.of()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        recordAction(path,sweep,"LEAVE_EARLY",Map.of());
+        var firstStop=recordAction(path,owner,"CONFIRM",Map.of());
+        var secondStop=recordAction(path,owner,"OPEN_CHECKPOINT",Map.of("checkpoint_name","Fuel stop"));
+        assertThat(attendee(secondStop,late).path("checkpoint_confirmed").asBoolean()).isFalse();
+        assertThat(rollAction(path,late,"CONFIRM",firstStop.path("revision").asLong(),Map.of()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        recordAction(path,owner,"CONFIRM",Map.of());
+        recordAction(path,late,"CONFIRM",Map.of());
+        recordAction(path,owner,"OPEN_FINISH",Map.of());
+        recordAction(path,owner,"CONFIRM",Map.of());
+        assertThat(call(HttpMethod.POST,path+"/end",owner,null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        recordAction(path,late,"CONFIRM",Map.of());
+        assertThat(call(HttpMethod.POST,path+"/end",owner,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        var completed=rollCall(path,owner);
+        assertThat(completed.path("ride_status").asText()).isEqualTo("COMPLETED");
+        assertThat(attendee(completed,sweep).path("left_early").asBoolean()).isTrue();
+        assertThat(attendee(completed,sweep).path("finished").asBoolean()).isFalse();
+        assertThat(rollAction(path,owner,"OPEN_FINISH",completed.path("revision").asLong(),Map.of()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test void rollCallTracksJoinedAndRemovedMembersAndKeepsDisconnectedRidersUnaccountedFor() {
+        UUID owner=UUID.randomUUID(), rider=UUID.randomUUID(), joined=UUID.randomUUID();
+        String path=rideWithMembers(owner,rider);
+        recordAction(path,owner,"ENABLE",Map.of());
+        when(auth.getUserByEmail("new@example.com")).thenReturn(Map.of("id",joined.toString()));
+        call(HttpMethod.POST,path+"/invite",owner,Map.of("email","new@example.com"));
+        var preJoin=rollCall(path,owner);
+        assertThat(preJoin.path("members")).hasSize(2);
+        assertThat(call(HttpMethod.POST,path+"/participants/"+joined+"/accept",joined,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        var newRoster=rollCall(path,owner);
+        assertThat(newRoster.path("revision").asLong()).isGreaterThan(preJoin.path("revision").asLong());
+        assertThat(attendee(newRoster,joined).path("rsvp").asText()).isEqualTo("UNKNOWN");
+        assertThat(rollAction(path,joined,"CONFIRM",preJoin.path("revision").asLong(),Map.of()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        recordAction(path,joined,"CONFIRM",Map.of());
+        recordAction(path,rider,"CONFIRM",Map.of());
+        recordAction(path,owner,"CONFIRM",Map.of());
+        assertThat(call(HttpMethod.POST,path+"/start",owner,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        recordAction(path,owner,"OPEN_FINISH",Map.of());
+        recordAction(path,owner,"CONFIRM",Map.of());
+        recordAction(path,joined,"CONFIRM",Map.of());
+        assertThat(call(HttpMethod.DELETE,path+"/participants/"+rider,owner,null).getStatusCode().is2xxSuccessful()).isTrue();
+        var pending=rollCall(path,owner);
+        assertThat(attendee(pending,rider).path("membership_active").asBoolean()).isFalse();
+        assertThat(attendee(pending,rider).path("left_early").asBoolean()).isFalse();
+        assertThat(call(HttpMethod.GET,path+"/roll-call",rider,null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.POST,path+"/end",owner,null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        recordAction(path,owner,"LEAVE_EARLY",Map.of("user_id",rider,"note","They phoned to confirm they rode home"));
+        assertThat(call(HttpMethod.POST,path+"/end",owner,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test void activeRidesCanOptInAtARegroupAndLegacyRidesCanFinishNormally() {
+        UUID owner=UUID.randomUUID();
+        String path=rideWithMembers(owner);
+        assertThat(call(HttpMethod.POST,path+"/start",owner,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        var checkpoint=recordAction(path,owner,"ENABLE",Map.of());
+        assertThat(checkpoint.path("checkpoint_name").asText()).isEqualTo("Current regroup");
+        assertThat(attendee(checkpoint,owner).path("departure_confirmed").asBoolean()).isFalse();
+        assertThat(rollAction(path,owner,"CONFIRM",Long.MAX_VALUE,Map.of()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(call(HttpMethod.POST,path+"/end",owner,null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        String ordinary=rideWithMembers(owner);
+        assertThat(call(HttpMethod.POST,ordinary+"/start",owner,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.POST,ordinary+"/end",owner,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
 }

@@ -39,6 +39,8 @@ During a handover the current owner stays in charge until the recipient accepts.
 
 Deploy the ride service with Flyway V14 and deploy the chat service before releasing the updated clients. The migration keeps earlier accepted secondary leaders as co-leaders. Chat checks the rider's current accepted role on every pin or unpin request.
 
+The owner, co-leaders and sweep can also run attendance at departure, regroup stops and the finish. [Roll-call guide and club pilot](ride-roll-call.md)
+
 ## Deployment order
 
 1. Back up the database. Deploy auth, ride, rental, chat and realtime services before the frontend. Flyway applies auth V8, rental V8 and ride V9. Chat's idempotent schema initialization adds message metadata, pins and reactions. No manual SQL is needed when these service migrations are enabled.

@@ -31,6 +31,9 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
     @Query(value = "SELECT set_config('rides.actor', cast(:actor AS text), true) FROM rides_schema.rides WHERE id=:rideId FOR UPDATE", nativeQuery = true)
     Optional<String> lockMembershipChanges(@Param("rideId") UUID rideId, @Param("actor") UUID actor);
 
+    @Query(value = "SELECT rides_schema.roll_call_transition_error(:rideId,:target)", nativeQuery = true)
+    Optional<String> rollCallTransitionIssue(@Param("rideId") UUID rideId, @Param("target") String target);
+
     List<Ride> findByCreatorId(UUID creatorId);
     List<Ride> findByStatus(String status);
     Optional<Ride> findByJoinCode(String joinCode);

@@ -280,7 +280,10 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                                   ]))),
                     ],
                 body: TabBarView(children: [
-                  DetailsTab(ride: _ride),
+                  DetailsTab(
+                      ride: _ride,
+                      memberId:
+                          member ? _membership!['user_id'] as String? : null),
                   RouteTab(
                       ride: _ride,
                       onOptimize: operator &&

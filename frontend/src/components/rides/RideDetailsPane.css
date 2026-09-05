@@ -42,3 +42,14 @@
 .ride-leadership-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .ride-leadership li { overflow-wrap: anywhere; margin-bottom: 8px; }
 .ride-leadership small { display: block; }
+.ride-roll-call h4 { margin: 16px 0 6px; }
+.ride-roll-call fieldset { margin: 14px 0; border: 0; padding: 0; }
+.roll-call-progress { display: grid; gap: 3px; font-size: .875rem; }
+.roll-call-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.roll-call-list { list-style: none; padding: 0; }
+.roll-call-list li { padding: 12px 0; border-bottom: 1px solid #ddd; overflow-wrap: anywhere; }
+.roll-call-history { margin-top: 16px; }
+.roll-call-history time { display: block; font-size: .875rem; }
+.roll-call-history li { margin: 8px 0; overflow-wrap: anywhere; }
+.roll-call-field { display: grid; gap: 6px; }
+.roll-call-field input { width: 100%; min-height: 44px; font: inherit; color: #000; background: #fff; border: 1px solid #888; border-radius: 6px; padding: 8px; }

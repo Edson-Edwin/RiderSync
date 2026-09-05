@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { awaitingConfirmation } from '../../lib/rollCall';
 import { leadershipKey } from '../../hooks/useRideLeadership';
 import { RidesAPI } from '../../api';
 import { acceptedRider, canLeadRide, participantId, rideRole, roleLabel } from '../../lib/rideRoles';
@@ -7,7 +8,7 @@ import DecisionDialog from '../core/DecisionDialog';
 
 const historyAction = { MIGRATED: 'migrated', OFFERED: 'offered', ACCEPTED: 'accepted', DECLINED: 'declined', CANCELLED: 'cancelled', REVOKED: 'revoked' };
 
-export default function RideLeadershipPanel({ ride, userId, leadership }) {
+export default function RideLeadershipPanel({ ride, userId, leadership, rollCall }) {
   const client = useQueryClient();
   const rideId = ride.id;
   const key = leadershipKey(rideId, userId);
@@ -38,6 +39,12 @@ export default function RideLeadershipPanel({ ride, userId, leadership }) {
   const editable = !['COMPLETED', 'CANCELLED'].includes(ride.status);
   const canAct = Boolean(snapshot) && !leadership.isError && online && !busy;
   const isStarting = ['PLANNED', 'PUBLISHED'].includes(ride.status);
+  const missingCount = awaitingConfirmation(rollCall).length;
+  let rollCallBlock = '';
+  if (rollCall?.enabled) {
+    if (!isStarting && rollCall.phase !== 'FINISH') rollCallBlock = 'Open final check-out in Roll call before ending the ride.';
+    else if (missingCount) rollCallBlock = isStarting ? 'Account for the remaining riders in departure roll call before starting.' : 'Account for the remaining riders in final check-out before ending the ride.';
+  }
   const byId = new Map(participants.map(person => [participantId(person), person]));
   const name = id => byId.get(String(id))?.full_name || byId.get(String(id))?.fullName || ('Rider ' + String(id).slice(0, 8));
   const eligible = [...byId.values()].filter(person => acceptedRider(person) && participantId(person) !== String(ownerId));
@@ -84,7 +91,7 @@ export default function RideLeadershipPanel({ ride, userId, leadership }) {
     <button type="button" aria-expanded={showPermissions} onClick={() => setShowPermissions(value => !value)}>What can each role do?</button>
     {showPermissions && <dl><dt>Owner (Ride Leader)</dt><dd>Invite and approve riders, edit the route, pin announcements, start and end the ride, remove riders, change visibility, delete the ride, assign roles and transfer ownership.</dd>
         <dt>Co-leader</dt><dd>Invite and approve riders, edit the route, pin announcements, and start and end the ride.</dd>
-        <dt>Sweep</dt><dd>Ride at the back and help the group stay together. Has the same app permissions as a rider.</dd>
+        <dt>Sweep</dt><dd>Ride at the back, manage roll call, and record attendance or intentional departures after a direct check.</dd>
         <dt>Rider</dt><dd>Follow the route and participate in group chat and location sharing.</dd></dl>}
     {!online && <p role="status">Reconnect to manage this ride.</p>}
     {leadership.isError && <p role="alert">{leadership.error.message || 'Could not load leadership.'} <button onClick={() => leadership.refetch()}>Retry</button></p>}
@@ -92,9 +99,10 @@ export default function RideLeadershipPanel({ ride, userId, leadership }) {
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert">{error}</p>}
     {snapshot && <>
-      {canLead && (isStarting || ride.status === 'ACTIVE') && <button type="button" disabled={!canAct}
+      {canLead && (isStarting || ride.status === 'ACTIVE') && <><button type="button" disabled={!canAct || Boolean(rollCallBlock)}
         onClick={e => ask(e, isStarting ? 'Start ride' : 'End ride', isStarting ? 'Mark this ride active for everyone?' : 'Mark this ride completed for everyone?', () => isStarting ? RidesAPI.start(rideId) : RidesAPI.end(rideId), !isStarting)}>
-        {isStarting ? 'Start ride' : 'End ride'}</button>}
+        {isStarting ? 'Start ride' : 'End ride'}</button>
+        {rollCallBlock && <p>{rollCallBlock}</p>}</>}
       {canLead && isStarting && [...byId.values()].filter(p => p.status === 'INVITED').map(person => <div className="ride-leadership-row" key={participantId(person)}>
         <span>{name(participantId(person))} · Invited</span>
         {['accepted', 'rejected'].map(status => {

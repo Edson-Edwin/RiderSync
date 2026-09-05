@@ -2,13 +2,29 @@ import 'package:flutter/material.dart';
 import '../../models/ride_model.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_ui.dart';
+import '../ride_roll_call_screen.dart';
 
 class DetailsTab extends StatelessWidget {
   final RideModel ride;
-  const DetailsTab({super.key, required this.ride});
+  final String? memberId;
+  const DetailsTab({super.key, required this.ride, this.memberId});
   @override
   Widget build(BuildContext context) =>
       ListView(padding: const EdgeInsets.all(24), children: [
+        if (memberId != null)
+          Card(
+              child: ListTile(
+            leading: const Icon(Icons.fact_check_outlined),
+            title: const Text('Ride roll call'),
+            subtitle:
+                const Text('RSVP, check in at stops and confirm your finish.'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) =>
+                        RideRollCallScreen(ride: ride, userId: memberId!))),
+          )),
         Text('The plan', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 12),
         Text(

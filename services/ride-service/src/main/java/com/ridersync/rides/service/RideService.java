@@ -555,6 +555,8 @@ public class RideService {
 
         ensureLeaderAccess(ride, userId);
 
+        checkRollCallTransition(rideId, "ACTIVE");
+
         // Atomic conditional update — prevents two concurrent requests both starting the ride
         int updated = rideRepository.updateStatusConditional(
                 rideId, "ACTIVE", List.of("PLANNED", "PUBLISHED"));
@@ -573,6 +575,8 @@ public class RideService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
         ensureLeaderAccess(ride, userId);
+
+        checkRollCallTransition(rideId, "COMPLETED");
 
         // Atomic conditional update — prevents concurrent end requests
         int updated = rideRepository.updateStatusConditional(rideId, "COMPLETED", List.of("ACTIVE"));
@@ -655,6 +659,7 @@ public class RideService {
         ensureOwner(ride, userId);
 
         String normalized = normalizeRideStatus(status);
+        checkRollCallTransition(rideId, normalized);
         ride.setStatus(normalized);
         ride = rideRepository.save(ride);
         return mapToRideResponse(ride, userId);
@@ -728,6 +733,12 @@ public class RideService {
         }
     }
 
+
+    private void checkRollCallTransition(UUID rideId, String target) {
+        rideRepository.rollCallTransitionIssue(rideId, target).ifPresent(message -> {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, message);
+        });
+    }
 
     private String normalizeRideStatus(String status) {
         if (status == null || status.isBlank()) return "PLANNED";

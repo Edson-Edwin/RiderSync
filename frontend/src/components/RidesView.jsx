@@ -18,6 +18,7 @@ import JoinRideInput from './rides/JoinRideInput';
 import { useRideLeadership } from '../hooks/useRideLeadership';
 import { applyLeadership, canLeadRide, rideRole } from '../lib/rideRoles';
 import { rideVisibility } from './rides/RideVisibilityField';
+import RideRollCallPanel from './rides/RideRollCallPanel';
 import RideLeadershipPanel from './rides/RideLeadershipPanel';
 import RideDetailsPane from './rides/RideDetailsPane';
 import RiderAvatars from './rides/RiderAvatars';
@@ -150,6 +151,10 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const viewerRole = rideRole(selectedRide, user?.id);
+  const rollCall = useQuery({
+    queryKey: ['rides', 'roll-call', user?.id, openRideId], queryFn: ({ signal }) => RidesAPI.rollCall(openRideId, { signal }),
+    enabled: Boolean(viewerRole), refetchInterval: 5000, refetchOnWindowFocus: 'always', refetchOnReconnect: 'always', retry: false,
+  });
   useEffect(() => {
     if (showInviteModal && !canLeadRide(viewerRole)) setShowInviteModal(false);
     if (deleteRideId === openRideId && viewerRole !== 'OWNER') setDeleteRideId(null);
@@ -751,6 +756,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
         detents={[0.55, 0.94]} className="ride-details-sheet"
         onCloseAutoFocus={event => { event.preventDefault(); const target = detailsFocus.current?.isConnected ? detailsFocus.current : document.getElementById('ride-dashboard-heading'); target?.focus({ preventScroll: true }); }}>
         {selectedRide && <RideDetailsPane key={selectedRide.id}
+          rollCallPanel={<RideRollCallPanel ride={selectedRide} userId={user.id} query={rollCall} />}
           selectedRide={selectedRide} user={user} liveLocations={liveLocations} offRouteAlert={offRouteAlert}
           onDeleteRide={handleDeleteRide} onOpenMapWithRide={onOpenMapWithRide}
           onShowInviteModal={(next, trigger) => { if (next) inviteFocus.current = trigger || document.activeElement; inviteMutation.reset(); setShowInviteModal(next); }}
@@ -759,7 +765,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
           onLeaveRide={rideId => { if (!leaveMutation.isPending) { setError(''); leaveMutation.mutate(rideId); } }}
           joining={joinMutation.isPending} leaving={leaveMutation.isPending} actionError={error}
           membershipKnown={roster.isPending && myRideIds.has(selectedRide.id)}>
-          <RideLeadershipPanel ride={selectedRide} userId={user.id} leadership={leadership} />
+          <RideLeadershipPanel ride={selectedRide} userId={user.id} leadership={leadership} rollCall={rollCall.data} />
         </RideDetailsPane>}
       </BottomSheet>
 
