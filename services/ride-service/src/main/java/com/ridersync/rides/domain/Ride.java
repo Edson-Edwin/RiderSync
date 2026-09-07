@@ -44,6 +44,9 @@ public class Ride {
     @Column(name = "end_location_name")
     private String endLocationName;
 
+    @Column(name = "vehicle_profile")
+    private String vehicleProfile = "motorcycle";
+
     @OneToMany(mappedBy = "ride", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     @OrderBy("sequenceOrder ASC")
     private List<Waypoint> waypoints = new ArrayList<>();
@@ -58,7 +61,7 @@ public class Ride {
 
     public Ride() {}
 
-    public Ride(UUID id, UUID creatorId, String title, String description, String status, String privacy, String joinCode, Double totalDistanceKm, Double estimatedDurationMin, String startLocationName, String endLocationName, ZonedDateTime createdAt, ZonedDateTime updatedAt) {
+    public Ride(UUID id, UUID creatorId, String title, String description, String status, String privacy, String joinCode, Double totalDistanceKm, Double estimatedDurationMin, String startLocationName, String endLocationName, String vehicleProfile, ZonedDateTime createdAt, ZonedDateTime updatedAt) {
         this.id = id;
         this.creatorId = creatorId;
         this.title = title;
@@ -70,6 +73,7 @@ public class Ride {
         this.estimatedDurationMin = estimatedDurationMin != null ? estimatedDurationMin : 0.0;
         this.startLocationName = startLocationName;
         this.endLocationName = endLocationName;
+        this.vehicleProfile = vehicleProfile != null ? vehicleProfile : "motorcycle";
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
     }
@@ -109,6 +113,9 @@ public class Ride {
     public String getEndLocationName() { return endLocationName; }
     public void setEndLocationName(String endLocationName) { this.endLocationName = endLocationName; }
 
+    public String getVehicleProfile() { return vehicleProfile; }
+    public void setVehicleProfile(String vehicleProfile) { this.vehicleProfile = vehicleProfile; }
+
     public List<Waypoint> getWaypoints() { return waypoints; }
     public void setWaypoints(List<Waypoint> waypoints) { this.waypoints = waypoints; }
 
@@ -130,6 +137,7 @@ public class Ride {
         private Double estimatedDurationMin = 0.0;
         private String startLocationName;
         private String endLocationName;
+        private String vehicleProfile = "motorcycle";
         private ZonedDateTime createdAt;
         private ZonedDateTime updatedAt;
 
@@ -144,11 +152,12 @@ public class Ride {
         public RideBuilder estimatedDurationMin(Double estimatedDurationMin) { this.estimatedDurationMin = estimatedDurationMin; return this; }
         public RideBuilder startLocationName(String startLocationName) { this.startLocationName = startLocationName; return this; }
         public RideBuilder endLocationName(String endLocationName) { this.endLocationName = endLocationName; return this; }
+        public RideBuilder vehicleProfile(String vehicleProfile) { this.vehicleProfile = vehicleProfile; return this; }
         public RideBuilder createdAt(ZonedDateTime createdAt) { this.createdAt = createdAt; return this; }
         public RideBuilder updatedAt(ZonedDateTime updatedAt) { this.updatedAt = updatedAt; return this; }
 
         public Ride build() {
-            return new Ride(id, creatorId, title, description, status, privacy, joinCode, totalDistanceKm, estimatedDurationMin, startLocationName, endLocationName, createdAt, updatedAt);
+            return new Ride(id, creatorId, title, description, status, privacy, joinCode, totalDistanceKm, estimatedDurationMin, startLocationName, endLocationName, vehicleProfile, createdAt, updatedAt);
         }
     }
 }

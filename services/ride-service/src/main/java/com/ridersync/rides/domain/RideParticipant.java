@@ -26,19 +26,23 @@ public class RideParticipant {
 
     private String status = "ACCEPTED";
 
+    @Column(name = "last_seen_at")
+    private ZonedDateTime lastSeenAt;
+
     @CreationTimestamp
     @Column(name = "joined_at", updatable = false)
     private ZonedDateTime joinedAt;
 
     public RideParticipant() {}
 
-    public RideParticipant(UUID id, UUID rideId, UUID userId, String role, String status, ZonedDateTime joinedAt) {
+    public RideParticipant(UUID id, UUID rideId, UUID userId, String role, String status, ZonedDateTime joinedAt, ZonedDateTime lastSeenAt) {
         this.id = id;
         this.rideId = rideId;
         this.userId = userId;
         this.role = role != null ? role : "RIDER";
         this.status = status != null ? status : "ACCEPTED";
         this.joinedAt = joinedAt;
+        this.lastSeenAt = lastSeenAt;
     }
 
     public static RideParticipantBuilder builder() { return new RideParticipantBuilder(); }
@@ -61,6 +65,9 @@ public class RideParticipant {
     public ZonedDateTime getJoinedAt() { return joinedAt; }
     public void setJoinedAt(ZonedDateTime joinedAt) { this.joinedAt = joinedAt; }
 
+    public ZonedDateTime getLastSeenAt() { return lastSeenAt; }
+    public void setLastSeenAt(ZonedDateTime lastSeenAt) { this.lastSeenAt = lastSeenAt; }
+
     public static class RideParticipantBuilder {
         private UUID id;
         private UUID rideId;
@@ -68,6 +75,7 @@ public class RideParticipant {
         private String role = "RIDER";
         private String status = "ACCEPTED";
         private ZonedDateTime joinedAt;
+        private ZonedDateTime lastSeenAt;
 
         public RideParticipantBuilder id(UUID id) { this.id = id; return this; }
         public RideParticipantBuilder rideId(UUID rideId) { this.rideId = rideId; return this; }
@@ -75,9 +83,10 @@ public class RideParticipant {
         public RideParticipantBuilder role(String role) { this.role = role; return this; }
         public RideParticipantBuilder status(String status) { this.status = status; return this; }
         public RideParticipantBuilder joinedAt(ZonedDateTime joinedAt) { this.joinedAt = joinedAt; return this; }
+        public RideParticipantBuilder lastSeenAt(ZonedDateTime lastSeenAt) { this.lastSeenAt = lastSeenAt; return this; }
 
         public RideParticipant build() {
-            return new RideParticipant(id, rideId, userId, role, status, joinedAt);
+            return new RideParticipant(id, rideId, userId, role, status, joinedAt, lastSeenAt);
         }
     }
 }
