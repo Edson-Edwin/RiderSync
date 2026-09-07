@@ -1,10 +1,13 @@
 "use client";
 import React, { useState, useEffect } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
-import { ChevronRight } from "lucide-react";
+import { useAuth } from '../context/AuthContext';
 
-export default function Navbar({ user, activeTab, onSelectTab, onLogout, onOpenAuth }) {
+export default function Navbar({ onOpenAuth }) {
+  const { user, handleLogout } = useAuth();
   const [hidden, setHidden] = useState(false);
+  const location = useLocation();
 
   useEffect(() => {
     let lastScrollY = window.scrollY;
@@ -29,15 +32,15 @@ export default function Navbar({ user, activeTab, onSelectTab, onLogout, onOpenA
   }, []);
 
   const navItems = [
-    { label: "Home", tab: "hero" },
-    { label: "Explorer", tab: "maps" },
-    { label: "Rides", tab: "rides" },
+    { label: "Home", path: "/" },
+    { label: "Explorer", path: "/maps" },
+    { label: "Rides", path: "/rides" },
     ...(user
       ? [
-        { label: "Garage", tab: "garage" },
-        { label: "SOS", tab: "contacts" },
-        { label: "Profile", tab: "profile" },
-        ...(user.role === 'ROLE_ADMIN' ? [{ label: "Admin", tab: "admin" }] : []),
+        { label: "Garage", path: "/garage" },
+        { label: "SOS", path: "/contacts" },
+        { label: "Profile", path: "/profile" },
+        ...(user.role === 'ROLE_ADMIN' ? [{ label: "Admin", path: "/admin" }] : []),
       ]
       : []),
   ];
@@ -61,8 +64,8 @@ export default function Navbar({ user, activeTab, onSelectTab, onLogout, onOpenA
 
         {/* Left: Logo */}
         <div className="flex items-center">
-          <button
-            onClick={() => onSelectTab("hero")}
+          <Link
+            to="/"
             className="flex items-center hover:opacity-80 transition-opacity cursor-pointer"
             aria-label="Home"
           >
@@ -72,18 +75,18 @@ export default function Navbar({ user, activeTab, onSelectTab, onLogout, onOpenA
               className="object-contain mix-blend-multiply"
               style={{ height: '110px', width: 'auto' }}
             />
-          </button>
+          </Link>
         </div>
 
         {/* Center: Tabs */}
         <div className="hidden md:flex items-center">
           <ul className="flex items-center gap-8">
             {navItems.map((item) => {
-              const isActive = activeTab === item.tab;
+              const isActive = location.pathname === item.path;
               return (
-                <li key={item.tab} className="relative">
-                  <button
-                    onClick={() => onSelectTab(item.tab)}
+                <li key={item.path} className="relative">
+                  <Link
+                    to={item.path}
                     className={cn(
                       "relative z-10 px-4 py-2 flex items-center rounded-full cursor-pointer",
                       "text-[16px] font-medium transition-colors duration-200",
@@ -95,7 +98,7 @@ export default function Navbar({ user, activeTab, onSelectTab, onLogout, onOpenA
                     style={{ fontSize: '16.5px' }}
                   >
                     {item.label}
-                  </button>
+                  </Link>
                 </li>
               );
             })}
@@ -113,7 +116,7 @@ export default function Navbar({ user, activeTab, onSelectTab, onLogout, onOpenA
                 {initials || "?"}
               </div>
               <button
-                onClick={onLogout}
+                onClick={handleLogout}
                 className="hidden sm:inline-flex h-9 px-4 items-center rounded-full text-[13px] font-medium text-zinc-600 hover:text-black hover:bg-black/[0.04] transition-colors cursor-pointer border border-transparent hover:border-black/[0.08]"
               >
                 Sign out

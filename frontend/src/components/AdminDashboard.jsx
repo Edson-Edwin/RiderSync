@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Users, ShieldCheck, Activity, Edit2, Trash2, UserPlus, X, Check } from 'lucide-react';
 import { useAdminUsersQuery, AdminAPI, queryKeys } from '../api';
+import { useAuth } from '../context/AuthContext';
 
-export default function AdminDashboard({ currentUser }) {
+export default function AdminDashboard() {
+  const { user: currentUser } = useAuth();
   const queryClient = useQueryClient();
   const { data: users = [], isLoading, error } = useAdminUsersQuery();
 

@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { User, Phone, Image, Lock, Save, KeyRound, CheckCircle } from 'lucide-react';
 import { UserAPI } from '../api';
+import { useAuth } from '../context/AuthContext';
 
-export default function ProfileView({ user, onProfileUpdated }) {
+export default function ProfileView({ onProfileUpdated }) {
+  const { user } = useAuth();
   const [fullName, setFullName] = useState(user?.full_name || '');
   const [phoneNumber, setPhoneNumber] = useState(user?.phone_number || '');
   const [avatarUrl, setAvatarUrl] = useState(user?.avatar_url || '');

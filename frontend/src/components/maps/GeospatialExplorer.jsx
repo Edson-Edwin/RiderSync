@@ -1,0 +1,541 @@
+import React, { useState, useEffect, useRef } from 'react';
+import maplibregl from 'maplibre-gl';
+import { apiFetch, RidesAPI, TrackingAPI } from '../../api';
+
+import MapCanvas from './MapCanvas';
+import RoutePanel from './RoutePanel';
+import TelemetryOverlay from './TelemetryOverlay';
+
+import useMapRouting from '../../hooks/useMapRouting';
+import useLiveRiders from '../../hooks/useLiveRiders';
+import useLocationAutocomplete from '../../hooks/useLocationAutocomplete';
+
+export default function GeospatialExplorer({ 
+  onBackToHome, 
+  rideToLoad = null, 
+  rideDraft = null, 
+  onCancelRideDraft = null, 
+  onRideCreatedSuccess = null 
+}) {
+  const [publishingRide, setPublishingRide] = useState(false);
+  const [publishError, setPublishError] = useState('');
+  
+  const mapRef = useRef(null);
+  const waypointMarkersRef = useRef([]);
+  const overpassMarkersRef = useRef([]);
+  const watchIdRef = useRef(null);
+  const lastCoordsRef = useRef(null);
+
+  const [mapStyle, setMapStyle] = useState('streets');
+  const [is3D, setIs3D] = useState(false);
+  const [isPanelCollapsed, setIsPanelCollapsed] = useState(false);
+  const [showLayerModal, setShowLayerModal] = useState(false);
+
+  const [isNavigating, setIsNavigating] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [activePoiCategory, setActivePoiCategory] = useState(null);
+  const [poiScanning, setPoiScanning] = useState(false);
+  const [nearbyPoiCount, setNearbyPoiCount] = useState(0);
+
+  const [waypoints, setWaypoints] = useState([
+    { id: '1', name: '', lat: null, lon: null },
+    { id: '2', name: '', lat: null, lon: null }
+  ]);
+
+  const [isLiveGpsTracking, setIsLiveGpsTracking] = useState(false);
+  const myTelemetryRef = useRef(null);
+  const [showInstructionsList, setShowInstructionsList] = useState(false);
+
+  const { calculating, routeResult, error, handleCalculateRoute, renderRouteOnMap } = useMapRouting();
+  const { renderGoogleMapsTorchMarker } = useLiveRiders(rideToLoad, mapRef);
+  
+  const {
+    activeQuery, setActiveQuery, searchResults, setSearchResults,
+    searching, activeInputIndex, setActiveInputIndex
+  } = useLocationAutocomplete(myTelemetryRef, mapRef);
+
+  useEffect(() => {
+    if (rideToLoad && rideToLoad.waypoints && rideToLoad.waypoints.length > 0) {
+      const loadedWps = rideToLoad.waypoints.map((wp, idx) => ({
+        id: String(idx + 1),
+        name: wp.name || `Stop ${idx + 1}`,
+        lat: wp.latitude,
+        lon: wp.longitude
+      }));
+      setWaypoints(loadedWps);
+
+      if (mapRef.current) {
+        updateWaypointMarkers(mapRef.current, loadedWps);
+        handleCalculateRoute(mapRef.current, loadedWps, isNavigating);
+        
+        const bounds = new maplibregl.LngLatBounds();
+        loadedWps.forEach((w) => bounds.extend([w.lon, w.lat]));
+        mapRef.current.fitBounds(bounds, { padding: 80, maxZoom: 14 });
+      }
+    }
+  }, [rideToLoad]);
+
+  useEffect(() => {
+    if (navigator.geolocation && !rideToLoad && !rideDraft) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+          if (mapRef.current) {
+            mapRef.current.easeTo({ center: [lon, lat], zoom: 12.5 });
+          }
+        },
+        () => {},
+        { timeout: 3500 }
+      );
+    }
+  }, [rideToLoad, rideDraft]);
+
+  const updateWaypointMarkers = React.useCallback((map, wps) => {
+    waypointMarkersRef.current.forEach((m) => m.remove());
+    waypointMarkersRef.current = [];
+
+    wps.forEach((wp, idx) => {
+      if (wp.lat === null || wp.lon === null || wp.lat === undefined || wp.lon === undefined) return;
+      const isStart = idx === 0;
+      const isEnd = idx === wps.length - 1;
+      const color = isStart ? '#0a5c53' : isEnd ? '#d97706' : '#0284c7';
+
+      const el = document.createElement('div');
+      el.style.background = color;
+      el.style.color = '#ffffff';
+      el.style.width = '28px';
+      el.style.height = '28px';
+      el.style.borderRadius = '50%';
+      el.style.display = 'flex';
+      el.style.alignItems = 'center';
+      el.style.justifyContent = 'center';
+      el.style.fontWeight = '800';
+      el.style.fontSize = '12px';
+      el.style.boxShadow = '0 4px 12px rgba(0,0,0,0.3)';
+      el.style.border = '2px solid #ffffff';
+      el.innerText = isStart ? 'S' : isEnd ? 'E' : String(idx);
+
+      const marker = new maplibregl.Marker({ element: el, draggable: true })
+        .setLngLat([wp.lon, wp.lat])
+        .setPopup(new maplibregl.Popup().setHTML(`<b>${isStart ? 'Starting Point' : isEnd ? 'Destination' : 'Stop ' + idx}</b><br/>${wp.name}<br/><span style="font-size:10px; color:#64748b;">📍 Drag pin on map to adjust location</span>`))
+        .addTo(map);
+
+      marker.on('dragend', async () => {
+        const lngLat = marker.getLngLat();
+        const newLat = lngLat.lat;
+        const newLon = lngLat.lng;
+        let newName = `Location (${newLat.toFixed(4)}, ${newLon.toFixed(4)})`;
+
+        try {
+          const rev = await apiFetch(`/geocoding/reverse?lat=${newLat}&lon=${newLon}`);
+          if (rev && rev.name) newName = rev.name;
+        } catch (_) {}
+
+        setWaypoints((prev) => {
+          const updated = [...prev];
+          if (updated[idx]) {
+            updated[idx] = { ...updated[idx], name: newName, lat: newLat, lon: newLon };
+          }
+          updateWaypointMarkers(map, updated);
+          handleCalculateRoute(map, updated, isNavigating);
+          return updated;
+        });
+      });
+
+      waypointMarkersRef.current.push(marker);
+    });
+  }, [isNavigating, handleCalculateRoute]);
+
+
+
+  const handleGpsError = React.useCallback((err) => {
+    console.warn('GPS Error:', err.message);
+    setIsLiveGpsTracking(false);
+    if (err.code === 1) {
+      alert('⚠️ Location Access Denied by Browser!');
+    } else if (err.code === 2) {
+      alert('⚠️ GPS Position Unavailable.');
+    } else if (err.code === 3) {
+      alert('⚠️ GPS Request Timed Out.');
+    }
+  }, []);
+
+  const toggleLiveGpsTracking = React.useCallback(() => {
+    if (isLiveGpsTracking) {
+      if (watchIdRef.current) navigator.geolocation.clearWatch(watchIdRef.current);
+      setIsLiveGpsTracking(false);
+      myTelemetryRef.current = null;
+    } else {
+      if (!navigator.geolocation) {
+        alert('Geolocation is not supported by your browser.');
+        return;
+      }
+      setIsLiveGpsTracking(true);
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+          let speed = (pos.coords.speed || 0) * 3.6;
+          let heading = pos.coords.heading || 0;
+
+          if (!heading && lastCoordsRef.current) {
+            const dy = lat - lastCoordsRef.current.lat;
+            const dx = (lon - lastCoordsRef.current.lon) * Math.cos(lat * Math.PI / 180);
+            heading = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
+          }
+          lastCoordsRef.current = { lat, lon };
+
+          const telemetryData = { lat, lon, heading, speed };
+          myTelemetryRef.current = telemetryData;
+
+          if (mapRef.current) {
+            renderGoogleMapsTorchMarker(mapRef.current, telemetryData);
+            mapRef.current.easeTo({ center: [lon, lat], zoom: isNavigating ? 17 : 14.5, bearing: isNavigating ? heading : 0 });
+          }
+
+          if (rideToLoad && rideToLoad.id) {
+            try {
+              await TrackingAPI.postLocation(rideToLoad.id, {
+                latitude: lat,
+                longitude: lon,
+                speed_kmh: speed
+              });
+            } catch (err) {
+              console.warn('Failed to post live location', err.message);
+            }
+          }
+        },
+        handleGpsError,
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    }
+  }, [isLiveGpsTracking, isNavigating, handleGpsError, renderGoogleMapsTorchMarker, rideToLoad]);
+
+  const handleStartNavigation = React.useCallback(() => {
+    setIsNavigating(true);
+    setIsPanelCollapsed(true);
+    if (!isLiveGpsTracking) toggleLiveGpsTracking();
+
+    if (voiceEnabled && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const text = routeResult?.instructions?.[0]?.text || 'Navigation started.';
+        const utterance = new SpeechSynthesisUtterance(text);
+        window.speechSynthesis.speak(utterance);
+      } catch (_) {}
+    }
+
+    if (mapRef.current) {
+      const startPoint = waypoints[0];
+      mapRef.current.flyTo({
+        center: [startPoint.lon, startPoint.lat],
+        zoom: 17,
+        pitch: 65,
+        bearing: myTelemetryRef.current?.heading || 0,
+        duration: 1200
+      });
+    }
+  }, [isLiveGpsTracking, toggleLiveGpsTracking, voiceEnabled, routeResult, waypoints]);
+
+  const handleStopNavigation = React.useCallback(() => {
+    setIsNavigating(false);
+    setIsPanelCollapsed(false);
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    if (mapRef.current) {
+      mapRef.current.easeTo({ pitch: 0, zoom: 11, bearing: 0 });
+    }
+  }, []);
+
+  const fetchNearbyOsmPois = React.useCallback(async (categoryKey) => {
+    if (!mapRef.current) return;
+    
+    if (activePoiCategory === categoryKey) {
+      setActivePoiCategory(null);
+      clearOverpassMarkers();
+      setNearbyPoiCount(0);
+      return;
+    }
+
+    setActivePoiCategory(categoryKey);
+    setPoiScanning(true);
+    clearOverpassMarkers();
+
+    const bounds = mapRef.current.getBounds();
+    const south = bounds.getSouth();
+    const west = bounds.getWest();
+    const north = bounds.getNorth();
+    const east = bounds.getEast();
+
+    let tagQuery = 'node["amenity"="fuel"]';
+    if (categoryKey === 'mechanic') tagQuery = 'node["shop"="motorcycle"];node["craft"="mechanic"];node["shop"="car_repair"]';
+    else if (categoryKey === 'food') tagQuery = 'node["amenity"="restaurant"];node["amenity"="cafe"];node["shop"="bakery"]';
+    else if (categoryKey === 'hospital') tagQuery = 'node["amenity"="hospital"];node["amenity"="pharmacy"]';
+    else if (categoryKey === 'atm') tagQuery = 'node["amenity"="atm"];node["amenity"="bank"]';
+    else if (categoryKey === 'hotel') tagQuery = 'node["tourism"="hotel"];node["tourism"="guest_house"]';
+    else if (categoryKey === 'shop') tagQuery = 'node["shop"="supermarket"];node["shop"="convenience"]';
+
+    const overpassQl = `[out:json][timeout:15];(${tagQuery}(${south.toFixed(4)},${west.toFixed(4)},${north.toFixed(4)},${east.toFixed(4)}););out 40;`;
+    const url = `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(overpassQl)}`;
+
+    try {
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        const elements = data.elements || [];
+        setNearbyPoiCount(elements.length);
+
+        elements.forEach((node) => {
+          const lat = node.lat;
+          const lon = node.lon;
+          const name = node.tags?.name || node.tags?.operator || `${categoryKey.toUpperCase()} Spot`;
+
+          const markerNode = document.createElement('div');
+          markerNode.style.background = categoryKey === 'fuel' ? '#ef4444' : categoryKey === 'mechanic' ? '#3b82f6' : categoryKey === 'food' ? '#f59e0b' : '#10b981';
+          markerNode.style.color = '#ffffff';
+          markerNode.style.padding = '5px 8px';
+          markerNode.style.borderRadius = '12px';
+          markerNode.style.fontSize = '11px';
+          markerNode.style.fontWeight = '800';
+          markerNode.style.boxShadow = '0 4px 12px rgba(0,0,0,0.3)';
+          markerNode.style.display = 'flex';
+          markerNode.style.alignItems = 'center';
+          markerNode.style.gap = '4px';
+          markerNode.style.cursor = 'pointer';
+          markerNode.innerText = name.length > 16 ? name.substring(0, 16) + '...' : name;
+
+          const popupContent = document.createElement('div');
+          popupContent.style.padding = '8px';
+          popupContent.style.fontFamily = 'sans-serif';
+          popupContent.innerHTML = `
+            <div style="font-weight:800; font-size:12px; color:#0f172a; margin-bottom:4px;">${name}</div>
+            <div style="font-size:11px; color:#64748b; margin-bottom:8px;">📍 ${lat.toFixed(4)}, ${lon.toFixed(4)}</div>
+            <button id="btn-add-poi-stop" style="background:#0a5c53; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; width:100%;">+ Add to Route</button>
+          `;
+
+          const popup = new maplibregl.Popup().setDOMContent(popupContent);
+
+          const marker = new maplibregl.Marker({ element: markerNode })
+            .setLngLat([lon, lat])
+            .setPopup(popup)
+            .addTo(mapRef.current);
+
+          marker.getElement().addEventListener('click', () => {
+            setTimeout(() => {
+              document.getElementById('btn-add-poi-stop')?.addEventListener('click', () => {
+                const newStop = { id: String(Date.now()), name, lat, lon };
+                setWaypoints((prev) => {
+                  const updated = [...prev.slice(0, prev.length - 1), newStop, prev[prev.length - 1]];
+                  updateWaypointMarkers(mapRef.current, updated);
+                  handleCalculateRoute(mapRef.current, updated, isNavigating);
+                  return updated;
+                });
+                popup.remove();
+              });
+            }, 80);
+          });
+
+          overpassMarkersRef.current.push(marker);
+        });
+      }
+    } catch (err) {
+      console.warn('Overpass POI query error:', err.message);
+    } finally {
+      setPoiScanning(false);
+    }
+  }, [activePoiCategory, isNavigating, handleCalculateRoute, updateWaypointMarkers]);
+
+  const clearOverpassMarkers = React.useCallback(() => {
+    overpassMarkersRef.current.forEach((m) => m.remove());
+    overpassMarkersRef.current = [];
+  }, []);
+
+  const handleUseCurrentLocationAsStart = React.useCallback(() => {
+    if (!navigator.geolocation) {
+      alert('Geolocation is not supported.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        let lat = pos.coords.latitude;
+        let lon = pos.coords.longitude;
+        if (window.location.hostname === 'localhost' && pos.coords.accuracy > 2000) {
+          lat = 9.9312; lon = 76.2673;
+        }
+        let placeName = `My GPS Location (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+        try {
+          const rev = await apiFetch(`/geocoding/reverse?lat=${lat}&lon=${lon}`);
+          if (rev && rev.name) placeName = rev.name;
+        } catch (_) {}
+
+        const updated = [...waypoints];
+        updated[0] = { id: '1', name: placeName, lat, lon };
+        setWaypoints(updated);
+        updateWaypointMarkers(mapRef.current, updated);
+        handleCalculateRoute(mapRef.current, updated, isNavigating);
+
+        if (mapRef.current) {
+          mapRef.current.flyTo({ center: [lon, lat], zoom: 14 });
+        }
+      },
+      handleGpsError,
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  }, [waypoints, isNavigating, handleGpsError, updateWaypointMarkers, handleCalculateRoute]);
+
+  const handlePublishDraftRideFromMap = React.useCallback(async () => {
+    if (!rideDraft || !rideDraft.title) return;
+    setPublishingRide(true);
+    setPublishError('');
+    try {
+      // Filter out any waypoints that haven't been assigned coordinates
+      const validWaypoints = waypoints.filter(w => w.lat != null && w.lon != null);
+      
+      if (validWaypoints.length < 2) {
+        throw new Error('Please set at least a Start and Destination location on the map.');
+      }
+
+      const payload = {
+        title: rideDraft.title,
+        description: rideDraft.description || '',
+        privacy: rideDraft.privacy || 'PUBLIC',
+        vehicle_profile: rideDraft.vehicleProfile || 'motorcycle',
+        waypoints: validWaypoints.map((w, idx) => ({
+          sequence_order: idx,
+          location_name: w.name || `Waypoint ${idx + 1}`,
+          latitude: w.lat,
+          longitude: w.lon,
+          is_stopover: idx !== 0 && idx !== validWaypoints.length - 1
+        }))
+      };
+      
+      const created = await RidesAPI.create(payload);
+      if (onRideCreatedSuccess) onRideCreatedSuccess(created);
+    } catch (err) {
+      setPublishError(err.message || 'Failed to create ride');
+    } finally {
+      setPublishingRide(false);
+    }
+  }, [rideDraft, waypoints, onRideCreatedSuccess]);
+
+  const handleMapInit = React.useCallback((map) => {
+    mapRef.current = map;
+  }, []);
+
+  const handleMapCanvasCalculateRoute = React.useCallback((map, wps) => {
+    handleCalculateRoute(map, wps, isNavigating);
+  }, [handleCalculateRoute, isNavigating]);
+
+  const handleToggle3D = React.useCallback(() => {
+    setIs3D((prev) => !prev);
+  }, []);
+
+  const handleSelectSearchResult = React.useCallback((item, idx) => {
+    const updated = [...waypoints];
+    updated[idx] = { ...updated[idx], name: item.name, lat: item.latitude, lon: item.longitude };
+    setWaypoints(updated);
+    setActiveInputIndex(null);
+    setActiveQuery('');
+    setSearchResults([]);
+    updateWaypointMarkers(mapRef.current, updated);
+    handleCalculateRoute(mapRef.current, updated, isNavigating);
+    if (mapRef.current) mapRef.current.flyTo({ center: [item.longitude, item.latitude], zoom: 13.5 });
+  }, [waypoints, isNavigating, updateWaypointMarkers, handleCalculateRoute, setActiveInputIndex, setActiveQuery, setSearchResults]);
+
+  const handleMoveWaypoint = React.useCallback((idx, dir) => {
+    const newIdx = idx + dir;
+    if (newIdx < 0 || newIdx >= waypoints.length) return;
+    const copy = [...waypoints];
+    const temp = copy[idx];
+    copy[idx] = copy[newIdx];
+    copy[newIdx] = temp;
+    setWaypoints(copy);
+    updateWaypointMarkers(mapRef.current, copy);
+    handleCalculateRoute(mapRef.current, copy, isNavigating);
+  }, [waypoints, isNavigating, updateWaypointMarkers, handleCalculateRoute]);
+
+  const handleRemoveStopover = React.useCallback((idx) => {
+    if (waypoints.length <= 2) { alert('Origin and Destination are required.'); return; }
+    const updated = waypoints.filter((_, i) => i !== idx);
+    setWaypoints(updated);
+    updateWaypointMarkers(mapRef.current, updated);
+    handleCalculateRoute(mapRef.current, updated, isNavigating);
+  }, [waypoints, isNavigating, updateWaypointMarkers, handleCalculateRoute]);
+
+  const handleAddStopover = React.useCallback(() => {
+    const nextIdx = waypoints.length - 1;
+    const newStop = { id: String(Date.now()), name: `Stopover ${nextIdx}`, lat: (waypoints[0].lat + waypoints[nextIdx].lat) / 2, lon: (waypoints[0].lon + waypoints[nextIdx].lon) / 2 };
+    const updated = [...waypoints.slice(0, nextIdx), newStop, waypoints[nextIdx]];
+    setWaypoints(updated);
+    updateWaypointMarkers(mapRef.current, updated);
+    handleCalculateRoute(mapRef.current, updated, isNavigating);
+  }, [waypoints, isNavigating, updateWaypointMarkers, handleCalculateRoute]);
+
+  const handleRoutePanelCalculate = React.useCallback(() => {
+    handleCalculateRoute(mapRef.current, waypoints, isNavigating);
+  }, [waypoints, isNavigating, handleCalculateRoute]);
+
+  return (
+    <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh', zIndex: 1000, overflow: 'hidden', background: '#0f172a' }}>
+      
+      <MapCanvas
+        mapStyle={mapStyle}
+        is3D={is3D}
+        waypoints={waypoints}
+        setWaypoints={setWaypoints}
+        updateWaypointMarkers={updateWaypointMarkers}
+        handleCalculateRoute={handleMapCanvasCalculateRoute}
+        onMapInit={handleMapInit}
+      />
+
+      <TelemetryOverlay
+        isNavigating={isNavigating}
+        rideDraft={rideDraft}
+        onCancelRideDraft={onCancelRideDraft}
+        handlePublishDraftRideFromMap={handlePublishDraftRideFromMap}
+        publishingRide={publishingRide}
+        onBackToHome={onBackToHome}
+        voiceEnabled={voiceEnabled}
+        setVoiceEnabled={setVoiceEnabled}
+        routeResult={routeResult}
+        showInstructionsList={showInstructionsList}
+        setShowInstructionsList={setShowInstructionsList}
+        handleStopNavigation={handleStopNavigation}
+        activePoiCategory={activePoiCategory}
+        fetchNearbyOsmPois={fetchNearbyOsmPois}
+        isLiveGpsTracking={isLiveGpsTracking}
+        toggleLiveGpsTracking={toggleLiveGpsTracking}
+        is3D={is3D}
+        toggle3D={handleToggle3D}
+        showLayerModal={showLayerModal}
+        setShowLayerModal={setShowLayerModal}
+        mapStyle={mapStyle}
+        changeMapStyle={setMapStyle}
+      />
+
+      {!isNavigating && (
+        <RoutePanel
+          isPanelCollapsed={isPanelCollapsed}
+          setIsPanelCollapsed={setIsPanelCollapsed}
+          routeResult={routeResult}
+          waypoints={waypoints}
+          setWaypoints={setWaypoints}
+          activeInputIndex={activeInputIndex}
+          setActiveInputIndex={setActiveInputIndex}
+          activeQuery={activeQuery}
+          setActiveQuery={setActiveQuery}
+          searchResults={searchResults}
+          handleSelectSearchResult={handleSelectSearchResult}
+          handleUseCurrentLocationAsStart={handleUseCurrentLocationAsStart}
+          handleMoveWaypoint={handleMoveWaypoint}
+          handleRemoveStopover={handleRemoveStopover}
+          handleAddStopover={handleAddStopover}
+          handleCalculateRoute={handleRoutePanelCalculate}
+          calculating={calculating}
+          handleStartNavigation={handleStartNavigation}
+        />
+      )}
+
+    </div>
+  );
+}
