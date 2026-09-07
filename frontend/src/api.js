@@ -406,7 +406,7 @@ export const RidesAPI = {
 
 export const TrackingAPI = {
   getLiveLocations: async (rideId) => {
-    return await apiFetch(`/tracking/rides/${rideId}/locations`);
+    return await apiFetch(`/rides/${rideId}/locations`);
   },
 
   checkOffRoute: async (rideId, latitude, longitude, thresholdMeters = 100) => {
@@ -421,21 +421,50 @@ export const TrackingAPI = {
   },
 
   postLocation: async (rideId, locationData) => {
-    return await apiFetch(`/tracking/rides/${rideId}/location`, {
+    // 1. Post to historical DB
+    const dbRes = await apiFetch(`/rides/${rideId}/locations`, {
       method: 'POST',
       body: JSON.stringify(locationData),
     });
+
+    // 2. Broadcast to real-time clients via WebSocket Service
+    try {
+      const token = getAuthToken();
+      let userId = 'unknown';
+      if (token) {
+        const payload = JSON.parse(atob(token.split('.')[1]));
+        userId = payload.user_id || payload.sub;
+      }
+      
+      await apiFetch(`/ws/broadcast`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ride_id: rideId,
+          user_id: userId,
+          latitude: locationData.latitude,
+          longitude: locationData.longitude,
+          speed_kmh: locationData.speed_kmh || 0,
+          heading: locationData.heading || 0,
+        }),
+      });
+    } catch (e) {
+      console.warn("Failed to broadcast location to real-time stream", e);
+    }
+    
+    return dbRes;
   },
 
   createWebSocket: (rideId, userId) => {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
     const host = window.location.host;
     const token = getAuthToken();
     const queryParams = new URLSearchParams();
-    if (userId) queryParams.set('user_id', userId);
+    if (rideId) queryParams.set('ride_id', rideId);
     if (token) queryParams.set('token', token);
     const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
-    return new WebSocket(`${protocol}//${host}/api/v1/tracking/ws/${rideId}${queryString}`);
+    
+    // The backend uses SSE (Server-Sent Events) via text/event-stream, not WebSocket
+    return new EventSource(`${protocol}//${host}/ws/tracking${queryString}`);
   },
 };
 

@@ -19,5 +19,22 @@ export default defineConfig({
       },
     },
   },
+  test: {
+    globals: true,
+    environment: 'jsdom',
+    setupFiles: './src/setupTests.js',
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query'],
+          'vendor-map': ['maplibre-gl'],
+          'vendor-motion': ['framer-motion', 'gsap'],
+          'vendor-3d': ['three']
+        }
+      }
+    }
+  }
 });
 
