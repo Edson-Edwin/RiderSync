@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -7,12 +8,18 @@ import '../models/motorcycle_model.dart';
 import '../models/emergency_contact_model.dart';
 
 class ApiService {
-  // Configurable base URL for FastAPI backend injected via String.fromEnvironment or set dynamically at runtime
-static String _baseUrl = const String.fromEnvironment(
-  'API_BASE_URL',
-  defaultValue: 'http://192.168.1.8:8000/api/v1', // <-- Computer's Wi-Fi / LAN IP address
-);
+  // Configurable backend URLs, injected via build-time args or runtime overrides.
+  static String _baseUrl = const String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://192.168.1.8:8000/api/v1',
+  );
+  static String _wsBaseUrl = const String.fromEnvironment(
+    'WS_BASE_URL',
+    defaultValue: 'http://192.168.1.8:8084',
+  );
+
   static String get baseUrl => _baseUrl;
+  static String get wsBaseUrl => _wsBaseUrl;
 
   static void setBaseUrl(String url) {
     _baseUrl = url;
@@ -129,6 +136,81 @@ static String _baseUrl = const String.fromEnvironment(
     } else {
       throw Exception('Failed to create ride');
     }
+  }
+
+  static Future<Map<String, dynamic>> joinRide(String rideId) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/rides/$rideId/join'),
+      headers: _headers,
+    );
+
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return json.decode(response.body);
+    }
+
+    throw Exception('Failed to join ride: ${response.body}');
+  }
+
+  static Future<void> sendLiveLocation({
+    required String rideId,
+    required String userId,
+    required double latitude,
+    required double longitude,
+    double speedKmh = 0,
+    double heading = 0,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$wsBaseUrl/api/v1/ws/broadcast'),
+      headers: {
+        'Content-Type': 'application/json',
+        if (_authToken != null) 'Authorization': 'Bearer $_authToken',
+        'X-User-Id': userId,
+        'X-Ride-Id': rideId,
+      },
+      body: json.encode({
+        'ride_id': rideId,
+        'user_id': userId,
+        'latitude': latitude,
+        'longitude': longitude,
+        'speed_kmh': speedKmh,
+        'heading': heading,
+        'timestamp': DateTime.now().toUtc().toIso8601String(),
+      }),
+    );
+
+    if (response.statusCode != 200 && response.statusCode != 201) {
+      throw Exception('Failed to send live location: ${response.body}');
+    }
+  }
+
+  static Stream<Map<String, dynamic>> streamRideLocations(String rideId) {
+    final controller = StreamController<Map<String, dynamic>>.broadcast();
+
+    http.Client().send(
+      http.Request('GET', Uri.parse('$wsBaseUrl/ws/tracking?ride_id=$rideId')),
+    ).then((response) {
+      if (response.statusCode != 200) {
+        controller.addError(Exception('Failed to open tracking stream: ${response.statusCode}'));
+        controller.close();
+        return;
+      }
+
+      response.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen((line) {
+        if (line.startsWith('data: ')) {
+          final payload = line.substring(6).trim();
+          if (payload.isEmpty) return;
+          try {
+            final decoded = json.decode(payload);
+            controller.add(decoded);
+          } catch (_) {}
+        }
+      }, onDone: () => controller.close(), onError: (err) => controller.addError(err));
+    }).catchError((err) => controller.addError(err));
+
+    return controller.stream;
   }
 
   // Motorcycles Endpoints

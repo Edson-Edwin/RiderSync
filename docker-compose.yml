@@ -14,7 +14,7 @@ services:
     networks:
       - roadsync_network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U roadsync -d roadsync_db"]
+      test: [ "CMD-SHELL", "pg_isready -U roadsync -d roadsync_db" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -49,7 +49,7 @@ services:
     networks:
       - roadsync_network
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -79,8 +79,6 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
     networks:
       - roadsync_network
-
-
 
   auth-service:
     build:
@@ -159,6 +157,8 @@ services:
       SMTP_USER: edsonedwin01@gmail.com
       SMTP_PASS: ugohqhhgyirelwma
       FROM_EMAIL: noreply@gmail.com
+    depends_on:
+      - kafka
     networks:
       - roadsync_network
 
@@ -216,6 +216,7 @@ services:
       - gateway
     networks:
       - roadsync_network
+
 
 volumes:
   postgres_data:

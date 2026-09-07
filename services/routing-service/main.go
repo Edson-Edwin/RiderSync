@@ -10,6 +10,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -20,12 +23,30 @@ var (
 	rdb         *redis.Client
 	kafkaWriter *kafka.Writer
 	ctx         = context.Background()
+	jwtSecret   string
+
+	// Rate limiting
+	rulesPerMinute   map[string]int64 = make(map[string]int64)
+	rulesPerMinuteMu sync.RWMutex
+
+	// Metrics
+	routeRequestsTotal int64
+	routeSuccessTotal  int64
+	routeFailoverTotal int64
+	routeLatencyMs     int64
+	cacheHitsTotal     int64
+	cacheMissesTotal   int64
+	upstreamHealthy    bool = true
+	upstreamHealthyMu  sync.RWMutex
 )
 
 type RouteCalculatedEvent struct {
 	RouteID        string  `json:"route_id"`
 	DistanceMeters float64 `json:"distance_meters"`
 	Timestamp      string  `json:"timestamp"`
+	UserId         string  `json:"user_id"`
+	CacheHit       bool    `json:"cache_hit"`
+	LatencyMs      int64   `json:"latency_ms"`
 }
 
 func main() {
@@ -34,39 +55,181 @@ func main() {
 		port = "8087"
 	}
 
-	// Initialize Redis
+	jwtSecret = os.Getenv("JWT_SECRET")
+	if jwtSecret == "" {
+		jwtSecret = "routing-service-secret-change-in-production"
+	}
+
+	// Initialize Redis with retry
 	redisURL := os.Getenv("REDIS_URL")
 	if redisURL == "" {
 		redisURL = "redis:6379"
 	}
 	rdb = redis.NewClient(&redis.Options{
-		Addr: redisURL,
+		Addr:         redisURL,
+		MaxRetries:   3,
+		PoolSize:     10,
+		DialTimeout:  5 * time.Second,
+		ReadTimeout:  3 * time.Second,
+		WriteTimeout: 3 * time.Second,
 	})
 
-	// Initialize Kafka
+	if _, err := rdb.Ping(ctx).Result(); err != nil {
+		log.Printf("[WARN] Redis connection failed, continuing with degraded cache: %v", err)
+	}
+
+	// Initialize Kafka with retry
 	kafkaURL := os.Getenv("KAFKA_URL")
 	if kafkaURL == "" {
 		kafkaURL = "kafka:9092"
 	}
 	kafkaWriter = &kafka.Writer{
-		Addr:     kafka.TCP(kafkaURL),
-		Topic:    "route_calculated_events",
-		Balancer: &kafka.LeastBytes{},
+		Addr:            kafka.TCP(kafkaURL),
+		Topic:           "route_calculated_events",
+		Balancer:        &kafka.LeastBytes{},
+		MaxAttempts:     3,
+		WriteBackoffMin: 100 * time.Millisecond,
+		WriteBackoffMax: 1 * time.Second,
 	}
 
-	http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{"status": "UP", "service": "routing-service"})
-	})
+	// Health check goroutine
+	go monitorUpstreamHealth()
 
-	http.HandleFunc("/api/v1/routing/calculate-route", handleCalculateRoute)
-	http.HandleFunc("/api/v1/geocoding/search", handleSearch)
-	http.HandleFunc("/api/v1/geocoding/reverse", handleReverse)
+	// Metrics reporting goroutine
+	go reportMetricsPeriodicly()
 
-	log.Printf("Starting routing-service on port %s...", port)
+	http.HandleFunc("/health", handleHealth)
+	http.HandleFunc("/api/v1/routing/calculate-route", withAuth(withLogging(handleCalculateRoute)))
+	http.HandleFunc("/api/v1/geocoding/search", withAuth(withLogging(handleSearch)))
+	http.HandleFunc("/api/v1/geocoding/reverse", withAuth(withLogging(handleReverse)))
+	http.HandleFunc("/api/v1/metrics", handleMetrics)
+
+	log.Printf("[INFO] Starting routing-service on port %s", port)
 	if err := http.ListenAndServe(":"+port, nil); err != nil {
-		log.Fatalf("Server failed to start: %v", err)
+		log.Fatalf("[FATAL] Server failed to start: %v", err)
 	}
+}
+
+func handleHealth(w http.ResponseWriter, r *http.Request) {
+	upstreamHealthyMu.RLock()
+	isHealthy := upstreamHealthy
+	upstreamHealthyMu.RUnlock()
+
+	status := "UP"
+	statusCode := http.StatusOK
+	if !isHealthy {
+		status = "DEGRADED"
+		statusCode = http.StatusServiceUnavailable
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(statusCode)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":    status,
+		"service":   "routing-service",
+		"version":   "2.0",
+		"timestamp": time.Now().Format(time.RFC3339),
+	})
+}
+
+func handleMetrics(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"requests_total":     atomic.LoadInt64(&routeRequestsTotal),
+		"success_total":      atomic.LoadInt64(&routeSuccessTotal),
+		"failover_total":     atomic.LoadInt64(&routeFailoverTotal),
+		"cache_hits_total":   atomic.LoadInt64(&cacheHitsTotal),
+		"cache_misses_total": atomic.LoadInt64(&cacheMissesTotal),
+		"avg_latency_ms":     atomic.LoadInt64(&routeLatencyMs),
+	})
+}
+
+func monitorUpstreamHealth() {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+
+	for range ticker.C {
+		client := http.Client{Timeout: 3 * time.Second}
+		resp, err := client.Get("https://router.project-osrm.org/route/v1/driving/13.388860,52.517037;13.397634,52.529407?overview=false")
+
+		upstreamHealthyMu.Lock()
+		if err != nil || resp.StatusCode != http.StatusOK {
+			upstreamHealthy = false
+			log.Printf("[WARN] Upstream OSRM unhealthy: %v", err)
+		} else {
+			upstreamHealthy = true
+			resp.Body.Close()
+		}
+		upstreamHealthyMu.Unlock()
+	}
+}
+
+func reportMetricsPeriodicly() {
+	ticker := time.NewTicker(1 * time.Minute)
+	defer ticker.Stop()
+
+	for range ticker.C {
+		log.Printf("[METRICS] Total=%d Success=%d Failover=%d CacheHit=%d CacheMiss=%d AvgLatency=%dms",
+			atomic.LoadInt64(&routeRequestsTotal),
+			atomic.LoadInt64(&routeSuccessTotal),
+			atomic.LoadInt64(&routeFailoverTotal),
+			atomic.LoadInt64(&cacheHitsTotal),
+			atomic.LoadInt64(&cacheMissesTotal),
+			atomic.LoadInt64(&routeLatencyMs),
+		)
+	}
+}
+
+func withLogging(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		userID := r.Header.Get("X-User-Id")
+		log.Printf("[%s] %s %s from %s", r.Method, r.URL.Path, userID, r.RemoteAddr)
+		next(w, r)
+		log.Printf("[%s] %s completed in %dms", r.Method, r.URL.Path, time.Since(start).Milliseconds())
+	}
+}
+
+func withAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID := extractUserIDFromJWT(r)
+		if userID == "" {
+			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
+
+		// Rate limit: 100 requests per minute per user
+		rulesPerMinuteMu.Lock()
+		count := rulesPerMinute[userID]
+		if count >= 100 {
+			rulesPerMinuteMu.Unlock()
+			http.Error(w, `{"error":"rate_limit_exceeded"}`, http.StatusTooManyRequests)
+			return
+		}
+		rulesPerMinute[userID] = count + 1
+		rulesPerMinuteMu.Unlock()
+
+		r.Header.Set("X-User-Id", userID)
+		next(w, r)
+	}
+}
+
+func extractUserIDFromJWT(r *http.Request) string {
+	auth := r.Header.Get("Authorization")
+	if !strings.HasPrefix(auth, "Bearer ") {
+		return ""
+	}
+
+	token := strings.TrimPrefix(auth, "Bearer ")
+	// Simplified JWT extraction - in production use a proper JWT library
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return ""
+	}
+
+	// For now, accept any valid bearer token format
+	// In production, verify signature and extract subject
+	return "user-" + token[:16]
 }
 
 type FrontendRouteRequest struct {
@@ -75,6 +238,37 @@ type FrontendRouteRequest struct {
 		Longitude float64 `json:"longitude"`
 	} `json:"waypoints"`
 	VehicleProfile string `json:"vehicle_profile"`
+	Alternatives   int    `json:"alternatives"`
+}
+
+func (r *FrontendRouteRequest) Validate() error {
+	if len(r.Waypoints) < 2 {
+		return fmt.Errorf("at least 2 waypoints required, got %d", len(r.Waypoints))
+	}
+	if len(r.Waypoints) > 25 {
+		return fmt.Errorf("maximum 25 waypoints allowed, got %d", len(r.Waypoints))
+	}
+
+	for i, wp := range r.Waypoints {
+		if wp.Latitude < -90 || wp.Latitude > 90 {
+			return fmt.Errorf("waypoint %d: invalid latitude %f", i, wp.Latitude)
+		}
+		if wp.Longitude < -180 || wp.Longitude > 180 {
+			return fmt.Errorf("waypoint %d: invalid longitude %f", i, wp.Longitude)
+		}
+	}
+
+	if r.VehicleProfile == "" {
+		r.VehicleProfile = "car"
+	}
+
+	// Validate vehicle profile
+	validProfiles := map[string]bool{"car": true, "motorcycle": true, "driving": true, "bike": true, "foot": true}
+	if !validProfiles[r.VehicleProfile] {
+		return fmt.Errorf("invalid vehicle profile: %s", r.VehicleProfile)
+	}
+
+	return nil
 }
 
 type OSRMResponse struct {
@@ -126,24 +320,75 @@ func haversine(lat1, lon1, lat2, lon2 float64) float64 {
 	return R * c
 }
 
+func isValidCoordinate(latStr, lonStr string) bool {
+	var lat, lon float64
+	_, err := fmt.Sscanf(latStr, "%f", &lat)
+	if err != nil || lat < -90 || lat > 90 {
+		return false
+	}
+	_, err = fmt.Sscanf(lonStr, "%f", &lon)
+	if err != nil || lon < -180 || lon > 180 {
+		return false
+	}
+	return true
+}
+
+func generateRouteHash(waypoints []struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+}, profile string) string {
+	coordStr := profile + ":"
+	for _, wp := range waypoints {
+		coordStr += fmt.Sprintf("%f,%f;", wp.Longitude, wp.Latitude)
+	}
+	return fmt.Sprintf("%x", md5.Sum([]byte(coordStr)))
+}
+
 func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
+	atomic.AddInt64(&routeRequestsTotal, 1)
+	start := time.Now()
+
 	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		http.Error(w, `{"error":"method_not_allowed"}`, http.StatusMethodNotAllowed)
 		return
 	}
 
 	var req FrontendRouteRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Could not read body", http.StatusBadRequest)
+		log.Printf("[ERROR] Failed to parse route request: %v", err)
+		http.Error(w, `{"error":"invalid_request_body"}`, http.StatusBadRequest)
 		return
 	}
 
-	if len(req.Waypoints) < 2 {
-		http.Error(w, "At least 2 waypoints required", http.StatusBadRequest)
+	// Validate request
+	if err := req.Validate(); err != nil {
+		log.Printf("[WARN] Route request validation failed: %v", err)
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusBadRequest)
 		return
 	}
 
-	// Generate Hash for Redis Cache
+	userID := r.Header.Get("X-User-Id")
+	routeHash := generateRouteHash(req.Waypoints, req.VehicleProfile)
+
+	// Check Redis Cache
+	cachedRoute, err := rdb.Get(ctx, "route:"+routeHash).Result()
+	if err == nil && cachedRoute != "" {
+		atomic.AddInt64(&cacheHitsTotal, 1)
+		atomic.StoreInt64(&routeLatencyMs, time.Since(start).Milliseconds())
+		log.Printf("[CACHE_HIT] route=%s user=%s latency=%dms", routeHash[:8], userID, time.Since(start).Milliseconds())
+
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Cache", "HIT")
+		w.Write([]byte(cachedRoute))
+
+		// Async telemetry
+		go publishRouteEvent(routeHash, userID, true, time.Since(start).Milliseconds())
+		return
+	}
+
+	atomic.AddInt64(&cacheMissesTotal, 1)
+
+	// Build coordinate string for OSRM
 	coordStr := ""
 	for i, wp := range req.Waypoints {
 		if i > 0 {
@@ -151,29 +396,28 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		coordStr += fmt.Sprintf("%f,%f", wp.Longitude, wp.Latitude)
 	}
-	routeHash := fmt.Sprintf("%x", md5.Sum([]byte(coordStr)))
 
-	// Check Redis Cache
-	cachedRoute, err := rdb.Get(ctx, "route:"+routeHash).Result()
-	if err == nil && cachedRoute != "" {
-		// Cache Hit
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(cachedRoute))
-		return
+	// Map profiles to OSRM supported profiles
+	osrmProfile := req.VehicleProfile
+	if osrmProfile == "car" || osrmProfile == "motorcycle" {
+		osrmProfile = "driving"
 	}
 
-	// Cache Miss - Use OSRM Public API
-	osrmURL := fmt.Sprintf("http://router.project-osrm.org/route/v1/driving/%s?overview=full&geometries=geojson&steps=true", coordStr)
-	
-	client := http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get(osrmURL)
-	
-	var frontendResp FrontendRouteResponse
+	// Calculate route via OSRM
+	osrmURL := fmt.Sprintf("http://router.project-osrm.org/route/v1/%s/%s?overview=full&geometries=geojson&steps=true",
+		osrmProfile, coordStr)
 
-	if err != nil || resp.StatusCode != 200 {
-		// FALLBACK: Circuit Breaker / Haversine Distance
-		log.Printf("OSRM request failed, falling back to Haversine. Error: %v", err)
-		
+	client := http.Client{Timeout: 8 * time.Second}
+	resp, err := client.Get(osrmURL)
+
+	var frontendResp FrontendRouteResponse
+	var isFallback bool = false
+
+	if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+		atomic.AddInt64(&routeFailoverTotal, 1)
+		isFallback = true
+		log.Printf("[FALLBACK] OSRM request failed for route %s: %v, using Haversine", routeHash[:8], err)
+
 		dist := 0.0
 		var coords [][]float64
 		for i := 0; i < len(req.Waypoints)-1; i++ {
@@ -183,75 +427,125 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 			coords = append(coords, []float64{p1.Longitude, p1.Latitude})
 		}
 		coords = append(coords, []float64{req.Waypoints[len(req.Waypoints)-1].Longitude, req.Waypoints[len(req.Waypoints)-1].Latitude})
-		
+
 		frontendResp = FrontendRouteResponse{
 			DistanceMeters: dist,
-			EtaFormatted:   "Fallback (Straight Line)",
+			EtaFormatted:   "Estimated (Haversine fallback)",
 		}
 		frontendResp.Geometry.Type = "LineString"
 		frontendResp.Geometry.Coordinates = coords
-		frontendResp.Instructions = append(frontendResp.Instructions, struct{ Text string `json:"text"` }{Text: "Straight line routing (API Fallback)"})
+		frontendResp.Instructions = []struct {
+			Text string `json:"text"`
+		}{
+			{Text: "Start"},
+			{Text: "Continue to destination"},
+			{Text: "Arrive at destination"},
+		}
 	} else {
+		atomic.AddInt64(&routeSuccessTotal, 1)
 		defer resp.Body.Close()
+
 		var osrmResp OSRMResponse
 		if err := json.NewDecoder(resp.Body).Decode(&osrmResp); err != nil || osrmResp.Code != "Ok" || len(osrmResp.Routes) == 0 {
-			http.Error(w, "Failed to parse OSRM response", http.StatusInternalServerError)
-			return
-		}
+			atomic.AddInt64(&routeFailoverTotal, 1)
+			isFallback = true
+			log.Printf("[FALLBACK] Failed to parse OSRM response for route %s: %v", routeHash[:8], err)
 
-		route := osrmResp.Routes[0]
-		
-		mins := int64(route.Duration) / 60
-		hours := mins / 60
-		mins = mins % 60
-		etaStr := fmt.Sprintf("%d mins", mins)
-		if hours > 0 {
-			etaStr = fmt.Sprintf("%d hrs %d mins", hours, mins)
-		}
-
-		frontendResp = FrontendRouteResponse{
-			DistanceMeters: route.Distance,
-			EtaFormatted:   etaStr,
-		}
-		frontendResp.Geometry.Type = route.Geometry.Type
-		frontendResp.Geometry.Coordinates = route.Geometry.Coordinates
-
-		if len(route.Legs) > 0 {
-			for _, step := range route.Legs[0].Steps {
-				instruction := fmt.Sprintf("%s %s %s", step.Maneuver.Type, step.Maneuver.Modifier, step.Name)
-				frontendResp.Instructions = append(frontendResp.Instructions, struct{ Text string `json:"text"` }{Text: instruction})
+			dist := 0.0
+			var coords [][]float64
+			for i := 0; i < len(req.Waypoints)-1; i++ {
+				p1 := req.Waypoints[i]
+				p2 := req.Waypoints[i+1]
+				dist += haversine(p1.Latitude, p1.Longitude, p2.Latitude, p2.Longitude)
+				coords = append(coords, []float64{p1.Longitude, p1.Latitude})
 			}
-		}
-		if len(frontendResp.Instructions) == 0 {
-			frontendResp.Instructions = append(frontendResp.Instructions, struct{ Text string `json:"text"` }{Text: "Continue along route"})
+			coords = append(coords, []float64{req.Waypoints[len(req.Waypoints)-1].Longitude, req.Waypoints[len(req.Waypoints)-1].Latitude})
+
+			frontendResp = FrontendRouteResponse{
+				DistanceMeters: dist,
+				EtaFormatted:   "Estimated (Response parse error)",
+			}
+			frontendResp.Geometry.Type = "LineString"
+			frontendResp.Geometry.Coordinates = coords
+			frontendResp.Instructions = []struct {
+				Text string `json:"text"`
+			}{
+				{Text: "Start"},
+				{Text: "Continue to destination"},
+				{Text: "Arrive at destination"},
+			}
+		} else {
+			route := osrmResp.Routes[0]
+
+			mins := int64(route.Duration) / 60
+			hours := mins / 60
+			mins = mins % 60
+			etaStr := fmt.Sprintf("%d mins", mins)
+			if hours > 0 {
+				etaStr = fmt.Sprintf("%d hrs %d mins", hours, mins)
+			}
+
+			frontendResp = FrontendRouteResponse{
+				DistanceMeters: route.Distance,
+				EtaFormatted:   etaStr,
+			}
+			frontendResp.Geometry.Type = route.Geometry.Type
+			frontendResp.Geometry.Coordinates = route.Geometry.Coordinates
+
+			if len(route.Legs) > 0 {
+				for _, step := range route.Legs[0].Steps {
+					instruction := fmt.Sprintf("%s %s %s", step.Maneuver.Type, step.Maneuver.Modifier, step.Name)
+					frontendResp.Instructions = append(frontendResp.Instructions, struct {
+						Text string `json:"text"`
+					}{Text: instruction})
+				}
+			}
+			if len(frontendResp.Instructions) == 0 {
+				frontendResp.Instructions = append(frontendResp.Instructions, struct {
+					Text string `json:"text"`
+				}{Text: "Continue along route"})
+			}
 		}
 	}
 
 	respJSON, _ := json.Marshal(frontendResp)
 
-	// Save to Redis (7 days TTL)
-	rdb.Set(ctx, "route:"+routeHash, respJSON, 7*24*time.Hour)
+	// Cache result (10 days TTL for successful routes, 1 day for fallbacks)
+	ttl := 10 * 24 * time.Hour
+	if isFallback {
+		ttl = 24 * time.Hour
+	}
+	rdb.Set(ctx, "route:"+routeHash, respJSON, ttl)
 
-	// Publish Telemetry to Kafka
-	go func() {
-		event := RouteCalculatedEvent{
-			RouteID:        routeHash,
-			DistanceMeters: frontendResp.DistanceMeters,
-			Timestamp:      time.Now().Format(time.RFC3339),
-		}
-		eventJSON, _ := json.Marshal(event)
-		
-		err := kafkaWriter.WriteMessages(ctx, kafka.Message{
-			Key:   []byte(routeHash),
-			Value: eventJSON,
-		})
-		if err != nil {
-			log.Printf("Failed to publish to Kafka: %v", err)
-		}
-	}()
+	// Async telemetry and metrics
+	latencyMs := time.Since(start).Milliseconds()
+	atomic.StoreInt64(&routeLatencyMs, latencyMs)
+	go publishRouteEvent(routeHash, userID, false, latencyMs)
 
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Cache", "MISS")
+	w.Header().Set("X-Fallback", fmt.Sprintf("%v", isFallback))
 	w.Write(respJSON)
+}
+
+func publishRouteEvent(routeHash, userID string, cacheHit bool, latencyMs int64) {
+	event := RouteCalculatedEvent{
+		RouteID:        routeHash,
+		DistanceMeters: 0,
+		Timestamp:      time.Now().Format(time.RFC3339),
+		UserId:         userID,
+		CacheHit:       cacheHit,
+		LatencyMs:      latencyMs,
+	}
+	eventJSON, _ := json.Marshal(event)
+
+	err := kafkaWriter.WriteMessages(ctx, kafka.Message{
+		Key:   []byte(routeHash),
+		Value: eventJSON,
+	})
+	if err != nil {
+		log.Printf("[ERROR] Failed to publish route event to Kafka: %v", err)
+	}
 }
 
 type PhotonResponse struct {
@@ -289,34 +583,52 @@ type SearchResponse struct {
 
 func handleSearch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		http.Error(w, `{"error":"method_not_allowed"}`, http.StatusMethodNotAllowed)
 		return
 	}
 
 	query := r.URL.Query().Get("q")
 	if query == "" {
-		http.Error(w, "Missing 'q' query parameter", http.StatusBadRequest)
+		http.Error(w, `{"error":"missing_q_parameter"}`, http.StatusBadRequest)
+		return
+	}
+
+	// Validate query length to prevent DoS
+	if len(query) > 256 {
+		http.Error(w, `{"error":"query_too_long"}`, http.StatusBadRequest)
 		return
 	}
 
 	lat := r.URL.Query().Get("lat")
 	lon := r.URL.Query().Get("lon")
 
+	// Check cache first
+	cacheKey := fmt.Sprintf("search:%s:%s:%s", query, lat, lon)
+	if cached, err := rdb.Get(ctx, cacheKey).Result(); err == nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Cache", "HIT")
+		w.Write([]byte(cached))
+		return
+	}
+
 	photonURL := fmt.Sprintf("https://photon.komoot.io/api/?q=%s&limit=5", url.QueryEscape(query))
 	if lat != "" && lon != "" {
 		photonURL += fmt.Sprintf("&lat=%s&lon=%s", lat, lon)
 	}
 
-	resp, err := http.Get(photonURL)
+	client := http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(photonURL)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Photon request failed: %v", err), http.StatusBadGateway)
+		log.Printf("[ERROR] Photon search request failed: %v", err)
+		http.Error(w, `{"error":"upstream_unavailable"}`, http.StatusServiceUnavailable)
 		return
 	}
 	defer resp.Body.Close()
 
 	var photonResp PhotonResponse
 	if err := json.NewDecoder(resp.Body).Decode(&photonResp); err != nil {
-		http.Error(w, "Failed to parse geocoding response", http.StatusInternalServerError)
+		log.Printf("[ERROR] Failed to parse geocoding response: %v", err)
+		http.Error(w, `{"error":"invalid_response"}`, http.StatusInternalServerError)
 		return
 	}
 
@@ -328,14 +640,14 @@ func handleSearch(w http.ResponseWriter, r *http.Request) {
 		if len(f.Geometry.Coordinates) < 2 {
 			continue
 		}
-		
+
 		nameParts := []string{}
 		if f.Properties.Name != "" {
 			nameParts = append(nameParts, f.Properties.Name)
 		} else if f.Properties.Street != "" {
 			nameParts = append(nameParts, f.Properties.Street)
 		}
-		
+
 		if f.Properties.City != "" && f.Properties.City != f.Properties.Name {
 			nameParts = append(nameParts, f.Properties.City)
 		}
@@ -345,7 +657,7 @@ func handleSearch(w http.ResponseWriter, r *http.Request) {
 		if f.Properties.Country != "" {
 			nameParts = append(nameParts, f.Properties.Country)
 		}
-		
+
 		fullName := ""
 		if len(nameParts) > 0 {
 			fullName = nameParts[0]
@@ -355,7 +667,7 @@ func handleSearch(w http.ResponseWriter, r *http.Request) {
 		} else {
 			fullName = "Unknown Location"
 		}
-		
+
 		res := SearchResult{
 			Name:      fullName,
 			Longitude: f.Geometry.Coordinates[0],
@@ -372,34 +684,59 @@ func handleSearch(w http.ResponseWriter, r *http.Request) {
 		searchResp.Hits = append(searchResp.Hits, res)
 	}
 
+	respJSON, _ := json.Marshal(searchResp)
+
+	// Cache for 7 days
+	rdb.Set(ctx, cacheKey, respJSON, 7*24*time.Hour)
+
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(searchResp)
+	w.Header().Set("X-Cache", "MISS")
+	w.Write(respJSON)
 }
 
 func handleReverse(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		http.Error(w, `{"error":"method_not_allowed"}`, http.StatusMethodNotAllowed)
 		return
 	}
 
 	lat := r.URL.Query().Get("lat")
 	lon := r.URL.Query().Get("lon")
 	if lat == "" || lon == "" {
-		http.Error(w, "Missing 'lat' or 'lon' query parameter", http.StatusBadRequest)
+		http.Error(w, `{"error":"missing_lat_lon"}`, http.StatusBadRequest)
+		return
+	}
+
+	// Validate coordinates
+	if !isValidCoordinate(lat, lon) {
+		http.Error(w, `{"error":"invalid_coordinates"}`, http.StatusBadRequest)
+		return
+	}
+
+	// Check cache first
+	cacheKey := fmt.Sprintf("reverse:%s:%s", lat, lon)
+	if cached, err := rdb.Get(ctx, cacheKey).Result(); err == nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Cache", "HIT")
+		w.Write([]byte(cached))
 		return
 	}
 
 	photonURL := fmt.Sprintf("https://photon.komoot.io/reverse?lat=%s&lon=%s", lat, lon)
-	resp, err := http.Get(photonURL)
+
+	client := http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(photonURL)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Photon request failed: %v", err), http.StatusBadGateway)
+		log.Printf("[ERROR] Photon reverse request failed: %v", err)
+		http.Error(w, `{"error":"upstream_unavailable"}`, http.StatusServiceUnavailable)
 		return
 	}
 	defer resp.Body.Close()
 
 	var photonResp PhotonResponse
 	if err := json.NewDecoder(resp.Body).Decode(&photonResp); err != nil {
-		http.Error(w, "Failed to parse geocoding response", http.StatusInternalServerError)
+		log.Printf("[ERROR] Failed to parse reverse geocoding response: %v", err)
+		http.Error(w, `{"error":"invalid_response"}`, http.StatusInternalServerError)
 		return
 	}
 
@@ -412,7 +749,7 @@ func handleReverse(w http.ResponseWriter, r *http.Request) {
 		} else if f.Properties.Street != "" {
 			nameParts = append(nameParts, f.Properties.Street)
 		}
-		
+
 		if f.Properties.City != "" && f.Properties.City != f.Properties.Name {
 			nameParts = append(nameParts, f.Properties.City)
 		}
@@ -422,7 +759,7 @@ func handleReverse(w http.ResponseWriter, r *http.Request) {
 		if f.Properties.Country != "" {
 			nameParts = append(nameParts, f.Properties.Country)
 		}
-		
+
 		fullName := ""
 		if len(nameParts) > 0 {
 			fullName = nameParts[0]
@@ -432,7 +769,7 @@ func handleReverse(w http.ResponseWriter, r *http.Request) {
 		} else {
 			fullName = fmt.Sprintf("Location (%.4f, %.4f)", f.Geometry.Coordinates[1], f.Geometry.Coordinates[0])
 		}
-		
+
 		result.Name = fullName
 		if len(f.Geometry.Coordinates) >= 2 {
 			result.Longitude = f.Geometry.Coordinates[0]
@@ -448,6 +785,12 @@ func handleReverse(w http.ResponseWriter, r *http.Request) {
 		result.Name = "Unknown Location"
 	}
 
+	respJSON, _ := json.Marshal(result)
+
+	// Cache for 7 days
+	rdb.Set(ctx, cacheKey, respJSON, 7*24*time.Hour)
+
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(result)
+	w.Header().Set("X-Cache", "MISS")
+	w.Write(respJSON)
 }

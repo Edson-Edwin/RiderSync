@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../services/ride_store.dart';
@@ -14,7 +16,10 @@ class RidesScreen extends StatefulWidget {
 class _RidesScreenState extends State<RidesScreen> {
   List<RideModel> rides = [];
   bool loading = true;
+  bool _joiningRide = false;
   final TextEditingController _searchController = TextEditingController();
+  final Map<String, StreamSubscription> _trackingSubs = {};
+  final Map<String, Map<String, dynamic>> _liveLocations = {};
 
   @override
   void initState() {
@@ -51,6 +56,46 @@ class _RidesScreenState extends State<RidesScreen> {
       rides = RideStore.searchRides(_searchController.text);
       loading = false;
     });
+  }
+
+  Future<void> _joinRide(RideModel ride) async {
+    setState(() {
+      _joiningRide = true;
+    });
+
+    try {
+      final result = await ApiService.joinRide(ride.id);
+      final userId = result['userId']?.toString() ?? result['user_id']?.toString() ?? 'me';
+
+      _trackingSubs[ride.id]?.cancel();
+      final sub = ApiService.streamRideLocations(ride.id).listen((location) {
+        setState(() {
+          _liveLocations[ride.id] = location;
+        });
+      }, onError: (_) {});
+      _trackingSubs[ride.id] = sub;
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Joined ride "${ride.title}". Live tracking started for $userId.'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not join ride: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _joiningRide = false;
+        });
+      }
+    }
   }
 
   @override
@@ -234,15 +279,36 @@ class _RidesScreenState extends State<RidesScreen> {
                                             side: const BorderSide(color: AppTheme.primaryTeal),
                                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                                           ),
-                                          onPressed: () {
-                                            ScaffoldMessenger.of(context).showSnackBar(
-                                              SnackBar(content: Text('⚡ Joined group ride "${ride.title}"!')),
-                                            );
-                                          },
+                                          onPressed: _joiningRide ? null : () => _joinRide(ride),
                                           icon: const Icon(Icons.navigation, size: 18, color: AppTheme.primaryTeal),
-                                          label: const Text('Join Group Ride', style: TextStyle(color: AppTheme.primaryTeal, fontWeight: FontWeight.bold)),
+                                          label: Text(
+                                            _joiningRide ? 'Joining...' : 'Join Group Ride',
+                                            style: const TextStyle(color: AppTheme.primaryTeal, fontWeight: FontWeight.bold),
+                                          ),
                                         ),
                                       ),
+                                      if (_liveLocations[ride.id] != null) ...[
+                                        const SizedBox(height: 10),
+                                        Container(
+                                          padding: const EdgeInsets.all(8),
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.accentGreen.withValues(alpha: 0.12),
+                                            borderRadius: BorderRadius.circular(12),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              const Icon(Icons.gps_fixed, size: 14, color: AppTheme.accentGreen),
+                                              const SizedBox(width: 6),
+                                              Expanded(
+                                                child: Text(
+                                                  'Live: ${_liveLocations[ride.id]!['user_id']} @ ${_liveLocations[ride.id]!['latitude']}, ${_liveLocations[ride.id]!['longitude']}',
+                                                  style: const TextStyle(fontSize: 11, color: AppTheme.accentGreen),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
