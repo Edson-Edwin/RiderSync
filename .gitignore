@@ -29,7 +29,7 @@ mobile/.flutter-plugins
 
 # Image & Document Formats
 *.svg
-
+*.md
 # IDEs
 .vscode/
 .idea/
@@ -43,13 +43,6 @@ kafka_data/
 graphhopper_data/
 minio_data/
 data/
-
-# Java build target
-target/
-
-# Unwanted Docs
-Litreture review/
-RiderSync Project Report.pdf
-UML_diagram/
-DB/DBdesign.png
-*.md
+*.png
+*.pdf
+*.jpg
