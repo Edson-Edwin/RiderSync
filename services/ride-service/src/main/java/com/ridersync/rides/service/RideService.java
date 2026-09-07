@@ -2,10 +2,12 @@ package com.ridersync.rides.service;
 
 import com.ridersync.rides.client.GraphHopperClient;
 import com.ridersync.rides.domain.Ride;
+import com.ridersync.rides.domain.RideLocationSnapshot;
 import com.ridersync.rides.domain.RideParticipant;
 import com.ridersync.rides.domain.Waypoint;
 import com.ridersync.rides.dto.RideDto;
 import com.ridersync.rides.event.RideEventPublisher;
+import com.ridersync.rides.repository.RideLocationSnapshotRepository;
 import com.ridersync.rides.repository.RideParticipantRepository;
 import com.ridersync.rides.repository.RideRepository;
 import com.ridersync.rides.repository.WaypointRepository;
@@ -21,6 +23,7 @@ import java.util.stream.Collectors;
 import java.security.MessageDigest;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Optional;
 import com.ridersync.rides.util.Base58Encoder;
 
 @Service
@@ -29,14 +32,16 @@ public class RideService {
     private final RideRepository rideRepository;
     private final WaypointRepository waypointRepository;
     private final RideParticipantRepository participantRepository;
+    private final RideLocationSnapshotRepository locationSnapshotRepository;
     private final GraphHopperClient graphHopperClient;
     private final RideEventPublisher eventPublisher;
     private final JspritOptimizerService optimizerService;
 
-    public RideService(RideRepository rideRepository, WaypointRepository waypointRepository, RideParticipantRepository participantRepository, GraphHopperClient graphHopperClient, RideEventPublisher eventPublisher, JspritOptimizerService optimizerService) {
+    public RideService(RideRepository rideRepository, WaypointRepository waypointRepository, RideParticipantRepository participantRepository, RideLocationSnapshotRepository locationSnapshotRepository, GraphHopperClient graphHopperClient, RideEventPublisher eventPublisher, JspritOptimizerService optimizerService) {
         this.rideRepository = rideRepository;
         this.waypointRepository = waypointRepository;
         this.participantRepository = participantRepository;
+        this.locationSnapshotRepository = locationSnapshotRepository;
         this.graphHopperClient = graphHopperClient;
         this.eventPublisher = eventPublisher;
         this.optimizerService = optimizerService;
@@ -48,7 +53,7 @@ public class RideService {
 
         String joinCode = null;
         UUID rideId = UUID.randomUUID();
-        
+
         if ("PRIVATE".equalsIgnoreCase(request.getPrivacy())) {
             joinCode = generateDeterministicJoinCode(rideId);
         }
@@ -58,11 +63,12 @@ public class RideService {
                 .creatorId(creatorId)
                 .title(request.getTitle())
                 .description(request.getDescription())
-                .status("PUBLISHED")
-                .privacy(request.getPrivacy())
+                .status("PLANNED")
+                .privacy(normalizePrivacy(request.getPrivacy()))
                 .joinCode(joinCode)
                 .startLocationName(request.getStartLocationName())
                 .endLocationName(request.getEndLocationName())
+                .vehicleProfile(request.getVehicleProfile())
                 .totalDistanceKm(routeResult.getDistanceKm())
                 .estimatedDurationMin(routeResult.getDurationMin())
                 .build();
@@ -82,7 +88,6 @@ public class RideService {
             ride.getWaypoints().add(wp);
         }
 
-        // Creator automatically joins as LEADER
         RideParticipant creatorParticipant = RideParticipant.builder()
                 .rideId(ride.getId())
                 .userId(creatorId)
@@ -125,6 +130,7 @@ public class RideService {
         ride.setDescription(request.getDescription());
         ride.setStartLocationName(request.getStartLocationName());
         ride.setEndLocationName(request.getEndLocationName());
+        ride.setVehicleProfile(request.getVehicleProfile());
         ride.setTotalDistanceKm(routeResult.getDistanceKm());
         ride.setEstimatedDurationMin(routeResult.getDurationMin());
 
@@ -200,8 +206,13 @@ public class RideService {
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
-        if (participantRepository.findByRideIdAndUserId(rideId, userId).isPresent()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Already a participant in this ride");
+        if (!"PLANNED".equalsIgnoreCase(ride.getStatus()) && !"PUBLISHED".equalsIgnoreCase(ride.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride is no longer accepting new members");
+        }
+
+        Optional<RideParticipant> existingParticipant = participantRepository.findByRideIdAndUserId(rideId, userId);
+        if (existingParticipant.isPresent()) {
+            return mapToParticipantResponse(existingParticipant.get());
         }
 
         RideParticipant participant = RideParticipant.builder()
@@ -227,6 +238,7 @@ public class RideService {
         }
 
         participantRepository.deleteByRideIdAndUserId(rideId, userId);
+        locationSnapshotRepository.deleteByRideIdAndUserId(rideId, userId);
     }
 
     @Transactional(readOnly = true)
@@ -234,6 +246,174 @@ public class RideService {
         return participantRepository.findByRideId(rideId).stream()
                 .map(this::mapToParticipantResponse)
                 .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public RideDto.RideMembershipResponse getMembership(UUID rideId, UUID userId) {
+        Ride ride = rideRepository.findById(rideId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+
+        return participantRepository.findByRideIdAndUserId(rideId, userId)
+                .map(p -> new RideDto.RideMembershipResponse(ride.getId(), p.getUserId(), p.getRole(), p.getStatus(), true))
+                .orElseGet(() -> new RideDto.RideMembershipResponse(ride.getId(), userId, "GUEST", "NOT_MEMBER", false));
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isRideMember(UUID rideId, UUID userId) {
+        if (userId == null) {
+            return false;
+        }
+        return participantRepository.findByRideIdAndUserId(rideId, userId)
+                .filter(p -> "ACCEPTED".equalsIgnoreCase(p.getStatus()))
+                .isPresent();
+    }
+
+    @Transactional
+    public RideDto.RideResponse startRide(UUID rideId, UUID userId) {
+        Ride ride = rideRepository.findById(rideId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+
+        ensureLeaderAccess(ride, userId);
+
+        if (!"PLANNED".equalsIgnoreCase(ride.getStatus()) && !"PUBLISHED".equalsIgnoreCase(ride.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride cannot be started from its current state");
+        }
+
+        ride.setStatus("ACTIVE");
+        ride = rideRepository.save(ride);
+        return mapToRideResponse(ride);
+    }
+
+    @Transactional
+    public RideDto.RideResponse endRide(UUID rideId, UUID userId) {
+        Ride ride = rideRepository.findById(rideId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+
+        ensureLeaderAccess(ride, userId);
+
+        if (!"ACTIVE".equalsIgnoreCase(ride.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride is not currently active");
+        }
+
+        ride.setStatus("COMPLETED");
+        ride = rideRepository.save(ride);
+        return mapToRideResponse(ride);
+    }
+
+    @Transactional
+    public RideDto.ParticipantResponse acceptParticipant(UUID rideId, UUID leaderId, UUID participantUserId) {
+        Ride ride = rideRepository.findById(rideId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+
+        ensureLeaderAccess(ride, leaderId);
+
+        RideParticipant participant = participantRepository.findByRideIdAndUserId(rideId, participantUserId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Participant not found in this ride"));
+
+        participant.setStatus("ACCEPTED");
+        participant.setRole("RIDER");
+        participant = participantRepository.save(participant);
+        return mapToParticipantResponse(participant);
+    }
+
+    @Transactional
+    public RideDto.ParticipantResponse rejectParticipant(UUID rideId, UUID leaderId, UUID participantUserId) {
+        Ride ride = rideRepository.findById(rideId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+
+        ensureLeaderAccess(ride, leaderId);
+
+        RideParticipant participant = participantRepository.findByRideIdAndUserId(rideId, participantUserId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Participant not found in this ride"));
+
+        participant.setStatus("REJECTED");
+        participant = participantRepository.save(participant);
+        return mapToParticipantResponse(participant);
+    }
+
+    @Transactional
+    public RideDto.RideResponse updateRideStatus(UUID rideId, UUID userId, String status) {
+        Ride ride = rideRepository.findById(rideId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+
+        ensureLeaderAccess(ride, userId);
+
+        String normalized = normalizeRideStatus(status);
+        ride.setStatus(normalized);
+        ride = rideRepository.save(ride);
+        return mapToRideResponse(ride);
+    }
+
+    @Transactional
+    public RideLocationSnapshot saveLocationSnapshot(UUID rideId, UUID userId, Double latitude, Double longitude, Double speedKmh, Double heading) {
+        Ride ride = rideRepository.findById(rideId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+
+        if (!isActiveRideMember(rideId, userId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "User is not a valid participant of this ride");
+        }
+
+        if (!"ACTIVE".equalsIgnoreCase(ride.getStatus())) {
+            return null; // Gracefully ignore location updates if ride is not active
+        }
+
+        if (latitude == null || longitude == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Latitude and longitude are required");
+        }
+
+        RideLocationSnapshot snapshot = locationSnapshotRepository.findByRideIdAndUserId(rideId, userId)
+                .orElse(new RideLocationSnapshot());
+
+        snapshot.setRideId(rideId);
+        snapshot.setUserId(userId);
+        snapshot.setLatitude(latitude);
+        snapshot.setLongitude(longitude);
+        snapshot.setSpeedKmh(speedKmh != null ? speedKmh : 0.0);
+        snapshot.setHeading(heading != null ? heading : 0.0);
+
+        return locationSnapshotRepository.save(snapshot);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RideLocationSnapshot> getRideLocationSnapshots(UUID rideId, UUID userId) {
+        Ride ride = rideRepository.findById(rideId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+
+        if (!isActiveRideMember(rideId, userId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "User is not a valid participant of this ride");
+        }
+
+        return locationSnapshotRepository.findByRideId(rideId);
+    }
+
+    private boolean isActiveRideMember(UUID rideId, UUID userId) {
+        return participantRepository.findByRideIdAndUserId(rideId, userId)
+                .filter(p -> "ACCEPTED".equalsIgnoreCase(p.getStatus()))
+                .isPresent();
+    }
+
+    private void ensureLeaderAccess(Ride ride, UUID userId) {
+        if (!ride.getCreatorId().equals(userId)) {
+            RideParticipant participant = participantRepository.findByRideIdAndUserId(ride.getId(), userId)
+                    .orElse(null);
+            if (participant == null || !"LEADER".equalsIgnoreCase(participant.getRole())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the ride leader can manage this ride");
+            }
+        }
+    }
+
+    private String normalizePrivacy(String privacy) {
+        if (privacy == null || privacy.isBlank()) return "PUBLIC";
+        return privacy.equalsIgnoreCase("PRIVATE") ? "PRIVATE" : "PUBLIC";
+    }
+
+    private String normalizeRideStatus(String status) {
+        if (status == null || status.isBlank()) return "PLANNED";
+        String normalized = status.trim().toUpperCase();
+        if ("PLANNED".equals(normalized) || "PUBLISHED".equals(normalized) || "ACTIVE".equals(normalized) || "COMPLETED".equals(normalized)) {
+            return normalized;
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported ride status: " + status);
     }
 
     private RideDto.RideResponse mapToRideResponse(Ride ride) {
@@ -260,6 +440,7 @@ public class RideService {
                 .estimatedDurationMin(ride.getEstimatedDurationMin())
                 .startLocationName(ride.getStartLocationName())
                 .endLocationName(ride.getEndLocationName())
+                .vehicleProfile(ride.getVehicleProfile())
                 .waypoints(waypointResponses)
                 .createdAt(ride.getCreatedAt())
                 .updatedAt(ride.getUpdatedAt())
@@ -284,13 +465,25 @@ public class RideService {
         Ride ride = rideRepository.findByJoinCode(joinCode)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invalid join code"));
         
+        List<RideDto.WaypointResponse> waypointResponses = ride.getWaypoints().stream()
+                .map(wp -> RideDto.WaypointResponse.builder()
+                        .id(wp.getId())
+                        .sequenceOrder(wp.getSequenceOrder())
+                        .locationName(wp.getLocationName())
+                        .latitude(wp.getLatitude())
+                        .longitude(wp.getLongitude())
+                        .isStopover(wp.getIsStopover())
+                        .build())
+                .collect(Collectors.toList());
+
         return new RideDto.RidePreviewResponse(
                 ride.getId(),
                 ride.getTitle(),
                 ride.getDescription(),
                 ride.getStartLocationName(),
                 ride.getEndLocationName(),
-                ride.getTotalDistanceKm()
+                ride.getTotalDistanceKm(),
+                waypointResponses
         );
     }
 
@@ -298,6 +491,11 @@ public class RideService {
     public RideDto.ParticipantResponse joinRideByCode(String joinCode, UUID userId) {
         Ride ride = rideRepository.findByJoinCode(joinCode)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invalid join code"));
+
+        Optional<RideParticipant> existingParticipant = participantRepository.findByRideIdAndUserId(ride.getId(), userId);
+        if (existingParticipant.isPresent()) {
+            return mapToParticipantResponse(existingParticipant.get());
+        }
 
         try {
             RideParticipant participant = RideParticipant.builder()
@@ -312,7 +510,11 @@ public class RideService {
             
             return mapToParticipantResponse(participant);
         } catch (DataIntegrityViolationException e) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "User is already a participant of this ride");
+            existingParticipant = participantRepository.findByRideIdAndUserId(ride.getId(), userId);
+            if (existingParticipant.isPresent()) {
+                return mapToParticipantResponse(existingParticipant.get());
+            }
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to join ride");
         }
     }
 

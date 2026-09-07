@@ -1,16 +1,70 @@
 package com.ridersync.rides.service;
 
+import com.ridersync.rides.client.GraphHopperClient;
+import com.ridersync.rides.domain.Ride;
+import com.ridersync.rides.domain.RideLocationSnapshot;
+import com.ridersync.rides.domain.RideParticipant;
 import com.ridersync.rides.dto.RideDto;
+import com.ridersync.rides.event.RideEventPublisher;
+import com.ridersync.rides.repository.RideLocationSnapshotRepository;
+import com.ridersync.rides.repository.RideParticipantRepository;
+import com.ridersync.rides.repository.RideRepository;
+import com.ridersync.rides.repository.WaypointRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 
+@ExtendWith(MockitoExtension.class)
 public class RideServiceTest {
+
+    @Mock
+    private RideRepository rideRepository;
+
+    @Mock
+    private WaypointRepository waypointRepository;
+
+    @Mock
+    private RideParticipantRepository participantRepository;
+
+    @Mock
+    private RideLocationSnapshotRepository locationSnapshotRepository;
+
+    @Mock
+    private GraphHopperClient graphHopperClient;
+
+    @Mock
+    private RideEventPublisher eventPublisher;
+
+    @Mock
+    private JspritOptimizerService optimizerService;
+
+    private RideService rideService;
+
+    @BeforeEach
+    void setUp() {
+        rideService = new RideService(
+                rideRepository,
+                waypointRepository,
+                participantRepository,
+                locationSnapshotRepository,
+                graphHopperClient,
+                eventPublisher,
+                optimizerService
+        );
+    }
 
     @Test
     @DisplayName("Should correctly create CreateRideRequest DTO for Indian touring ride (Manali - Leh)")
@@ -27,6 +81,7 @@ public class RideServiceTest {
             "PRIVATE",
             "Manali",
             "Leh",
+            "motorcycle",
             waypoints
         );
 
@@ -45,12 +100,148 @@ public class RideServiceTest {
         double petrolPriceInr = 100.0;
         int riderCount = 4;
 
-        double totalLiters = totalDistanceKm / mileageKpl; // 16.0 Liters
-        double totalCostInr = totalLiters * petrolPriceInr; // ₹1600.0
-        double costPerRiderInr = totalCostInr / riderCount; // ₹400.0
+        double totalLiters = totalDistanceKm / mileageKpl;
+        double totalCostInr = totalLiters * petrolPriceInr;
+        double costPerRiderInr = totalCostInr / riderCount;
 
         assertEquals(16.0, totalLiters, 0.001);
         assertEquals(1600.0, totalCostInr, 0.001);
         assertEquals(400.0, costPerRiderInr, 0.001);
+    }
+
+    @Test
+    @DisplayName("Should allow accepted ride member to upload live location while ride is active")
+    void shouldAllowAcceptedRideMemberToUploadLiveLocation() {
+        UUID rideId = UUID.randomUUID();
+        UUID creatorId = UUID.randomUUID();
+        UUID riderId = UUID.randomUUID();
+
+        Ride ride = Ride.builder()
+                .id(rideId)
+                .creatorId(creatorId)
+                .title("Night Ride")
+                .status("ACTIVE")
+                .build();
+
+        RideParticipant participant = RideParticipant.builder()
+                .rideId(rideId)
+                .userId(riderId)
+                .role("RIDER")
+                .status("ACCEPTED")
+                .build();
+
+        when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        when(participantRepository.findByRideIdAndUserId(rideId, riderId)).thenReturn(Optional.of(participant));
+        when(locationSnapshotRepository.findByRideIdAndUserId(rideId, riderId)).thenReturn(Optional.empty());
+        when(locationSnapshotRepository.save(any(RideLocationSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        RideLocationSnapshot snapshot = rideService.saveLocationSnapshot(rideId, riderId, 12.4, 76.7, 32.0, 90.0);
+
+        assertNotNull(snapshot);
+        assertEquals(rideId, snapshot.getRideId());
+        assertEquals(riderId, snapshot.getUserId());
+        assertEquals(12.4, snapshot.getLatitude());
+        assertEquals(76.7, snapshot.getLongitude());
+    }
+
+    @Test
+    @DisplayName("Should reject live location upload for non-accepted ride member")
+    void shouldRejectLiveLocationUploadForNonAcceptedMember() {
+        UUID rideId = UUID.randomUUID();
+        UUID riderId = UUID.randomUUID();
+        UUID creatorId = UUID.randomUUID();
+
+        Ride ride = Ride.builder()
+                .id(rideId)
+                .creatorId(creatorId)
+                .title("Day Ride")
+                .status("ACTIVE")
+                .build();
+
+        RideParticipant participant = RideParticipant.builder()
+                .rideId(rideId)
+                .userId(riderId)
+                .role("RIDER")
+                .status("REJECTED")
+                .build();
+
+        when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        when(participantRepository.findByRideIdAndUserId(rideId, riderId)).thenReturn(Optional.of(participant));
+
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> rideService.saveLocationSnapshot(rideId, riderId, 11.0, 77.0, 20.0, 45.0));
+
+        assertEquals(403, exception.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("Should support create-join-start-end backend ride lifecycle flow")
+    void shouldSupportRideLifecycleFlow() {
+        UUID creatorId = UUID.randomUUID();
+        UUID riderId = UUID.randomUUID();
+        UUID rideId = UUID.randomUUID();
+
+        RideDto.CreateRideRequest request = new RideDto.CreateRideRequest(
+                "Weekend Group Ride",
+                "Local loop",
+                "PUBLIC",
+                "Start",
+                "Finish",
+                "motorcycle",
+                List.of(
+                        new RideDto.WaypointRequest(1, "Start", 12.0, 77.0, false),
+                        new RideDto.WaypointRequest(2, "Finish", 13.0, 78.0, false)
+                )
+        );
+
+        Ride ride = Ride.builder()
+                .id(rideId)
+                .creatorId(creatorId)
+                .title(request.getTitle())
+                .description(request.getDescription())
+                .status("PLANNED")
+                .privacy("PUBLIC")
+                .startLocationName(request.getStartLocationName())
+                .endLocationName(request.getEndLocationName())
+                .build();
+
+        RideParticipant creatorParticipant = RideParticipant.builder()
+                .rideId(rideId)
+                .userId(creatorId)
+                .role("LEADER")
+                .status("ACCEPTED")
+                .build();
+
+        RideParticipant riderParticipant = RideParticipant.builder()
+                .rideId(rideId)
+                .userId(riderId)
+                .role("RIDER")
+                .status("ACCEPTED")
+                .build();
+
+        when(graphHopperClient.calculateRoute(anyList())).thenReturn(new GraphHopperClient.RouteCalculationResult(25.0, 45.0));
+        when(rideRepository.save(any(Ride.class))).thenReturn(ride);
+        when(participantRepository.save(any(RideParticipant.class))).thenReturn(creatorParticipant, riderParticipant);
+        when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        
+        // Mock findByRideIdAndUserId to return empty when joining, and then return the participant after joining
+        when(participantRepository.findByRideIdAndUserId(rideId, riderId))
+            .thenReturn(Optional.empty()) // for joinRide
+            .thenReturn(Optional.of(riderParticipant)); // for saveLocationSnapshot
+            
+        when(locationSnapshotRepository.findByRideIdAndUserId(rideId, riderId)).thenReturn(Optional.empty());
+        when(locationSnapshotRepository.save(any(RideLocationSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        RideDto.RideResponse created = rideService.createRide(creatorId, request);
+        RideDto.ParticipantResponse joined = rideService.joinRide(rideId, riderId);
+        RideDto.RideResponse started = rideService.startRide(rideId, creatorId);
+        RideLocationSnapshot snapshot = rideService.saveLocationSnapshot(rideId, riderId, 12.3, 77.1, 18.5, 65.0);
+        RideDto.RideResponse ended = rideService.endRide(rideId, creatorId);
+
+        assertEquals("Weekend Group Ride", created.getTitle());
+        assertEquals("RIDER", joined.getRole());
+        assertEquals("ACTIVE", started.getStatus());
+        assertEquals(rideId, snapshot.getRideId());
+        assertEquals("COMPLETED", ended.getStatus());
     }
 }
