@@ -41,6 +41,20 @@ public class UserService {
         return authService.mapToUserResponse(user);
     }
 
+    @Transactional(readOnly = true)
+    public AuthDto.UserResponse getUserByEmail(String email) {
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found with email: " + email));
+        return authService.mapToUserResponse(user);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AuthDto.UserResponse> getUsersBatch(List<UUID> ids) {
+        return userRepository.findAllById(ids).stream()
+                .map(authService::mapToUserResponse)
+                .collect(Collectors.toList());
+    }
+
     @Transactional
     public AuthDto.UserResponse updateUserProfile(UUID userId, AuthDto.UpdateUserRequest request) {
         User user = userRepository.findById(userId)
