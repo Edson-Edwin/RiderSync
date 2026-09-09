@@ -217,7 +217,11 @@ func withAuth(next http.HandlerFunc) http.HandlerFunc {
 func extractUserIDFromJWT(r *http.Request) string {
 	auth := r.Header.Get("Authorization")
 	if !strings.HasPrefix(auth, "Bearer ") {
-		return ""
+		ip := r.Header.Get("X-Forwarded-For")
+		if ip == "" {
+			ip = r.RemoteAddr
+		}
+		return "guest-" + ip
 	}
 
 	token := strings.TrimPrefix(auth, "Bearer ")
