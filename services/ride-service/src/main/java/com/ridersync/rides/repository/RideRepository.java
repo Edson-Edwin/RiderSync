@@ -13,4 +13,11 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
     List<Ride> findByCreatorId(UUID creatorId);
     List<Ride> findByStatus(String status);
     Optional<Ride> findByJoinCode(String joinCode);
+
+    @org.springframework.data.jpa.repository.Query(value = "SELECT TO_CHAR(created_at, 'YYYY-MM-DD') as date, COUNT(id) as count " +
+                   "FROM rides_schema.rides " +
+                   "WHERE created_at >= :startDate " +
+                   "GROUP BY TO_CHAR(created_at, 'YYYY-MM-DD') " +
+                   "ORDER BY date ASC", nativeQuery = true)
+    java.util.List<com.ridersync.rides.dto.DailyCount> getRideGrowthStats(@org.springframework.data.repository.query.Param("startDate") java.time.ZonedDateTime startDate);
 }

@@ -51,6 +51,9 @@ public class RideServiceTest {
     @Mock
     private JspritOptimizerService optimizerService;
 
+    @Mock
+    private com.ridersync.rides.client.AuthServiceClient authServiceClient;
+
     private RideService rideService;
 
     @BeforeEach
@@ -62,7 +65,8 @@ public class RideServiceTest {
                 locationSnapshotRepository,
                 graphHopperClient,
                 eventPublisher,
-                optimizerService
+                optimizerService,
+                authServiceClient
         );
     }
 

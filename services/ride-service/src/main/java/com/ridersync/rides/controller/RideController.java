@@ -59,6 +59,26 @@ public class RideController {
         return ResponseEntity.ok(rideService.joinRide(id, userId));
     }
 
+    @PostMapping("/{id}/invite")
+    public ResponseEntity<RideDto.ParticipantResponse> inviteUser(
+            @PathVariable UUID id, 
+            @AuthenticationPrincipal UUID userId,
+            @RequestBody Map<String, String> payload) {
+        String email = payload.get("email");
+        if (email == null) {
+            email = payload.get("invitee_email");
+        }
+        return ResponseEntity.ok(rideService.inviteUser(id, userId, email));
+    }
+
+    @GetMapping("/invitations/me")
+    public ResponseEntity<List<RideDto.InvitationResponse>> getMyInvitations(@AuthenticationPrincipal UUID userId) {
+        if (userId == null) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        return ResponseEntity.ok(rideService.getMyInvitations(userId));
+    }
+
     @PostMapping("/{id}/leave")
     public ResponseEntity<Map<String, String>> leaveRide(@PathVariable UUID id, @AuthenticationPrincipal UUID userId) {
         rideService.leaveRide(id, userId);
@@ -84,7 +104,8 @@ public class RideController {
         if (userId == null) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Authentication required");
         }
-        if (!rideService.isRideMember(id, userId)) {
+        RideDto.RideResponse ride = rideService.getRideById(id);
+        if (!"PUBLIC".equalsIgnoreCase(ride.getPrivacy()) && !rideService.isRideMember(id, userId)) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Only ride members can view participants");
         }
         return ResponseEntity.ok(rideService.getRideParticipants(id));
@@ -144,6 +165,18 @@ public class RideController {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Authentication required");
         }
         return ResponseEntity.ok(rideService.rejectParticipant(id, userId, participantUserId));
+    }
+
+    @DeleteMapping("/{id}/participants/{participantUserId}")
+    public ResponseEntity<Void> removeParticipant(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UUID userId,
+            @PathVariable UUID participantUserId) {
+        if (userId == null) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        rideService.removeParticipant(id, userId, participantUserId);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{id}/locations")

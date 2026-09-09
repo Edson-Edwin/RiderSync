@@ -1,5 +1,6 @@
 package com.ridersync.rides.service;
 
+import com.ridersync.rides.client.AuthServiceClient;
 import com.ridersync.rides.client.GraphHopperClient;
 import com.ridersync.rides.domain.Ride;
 import com.ridersync.rides.domain.RideLocationSnapshot;
@@ -18,6 +19,8 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.dao.DataIntegrityViolationException;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Collections;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.security.MessageDigest;
@@ -36,8 +39,9 @@ public class RideService {
     private final GraphHopperClient graphHopperClient;
     private final RideEventPublisher eventPublisher;
     private final JspritOptimizerService optimizerService;
+    private final AuthServiceClient authServiceClient;
 
-    public RideService(RideRepository rideRepository, WaypointRepository waypointRepository, RideParticipantRepository participantRepository, RideLocationSnapshotRepository locationSnapshotRepository, GraphHopperClient graphHopperClient, RideEventPublisher eventPublisher, JspritOptimizerService optimizerService) {
+    public RideService(RideRepository rideRepository, WaypointRepository waypointRepository, RideParticipantRepository participantRepository, RideLocationSnapshotRepository locationSnapshotRepository, GraphHopperClient graphHopperClient, RideEventPublisher eventPublisher, JspritOptimizerService optimizerService, AuthServiceClient authServiceClient) {
         this.rideRepository = rideRepository;
         this.waypointRepository = waypointRepository;
         this.participantRepository = participantRepository;
@@ -45,6 +49,7 @@ public class RideService {
         this.graphHopperClient = graphHopperClient;
         this.eventPublisher = eventPublisher;
         this.optimizerService = optimizerService;
+        this.authServiceClient = authServiceClient;
     }
 
     @Transactional
@@ -69,6 +74,8 @@ public class RideService {
                 .startLocationName(request.getStartLocationName())
                 .endLocationName(request.getEndLocationName())
                 .vehicleProfile(request.getVehicleProfile())
+                .imageUrl(request.getImageUrl())
+                .scheduledAt(request.getScheduledAt())
                 .totalDistanceKm(routeResult.getDistanceKm())
                 .estimatedDurationMin(routeResult.getDurationMin())
                 .build();
@@ -94,7 +101,7 @@ public class RideService {
                 .role("LEADER")
                 .status("ACCEPTED")
                 .build();
-        participantRepository.save(creatorParticipant);
+        participantRepository.saveAndFlush(creatorParticipant);
 
         eventPublisher.publishRideCreated(ride.getId(), creatorId, ride.getTitle());
 
@@ -131,6 +138,8 @@ public class RideService {
         ride.setStartLocationName(request.getStartLocationName());
         ride.setEndLocationName(request.getEndLocationName());
         ride.setVehicleProfile(request.getVehicleProfile());
+        ride.setImageUrl(request.getImageUrl());
+        ride.setScheduledAt(request.getScheduledAt());
         ride.setTotalDistanceKm(routeResult.getDistanceKm());
         ride.setEstimatedDurationMin(routeResult.getDurationMin());
 
@@ -243,9 +252,70 @@ public class RideService {
 
     @Transactional(readOnly = true)
     public List<RideDto.ParticipantResponse> getRideParticipants(UUID rideId) {
-        return participantRepository.findByRideId(rideId).stream()
-                .map(this::mapToParticipantResponse)
+        List<RideParticipant> participants = participantRepository.findByRideId(rideId);
+        List<UUID> userIds = participants.stream().map(RideParticipant::getUserId).collect(Collectors.toList());
+        List<Map<String, Object>> users = authServiceClient.getUsersBatch(userIds);
+        
+        Map<UUID, String> userNames = users.stream()
+            .filter(u -> u.get("id") != null && (u.get("fullName") != null || u.get("full_name") != null))
+            .collect(Collectors.toMap(
+                u -> UUID.fromString(u.get("id").toString()),
+                u -> u.get("fullName") != null ? u.get("fullName").toString() : u.get("full_name").toString()
+            ));
+
+        return participants.stream()
+                .map(p -> {
+                    RideDto.ParticipantResponse res = mapToParticipantResponse(p);
+                    res.setFullName(userNames.getOrDefault(p.getUserId(), "Unknown"));
+                    return res;
+                })
                 .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public RideDto.ParticipantResponse inviteUser(UUID rideId, UUID inviterId, String email) {
+        Ride ride = rideRepository.findById(rideId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+        ensureLeaderAccess(ride, inviterId);
+
+        Map<String, Object> user = authServiceClient.getUserByEmail(email);
+        if (user == null || user.get("id") == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found with email: " + email);
+        }
+        UUID inviteeId = UUID.fromString(user.get("id").toString());
+
+        Optional<RideParticipant> existing = participantRepository.findByRideIdAndUserId(rideId, inviteeId);
+        if (existing.isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "User is already invited or a member");
+        }
+
+        RideParticipant participant = RideParticipant.builder()
+                .rideId(rideId)
+                .userId(inviteeId)
+                .role("RIDER")
+                .status("INVITED")
+                .build();
+        participant = participantRepository.save(participant);
+        return mapToParticipantResponse(participant);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RideDto.InvitationResponse> getMyInvitations(UUID userId) {
+        List<RideParticipant> invitations = participantRepository.findByUserId(userId).stream()
+                .filter(p -> "INVITED".equalsIgnoreCase(p.getStatus()))
+                .collect(Collectors.toList());
+
+        if (invitations.isEmpty()) return Collections.emptyList();
+
+        List<UUID> rideIds = invitations.stream().map(RideParticipant::getRideId).collect(Collectors.toList());
+        Map<UUID, Ride> rides = rideRepository.findAllById(rideIds).stream()
+                .collect(Collectors.toMap(Ride::getId, r -> r));
+
+        return invitations.stream().map(p -> {
+            Ride ride = rides.get(p.getRideId());
+            String rideTitle = ride != null ? ride.getTitle() : "Unknown Ride";
+            return new RideDto.InvitationResponse(p.getId(), p.getRideId(), rideTitle, "Ride Leader", p.getStatus(), p.getJoinedAt());
+        }).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
@@ -301,11 +371,13 @@ public class RideService {
     }
 
     @Transactional
-    public RideDto.ParticipantResponse acceptParticipant(UUID rideId, UUID leaderId, UUID participantUserId) {
+    public RideDto.ParticipantResponse acceptParticipant(UUID rideId, UUID requesterId, UUID participantUserId) {
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
-        ensureLeaderAccess(ride, leaderId);
+        if (!requesterId.equals(participantUserId)) {
+            ensureLeaderAccess(ride, requesterId);
+        }
 
         RideParticipant participant = participantRepository.findByRideIdAndUserId(rideId, participantUserId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Participant not found in this ride"));
@@ -317,11 +389,13 @@ public class RideService {
     }
 
     @Transactional
-    public RideDto.ParticipantResponse rejectParticipant(UUID rideId, UUID leaderId, UUID participantUserId) {
+    public RideDto.ParticipantResponse rejectParticipant(UUID rideId, UUID requesterId, UUID participantUserId) {
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
-        ensureLeaderAccess(ride, leaderId);
+        if (!requesterId.equals(participantUserId)) {
+            ensureLeaderAccess(ride, requesterId);
+        }
 
         RideParticipant participant = participantRepository.findByRideIdAndUserId(rideId, participantUserId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Participant not found in this ride"));
@@ -329,6 +403,21 @@ public class RideService {
         participant.setStatus("REJECTED");
         participant = participantRepository.save(participant);
         return mapToParticipantResponse(participant);
+    }
+
+    @Transactional
+    public void removeParticipant(UUID rideId, UUID leaderId, UUID participantUserId) {
+        Ride ride = rideRepository.findById(rideId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+
+        ensureLeaderAccess(ride, leaderId);
+
+        if (ride.getCreatorId().equals(participantUserId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot remove the ride creator");
+        }
+
+        participantRepository.deleteByRideIdAndUserId(rideId, participantUserId);
+        locationSnapshotRepository.deleteByRideIdAndUserId(rideId, participantUserId);
     }
 
     @Transactional
@@ -441,6 +530,9 @@ public class RideService {
                 .startLocationName(ride.getStartLocationName())
                 .endLocationName(ride.getEndLocationName())
                 .vehicleProfile(ride.getVehicleProfile())
+                .imageUrl(ride.getImageUrl())
+                .scheduledAt(ride.getScheduledAt())
+                .participantCount(participantRepository.findByRideId(ride.getId()).size())
                 .waypoints(waypointResponses)
                 .createdAt(ride.getCreatedAt())
                 .updatedAt(ride.getUpdatedAt())
