@@ -325,6 +325,7 @@ public class AuthDto {
         @JsonProperty("engine_cc")
         private Integer displacementCc;
         private Boolean isPrimary;
+        @JsonProperty("owner_name")
         private String ownerName;
 
         public MotorcycleRequest() {}
@@ -376,6 +377,7 @@ public class AuthDto {
         @JsonProperty("engine_cc")
         private Integer displacementCc;
         private Boolean isPrimary;
+        @JsonProperty("owner_name")
         private String ownerName;
 
         public MotorcycleResponse() {}
@@ -432,7 +434,8 @@ public class AuthDto {
             private String color;
             private Integer displacementCc;
             private Boolean isPrimary;
-            private String ownerName;
+            @JsonProperty("owner_name")
+        private String ownerName;
 
             public MotorcycleResponseBuilder id(UUID id) { this.id = id; return this; }
             public MotorcycleResponseBuilder userId(UUID userId) { this.userId = userId; return this; }

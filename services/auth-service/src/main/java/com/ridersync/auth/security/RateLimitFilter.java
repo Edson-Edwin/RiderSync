@@ -53,7 +53,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (request.getRequestURI().startsWith("/api/v1/auth")) {
             String clientIp = getClientIP(request);
             long currentTime = System.currentTimeMillis();
-            long limit = 10; // 10 requests per minute
+            long limit = 100; // 100 requests per minute
             long windowSize = 60000; // 1 minute in milliseconds
 
             try {

@@ -30,16 +30,19 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
+                .exceptionHandling(e -> e.authenticationEntryPoint(new org.springframework.security.web.authentication.HttpStatusEntryPoint(org.springframework.http.HttpStatus.UNAUTHORIZED)))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/api/v1/auth/register",
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/token",
+                                "/api/v1/auth/refresh",
                                 "/api/v1/auth/password-reset-request",
                                 "/api/v1/auth/password-reset-confirm",
                                 "/api/v1/auth/verify-otp",
                                 "/api/v1/auth/resend-otp",
+                                "/api/v1/internal/**",
                                 "/health",
                                 "/actuator/**",
                                 "/error"
