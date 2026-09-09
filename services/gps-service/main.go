@@ -26,6 +26,26 @@ type NearbyRidersRequest struct {
 	RadiusKm  float64 `json:"radius_km"`
 }
 
+type CheckOffRouteRequest struct {
+	RideID          string  `json:"ride_id"`
+	Latitude        float64 `json:"latitude"`
+	Longitude       float64 `json:"longitude"`
+	ThresholdMeters float64 `json:"threshold_meters"`
+}
+
+type CheckOffRouteResponse struct {
+	IsOffRoute        bool `json:"is_off_route"`
+	DistanceOffRouteM int  `json:"distance_off_route_meters"`
+}
+
+type RideServiceResponse struct {
+	Waypoints []struct {
+		Latitude  float64 `json:"latitude"`
+		Longitude float64 `json:"longitude"`
+	} `json:"waypoints"`
+}
+
+
 type GPSStore struct {
 	sync.RWMutex
 	locations map[string]LocationUpdate
@@ -49,6 +69,7 @@ func main() {
 	http.HandleFunc("/api/v1/gps/location", handleLocationIngest)
 	http.HandleFunc("/api/v1/gps/nearby", handleNearbyQuery)
 	http.HandleFunc("/api/v1/gps/ride/", handleRidePositions)
+	http.HandleFunc("/api/v1/tracking/check-off-route", handleCheckOffRoute)
 
 	log.Printf("Starting GPS Microservice on port %s...", port)
 	if err := http.ListenAndServe(":"+port, nil); err != nil {
@@ -163,4 +184,90 @@ func haversineKm(lat1, lon1, lat2, lon2 float64) float64 {
 			math.Sin(dLon/2)*math.Sin(dLon/2)
 	c := 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
 	return R * c
+}
+
+func handleCheckOffRoute(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req CheckOffRouteRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON body", http.StatusBadRequest)
+		return
+	}
+
+	if req.ThresholdMeters <= 0 {
+		req.ThresholdMeters = 100
+	}
+
+	resp, err := http.Get("http://ride-service:8082/api/v1/rides/" + req.RideID)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		http.Error(w, "Failed to get ride", http.StatusNotFound)
+		return
+	}
+	defer resp.Body.Close()
+
+	var rideResp RideServiceResponse
+	if err := json.NewDecoder(resp.Body).Decode(&rideResp); err != nil {
+		http.Error(w, "Invalid ride response", http.StatusInternalServerError)
+		return
+	}
+
+	if len(rideResp.Waypoints) < 2 {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(CheckOffRouteResponse{IsOffRoute: false, DistanceOffRouteM: 0})
+		return
+	}
+
+	minDist := math.MaxFloat64
+	for i := 0; i < len(rideResp.Waypoints)-1; i++ {
+		wp1 := rideResp.Waypoints[i]
+		wp2 := rideResp.Waypoints[i+1]
+		dist := pointToSegmentDistMeters(req.Latitude, req.Longitude, wp1.Latitude, wp1.Longitude, wp2.Latitude, wp2.Longitude)
+		if dist < minDist {
+			minDist = dist
+		}
+	}
+
+	isOffRoute := minDist > req.ThresholdMeters
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(CheckOffRouteResponse{
+		IsOffRoute:        isOffRoute,
+		DistanceOffRouteM: int(minDist),
+	})
+}
+
+func pointToSegmentDistMeters(lat, lon, lat1, lon1, lat2, lon2 float64) float64 {
+	R := 6371000.0
+	latMean := (lat1 + lat2 + lat) / 3.0 * math.Pi / 180.0
+	degToRad := math.Pi / 180.0
+
+	x := (lon - lon1) * degToRad * R * math.Cos(latMean)
+	y := (lat - lat1) * degToRad * R
+
+	x2 := (lon2 - lon1) * degToRad * R * math.Cos(latMean)
+	y2 := (lat2 - lat1) * degToRad * R
+
+	v2 := x2*x2 + y2*y2
+	if v2 == 0 {
+		return math.Sqrt(x*x + y*y)
+	}
+
+	t := (x*x2 + y*y2) / v2
+	if t < 0 {
+		return math.Sqrt(x*x + y*y)
+	} else if t > 1 {
+		dx := x - x2
+		dy := y - y2
+		return math.Sqrt(dx*dx + dy*dy)
+	}
+
+	projX := t * x2
+	projY := t * y2
+	dx := x - projX
+	dy := y - projY
+	return math.Sqrt(dx*dx + dy*dy)
 }
