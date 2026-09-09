@@ -47,6 +47,12 @@ public class Ride {
     @Column(name = "vehicle_profile")
     private String vehicleProfile = "motorcycle";
 
+    @Column(name = "image_url")
+    private String imageUrl;
+
+    @Column(name = "scheduled_at")
+    private ZonedDateTime scheduledAt;
+
     @OneToMany(mappedBy = "ride", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     @OrderBy("sequenceOrder ASC")
     private List<Waypoint> waypoints = new ArrayList<>();
@@ -61,7 +67,7 @@ public class Ride {
 
     public Ride() {}
 
-    public Ride(UUID id, UUID creatorId, String title, String description, String status, String privacy, String joinCode, Double totalDistanceKm, Double estimatedDurationMin, String startLocationName, String endLocationName, String vehicleProfile, ZonedDateTime createdAt, ZonedDateTime updatedAt) {
+    public Ride(UUID id, UUID creatorId, String title, String description, String status, String privacy, String joinCode, Double totalDistanceKm, Double estimatedDurationMin, String startLocationName, String endLocationName, String vehicleProfile, String imageUrl, ZonedDateTime scheduledAt, ZonedDateTime createdAt, ZonedDateTime updatedAt) {
         this.id = id;
         this.creatorId = creatorId;
         this.title = title;
@@ -74,6 +80,8 @@ public class Ride {
         this.startLocationName = startLocationName;
         this.endLocationName = endLocationName;
         this.vehicleProfile = vehicleProfile != null ? vehicleProfile : "motorcycle";
+        this.imageUrl = imageUrl;
+        this.scheduledAt = scheduledAt;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
     }
@@ -116,6 +124,12 @@ public class Ride {
     public String getVehicleProfile() { return vehicleProfile; }
     public void setVehicleProfile(String vehicleProfile) { this.vehicleProfile = vehicleProfile; }
 
+    public String getImageUrl() { return imageUrl; }
+    public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
+
+    public ZonedDateTime getScheduledAt() { return scheduledAt; }
+    public void setScheduledAt(ZonedDateTime scheduledAt) { this.scheduledAt = scheduledAt; }
+
     public List<Waypoint> getWaypoints() { return waypoints; }
     public void setWaypoints(List<Waypoint> waypoints) { this.waypoints = waypoints; }
 
@@ -138,6 +152,8 @@ public class Ride {
         private String startLocationName;
         private String endLocationName;
         private String vehicleProfile = "motorcycle";
+        private String imageUrl;
+        private ZonedDateTime scheduledAt;
         private ZonedDateTime createdAt;
         private ZonedDateTime updatedAt;
 
@@ -153,11 +169,13 @@ public class Ride {
         public RideBuilder startLocationName(String startLocationName) { this.startLocationName = startLocationName; return this; }
         public RideBuilder endLocationName(String endLocationName) { this.endLocationName = endLocationName; return this; }
         public RideBuilder vehicleProfile(String vehicleProfile) { this.vehicleProfile = vehicleProfile; return this; }
+        public RideBuilder imageUrl(String imageUrl) { this.imageUrl = imageUrl; return this; }
+        public RideBuilder scheduledAt(ZonedDateTime scheduledAt) { this.scheduledAt = scheduledAt; return this; }
         public RideBuilder createdAt(ZonedDateTime createdAt) { this.createdAt = createdAt; return this; }
         public RideBuilder updatedAt(ZonedDateTime updatedAt) { this.updatedAt = updatedAt; return this; }
 
         public Ride build() {
-            return new Ride(id, creatorId, title, description, status, privacy, joinCode, totalDistanceKm, estimatedDurationMin, startLocationName, endLocationName, vehicleProfile, createdAt, updatedAt);
+            return new Ride(id, creatorId, title, description, status, privacy, joinCode, totalDistanceKm, estimatedDurationMin, startLocationName, endLocationName, vehicleProfile, imageUrl, scheduledAt, createdAt, updatedAt);
         }
     }
 }
