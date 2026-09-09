@@ -14,7 +14,6 @@ import java.util.UUID;
 public class AdminController {
 
     private final UserService userService;
-
     public AdminController(UserService userService) {
         this.userService = userService;
     }
@@ -41,4 +40,5 @@ public class AdminController {
         userService.adminDeleteUser(id);
         return ResponseEntity.noContent().build();
     }
+
 }
