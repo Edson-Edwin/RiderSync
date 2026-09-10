@@ -1,7 +1,25 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { MapPin, Compass, Edit3, Trash2, Shield, Info, Users, Plus, Check } from 'lucide-react';
+import { MapPin, Compass, Trash2, Shield, Plus, Check, Calendar, Clock, Navigation, CheckCircle2, Upload, ImageIcon } from 'lucide-react';
 import { RidesAPI, RoutingAPI } from '../../api';
+import ClockTimePicker from './ClockTimePicker';
+
+function format24hTo12h(time24) {
+  if (!time24) return '08:30 AM';
+  const [hStr, mStr] = time24.split(':');
+  let h = parseInt(hStr, 10);
+  if (isNaN(h)) return '08:30 AM';
+  const period = h >= 12 ? 'PM' : 'AM';
+  h = h % 12;
+  if (h === 0) h = 12;
+  return `${String(h).padStart(2, '0')}:${mStr || '00'} ${period}`;
+}
+
+function isFutureDateTime(dateStr, timeStr) {
+  if (!dateStr || !timeStr) return false;
+  const selected = new Date(`${dateStr}T${timeStr}:00`);
+  return selected > new Date();
+}
 
 export default function CreateRideForm({
   onStartMapRideDraft,
@@ -9,17 +27,43 @@ export default function CreateRideForm({
   onCancel,
   onError
 }) {
-  const [createStep, setCreateStep] = useState(1);
+  const [createStep, setCreateStep] = useState(1); // 1: Details, 2: Route, 3: Review
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [privacy, setPrivacy] = useState('PUBLIC');
   const [vehicleProfile, setVehicleProfile] = useState('motorcycle');
+  
+  // Default to tomorrow's date at 08:30 AM so it is strictly in the future
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const tomorrowStr = tomorrow.toISOString().split('T')[0];
+  const todayStr = new Date().toISOString().split('T')[0];
+
+  const [rideDate, setRideDate] = useState(tomorrowStr);
+  const [rideTime, setRideTime] = useState('08:30');
+  const [showClockModal, setShowClockModal] = useState(false);
+
+  const validateStep1 = () => {
+    if (!title.trim()) {
+      if (onError) onError('Please enter a Ride Title.');
+      return false;
+    }
+    if (!isFutureDateTime(rideDate, rideTime)) {
+      if (onError) onError('Ride date and departure time must be in the future.');
+      return false;
+    }
+    if (onError) onError('');
+    return true;
+  };
+  
+  const [imageUrl, setImageUrl] = useState('');
+  const [sendInvitesOnCreation, setSendInvitesOnCreation] = useState(true);
+  
   const [waypoints, setWaypoints] = useState([
-    { order: 0, name: 'Kollam, Kerala', latitude: 8.8932, longitude: 76.5864 },
-    { order: 1, name: 'Vagamon Heights', latitude: 9.6865, longitude: 76.9060 }
+    { order: 0, name: 'Kollam, Kerala, India', latitude: 8.8932, longitude: 76.5864 },
+    { order: 1, name: 'Vagamon Heights, Kerala, India', latitude: 9.6865, longitude: 76.9060 }
   ]);
   const [creating, setCreating] = useState(false);
-  const [focusedField, setFocusedField] = useState(null);
 
   const handleAddWaypoint = () => {
     setWaypoints([
@@ -45,7 +89,10 @@ export default function CreateRideForm({
 
   const handleCreateRide = async (e) => {
     if (e) e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim()) {
+      if (onError) onError('Please enter a Ride Title.');
+      return;
+    }
     setCreating(true);
     
     try {
@@ -74,19 +121,19 @@ export default function CreateRideForm({
         };
       }));
 
+      const scheduledAt = (rideDate && rideTime) ? new Date(`${rideDate}T${rideTime}:00Z`).toISOString() : null;
+
       const payload = {
         title,
         description,
         privacy,
         vehicle_profile: vehicleProfile,
+        image_url: imageUrl,
+        scheduled_at: scheduledAt,
         waypoints: processedWaypoints
       };
       
       const created = await RidesAPI.create(payload);
-      
-      setTitle('');
-      setDescription('');
-      setCreateStep(1);
       
       if (onRideCreated) onRideCreated(created);
     } catch (err) {
@@ -96,281 +143,605 @@ export default function CreateRideForm({
     }
   };
 
-  const formVariants = {
-    hidden: { opacity: 0, y: 20 },
-    visible: { 
-      opacity: 1, 
-      y: 0,
-      transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1], staggerChildren: 0.1 }
-    },
-    exit: { opacity: 0, y: -20, transition: { duration: 0.3 } }
-  };
-
-  const itemVariants = {
-    hidden: { opacity: 0, y: 15 },
-    visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } }
-  };
-
   return (
-    <div className="w-full flex justify-center py-6">
-      <motion.div
-        initial="hidden"
-        animate="visible"
-        variants={formVariants}
-        className="w-full max-w-4xl bg-[#ffffff] rounded-[2rem] shadow-[0_20px_60px_rgba(0,0,0,0.08)] border border-[rgba(0,0,0,0.04)] overflow-hidden"
-      >
-        {/* Header Section */}
-        <div className="bg-black text-white px-10 py-8 relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3"></div>
-          
-          <div className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-6">
-            <div>
-              <motion.div variants={itemVariants} className="flex items-center gap-2 mb-2">
-                <span className="text-[var(--accent-teal)] text-xs font-bold uppercase tracking-[0.2em]">RiderSync Protocol</span>
-              </motion.div>
-              <motion.h2 variants={itemVariants} className="text-3xl md:text-4xl font-black tracking-tight font-display">
-                Create Group Ride
-              </motion.h2>
+    <div style={{ padding: '24px 28px', background: '#ffffff', borderRadius: '16px' }}>
+      
+      {/* Header bar matching mockup */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', paddingBottom: '16px', marginBottom: '20px', borderBottom: '1px solid #f0f1f3', flexWrap: 'wrap', gap: '12px' }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#6b7280', marginBottom: '4px' }}>
+            <span style={{ width: '18px', height: '18px', borderRadius: '50%', background: '#f3f4f6', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#111827' }}><Plus size={11} /></span>
+            <span>NEW RIDE</span>
+          </div>
+          <h2 style={{ fontSize: '22px', fontWeight: 800, color: '#111827', margin: 0, letterSpacing: '-0.02em' }}>Create Group Ride</h2>
+          <p style={{ fontSize: '13px', color: '#6b7280', margin: '4px 0 0 0' }}>Plan a custom route and set departure details.</p>
+        </div>
+
+        {/* Step tabs on right: Details -> Route -> Review */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: '#f9fafb', padding: '4px', borderRadius: '10px', border: '1px solid #e5e7eb' }}>
+          <button
+            type="button"
+            onClick={() => setCreateStep(1)}
+            style={{
+              padding: '6px 12px',
+              borderRadius: '7px',
+              fontSize: '12px',
+              fontWeight: 700,
+              border: createStep === 1 ? '1px solid #d1d5db' : 'none',
+              background: createStep === 1 ? '#ffffff' : 'transparent',
+              color: createStep === 1 ? '#111827' : '#6b7280',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px'
+            }}
+          >
+            <Check size={13} color={createStep === 1 ? '#111827' : '#9ca3af'} /> Details
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!title.trim() && onError) {
+                onError('Please enter a Ride Title first.');
+                return;
+              }
+              setCreateStep(2);
+            }}
+            style={{
+              padding: '6px 12px',
+              borderRadius: '7px',
+              fontSize: '12px',
+              fontWeight: 700,
+              border: createStep === 2 ? '1px solid #d1d5db' : 'none',
+              background: createStep === 2 ? '#ffffff' : 'transparent',
+              color: createStep === 2 ? '#111827' : '#6b7280',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px'
+            }}
+          >
+            <Navigation size={13} color={createStep === 2 ? '#111827' : '#9ca3af'} /> Route
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!title.trim() && onError) {
+                onError('Please enter a Ride Title first.');
+                return;
+              }
+              setCreateStep(3);
+            }}
+            style={{
+              padding: '6px 12px',
+              borderRadius: '7px',
+              fontSize: '12px',
+              fontWeight: 700,
+              border: createStep === 3 ? '1px solid #111827' : 'none',
+              background: createStep === 3 ? '#111827' : 'transparent',
+              color: createStep === 3 ? '#ffffff' : '#6b7280',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px'
+            }}
+          >
+            <CheckCircle2 size={13} color={createStep === 3 ? '#ffffff' : '#9ca3af'} /> Review
+          </button>
+        </div>
+      </div>
+
+      <AnimatePresence mode="wait">
+        {/* STEP 1: DETAILS */}
+        {createStep === 1 && (
+          <motion.div
+            key="step1"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}
+          >
+            {/* Row 1: Title & Date/Time */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
+                  Ride Title <span style={{ color: '#ef4444' }}>*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Sunday Morning Mountain Pass Group Cruise"
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    padding: '10px 12px',
+                    background: '#f9fafb',
+                    border: '1px solid #e5e7eb',
+                    borderRadius: '9px',
+                    fontSize: '13.5px',
+                    fontWeight: 600,
+                    color: '#111827',
+                    outline: 'none'
+                  }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
+                  Ride Date & Departure Time
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  {/* Date Input */}
+                  <input
+                    type="date"
+                    value={rideDate}
+                    onChange={(e) => setRideDate(e.target.value)}
+                    style={{
+                      width: '100%',
+                      boxSizing: 'border-box',
+                      padding: '9px 8px',
+                      background: '#f9fafb',
+                      border: '1px solid #e5e7eb',
+                      borderRadius: '9px',
+                      fontSize: '13px',
+                      color: '#111827',
+                      outline: 'none',
+                      cursor: 'pointer'
+                    }}
+                  />
+
+                  {/* Interactive Clock Time Picker Button */}
+                  <button
+                    type="button"
+                    onClick={() => setShowClockModal(true)}
+                    style={{
+                      width: '100%',
+                      boxSizing: 'border-box',
+                      padding: '9px 12px',
+                      background: '#f3f4f6',
+                      border: '1px solid #d1d5db',
+                      borderRadius: '9px',
+                      fontSize: '13px',
+                      fontWeight: 700,
+                      color: '#111827',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between'
+                    }}
+                  >
+                    <span>{format24hTo12h(rideTime)}</span>
+                    <Clock size={15} color="#374151" />
+                  </button>
+                </div>
+                <span style={{ fontSize: '11px', color: '#6b7280', marginTop: '4px', display: 'block' }}>
+                  Click clock button to select hours & minutes on clock dial.
+                </span>
+              </div>
             </div>
 
-            <motion.div variants={itemVariants} className="flex gap-2">
-              <div className={`px-4 py-2 rounded-full text-xs font-bold transition-all duration-300 flex items-center gap-2 ${createStep === 1 ? 'bg-white text-black shadow-lg' : 'bg-white/10 text-white/50'}`}>
-                <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${createStep === 1 ? 'bg-black text-white' : 'bg-white/20'}`}>1</div>
-                Details
-              </div>
-              <div className={`px-4 py-2 rounded-full text-xs font-bold transition-all duration-300 flex items-center gap-2 ${createStep === 2 ? 'bg-white text-black shadow-lg' : 'bg-white/10 text-white/50'}`}>
-                <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${createStep === 2 ? 'bg-black text-white' : 'bg-white/20'}`}>2</div>
-                Routing
-              </div>
-            </motion.div>
-          </div>
-        </div>
 
-        {/* Content Section */}
-        <div className="p-10">
-          <AnimatePresence mode="wait">
-            {/* STEP 1: TITLE & DESCRIPTION ONLY */}
-            {createStep === 1 && (
-              <motion.div 
-                key="step1"
-                variants={formVariants}
-                initial="hidden"
-                animate="visible"
-                exit="exit"
-                className="flex flex-col gap-8"
-              >
-                <motion.div variants={itemVariants}>
-                  <label className="block text-sm font-bold mb-3 text-black">
-                    Ride Designation <span className="text-red-500">*</span>
-                  </label>
+            {/* Row 3: Vehicle Profile & Visibility */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
+                  Vehicle Profile
+                </label>
+                <select
+                  value={vehicleProfile}
+                  onChange={(e) => setVehicleProfile(e.target.value)}
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    padding: '10px 12px',
+                    background: '#f9fafb',
+                    border: '1px solid #e5e7eb',
+                    borderRadius: '9px',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    color: '#111827',
+                    outline: 'none',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <option value="motorcycle">🏍️ Motorcycle (Standard/Sport)</option>
+                  <option value="cruiser">🛣️ Cruiser / Touring Bike</option>
+                  <option value="adventure">⛰️ Adventure / Dual-Sport</option>
+                  <option value="scooter">🛵 Scooter / Urban Commuter</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
+                  Visibility
+                </label>
+                <select
+                  value={privacy}
+                  onChange={(e) => setPrivacy(e.target.value)}
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    padding: '10px 12px',
+                    background: '#f9fafb',
+                    border: '1px solid #e5e7eb',
+                    borderRadius: '9px',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    color: '#111827',
+                    outline: 'none',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <option value="PUBLIC">🌍 Public - Open to Community</option>
+                  <option value="PRIVATE">🔒 Private - Invite Code Only</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Row 3: Cover Image Upload */}
+            <div>
+              <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
+                Ride Cover Image (Optional)
+              </label>
+              <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <label style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '9px 14px',
+                  background: '#f3f4f6',
+                  border: '1px solid #d1d5db',
+                  borderRadius: '9px',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  color: '#111827',
+                  cursor: 'pointer'
+                }}>
+                  <Upload size={15} /> Upload Cover Photo
                   <input
-                    type="text" required value={title} onChange={(e) => setTitle(e.target.value)}
-                    onFocus={() => setFocusedField('title')}
-                    onBlur={() => setFocusedField(null)}
-                    placeholder="e.g. Sunday Morning Mountain Pass Group Cruise"
-                    className={`w-full px-5 py-4 bg-[#f4f4f5] border rounded-2xl text-black text-lg outline-none transition-all duration-300 ${focusedField === 'title' ? 'border-[var(--accent-teal)] shadow-[0_0_0_4px_rgba(10,92,83,0.1)]' : 'border-transparent hover:border-black/10'}`}
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        const reader = new FileReader();
+                        reader.onload = () => setImageUrl(reader.result);
+                        reader.readAsDataURL(file);
+                      }
+                    }}
                   />
-                </motion.div>
-
-                <motion.div variants={itemVariants}>
-                  <label className="block text-sm font-bold mb-3 text-black">
-                    Mission Briefing (Optional)
-                  </label>
-                  <textarea
-                    rows={4} value={description} onChange={(e) => setDescription(e.target.value)}
-                    onFocus={() => setFocusedField('desc')}
-                    onBlur={() => setFocusedField(null)}
-                    placeholder="Describe the ride pace, meeting point instructions, gas stops, gear recommendations..."
-                    className={`w-full px-5 py-4 bg-[#f4f4f5] border rounded-2xl text-black text-base outline-none transition-all duration-300 resize-y ${focusedField === 'desc' ? 'border-[var(--accent-teal)] shadow-[0_0_0_4px_rgba(10,92,83,0.1)]' : 'border-transparent hover:border-black/10'}`}
+                </label>
+                <div style={{ flex: 1, minWidth: '220px', position: 'relative' }}>
+                  <ImageIcon size={15} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af' }} />
+                  <input
+                    type="url"
+                    placeholder="Or paste cover image URL (https://...)"
+                    value={imageUrl}
+                    onChange={(e) => setImageUrl(e.target.value)}
+                    style={{
+                      width: '100%',
+                      boxSizing: 'border-box',
+                      padding: '9px 12px 9px 34px',
+                      background: '#f9fafb',
+                      border: '1px solid #e5e7eb',
+                      borderRadius: '9px',
+                      fontSize: '13px',
+                      color: '#111827',
+                      outline: 'none'
+                    }}
                   />
-                </motion.div>
+                </div>
+              </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                  <motion.div variants={itemVariants}>
-                    <label className="block text-sm font-bold mb-3 text-black flex items-center gap-2">
-                      <Compass size={16} /> Vehicle Profile
-                    </label>
-                    <div className="relative">
-                      <select
-                        value={vehicleProfile} onChange={(e) => setVehicleProfile(e.target.value)}
-                        className="w-full px-5 py-4 bg-[#f4f4f5] border border-transparent hover:border-black/10 rounded-2xl text-black text-base outline-none focus:border-[var(--accent-teal)] focus:shadow-[0_0_0_4px_rgba(10,92,83,0.1)] transition-all duration-300 appearance-none font-medium cursor-pointer"
-                      >
-                        <option value="motorcycle">🏍️ Motorcycle (Standard/Sport)</option>
-                        <option value="cruiser">🛣️ Cruiser / Touring Bike</option>
-                        <option value="adventure">⛰️ Adventure / Dual-Sport</option>
-                        <option value="scooter">🛵 Scooter / Urban Commuter</option>
-                      </select>
-                      <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none opacity-50">▼</div>
-                    </div>
-                  </motion.div>
+              {imageUrl && (
+                <div style={{ marginTop: '10px', position: 'relative', width: '120px', height: '70px', borderRadius: '8px', overflow: 'hidden', border: '1px solid #e5e7eb' }}>
+                  <img src={imageUrl} alt="Cover preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  <button
+                    type="button"
+                    onClick={() => setImageUrl('')}
+                    style={{ position: 'absolute', top: 4, right: 4, background: 'rgba(0,0,0,0.6)', color: '#fff', border: 'none', borderRadius: '50%', width: 20, height: 20, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12 }}
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+            </div>
 
-                  <motion.div variants={itemVariants}>
-                    <label className="block text-sm font-bold mb-3 text-black flex items-center gap-2">
-                      <Shield size={16} /> Visibility
-                    </label>
-                    <div className="relative">
-                      <select
-                        value={privacy} onChange={(e) => setPrivacy(e.target.value)}
-                        className="w-full px-5 py-4 bg-[#f4f4f5] border border-transparent hover:border-black/10 rounded-2xl text-black text-base outline-none focus:border-[var(--accent-teal)] focus:shadow-[0_0_0_4px_rgba(10,92,83,0.1)] transition-all duration-300 appearance-none font-medium cursor-pointer"
-                      >
-                        <option value="PUBLIC">🌍 Public - Open to Community</option>
-                        <option value="PRIVATE">🔒 Private - Invite Code Only</option>
-                      </select>
-                      <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none opacity-50">▼</div>
+            {/* Row 4: Description / Mission Briefing */}
+            <div>
+              <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
+                Description / Mission Briefing
+              </label>
+              <textarea
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Describe meeting point instructions, gas stops, gear recommendations..."
+                style={{
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  padding: '10px 12px',
+                  background: '#f9fafb',
+                  border: '1px solid #e5e7eb',
+                  borderRadius: '9px',
+                  fontSize: '13px',
+                  color: '#111827',
+                  outline: 'none',
+                  resize: 'vertical'
+                }}
+              />
+            </div>
+
+            {/* Checkbox option */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <input
+                type="checkbox"
+                id="sendInvites"
+                checked={sendInvitesOnCreation}
+                onChange={(e) => setSendInvitesOnCreation(e.target.checked)}
+                style={{ width: '15px', height: '15px', accentColor: '#111827', cursor: 'pointer' }}
+              />
+              <label htmlFor="sendInvites" style={{ fontSize: '12px', fontWeight: 600, color: '#374151', cursor: 'pointer' }}>
+                Send invitations on creation
+              </label>
+            </div>
+
+            {/* Bottom Actions */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '10px', paddingTop: '16px', marginTop: '6px', borderTop: '1px solid #f0f1f3' }}>
+              <button
+                type="button"
+                onClick={onCancel}
+                style={{
+                  padding: '9px 18px',
+                  borderRadius: '9px',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  border: 'none',
+                  background: '#f3f4f6',
+                  color: '#4b5563',
+                  cursor: 'pointer'
+                }}
+              >
+                Cancel
+              </button>
+              
+              <button
+                type="button"
+                onClick={() => {
+                  if (validateStep1()) setCreateStep(2);
+                }}
+                style={{
+                  padding: '9px 20px',
+                  borderRadius: '9px',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  border: 'none',
+                  background: '#111827',
+                  color: '#ffffff',
+                  cursor: 'pointer'
+                }}
+              >
+                Next: Route Details
+              </button>
+            </div>
+          </motion.div>
+        )}
+
+        {/* STEP 2: ROUTE */}
+        {createStep === 2 && (
+          <motion.div
+            key="step2"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f9fafb', padding: '12px 16px', borderRadius: '10px', border: '1px solid #e5e7eb' }}>
+              <div>
+                <span style={{ fontSize: '11px', color: '#6b7280', fontWeight: 600, textTransform: 'uppercase' }}>Configuring Route</span>
+                <h3 style={{ fontSize: '14.5px', fontWeight: 700, color: '#111827', margin: '2px 0 0 0' }}>{title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateStep(1)}
+                style={{ fontSize: '12px', fontWeight: 700, color: '#111827', background: '#ffffff', border: '1px solid #d1d5db', padding: '5px 10px', borderRadius: '7px', cursor: 'pointer' }}
+              >
+                Edit Details
+              </button>
+            </div>
+
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                <h4 style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', margin: 0 }}>
+                  Route Waypoints ({waypoints.length})
+                </h4>
+                <button
+                  type="button"
+                  onClick={handleAddWaypoint}
+                  style={{ fontSize: '12px', fontWeight: 700, color: '#111827', background: '#f3f4f6', border: 'none', padding: '5px 10px', borderRadius: '7px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                >
+                  <Plus size={13} /> Add Stopover
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {waypoints.map((wp, idx) => {
+                  const isStart = idx === 0;
+                  const isEnd = idx === waypoints.length - 1;
+                  const label = isStart ? 'START' : isEnd ? 'FINISH' : `STOP ${idx}`;
+
+                  return (
+                    <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '10px', background: '#f9fafb', padding: '9px 12px', borderRadius: '9px', border: '1px solid #e5e7eb' }}>
+                      <span style={{ fontSize: '10px', fontWeight: 800, letterSpacing: '0.06em', background: '#111827', color: '#ffffff', padding: '3px 7px', borderRadius: '5px' }}>
+                        {label}
+                      </span>
+                      <input
+                        type="text"
+                        value={wp.name}
+                        onChange={(e) => handleUpdateWaypoint(idx, 'name', e.target.value)}
+                        placeholder={isStart ? 'Search starting point...' : isEnd ? 'Search destination...' : `Stopover ${idx}`}
+                        style={{ flex: 1, background: 'transparent', border: 'none', fontSize: '13px', fontWeight: 600, color: '#111827', outline: 'none' }}
+                      />
+                      {!isStart && !isEnd && waypoints.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveWaypoint(idx)}
+                          style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '2px' }}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
                     </div>
-                  </motion.div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Map Launcher Banner */}
+            <div style={{ background: '#111827', color: '#ffffff', padding: '14px 18px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+              <div>
+                <h4 style={{ margin: 0, fontSize: '13.5px', fontWeight: 700 }}>Interactive Geospatial Routing</h4>
+                <p style={{ margin: '2px 0 0 0', fontSize: '11.5px', color: '#9ca3af' }}>Plot route directly on Mapbox / OpenStreetMap</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onStartMapRideDraft) {
+                    onStartMapRideDraft({
+                      title,
+                      description,
+                      vehicleProfile,
+                      privacy,
+                      imageUrl,
+                      rideDate,
+                      rideTime,
+                      waypoints
+                    });
+                  }
+                }}
+                style={{ background: '#ffffff', color: '#111827', fontWeight: 700, fontSize: '12px', padding: '7px 14px', borderRadius: '7px', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+              >
+                <Compass size={14} /> Open Map
+              </button>
+            </div>
+
+            {/* Bottom Actions */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '10px', paddingTop: '16px', marginTop: '6px', borderTop: '1px solid #f0f1f3' }}>
+              <button
+                type="button"
+                onClick={() => setCreateStep(1)}
+                style={{ padding: '9px 18px', borderRadius: '9px', fontSize: '12.5px', fontWeight: 700, border: 'none', background: '#f3f4f6', color: '#4b5563', cursor: 'pointer' }}
+              >
+                Back
+              </button>
+              
+              <button
+                type="button"
+                onClick={() => setCreateStep(3)}
+                style={{ padding: '9px 20px', borderRadius: '9px', fontSize: '12.5px', fontWeight: 700, border: 'none', background: '#111827', color: '#ffffff', cursor: 'pointer' }}
+              >
+                Next: Review Ride
+              </button>
+            </div>
+          </motion.div>
+        )}
+
+        {/* STEP 3: REVIEW (Matching mockup media_1789014842385.jpg) */}
+        {createStep === 3 && (
+          <motion.div
+            key="step3"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}
+          >
+            {/* Banner: Ready to Publish */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '12px 16px', borderRadius: '10px', color: '#166534' }}>
+              <CheckCircle2 size={18} color="#16a34a" />
+              <div style={{ fontSize: '13px', fontWeight: 600 }}>
+                <strong>Ready to Publish:</strong> Please review the ride title, schedule, and route details before publishing.
+              </div>
+            </div>
+
+            {/* Summary Details Box matching user image media_1789014842385.jpg */}
+            <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: '12px', padding: '18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '18px' }}>
+              <div>
+                <div style={{ marginBottom: '10px' }}>
+                  <span style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: '#6b7280' }}>RIDE TITLE</span>
+                  <div style={{ fontSize: '15px', fontWeight: 800, color: '#111827', marginTop: '2px' }}>{title || 'Untitled Ride'}</div>
                 </div>
 
-                <motion.div variants={itemVariants} className="flex gap-4 mt-6 pt-6 border-t border-black/5">
-                  <button
-                    type="button"
-                    onClick={onCancel}
-                    className="px-8 py-5 rounded-2xl font-bold text-black bg-[#f4f4f5] hover:bg-[#e4e4e7] transition-colors duration-200"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!title.trim()) {
-                        if (onError) onError('Please enter a Ride Title to proceed.');
-                        return;
-                      }
-                      if (onError) onError('');
-                      if (onStartMapRideDraft) {
-                        onStartMapRideDraft({ title, description, vehicleProfile, privacy });
-                      } else {
-                        setCreateStep(2);
-                      }
-                    }}
-                    className="flex-1 bg-black text-white border-none py-5 px-6 rounded-2xl font-bold text-lg cursor-pointer flex items-center justify-center gap-3 hover:bg-zinc-800 transition-all duration-200 shadow-[0_10px_30px_rgba(0,0,0,0.2)] hover:shadow-[0_15px_40px_rgba(0,0,0,0.3)] hover:-translate-y-1"
-                  >
-                    <MapPin size={20} /> Initialize Routing Map
-                  </button>
-                </motion.div>
-              </motion.div>
-            )}
+                <div style={{ marginBottom: '10px' }}>
+                  <span style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: '#6b7280' }}>START LOCATION</span>
+                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#111827', marginTop: '2px' }}>{waypoints[0]?.name || 'Not specified'}</div>
+                </div>
 
-            {/* STEP 2: SELECT START, MULTI-STOPS & DESTINATION */}
-            {createStep === 2 && (
-              <motion.div 
-                key="step2"
-                variants={formVariants}
-                initial="hidden"
-                animate="visible"
-                exit="exit"
-                className="flex flex-col gap-8"
+                <div>
+                  <span style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: '#6b7280' }}>DESTINATION LOCATION</span>
+                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#111827', marginTop: '2px' }}>{waypoints[waypoints.length - 1]?.name || 'Not specified'}</div>
+                </div>
+              </div>
+
+              <div>
+                <div style={{ marginBottom: '10px' }}>
+                  <span style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: '#6b7280' }}>SCHEDULED DEPARTURE</span>
+                  <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#111827', marginTop: '2px' }}>
+                    {rideDate} • {format24hTo12h(rideTime)}
+                  </div>
+                </div>
+
+                <div style={{ marginBottom: '10px' }}>
+                  <span style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: '#6b7280' }}>VEHICLE PROFILE & PRIVACY</span>
+                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#111827', marginTop: '2px', textTransform: 'capitalize' }}>
+                    {vehicleProfile} • {privacy}
+                  </div>
+                </div>
+
+                <div>
+                  <span style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: '#6b7280' }}>WAYPOINTS ({waypoints.length})</span>
+                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#111827', marginTop: '2px' }}>
+                    {waypoints.map(w => w.name).join(' → ')}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom Actions */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '10px', paddingTop: '16px', marginTop: '6px', borderTop: '1px solid #f0f1f3' }}>
+              <button
+                type="button"
+                onClick={() => setCreateStep(2)}
+                style={{ padding: '9px 18px', borderRadius: '9px', fontSize: '12.5px', fontWeight: 700, border: 'none', background: '#f3f4f6', color: '#4b5563', cursor: 'pointer' }}
               >
-                {/* Ride Summary Banner */}
-                <motion.div variants={itemVariants} className="bg-[#f4f4f5] border border-black/5 rounded-2xl p-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 group hover:border-black/10 transition-colors">
-                  <div>
-                    <div className="text-[0.7rem] text-[var(--accent-teal)] font-bold uppercase tracking-wider mb-1">Configuring Route For</div>
-                    <div className="text-xl font-black text-black">{title}</div>
-                    {description && <div className="text-sm text-zinc-500 mt-1 line-clamp-1">{description}</div>}
-                  </div>
-                  <button
-                    type="button" onClick={() => setCreateStep(1)}
-                    className="bg-white border border-black/5 shadow-sm text-black px-4 py-2 rounded-xl text-sm font-bold cursor-pointer flex items-center gap-2 hover:bg-zinc-50 transition-colors shrink-0"
-                  >
-                    <Edit3 size={14} /> Edit Details
-                  </button>
-                </motion.div>
+                Back
+              </button>
+              
+              <button
+                type="button"
+                onClick={handleCreateRide}
+                disabled={creating}
+                style={{ padding: '10px 24px', borderRadius: '9px', fontSize: '13px', fontWeight: 800, border: 'none', background: '#111827', color: '#ffffff', cursor: 'pointer' }}
+              >
+                {creating ? 'Publishing...' : 'Publish Ride'}
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-                {/* Full Map Selector Launcher */}
-                <motion.div variants={itemVariants} className="bg-gradient-to-br from-zinc-50 to-[#e6f2f0]/30 border-2 border-dashed border-[var(--accent-teal)]/30 p-10 rounded-[2rem] text-center relative overflow-hidden group">
-                  <div className="absolute inset-0 bg-[var(--accent-teal)]/5 translate-y-full group-hover:translate-y-0 transition-transform duration-500 ease-out"></div>
-                  <Compass size={48} className="text-[var(--accent-teal)] mx-auto mb-4 relative z-10" />
-                  <h4 className="text-2xl font-black text-black mb-2 relative z-10">Interactive Map Planner</h4>
-                  <p className="text-zinc-500 text-sm mb-8 max-w-md mx-auto relative z-10 leading-relaxed">
-                    Drop pins, search locations, and plot your entire journey using our high-performance interactive routing engine.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (onStartMapRideDraft) {
-                        onStartMapRideDraft({ title, description, vehicleProfile, privacy });
-                      }
-                    }}
-                    className="relative z-10 bg-black text-white py-4 px-8 rounded-2xl font-bold text-base cursor-pointer inline-flex items-center gap-3 hover:bg-zinc-800 transition-all duration-300 shadow-[0_10px_25px_rgba(0,0,0,0.15)] hover:shadow-[0_15px_35px_rgba(0,0,0,0.25)] hover:-translate-y-1"
-                  >
-                    <MapPin size={18} /> Launch Map Interface
-                  </button>
-                </motion.div>
-
-                {/* Human-Readable Waypoints Named Locations List */}
-                <motion.div variants={itemVariants}>
-                  <div className="flex justify-between items-center mb-6">
-                    <h3 className="text-lg font-bold text-black flex items-center gap-2">
-                      <MapPin size={18} /> Waypoints
-                      <span className="bg-[#f4f4f5] text-xs px-2 py-1 rounded-md">{waypoints.length}</span>
-                    </h3>
-                    <button
-                      type="button" onClick={handleAddWaypoint}
-                      className="text-[var(--accent-teal)] bg-[var(--accent-teal)]/10 py-2 px-4 rounded-xl text-sm font-bold cursor-pointer hover:bg-[var(--accent-teal)]/20 transition-colors flex items-center gap-1"
-                    >
-                      <Plus size={16} /> Add Stopover
-                    </button>
-                  </div>
-
-                  <div className="flex flex-col gap-3 relative">
-                    {/* Vertical connecting line */}
-                    <div className="absolute left-[33px] top-[40px] bottom-[40px] w-0.5 bg-zinc-200 z-0"></div>
-                    
-                    {waypoints.map((wp, idx) => {
-                      const isStart = idx === 0;
-                      const isEnd = idx === waypoints.length - 1;
-                      const badgeColor = isStart ? 'bg-black text-white' : isEnd ? 'bg-[var(--accent-teal)] text-white' : 'bg-zinc-200 text-black';
-                      const badgeText = isStart ? 'START' : isEnd ? 'FINISH' : `STOP ${idx}`;
-
-                      return (
-                        <div key={idx} className="bg-white border border-zinc-200 p-2 pr-4 rounded-2xl flex gap-4 items-center relative z-10 shadow-sm hover:shadow-md hover:border-zinc-300 transition-all">
-                          <div className={`w-[66px] flex justify-center py-4 rounded-xl ${badgeColor} font-black text-[10px] tracking-wider shrink-0`}>
-                            {badgeText}
-                          </div>
-
-                          <input
-                            type="text" value={wp.name} onChange={(e) => handleUpdateWaypoint(idx, 'name', e.target.value)}
-                            placeholder={isStart ? "Search starting point..." : isEnd ? "Search destination..." : `Stopover ${idx}...`}
-                            className="flex-1 py-3 bg-transparent text-black text-base outline-none font-medium placeholder:text-zinc-400"
-                          />
-
-                          {!isStart && !isEnd && waypoints.length > 2 && (
-                            <button type="button" onClick={() => handleRemoveWaypoint(idx)} className="text-red-400 hover:text-red-600 hover:bg-red-50 p-3 rounded-xl transition-colors shrink-0">
-                              <Trash2 size={18} />
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </motion.div>
-
-                {/* Action Buttons */}
-                <motion.div variants={itemVariants} className="flex gap-4 mt-6 pt-6 border-t border-black/5">
-                  <button
-                    type="button" onClick={() => setCreateStep(1)}
-                    className="px-8 py-5 rounded-2xl font-bold text-black bg-[#f4f4f5] hover:bg-[#e4e4e7] transition-colors duration-200"
-                  >
-                    Back
-                  </button>
-                  <button
-                    type="button" onClick={handleCreateRide} disabled={creating}
-                    className={`flex-1 bg-black text-white py-5 rounded-2xl font-bold text-lg flex items-center justify-center gap-3 transition-all duration-300 ${creating ? 'opacity-70 cursor-wait' : 'cursor-pointer hover:bg-zinc-800 shadow-[0_10px_30px_rgba(0,0,0,0.2)] hover:shadow-[0_15px_40px_rgba(0,0,0,0.3)] hover:-translate-y-1'}`}
-                  >
-                    {creating ? (
-                      <>Processing Data...</>
-                    ) : (
-                      <><Check size={20} /> Publish Route To Server</>
-                    )}
-                  </button>
-                </motion.div>
-
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      </motion.div>
+      {/* Clock Time Picker Modal */}
+      {showClockModal && (
+        <ClockTimePicker
+          value={rideTime}
+          onChange={(newTime) => setRideTime(newTime)}
+          onClose={() => setShowClockModal(false)}
+        />
+      )}
     </div>
   );
 }
-

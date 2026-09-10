@@ -14,6 +14,13 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
     List<Ride> findByStatus(String status);
     Optional<Ride> findByJoinCode(String joinCode);
 
+    @org.springframework.data.jpa.repository.Query("SELECT DISTINCT r FROM Ride r WHERE r.creatorId = :userId OR r.id IN (SELECT p.rideId FROM RideParticipant p WHERE p.userId = :userId AND p.status = 'ACCEPTED')")
+    List<Ride> findRidesByUserId(@org.springframework.data.repository.query.Param("userId") UUID userId);
+
+    @org.springframework.data.jpa.repository.Query("SELECT DISTINCT r FROM Ride r WHERE r.status = :status AND (r.creatorId = :userId OR r.id IN (SELECT p.rideId FROM RideParticipant p WHERE p.userId = :userId AND p.status = 'ACCEPTED'))")
+    List<Ride> findRidesByUserIdAndStatus(@org.springframework.data.repository.query.Param("userId") UUID userId, @org.springframework.data.repository.query.Param("status") String status);
+
+
     @org.springframework.data.jpa.repository.Query(value = "SELECT TO_CHAR(created_at, 'YYYY-MM-DD') as date, COUNT(id) as count " +
                    "FROM rides_schema.rides " +
                    "WHERE created_at >= :startDate " +

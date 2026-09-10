@@ -109,8 +109,26 @@ public class RideService {
     }
 
     @Transactional(readOnly = true)
-    public List<RideDto.RideResponse> getAllRides() {
-        return rideRepository.findAll().stream()
+    public List<RideDto.RideResponse> getAllRides(String status, Boolean mineOnly, UUID userId) {
+        List<Ride> rides;
+        if (Boolean.TRUE.equals(mineOnly)) {
+            if (userId == null) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+            }
+            if (status != null && !status.isBlank()) {
+                rides = rideRepository.findRidesByUserIdAndStatus(userId, status);
+            } else {
+                rides = rideRepository.findRidesByUserId(userId);
+            }
+        } else {
+            if (status != null && !status.isBlank()) {
+                rides = rideRepository.findByStatus(status);
+            } else {
+                rides = rideRepository.findAll();
+            }
+        }
+
+        return rides.stream()
                 .map(this::mapToRideResponse)
                 .collect(Collectors.toList());
     }

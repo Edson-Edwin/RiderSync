@@ -31,8 +31,11 @@ public class RideController {
     }
 
     @GetMapping
-    public ResponseEntity<List<RideDto.RideResponse>> getAllRides() {
-        return ResponseEntity.ok(rideService.getAllRides());
+    public ResponseEntity<List<RideDto.RideResponse>> getAllRides(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Boolean mineOnly,
+            @AuthenticationPrincipal UUID userId) {
+        return ResponseEntity.ok(rideService.getAllRides(status, mineOnly, userId));
     }
 
     @GetMapping("/{id}")

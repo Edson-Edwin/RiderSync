@@ -212,8 +212,7 @@ const MapCanvas = React.memo(({
     if (!mapRef.current) return;
     mapRef.current.setStyle(getStyleDefinition(mapStyle));
     mapRef.current.once('style.load', () => {
-      updateWaypointMarkers(mapRef.current, waypoints);
-      handleCalculateRoute(mapRef.current, waypoints);
+      // The parent component handles updating markers and calculating route on style load if needed
     });
   }, [mapStyle]);
 

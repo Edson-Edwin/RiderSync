@@ -11,6 +11,7 @@ const TelemetryOverlay = React.memo(({
   rideDraft,
   onCancelRideDraft,
   handlePublishDraftRideFromMap,
+  onOpenReviewModal,
   publishingRide,
   onBackToHome,
   voiceEnabled,
@@ -92,11 +93,11 @@ const TelemetryOverlay = React.memo(({
               </button>
             )}
             <button
-              onClick={handlePublishDraftRideFromMap}
+              onClick={onOpenReviewModal || handlePublishDraftRideFromMap}
               disabled={publishingRide}
               style={{ background: 'var(--accent-teal)', color: '#0f172a', border: 'none', padding: '0.66rem 1.3rem', borderRadius: '10px', fontSize: '0.95rem', fontWeight: '800', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', boxShadow: '0 4px 16px rgba(81, 163, 150, 0.4)' }}
             >
-              <CheckCircle size={18} /> {publishingRide ? 'Publishing...' : 'Create & Publish Ride'}
+              <CheckCircle size={18} /> Review Ride
             </button>
           </div>
         </motion.div>
