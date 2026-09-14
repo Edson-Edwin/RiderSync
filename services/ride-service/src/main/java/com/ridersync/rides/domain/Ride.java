@@ -47,7 +47,7 @@ public class Ride {
     @Column(name = "vehicle_profile")
     private String vehicleProfile = "motorcycle";
 
-    @Column(name = "image_url")
+    @Column(name = "image_url", columnDefinition = "TEXT")
     private String imageUrl;
 
     @Column(name = "scheduled_at")

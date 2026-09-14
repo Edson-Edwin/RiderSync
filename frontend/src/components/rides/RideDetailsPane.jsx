@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { Trash2, MapPin, Navigation, UserPlus, Radio, Zap, AlertTriangle, X, Check, Copy } from 'lucide-react';
+import { useLiveTracking } from '../../context/LiveTrackingContext';
 
 export default function RideDetailsPane({
   selectedRide,
@@ -13,9 +14,14 @@ export default function RideDetailsPane({
   offRouteAlert,
   onSuccessMsg,
   onClose,
-  onJoinRide
+  onJoinRide,
+  onLeaveRide
 }) {
+  const { isTracking, trackingRideId, startTracking, stopTracking } = useLiveTracking();
   if (!selectedRide) return null;
+
+  const allParticipants = selectedRide.participants || [];
+  const isMember = user && allParticipants.some(p => p.user_id === user.id || p.userId === user.id);
 
   const waypoints = selectedRide.waypoints && selectedRide.waypoints.length > 0
     ? selectedRide.waypoints
@@ -32,7 +38,9 @@ export default function RideDetailsPane({
     }
   };
 
-  const isCreator = user?.id === selectedRide.creator_id || selectedRide.creator_id === user?.id;
+  const isAdmin = user?.role === 'ROLE_ADMIN';
+  const isCreator = user?.id && (user.id === selectedRide.creator_id || user.id === selectedRide.creatorId);
+  const canDelete = isCreator || isAdmin;
 
   return (
     <motion.div
@@ -78,7 +86,7 @@ export default function RideDetailsPane({
 
       {/* Action Pills Row matching mockup */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '24px' }}>
-        {isCreator && (
+        {canDelete && (
           <button
             type="button"
             onClick={(e) => onDeleteRide(selectedRide.id, e)}
@@ -120,7 +128,7 @@ export default function RideDetailsPane({
           <Navigation size={13} /> View Map
         </button>
 
-        {onJoinRide && (
+        {onJoinRide && !isCreator && !isMember && (
           <button
             type="button"
             onClick={() => onJoinRide(selectedRide.id)}
@@ -139,6 +147,28 @@ export default function RideDetailsPane({
             }}
           >
             <Check size={13} /> Join Ride
+          </button>
+        )}
+
+        {onLeaveRide && !isCreator && isMember && (
+          <button
+            type="button"
+            onClick={() => onLeaveRide(selectedRide.id)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              background: '#ef4444',
+              border: 'none',
+              color: '#ffffff',
+              padding: '7px 16px',
+              borderRadius: '20px',
+              fontSize: '12px',
+              fontWeight: 700,
+              cursor: 'pointer'
+            }}
+          >
+            <X size={13} /> Exit Ride
           </button>
         )}
 
@@ -233,39 +263,69 @@ export default function RideDetailsPane({
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-          {selectedRide.participants?.length > 0 ? (
-            selectedRide.participants.map((p) => (
-              <div key={p.id} style={{ background: '#f9fafb', border: '1px solid #e5e7eb', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600, color: '#111827' }}>
-                {p.full_name || p.email}
-              </div>
-            ))
-          ) : (
-            <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600, color: '#111827' }}>
-              Ride Leader (Creator)
-            </div>
-          )}
+          {(() => {
+            const allParticipants = selectedRide.participants || [];
+            // Find creator
+            const creator = allParticipants.find(p => p.userId === selectedRide.creator_id || p.user_id === selectedRide.creator_id) || 
+                            (isCreator ? { id: user.id, full_name: user.full_name || user.email } : { id: selectedRide.creator_id, full_name: selectedRide.creator_name || 'Leader' });
+            // Others
+            const others = allParticipants.filter(p => p.userId !== selectedRide.creator_id && p.user_id !== selectedRide.creator_id);
+            // Dedup just in case
+            const uniqueOthers = Array.from(new Map(others.map(p => [p.userId || p.user_id || p.id, p])).values());
+
+            return (
+              <>
+                <div key={creator.id || creator.userId || creator.user_id || 'creator'} style={{ background: '#d1fae5', border: '1px solid #10b981', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, color: '#065f46', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  {creator.full_name || creator.fullName || 'Creator'} (Leader)
+                </div>
+                {uniqueOthers.map(p => (
+                  <div key={p.id} style={{ background: '#f9fafb', border: '1px solid #e5e7eb', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600, color: '#111827' }}>
+                    {p.full_name || p.fullName || p.email || 'Unknown Rider'}
+                  </div>
+                ))}
+              </>
+            );
+          })()}
         </div>
       </div>
 
       {/* Telemetry Live Controls */}
       <div style={{ background: '#f9fafb', padding: '14px', borderRadius: '12px', border: '1px solid #e5e7eb' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: '#111827', marginBottom: '10px' }}>
-          <Radio size={15} color="#10b981" /> Live GPS Stream
-        </div>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: '#111827' }}>
+            <Radio size={15} color={isTracking && trackingRideId === selectedRide.id ? "#10b981" : "#6b7280"} /> Live GPS Stream
+          </div>
+          
           <button
             type="button"
-            onClick={() => onSimulateGPSUpdate && onSimulateGPSUpdate(false)}
-            style={{ flex: 1, padding: '7px 12px', background: '#10b981', color: '#ffffff', border: 'none', borderRadius: '8px', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
+            onClick={() => {
+              if (isTracking && trackingRideId === selectedRide.id) {
+                stopTracking();
+              } else {
+                startTracking(selectedRide.id);
+              }
+            }}
+            style={{
+              padding: '6px 16px',
+              background: isTracking && trackingRideId === selectedRide.id ? '#ef4444' : '#10b981',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '20px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+              transition: 'all 0.2s'
+            }}
           >
-            <Zap size={13} /> GPS Position
-          </button>
-          <button
-            type="button"
-            onClick={() => onSimulateGPSUpdate && onSimulateGPSUpdate(true)}
-            style={{ flex: 1, padding: '7px 12px', background: '#ef4444', color: '#ffffff', border: 'none', borderRadius: '8px', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
-          >
-            <AlertTriangle size={13} /> Off-Route Simulation
+            {isTracking && trackingRideId === selectedRide.id ? (
+              <>Stop Sharing</>
+            ) : (
+              <><Zap size={13} /> GPS Position: OFF</>
+            )}
           </button>
         </div>
       </div>

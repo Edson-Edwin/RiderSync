@@ -1,49 +1,93 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { TrackingAPI } from '../api';
 import maplibregl from 'maplibre-gl';
 import { useAuth } from '../context/AuthContext';
 
+// Distinct colors for each rider marker
+const RIDER_COLORS = [
+  '#10b981', // emerald
+  '#3b82f6', // blue
+  '#f59e0b', // amber
+  '#ef4444', // red
+  '#8b5cf6', // purple
+  '#ec4899', // pink
+  '#14b8a6', // teal
+  '#f97316', // orange
+  '#6366f1', // indigo
+  '#06b6d4', // cyan
+];
+
 export default function useLiveRiders(rideToLoad, mapRef) {
   const liveRiderMarkersRef = useRef({});
+  const riderColorMapRef = useRef({});
+  const colorIndexRef = useRef(0);
   const { user } = useAuth();
 
-  const getProfileElement = (userId) => {
+  const getRiderColor = useCallback((userId) => {
+    if (userId === 'my-live-gps' || (user && user.id === userId)) {
+      return '#10b981'; // always green for self
+    }
+    if (!riderColorMapRef.current[userId]) {
+      riderColorMapRef.current[userId] = RIDER_COLORS[(colorIndexRef.current++) % RIDER_COLORS.length];
+    }
+    return riderColorMapRef.current[userId];
+  }, [user]);
+
+  const getRiderInfo = useCallback((userId) => {
     let displayName = 'Rider';
     let profilePictureUrl = null;
-    
+    let isMe = false;
+
     if (user && (user.id === userId || userId === 'my-live-gps')) {
-       displayName = user.full_name || user.fullName || user.email || 'Me';
-       profilePictureUrl = user.profile_picture;
+      displayName = user.full_name || user.fullName || user.email || 'You';
+      profilePictureUrl = user.profile_picture || user.avatar_url;
+      isMe = true;
     } else {
-       const p = rideToLoad?.participants?.find(p => (p.userId || p.user_id) === userId);
-       if (p) {
-          displayName = p.fullName || p.full_name || p.email || 'Rider';
-          profilePictureUrl = p.profile_picture;
-       }
+      const p = rideToLoad?.participants?.find(p => (p.userId || p.user_id) === userId);
+      if (p) {
+        displayName = p.fullName || p.full_name || p.email || 'Rider';
+        profilePictureUrl = p.profile_picture || p.avatar_url;
+      }
     }
-    
+
+    return { displayName, profilePictureUrl, isMe };
+  }, [user, rideToLoad]);
+
+  const getProfileElement = useCallback((userId) => {
+    const { displayName, profilePictureUrl } = getRiderInfo(userId);
     const initials = displayName !== 'Rider' ? displayName.substring(0, 2).toUpperCase() : 'R';
-    
+
     if (profilePictureUrl) {
       return `<img src="${profilePictureUrl}" class="gmaps-rider-avatar-img" alt="${displayName}"/>`;
     } else {
       return `<div class="gmaps-rider-avatar-text">${initials}</div>`;
     }
-  };
+  }, [getRiderInfo]);
 
-  const getMarkerHtml = (heading, userId) => `
-    <div class="gmaps-torch-beam" style="transform: rotate(${heading}deg);"></div>
-    <div class="gmaps-pulse-halo"></div>
-    <div class="gmaps-rider-dot profile-mode">
-      ${getProfileElement(userId)}
-      <div class="gmaps-direction-ring" style="transform: rotate(${heading}deg);"></div>
-    </div>
-  `;
+  const getMarkerHtml = useCallback((heading, userId) => {
+    const color = getRiderColor(userId);
+    const { displayName, isMe } = getRiderInfo(userId);
 
-  const renderRiderMarkerOnMap = (map, loc) => {
+    return `
+      <div class="gmaps-torch-beam" style="transform: rotate(${heading}deg); background: linear-gradient(to top, transparent, ${color}44);"></div>
+      <div class="gmaps-pulse-halo" style="border-color: ${color};"></div>
+      <div class="gmaps-rider-dot profile-mode" style="border-color: ${color}; box-shadow: 0 0 12px ${color}88;">
+        ${getProfileElement(userId)}
+        <div class="gmaps-direction-ring" style="transform: rotate(${heading}deg); border-top-color: ${color};"></div>
+      </div>
+      <div class="rider-name-label" style="background: ${color}; color: #fff; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 10px; white-space: nowrap; position: absolute; bottom: -20px; left: 50%; transform: translateX(-50%); pointer-events: none; text-shadow: 0 1px 2px rgba(0,0,0,0.3);">
+        ${isMe ? '🏍️ You' : displayName}
+      </div>
+    `;
+  }, [getRiderColor, getRiderInfo, getProfileElement]);
+
+  const renderRiderMarkerOnMap = useCallback((map, loc) => {
     const userId = loc.user_id || loc.userId;
     if (!map || !loc || !userId || !loc.latitude || !loc.longitude) return;
     const heading = loc.heading || 0;
+    const { displayName, isMe } = getRiderInfo(userId);
+    const color = getRiderColor(userId);
+    const speed = loc.speed_kmh || loc.speedKmh || loc.speed || 0;
 
     let marker = liveRiderMarkersRef.current[userId];
     if (!marker) {
@@ -51,16 +95,29 @@ export default function useLiveRiders(rideToLoad, mapRef) {
       wrapper.className = 'gmaps-rider-wrapper';
       wrapper.innerHTML = getMarkerHtml(heading, userId);
 
+      const popupHtml = `
+        <div style="font-family: 'Inter', sans-serif; padding: 6px; min-width: 140px;">
+          <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
+            <div style="width: 10px; height: 10px; border-radius: 50%; background: ${color}; flex-shrink: 0;"></div>
+            <div style="font-weight: 800; font-size: 13px; color: #0f172a;">${isMe ? '🏍️ You' : displayName}</div>
+          </div>
+          <div style="font-size: 11px; color: #64748b; line-height: 1.6;">
+            <div>Speed: <strong>${speed} km/h</strong></div>
+            <div>📍 ${loc.latitude.toFixed(4)}, ${loc.longitude.toFixed(4)}</div>
+          </div>
+        </div>
+      `;
+
       marker = new maplibregl.Marker({ element: wrapper })
         .setLngLat([loc.longitude, loc.latitude])
-        .setPopup(new maplibregl.Popup().setHTML(`
-          <div style="font-family:sans-serif; padding:4px;">
-            <div style="font-weight:800; font-size:12px; color:#0f172a;">🏍️ Rider Live Location</div>
-            <div style="font-size:11px; color:#64748b; margin-top:2px;">Speed: ${loc.speed_kmh || loc.speedKmh || loc.speed || 0} km/h</div>
-            <div style="font-size:11px; color:#64748b;">Pos: ${loc.latitude.toFixed(4)}, ${loc.longitude.toFixed(4)}</div>
-          </div>
-        `))
+        .setPopup(new maplibregl.Popup({ offset: 25, closeButton: false }).setHTML(popupHtml))
         .addTo(map);
+
+      // Show popup on hover
+      wrapper.addEventListener('mouseenter', () => marker.togglePopup());
+      wrapper.addEventListener('mouseleave', () => {
+        if (marker.getPopup().isOpen()) marker.togglePopup();
+      });
 
       liveRiderMarkersRef.current[userId] = marker;
     } else {
@@ -70,8 +127,23 @@ export default function useLiveRiders(rideToLoad, mapRef) {
       const ring = wrapper.querySelector('.gmaps-direction-ring');
       if (beam) beam.style.transform = `rotate(${heading}deg)`;
       if (ring) ring.style.transform = `rotate(${heading}deg)`;
+
+      // Update popup content
+      const popupHtml = `
+        <div style="font-family: 'Inter', sans-serif; padding: 6px; min-width: 140px;">
+          <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
+            <div style="width: 10px; height: 10px; border-radius: 50%; background: ${color}; flex-shrink: 0;"></div>
+            <div style="font-weight: 800; font-size: 13px; color: #0f172a;">${isMe ? '🏍️ You' : displayName}</div>
+          </div>
+          <div style="font-size: 11px; color: #64748b; line-height: 1.6;">
+            <div>Speed: <strong>${speed} km/h</strong></div>
+            <div>📍 ${loc.latitude.toFixed(4)}, ${loc.longitude.toFixed(4)}</div>
+          </div>
+        </div>
+      `;
+      marker.getPopup().setHTML(popupHtml);
     }
-  };
+  }, [getRiderInfo, getRiderColor, getMarkerHtml]);
 
   useEffect(() => {
     if (!rideToLoad || !rideToLoad.id) return;
@@ -100,7 +172,14 @@ export default function useLiveRiders(rideToLoad, mapRef) {
       eventSource.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          if (data && data.latitude && data.longitude && mapRef.current) {
+          if (data && data.speed_kmh === -1) {
+            const userId = data.user_id || data.userId;
+            const marker = liveRiderMarkersRef.current[userId];
+            if (marker) {
+              marker.remove();
+              delete liveRiderMarkersRef.current[userId];
+            }
+          } else if (data && data.latitude && data.longitude && mapRef.current) {
             renderRiderMarkerOnMap(mapRef.current, data);
           }
         } catch (e) {
@@ -120,9 +199,9 @@ export default function useLiveRiders(rideToLoad, mapRef) {
         eventSource.close();
       }
     };
-  }, [rideToLoad, mapRef]);
+  }, [rideToLoad, mapRef, renderRiderMarkerOnMap]);
 
-  const renderGoogleMapsTorchMarker = (map, telemetry) => {
+  const renderGoogleMapsTorchMarker = useCallback((map, telemetry) => {
     const userId = 'my-live-gps';
     let marker = liveRiderMarkersRef.current[userId];
     const heading = telemetry.heading || 0;
@@ -134,8 +213,22 @@ export default function useLiveRiders(rideToLoad, mapRef) {
 
       marker = new maplibregl.Marker({ element: wrapper })
         .setLngLat([telemetry.lon, telemetry.lat])
-        .setPopup(new maplibregl.Popup().setHTML(`<b>My Live Telemetry</b><br/>Speed: ${telemetry.speed.toFixed(1)} km/h<br/>Heading: ${Math.round(heading)}°`))
+        .setPopup(new maplibregl.Popup({ offset: 25, closeButton: false }).setHTML(`
+          <div style="font-family: 'Inter', sans-serif; padding: 6px;">
+            <div style="font-weight: 800; font-size: 13px; color: #0f172a;">🏍️ My Live Telemetry</div>
+            <div style="font-size: 11px; color: #64748b; margin-top: 4px;">
+              Speed: <strong>${telemetry.speed.toFixed(1)} km/h</strong><br/>
+              Heading: ${Math.round(heading)}°
+            </div>
+          </div>
+        `))
         .addTo(map);
+
+      // Hover-to-show popup
+      wrapper.addEventListener('mouseenter', () => marker.togglePopup());
+      wrapper.addEventListener('mouseleave', () => {
+        if (marker.getPopup().isOpen()) marker.togglePopup();
+      });
 
       liveRiderMarkersRef.current[userId] = marker;
     } else {
@@ -146,7 +239,7 @@ export default function useLiveRiders(rideToLoad, mapRef) {
       if (beam) beam.style.transform = `rotate(${heading}deg)`;
       if (ring) ring.style.transform = `rotate(${heading}deg)`;
     }
-  };
+  }, [getMarkerHtml]);
 
   return {
     renderGoogleMapsTorchMarker

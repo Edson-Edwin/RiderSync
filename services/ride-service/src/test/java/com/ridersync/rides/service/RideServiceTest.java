@@ -86,6 +86,8 @@ public class RideServiceTest {
             "Manali",
             "Leh",
             "motorcycle",
+            null,
+            null,
             waypoints
         );
 
@@ -192,6 +194,8 @@ public class RideServiceTest {
                 "Start",
                 "Finish",
                 "motorcycle",
+                null,
+                null,
                 List.of(
                         new RideDto.WaypointRequest(1, "Start", 12.0, 77.0, false),
                         new RideDto.WaypointRequest(2, "Finish", 13.0, 78.0, false)
@@ -225,7 +229,8 @@ public class RideServiceTest {
 
         when(graphHopperClient.calculateRoute(anyList())).thenReturn(new GraphHopperClient.RouteCalculationResult(25.0, 45.0));
         when(rideRepository.save(any(Ride.class))).thenReturn(ride);
-        when(participantRepository.save(any(RideParticipant.class))).thenReturn(creatorParticipant, riderParticipant);
+        when(participantRepository.saveAndFlush(any(RideParticipant.class))).thenReturn(creatorParticipant);
+        when(participantRepository.save(any(RideParticipant.class))).thenReturn(riderParticipant);
         when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
         
         // Mock findByRideIdAndUserId to return empty when joining, and then return the participant after joining

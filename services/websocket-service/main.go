@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -171,13 +172,18 @@ func verifyRideMembership(ctx context.Context, userID string, rideID string) err
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
+		log.Printf("ride membership verification failed: status=%d", resp.StatusCode)
 		return fmt.Errorf("ride membership verification failed: %s", http.StatusText(resp.StatusCode))
 	}
 
 	var participants []struct {
-		UserID string `json:"userId"`
+		UserID string `json:"user_id"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&participants); err != nil {
+	bodyBytes, _ := io.ReadAll(resp.Body)
+	log.Printf("fetch ride participants response: %s", string(bodyBytes))
+
+	if err := json.Unmarshal(bodyBytes, &participants); err != nil {
+		log.Printf("decode ride participants error: %v", err)
 		return fmt.Errorf("decode ride participants: %w", err)
 	}
 
@@ -187,6 +193,7 @@ func verifyRideMembership(ctx context.Context, userID string, rideID string) err
 		}
 	}
 
+	log.Printf("user %s is not a participant. participants found: %+v", userID, participants)
 	return errors.New("user is not a participant in this ride")
 }
 

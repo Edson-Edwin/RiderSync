@@ -10,6 +10,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 
 @Configuration
 @EnableWebSecurity
@@ -34,20 +35,20 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
-                                "/api/v1/auth/register",
-                                "/api/v1/auth/login",
-                                "/api/v1/auth/token",
-                                "/api/v1/auth/refresh",
-                                "/api/v1/auth/password-reset-request",
-                                "/api/v1/auth/password-reset-confirm",
-                                "/api/v1/auth/verify-otp",
-                                "/api/v1/auth/resend-otp",
-                                "/api/v1/internal/**",
-                                "/health",
-                                "/actuator/**",
-                                "/error"
+                                new AntPathRequestMatcher("/api/v1/auth/register"),
+                                new AntPathRequestMatcher("/api/v1/auth/login"),
+                                new AntPathRequestMatcher("/api/v1/auth/token"),
+                                new AntPathRequestMatcher("/api/v1/auth/refresh"),
+                                new AntPathRequestMatcher("/api/v1/auth/password-reset-request"),
+                                new AntPathRequestMatcher("/api/v1/auth/password-reset-confirm"),
+                                new AntPathRequestMatcher("/api/v1/auth/verify-otp"),
+                                new AntPathRequestMatcher("/api/v1/auth/resend-otp"),
+                                new AntPathRequestMatcher("/api/v1/internal/**"),
+                                new AntPathRequestMatcher("/health"),
+                                new AntPathRequestMatcher("/actuator/**"),
+                                new AntPathRequestMatcher("/error")
                         ).permitAll()
-                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+                        .requestMatchers(new AntPathRequestMatcher("/api/v1/admin/**")).hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

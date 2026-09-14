@@ -177,12 +177,35 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     onError: (err) => setError(err.message || 'Failed to join ride'),
   });
 
+  const leaveMutation = useMutation({
+    mutationFn: (rideId) => RidesAPI.leave(rideId),
+    onSuccess: (_, rideId) => {
+      setSuccessMsg('You exited this ride.');
+      queryClient.invalidateQueries(['rides']);
+      queryClient.invalidateQueries(['my_rides']);
+      handleSelectRide(rideId);
+    },
+    onError: (err) => setError(err.message || 'Failed to exit ride'),
+  });
+
   const handleSelectRide = async (rideId) => {
+    setError('');
     try {
       const ride = await RidesAPI.get(rideId);
+      try {
+        const participants = await RidesAPI.listParticipants(rideId);
+        ride.participants = participants;
+      } catch (err) {
+        console.warn('Failed to fetch participants:', err.message);
+      }
       setSelectedRide(ride);
-      const locs = await TrackingAPI.getLiveLocations(rideId);
-      setLiveLocations(locs || []);
+      try {
+        const locs = await TrackingAPI.getLiveLocations(rideId);
+        setLiveLocations(locs || []);
+      } catch (err) {
+        console.warn('Failed to fetch live locations:', err.message);
+        setLiveLocations([]);
+      }
     } catch (err) {
       setError(err.message || 'Failed to load ride details');
     }
@@ -599,18 +622,12 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                 <button
                   type="button"
                   className="ride-action-btn"
-                  onClick={() => {
-                    if (rides.length > 0 && onOpenMapWithRide) {
-                      onOpenMapWithRide(rides[0]);
-                    } else {
-                      setActiveTab('create');
-                    }
-                  }}
+                  onClick={() => setActiveTab('invitations')}
                 >
-                  <span className="ride-action-btn-icon"><Radio size={18} /></span>
+                  <span className="ride-action-btn-icon"><Send size={18} /></span>
                   <div className="ride-action-btn-text">
-                    <strong>Live GPS Telemetry</strong>
-                    <span>Track active group positioning</span>
+                    <strong>Manage Invitations</strong>
+                    <span>View and respond to pending invites</span>
                   </div>
                 </button>
               </div>
@@ -701,6 +718,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
               onSuccessMsg={setSuccessMsg}
               onClose={() => setSelectedRide(null)}
               onJoinRide={(rideId) => joinMutation.mutate(rideId)}
+              onLeaveRide={(rideId) => leaveMutation.mutate(rideId)}
             />
           </div>
         </div>

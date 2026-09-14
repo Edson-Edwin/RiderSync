@@ -182,12 +182,12 @@ public class RideService {
     }
 
     @Transactional
-    public void deleteRide(UUID rideId, UUID userId) {
+    public void deleteRide(UUID rideId, UUID userId, boolean isAdmin) {
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
-        if (!ride.getCreatorId().equals(userId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride creator can delete the ride");
+        if (!ride.getCreatorId().equals(userId) && !isAdmin) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride creator or admin can delete the ride");
         }
 
         rideRepository.delete(ride);

@@ -66,6 +66,8 @@ public class RideControllerTest {
                 "Start Location",
                 "End Location",
                 "motorcycle",
+                null,
+                null,
                 List.of(new RideDto.WaypointRequest(1, "Point A", 12.0, 77.0, false))
         );
 

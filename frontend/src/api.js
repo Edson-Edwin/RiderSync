@@ -131,6 +131,9 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
     clearTimeout(timeoutId);
 
     if (error.name === 'AbortError') {
+      if (options.signal && options.signal.aborted) {
+        throw error; // Propagate the explicit abort
+      }
       throw new Error(`Request timed out after ${timeoutMs / 1000}s`);
     }
 
@@ -195,21 +198,23 @@ export const AuthAPI = {
     const response = await fetch(`${API_BASE}/auth/refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: rToken })
+        body: JSON.stringify({ refresh_token: rToken })
     });
     
     if (!response.ok) {
-        throw new Error("Refresh failed");
+      throw new Error("Failed to refresh token");
     }
     
-    const data = await response.json();
-    const newToken = data.accessToken || data.access_token;
-    const newRefreshToken = data.refreshToken || data.refresh_token;
+    const res = await response.json();
+    const newToken = res.accessToken || res.access_token;
+    const newRefresh = res.refreshToken || res.refresh_token;
     
     if (newToken) {
-        setAuthToken(newToken, newRefreshToken);
+      setAuthToken(newToken, newRefresh || rToken);
+      return newToken;
+    } else {
+      throw new Error("No token returned");
     }
-    return newToken;
   },
 
   requestPasswordReset: async (email) => {
@@ -465,6 +470,31 @@ export const TrackingAPI = {
     
     // The backend uses SSE (Server-Sent Events) via text/event-stream, not WebSocket
     return new EventSource(`${protocol}//${host}/ws/tracking${queryString}`);
+  },
+
+  broadcastStop: async (rideId) => {
+    try {
+      const token = getAuthToken();
+      let userId = 'unknown';
+      if (token) {
+        const payload = JSON.parse(atob(token.split('.')[1]));
+        userId = payload.user_id || payload.sub;
+      }
+      
+      await apiFetch(`/ws/broadcast`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ride_id: rideId,
+          user_id: userId,
+          latitude: 0,
+          longitude: 0,
+          speed_kmh: -1,
+          heading: 0,
+        }),
+      });
+    } catch (e) {
+      console.warn("Failed to broadcast stop location", e);
+    }
   },
 };
 

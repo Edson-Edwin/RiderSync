@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Compass, Sparkles, Target, Trash2, Plus, Route, Play, ChevronDown, ChevronUp, ChevronDown as DownIcon, ChevronUp as UpIcon, Fuel, Wrench, Utensils, Hospital, CreditCard, ShoppingBag, GraduationCap, Hotel, Palmtree, Train, Plane, Building2 } from 'lucide-react';
+import { Compass, Sparkles, Target, Trash2, Plus, Route, Play, ChevronDown, ChevronUp, ChevronDown as DownIcon, ChevronUp as UpIcon, Fuel, Wrench, Utensils, Hospital, CreditCard, ShoppingBag, GraduationCap, Hotel, Palmtree, Train, Plane, Building2, Mountain } from 'lucide-react';
 
 const getCategoryIcon = (cat) => {
   switch (cat) {

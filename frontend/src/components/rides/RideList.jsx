@@ -60,10 +60,10 @@ export default function RideList({
                 <span className="text-sm text-[var(--text-muted)]">
                   {(ride.total_distance_meters / 1000).toFixed(1)} km
                 </span>
-                {(user?.id === ride.creator_id || ride.creator_id === user?.id) && (
+                {(user?.id === ride.creator_id || ride.creator_id === user?.id || user?.role === 'ROLE_ADMIN') && (
                   <button
                     onClick={(e) => onDeleteRide(ride.id, e)}
-                    title="Delete Ride (Creator Only)"
+                    title="Delete Ride"
                     className="bg-red-500/15 border border-red-500 text-red-500 px-3 py-1.5 rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-bold hover:bg-red-500/25 transition-colors"
                   >
                     <Trash2 size={15} /> Delete

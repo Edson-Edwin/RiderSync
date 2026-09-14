@@ -49,8 +49,8 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: rgba(59, 130, 246, 0.25);
-  border: 1.5px solid rgba(59, 130, 246, 0.6);
+  background: rgba(16, 185, 129, 0.2);
+  border: 1.5px solid rgba(16, 185, 129, 0.5);
   animation: haloExpand 2s cubic-bezier(0, 0.2, 0.8, 1) infinite;
 }
 
@@ -93,17 +93,22 @@
 
 /* Profile Picture Marker Modifications */
 .gmaps-rider-dot.profile-mode {
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   background: #18181b;
-  border: 2.5px solid #fff;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), 0 0 0 3px rgba(59, 130, 246, 0.8);
+  border: 3px solid #fff;
+  /* box-shadow is set via inline style for per-rider color */
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
   z-index: 10;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.gmaps-rider-wrapper:hover .gmaps-rider-dot.profile-mode {
+  transform: scale(1.15);
 }
 
 .gmaps-rider-avatar-img {
@@ -130,6 +135,7 @@
   pointer-events: none;
   transition: transform 0.3s ease;
   z-index: 11;
+  border: 2px solid transparent;
 }
 
 .gmaps-direction-ring::before {
@@ -138,7 +144,32 @@
   top: -9px;
   left: 50%;
   transform: translateX(-50%);
-  color: #3b82f6;
   font-size: 14px;
   text-shadow: 0 1px 3px rgba(0,0,0,0.6);
+  /* color is inherited from border-top-color inline style */
+  color: inherit;
+}
+
+/* Rider Name Label */
+.rider-name-label {
+  font-family: 'Inter', sans-serif;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+  animation: fadeInLabel 0.3s ease;
+}
+
+@keyframes fadeInLabel {
+  from { opacity: 0; transform: translateX(-50%) translateY(4px); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+/* Better popup styling */
+.maplibregl-popup-content {
+  border-radius: 12px !important;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.15) !important;
+  padding: 8px !important;
+}
+
+.maplibregl-popup-tip {
+  border-top-color: #fff !important;
 }

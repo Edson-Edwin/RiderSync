@@ -2,6 +2,7 @@ import React, { useEffect, Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { LiveTrackingProvider } from './context/LiveTrackingContext';
 import Navbar from './components/Navbar';
 import AuthModal from './components/AuthModal';
 
@@ -256,9 +257,11 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <BrowserRouter>
-          <InnerApp />
-        </BrowserRouter>
+        <LiveTrackingProvider>
+          <BrowserRouter>
+            <InnerApp />
+          </BrowserRouter>
+        </LiveTrackingProvider>
       </AuthProvider>
     </QueryClientProvider>
   );

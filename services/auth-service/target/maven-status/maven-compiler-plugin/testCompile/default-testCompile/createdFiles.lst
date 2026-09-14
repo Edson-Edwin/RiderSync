@@ -1,4 +1,4 @@
 com/ridersync/auth/AuthServiceE2ETest.class
-com/ridersync/auth/AbstractIntegrationTest.class
 com/ridersync/auth/service/AuthServiceTest.class
+com/ridersync/auth/AbstractIntegrationTest.class
 com/ridersync/auth/JwtTokenProviderTest.class

@@ -52,8 +52,10 @@ public class RideController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteRide(@PathVariable UUID id, @AuthenticationPrincipal UUID userId) {
-        rideService.deleteRide(id, userId);
+    public ResponseEntity<Void> deleteRide(@PathVariable UUID id, @AuthenticationPrincipal UUID userId, org.springframework.security.core.Authentication authentication) {
+        boolean isAdmin = authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+        rideService.deleteRide(id, userId, isAdmin);
         return ResponseEntity.noContent().build();
     }
 

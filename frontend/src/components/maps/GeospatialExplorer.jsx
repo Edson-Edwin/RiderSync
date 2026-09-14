@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import maplibregl from 'maplibre-gl';
 import { apiFetch, RidesAPI, TrackingAPI } from '../../api';
+import { CheckCircle2, X } from 'lucide-react';
 
 import MapCanvas from './MapCanvas';
 import RoutePanel from './RoutePanel';
@@ -9,6 +10,7 @@ import TelemetryOverlay from './TelemetryOverlay';
 import useMapRouting from '../../hooks/useMapRouting';
 import useLiveRiders from '../../hooks/useLiveRiders';
 import useLocationAutocomplete from '../../hooks/useLocationAutocomplete';
+import { useLiveTracking } from '../../context/LiveTrackingContext';
 
 export default function GeospatialExplorer({ 
   onBackToHome, 
@@ -25,8 +27,6 @@ export default function GeospatialExplorer({
   const mapRef = useRef(null);
   const waypointMarkersRef = useRef([]);
   const overpassMarkersRef = useRef([]);
-  const watchIdRef = useRef(null);
-  const lastCoordsRef = useRef(null);
 
   const [mapStyle, setMapStyle] = useState('streets');
   const [is3D, setIs3D] = useState(false);
@@ -44,7 +44,7 @@ export default function GeospatialExplorer({
     { id: '2', name: '', lat: null, lon: null }
   ]);
 
-  const [isLiveGpsTracking, setIsLiveGpsTracking] = useState(false);
+  const { isTracking, startTracking, stopTracking, myLatestLocation, trackingRideId } = useLiveTracking();
   const myTelemetryRef = useRef(null);
   const [showInstructionsList, setShowInstructionsList] = useState(false);
 
@@ -151,73 +151,38 @@ export default function GeospatialExplorer({
 
 
 
-  const handleGpsError = React.useCallback((err) => {
-    console.warn('GPS Error:', err.message);
-    setIsLiveGpsTracking(false);
-    if (err.code === 1) {
-      alert('⚠️ Location Access Denied by Browser!');
-    } else if (err.code === 2) {
-      alert('⚠️ GPS Position Unavailable.');
-    } else if (err.code === 3) {
-      alert('⚠️ GPS Request Timed Out.');
+  useEffect(() => {
+    myTelemetryRef.current = myLatestLocation;
+    if (myLatestLocation && mapRef.current) {
+      renderGoogleMapsTorchMarker(mapRef.current, myLatestLocation);
+      
+      // Auto center if navigating
+      if (isNavigating) {
+        mapRef.current.easeTo({ 
+          center: [myLatestLocation.lon, myLatestLocation.lat], 
+          zoom: 17, 
+          bearing: myLatestLocation.heading || 0 
+        });
+      }
     }
-  }, []);
+  }, [myLatestLocation, isNavigating, renderGoogleMapsTorchMarker]);
 
   const toggleLiveGpsTracking = React.useCallback(() => {
-    if (isLiveGpsTracking) {
-      if (watchIdRef.current) navigator.geolocation.clearWatch(watchIdRef.current);
-      setIsLiveGpsTracking(false);
-      myTelemetryRef.current = null;
+    if (isTracking && trackingRideId === rideToLoad?.id) {
+      stopTracking();
     } else {
-      if (!navigator.geolocation) {
-        alert('Geolocation is not supported by your browser.');
-        return;
+      if (rideToLoad?.id) {
+        startTracking(rideToLoad.id);
+      } else {
+        startTracking("solo");
       }
-      setIsLiveGpsTracking(true);
-      watchIdRef.current = navigator.geolocation.watchPosition(
-        async (pos) => {
-          const lat = pos.coords.latitude;
-          const lon = pos.coords.longitude;
-          let speed = (pos.coords.speed || 0) * 3.6;
-          let heading = pos.coords.heading || 0;
-
-          if (!heading && lastCoordsRef.current) {
-            const dy = lat - lastCoordsRef.current.lat;
-            const dx = (lon - lastCoordsRef.current.lon) * Math.cos(lat * Math.PI / 180);
-            heading = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
-          }
-          lastCoordsRef.current = { lat, lon };
-
-          const telemetryData = { lat, lon, heading, speed };
-          myTelemetryRef.current = telemetryData;
-
-          if (mapRef.current) {
-            renderGoogleMapsTorchMarker(mapRef.current, telemetryData);
-            mapRef.current.easeTo({ center: [lon, lat], zoom: isNavigating ? 17 : 14.5, bearing: isNavigating ? heading : 0 });
-          }
-
-          if (rideToLoad && rideToLoad.id) {
-            try {
-              await TrackingAPI.postLocation(rideToLoad.id, {
-                latitude: lat,
-                longitude: lon,
-                speed_kmh: speed
-              });
-            } catch (err) {
-              console.warn('Failed to post live location', err.message);
-            }
-          }
-        },
-        handleGpsError,
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-      );
     }
-  }, [isLiveGpsTracking, isNavigating, handleGpsError, renderGoogleMapsTorchMarker, rideToLoad]);
+  }, [isTracking, trackingRideId, rideToLoad, startTracking, stopTracking]);
 
   const handleStartNavigation = React.useCallback(() => {
     setIsNavigating(true);
     setIsPanelCollapsed(true);
-    if (!isLiveGpsTracking) toggleLiveGpsTracking();
+    if (!(isTracking && trackingRideId === rideToLoad?.id)) toggleLiveGpsTracking();
 
     if (voiceEnabled && 'speechSynthesis' in window) {
       try {
@@ -238,7 +203,7 @@ export default function GeospatialExplorer({
         duration: 1200
       });
     }
-  }, [isLiveGpsTracking, toggleLiveGpsTracking, voiceEnabled, routeResult, waypoints]);
+  }, [isTracking, toggleLiveGpsTracking, voiceEnabled, routeResult, waypoints]);
 
   const handleStopNavigation = React.useCallback(() => {
     setIsNavigating(false);
@@ -380,10 +345,10 @@ export default function GeospatialExplorer({
           mapRef.current.flyTo({ center: [lon, lat], zoom: 14 });
         }
       },
-      handleGpsError,
+      (err) => console.warn('GPS Error:', err.message),
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
-  }, [waypoints, isNavigating, handleGpsError, updateWaypointMarkers, handleCalculateRoute]);
+  }, [waypoints, isNavigating, updateWaypointMarkers, handleCalculateRoute]);
 
   const handlePublishDraftRideFromMap = React.useCallback(async () => {
     if (!rideDraft || !rideDraft.title) return;
@@ -507,7 +472,7 @@ export default function GeospatialExplorer({
         handleStopNavigation={handleStopNavigation}
         activePoiCategory={activePoiCategory}
         fetchNearbyOsmPois={fetchNearbyOsmPois}
-        isLiveGpsTracking={isLiveGpsTracking}
+        isLiveGpsTracking={isTracking}
         toggleLiveGpsTracking={toggleLiveGpsTracking}
         is3D={is3D}
         toggle3D={handleToggle3D}
