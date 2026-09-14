@@ -21,29 +21,37 @@ export default function useLiveRiders(rideToLoad, mapRef) {
   const liveRiderMarkersRef = useRef({});
   const riderColorMapRef = useRef({});
   const colorIndexRef = useRef(0);
+  const lastUpdatedRef = useRef({});
   const { user } = useAuth();
+  
+  const rideToLoadRef = useRef(rideToLoad);
+  useEffect(() => {
+    rideToLoadRef.current = rideToLoad;
+  }, [rideToLoad]);
 
   const getRiderColor = useCallback((userId) => {
-    if (userId === 'my-live-gps' || (user && user.id === userId)) {
+    const uidStr = String(userId);
+    if (uidStr === 'my-live-gps' || (user && String(user.id) === uidStr)) {
       return '#10b981'; // always green for self
     }
-    if (!riderColorMapRef.current[userId]) {
-      riderColorMapRef.current[userId] = RIDER_COLORS[(colorIndexRef.current++) % RIDER_COLORS.length];
+    if (!riderColorMapRef.current[uidStr]) {
+      riderColorMapRef.current[uidStr] = RIDER_COLORS[(colorIndexRef.current++) % RIDER_COLORS.length];
     }
-    return riderColorMapRef.current[userId];
+    return riderColorMapRef.current[uidStr];
   }, [user]);
 
   const getRiderInfo = useCallback((userId) => {
     let displayName = 'Rider';
     let profilePictureUrl = null;
     let isMe = false;
+    const uidStr = String(userId);
 
-    if (user && (user.id === userId || userId === 'my-live-gps')) {
+    if (user && (String(user.id) === uidStr || uidStr === 'my-live-gps')) {
       displayName = user.full_name || user.fullName || user.email || 'You';
       profilePictureUrl = user.profile_picture || user.avatar_url;
       isMe = true;
     } else {
-      const p = rideToLoad?.participants?.find(p => (p.userId || p.user_id) === userId);
+      const p = rideToLoadRef.current?.participants?.find(p => String(p.userId || p.user_id) === uidStr);
       if (p) {
         displayName = p.fullName || p.full_name || p.email || 'Rider';
         profilePictureUrl = p.profile_picture || p.avatar_url;
@@ -51,7 +59,7 @@ export default function useLiveRiders(rideToLoad, mapRef) {
     }
 
     return { displayName, profilePictureUrl, isMe };
-  }, [user, rideToLoad]);
+  }, [user]);
 
   const getProfileElement = useCallback((userId) => {
     const { displayName, profilePictureUrl } = getRiderInfo(userId);
@@ -82,12 +90,15 @@ export default function useLiveRiders(rideToLoad, mapRef) {
   }, [getRiderColor, getRiderInfo, getProfileElement]);
 
   const renderRiderMarkerOnMap = useCallback((map, loc) => {
-    const userId = loc.user_id || loc.userId;
-    if (!map || !loc || !userId || !loc.latitude || !loc.longitude) return;
+    const rawUserId = loc.user_id || loc.userId;
+    if (!map || !loc || !rawUserId || !loc.latitude || !loc.longitude) return;
+    const userId = String(rawUserId);
     const heading = loc.heading || 0;
     const { displayName, isMe } = getRiderInfo(userId);
     const color = getRiderColor(userId);
     const speed = loc.speed_kmh || loc.speedKmh || loc.speed || 0;
+
+    lastUpdatedRef.current[userId] = Date.now();
 
     let marker = liveRiderMarkersRef.current[userId];
     if (!marker) {
@@ -144,14 +155,21 @@ export default function useLiveRiders(rideToLoad, mapRef) {
       marker.getPopup().setHTML(popupHtml);
     }
   }, [getRiderInfo, getRiderColor, getMarkerHtml]);
+  
+  const rideId = rideToLoad?.id;
 
   useEffect(() => {
-    if (!rideToLoad || !rideToLoad.id) return;
+    // Clean up markers if ride changes
+    Object.values(liveRiderMarkersRef.current).forEach(marker => marker.remove());
+    liveRiderMarkersRef.current = {};
+    lastUpdatedRef.current = {};
+    
+    if (!rideId) return;
 
     // 1. Initial fetch of historical/latest known locations
     const fetchLiveLocations = async () => {
       try {
-        const locs = await TrackingAPI.getLiveLocations(rideToLoad.id);
+        const locs = await TrackingAPI.getLiveLocations(rideId);
         if (locs && Array.isArray(locs) && mapRef.current) {
           locs.forEach((loc) => {
             renderRiderMarkerOnMap(mapRef.current, loc);
@@ -167,17 +185,20 @@ export default function useLiveRiders(rideToLoad, mapRef) {
     // 2. Subscribe to real-time SSE stream
     let eventSource = null;
     try {
-      eventSource = TrackingAPI.createWebSocket(rideToLoad.id);
+      eventSource = TrackingAPI.createWebSocket(rideId);
       
       eventSource.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
           if (data && data.speed_kmh === -1) {
-            const userId = data.user_id || data.userId;
+            const rawUserId = data.user_id || data.userId;
+            if (!rawUserId) return;
+            const userId = String(rawUserId);
             const marker = liveRiderMarkersRef.current[userId];
             if (marker) {
               marker.remove();
               delete liveRiderMarkersRef.current[userId];
+              delete lastUpdatedRef.current[userId];
             }
           } else if (data && data.latitude && data.longitude && mapRef.current) {
             renderRiderMarkerOnMap(mapRef.current, data);
@@ -193,18 +214,39 @@ export default function useLiveRiders(rideToLoad, mapRef) {
     } catch (err) {
       console.warn('Failed to setup SSE stream:', err.message);
     }
+    
+    // Stale marker cleanup interval (5 mins)
+    const staleInterval = setInterval(() => {
+      const now = Date.now();
+      Object.keys(lastUpdatedRef.current).forEach(userId => {
+        if (now - lastUpdatedRef.current[userId] > 5 * 60 * 1000) {
+          const marker = liveRiderMarkersRef.current[userId];
+          if (marker) {
+            marker.remove();
+            delete liveRiderMarkersRef.current[userId];
+          }
+          delete lastUpdatedRef.current[userId];
+        }
+      });
+    }, 60000);
 
     return () => {
       if (eventSource) {
         eventSource.close();
       }
+      clearInterval(staleInterval);
     };
-  }, [rideToLoad, mapRef, renderRiderMarkerOnMap]);
+  }, [rideId, mapRef, renderRiderMarkerOnMap]);
 
   const renderGoogleMapsTorchMarker = useCallback((map, telemetry) => {
-    const userId = 'my-live-gps';
+    const userId = user?.id ? String(user.id) : 'my-live-gps';
     let marker = liveRiderMarkersRef.current[userId];
     const heading = telemetry.heading || 0;
+    
+    lastUpdatedRef.current[userId] = Date.now();
+
+    const lat = Number(telemetry.lat);
+    const lon = Number(telemetry.lon);
 
     if (!marker) {
       const wrapper = document.createElement('div');
@@ -212,12 +254,12 @@ export default function useLiveRiders(rideToLoad, mapRef) {
       wrapper.innerHTML = getMarkerHtml(heading, userId);
 
       marker = new maplibregl.Marker({ element: wrapper })
-        .setLngLat([telemetry.lon, telemetry.lat])
+        .setLngLat([lon, lat])
         .setPopup(new maplibregl.Popup({ offset: 25, closeButton: false }).setHTML(`
           <div style="font-family: 'Inter', sans-serif; padding: 6px;">
             <div style="font-weight: 800; font-size: 13px; color: #0f172a;">🏍️ My Live Telemetry</div>
             <div style="font-size: 11px; color: #64748b; margin-top: 4px;">
-              Speed: <strong>${telemetry.speed.toFixed(1)} km/h</strong><br/>
+              Speed: <strong>${(telemetry.speed || 0).toFixed(1)} km/h</strong><br/>
               Heading: ${Math.round(heading)}°
             </div>
           </div>
@@ -239,7 +281,7 @@ export default function useLiveRiders(rideToLoad, mapRef) {
       if (beam) beam.style.transform = `rotate(${heading}deg)`;
       if (ring) ring.style.transform = `rotate(${heading}deg)`;
     }
-  }, [getMarkerHtml]);
+  }, [getMarkerHtml, user]);
 
   return {
     renderGoogleMapsTorchMarker

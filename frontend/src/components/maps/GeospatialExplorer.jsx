@@ -58,17 +58,39 @@ export default function GeospatialExplorer({
 
   useEffect(() => {
     if (rideToLoad && rideToLoad.waypoints && rideToLoad.waypoints.length > 0 && mapLoaded) {
-      const loadedWps = rideToLoad.waypoints.map((wp, idx) => ({
-        id: String(idx + 1),
-        name: wp.name || `Stop ${idx + 1}`,
-        lat: wp.latitude,
-        lon: wp.longitude
-      }));
+      const loadedWps = rideToLoad.waypoints.map((wp, idx) => {
+        let parsedLat = wp.latitude !== undefined ? parseFloat(wp.latitude) : (wp.lat !== undefined ? parseFloat(wp.lat) : null);
+        let parsedLon = wp.longitude !== undefined ? parseFloat(wp.longitude) : (wp.lng !== undefined ? parseFloat(wp.lng) : (wp.lon !== undefined ? parseFloat(wp.lon) : null));
+        return {
+          id: String(idx + 1),
+          name: wp.name || `Stop ${idx + 1}`,
+          lat: isNaN(parsedLat) ? null : parsedLat,
+          lon: isNaN(parsedLon) ? null : parsedLon
+        };
+      });
       setWaypoints(loadedWps);
 
       if (mapRef.current) {
         updateWaypointMarkers(mapRef.current, loadedWps);
-        handleCalculateRoute(mapRef.current, loadedWps, isNavigating);
+        
+        const savedGeometry = rideToLoad.route_geometry || rideToLoad.polyline || rideToLoad.encoded_polyline;
+        if (savedGeometry) {
+          try {
+            let geom = savedGeometry;
+            if (typeof geom === 'string') {
+              geom = JSON.parse(geom);
+            }
+            if (!geom || !geom.coordinates || !Array.isArray(geom.coordinates)) {
+              throw new Error("Parsed geometry is missing valid coordinates array");
+            }
+            renderRouteOnMap({ geometry: geom }, mapRef.current, isNavigating);
+          } catch (e) {
+            console.warn("Failed to parse saved route geometry, falling back to calculation.", e.message);
+            handleCalculateRoute(mapRef.current, loadedWps, isNavigating);
+          }
+        } else {
+          handleCalculateRoute(mapRef.current, loadedWps, isNavigating);
+        }
         
         const bounds = new maplibregl.LngLatBounds();
         loadedWps.forEach((w) => bounds.extend([w.lon, w.lat]));
@@ -78,20 +100,23 @@ export default function GeospatialExplorer({
   }, [rideToLoad, mapLoaded]);
 
   useEffect(() => {
-    if (navigator.geolocation && !rideToLoad && !rideDraft) {
+    if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const lat = pos.coords.latitude;
           const lon = pos.coords.longitude;
-          if (mapRef.current) {
+          myTelemetryRef.current = { lat, lon, heading: pos.coords.heading || 0 };
+          if (mapRef.current && (!rideToLoad || !rideToLoad.waypoints)) {
             mapRef.current.easeTo({ center: [lon, lat], zoom: 12.5 });
           }
+          // Also set myLatestLocation so the torch marker appears
+          renderGoogleMapsTorchMarker(mapRef.current, myTelemetryRef.current);
         },
         () => {},
         { timeout: 3500 }
       );
     }
-  }, [rideToLoad, rideDraft]);
+  }, [rideToLoad, renderGoogleMapsTorchMarker]);
 
   const updateWaypointMarkers = React.useCallback((map, wps) => {
     waypointMarkersRef.current.forEach((m) => m.remove());

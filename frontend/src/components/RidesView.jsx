@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Plus, Send, AlertTriangle, CheckCircle2, XCircle, Radio,
   Clock, MapPin, Mountain, Navigation, Search, SlidersHorizontal, Shield
@@ -83,9 +84,10 @@ function RideMeta({ ride }) {
   );
 }
 
-export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, initialJoinCode }) {
+export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, initialJoinCode, rideIdFromUrl }) {
   const { user, setShowAuthModal } = useAuth();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   
   const [activeTab, setActiveTab] = useState('browse'); // 'browse' or 'create' or 'invitations'
   const [listTab, setListTab] = useState('upcoming'); // 'upcoming', 'mine', 'history'
@@ -126,6 +128,13 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
       setError(ridesQueryError.message || 'Failed to load rides');
     }
   }, [ridesQueryError]);
+
+  // Load ride from URL param on mount/change
+  useEffect(() => {
+    if (rideIdFromUrl && user) {
+      handleSelectRide(rideIdFromUrl);
+    }
+  }, [rideIdFromUrl, user]);
 
   useEffect(() => {
     if (initialJoinCode) {
@@ -190,6 +199,10 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
 
   const handleSelectRide = async (rideId) => {
     setError('');
+    // Push ride ID into URL for deep-link / refresh support
+    if (window.location.pathname !== `/rides/${rideId}`) {
+      navigate(`/rides/${rideId}`, { replace: false });
+    }
     try {
       const ride = await RidesAPI.get(rideId);
       try {
@@ -691,7 +704,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
             display: 'flex',
             justifyContent: 'flex-end'
           }}
-          onClick={() => setSelectedRide(null)}
+          onClick={() => { setSelectedRide(null); navigate('/rides'); }}
         >
           <div
             style={{
@@ -716,7 +729,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
               onShowInviteModal={setShowInviteModal}
               onClearOffRouteAlert={() => setOffRouteAlert(null)}
               onSuccessMsg={setSuccessMsg}
-              onClose={() => setSelectedRide(null)}
+              onClose={() => { setSelectedRide(null); navigate('/rides'); }}
               onJoinRide={(rideId) => joinMutation.mutate(rideId)}
               onLeaveRide={(rideId) => leaveMutation.mutate(rideId)}
             />

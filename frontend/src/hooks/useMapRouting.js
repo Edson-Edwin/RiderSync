@@ -8,7 +8,10 @@ export default function useMapRouting() {
   const [error, setError] = useState(null);
 
   const renderRouteOnMap = (routeData, map, isNavigating) => {
-    if (!map || !routeData || !routeData.geometry) return;
+    if (!map || !routeData || !routeData.geometry || !Array.isArray(routeData.geometry.coordinates)) {
+      console.warn("Invalid routeData or missing coordinates array:", routeData);
+      return;
+    }
 
     const applyLayers = () => {
       const geojsonFeature = {

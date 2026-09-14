@@ -265,21 +265,36 @@ export default function RideDetailsPane({
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
           {(() => {
             const allParticipants = selectedRide.participants || [];
-            // Find creator
-            const creator = allParticipants.find(p => p.userId === selectedRide.creator_id || p.user_id === selectedRide.creator_id) || 
-                            (isCreator ? { id: user.id, full_name: user.full_name || user.email } : { id: selectedRide.creator_id, full_name: selectedRide.creator_name || 'Leader' });
-            // Others
-            const others = allParticipants.filter(p => p.userId !== selectedRide.creator_id && p.user_id !== selectedRide.creator_id);
-            // Dedup just in case
-            const uniqueOthers = Array.from(new Map(others.map(p => [p.userId || p.user_id || p.id, p])).values());
+            const creatorId = selectedRide.creator_id || selectedRide.creatorId;
+            
+            // Helper to get normalized user id from a participant
+            const getUid = (p) => p.user_id || p.userId || p.id;
+            
+            // Find actual creator in participants list
+            const creatorEntry = allParticipants.find(p => getUid(p) === creatorId);
+            
+            // Others = everyone except creator (deduplicated)
+            const seen = new Set();
+            if (creatorEntry) seen.add(getUid(creatorEntry));
+            const others = allParticipants.filter(p => {
+              const uid = getUid(p);
+              if (seen.has(uid)) return false;
+              seen.add(uid);
+              return uid !== creatorId;
+            });
+
+            // Creator display name — from participant data or ride-level fallback
+            const creatorName = creatorEntry
+              ? (creatorEntry.full_name || creatorEntry.fullName || creatorEntry.email || 'Leader')
+              : (selectedRide.creator_name || 'Leader');
 
             return (
               <>
-                <div key={creator.id || creator.userId || creator.user_id || 'creator'} style={{ background: '#d1fae5', border: '1px solid #10b981', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, color: '#065f46', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  {creator.full_name || creator.fullName || 'Creator'} (Leader)
+                <div key={creatorId || 'creator'} style={{ background: '#d1fae5', border: '1px solid #10b981', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, color: '#065f46', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  {creatorName} (Leader)
                 </div>
-                {uniqueOthers.map(p => (
-                  <div key={p.id} style={{ background: '#f9fafb', border: '1px solid #e5e7eb', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600, color: '#111827' }}>
+                {others.map(p => (
+                  <div key={getUid(p)} style={{ background: '#f9fafb', border: '1px solid #e5e7eb', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600, color: '#111827' }}>
                     {p.full_name || p.fullName || p.email || 'Unknown Rider'}
                   </div>
                 ))}

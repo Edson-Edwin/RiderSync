@@ -43,6 +43,39 @@ function JoinRoute() {
   return null;
 }
 
+// Wrapper to extract rideId from URL params and pass to RidesView
+function RidesRouteWrapper(props) {
+  const { rideId } = useParams();
+  return <RidesView {...props} rideIdFromUrl={rideId || null} />;
+}
+
+// Wrapper to extract rideId from URL params and load ride for Map
+function MapRouteWrapper(props) {
+  const { rideId } = useParams();
+  const { rideToLoad, setRideToLoad, ...rest } = props;
+
+  useEffect(() => {
+    if (rideId && (!rideToLoad || rideToLoad.id !== rideId)) {
+      import('./api').then(({ RidesAPI }) => {
+        RidesAPI.get(rideId).then(ride => {
+          if (!ride.waypoints) {
+            ride.waypoints = [
+              { id: 1, name: ride.start_location_name || 'Start', latitude: ride.start_lat || 8.8932, longitude: ride.start_lon || 76.5864 },
+              { id: 2, name: ride.end_location_name || 'Destination', latitude: ride.end_lat || 11.6854, longitude: ride.end_lon || 76.1320 }
+            ];
+          }
+          RidesAPI.listParticipants(rideId).then(participants => {
+            ride.participants = participants;
+            setRideToLoad(ride);
+          }).catch(() => setRideToLoad(ride));
+        }).catch(err => console.error('Failed to load ride for map:', err));
+      });
+    }
+  }, [rideId, rideToLoad, setRideToLoad]);
+
+  return <GeospatialExplorer {...rest} rideToLoad={rideToLoad} />;
+}
+
 // Inner App handles the actual routing context
 function InnerApp() {
   const { user, loading, showAuthModal, setShowAuthModal, handleLogout, handleAuthSuccess } = useAuth();
@@ -76,7 +109,7 @@ function InnerApp() {
   };
 
   // Determine if we should hide footer (if current route is /maps)
-  const isMapRoute = window.location.pathname === '/maps';
+  const isMapRoute = window.location.pathname.startsWith('/maps');
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg-main)', position: 'relative' }}>
@@ -103,17 +136,18 @@ function InnerApp() {
           
           <Route path="/join/:code" element={<JoinRoute />} />
 
-          <Route path="/maps" element={
+          <Route path="/maps/:rideId?" element={
             <div style={{ height: '100%' }}>
-              <GeospatialExplorer
+              <MapRouteWrapper
                 onBackToHome={() => navigate('/')}
                 rideToLoad={selectedRideForMap}
+                setRideToLoad={setSelectedRideForMap}
                 rideDraft={rideDraft}
                 onCancelRideDraft={() => setRideDraft(null)}
                 onRideCreatedSuccess={(createdRide) => {
                   setRideDraft(null);
                   setSelectedRideForMap(createdRide);
-                  navigate('/rides');
+                  navigate(`/rides/${createdRide.id}`);
                 }}
               />
             </div>
@@ -125,13 +159,13 @@ function InnerApp() {
             </ProtectedRoute>
           } />
 
-          <Route path="/rides" element={
+          <Route path="/rides/:rideId?" element={
             <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
-              <RidesView
+              <RidesRouteWrapper
                 initialJoinCode={sessionStorage.getItem('pendingJoinCode')}
                 onOpenMapWithRide={(ride) => {
                   setSelectedRideForMap(ride);
-                  navigate('/maps');
+                  navigate(`/maps/${ride.id}`);
                 }}
                 onStartMapRideDraft={(draft) => {
                   setRideDraft(draft);
