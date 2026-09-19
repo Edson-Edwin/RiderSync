@@ -1,8 +1,5 @@
 import React, { useEffect, Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams } from 'react-router-dom';
-import EventsFeed from './components/events/EventsFeed';
-import CreateEvent from './components/events/CreateEvent';
-import EventDetail from './components/events/EventDetail';
 
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -20,6 +17,11 @@ const ProfileView = lazy(() => import('./components/ProfileView'));
 const RidesView = lazy(() => import('./components/RidesView'));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const ProfileStepper = lazy(() => import('./components/ProfileStepper'));
+
+// Events — lazy loaded
+const EventsFeed = lazy(() => import('./components/events/EventsFeed'));
+const EventDetail = lazy(() => import('./components/events/EventDetail'));
+const CreateEventForm = lazy(() => import('./components/events/CreateEventForm'));
 
 // Global fallback loader for lazy loading
 function GlobalLoader() {
@@ -180,14 +182,20 @@ function InnerApp() {
             </div>
           } />
 
+          {/* Events Routes — EventsFeed handles its own geolocation */}
           <Route path="/events" element={
             <ProtectedRoute>
-              <EventsFeed userLocation={{latitude: 12.9716, longitude: 77.5946}} />
+              <EventsFeed />
             </ProtectedRoute>
           } />
           <Route path="/events/create" element={
             <ProtectedRoute>
-              <CreateEvent />
+              <CreateEventForm />
+            </ProtectedRoute>
+          } />
+          <Route path="/events/:id/edit" element={
+            <ProtectedRoute>
+              <CreateEventForm />
             </ProtectedRoute>
           } />
           <Route path="/events/:id" element={

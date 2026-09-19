@@ -1,12 +1,460 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+import { eventsApi } from '../../api';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+
+const CATEGORY_COLORS = {
+  FESTIVAL: '#f59e0b',
+  MEETUP: '#3b82f6',
+  HACKATHON: '#a855f7',
+  CHARITY: '#ef4444',
+  DJ: '#ec4899',
+  PARTY: '#8b5cf6',
+  CONCERT: '#06b6d4',
+  OTHERS: '#10b981',
+};
+
+const CATEGORY_LABELS = {
+  FESTIVAL: 'Festival',
+  MEETUP: 'Meetup',
+  HACKATHON: 'Hackathon',
+  CHARITY: 'Charity',
+  DJ: 'DJ',
+  PARTY: 'Party',
+  CONCERT: 'Concert',
+  OTHERS: 'Others',
+};
+
+const CATEGORY_ICONS = {
+  FESTIVAL: '🎉',
+  MEETUP: '👥',
+  HACKATHON: '</>',
+  CHARITY: '♥',
+  DJ: '🎧',
+  PARTY: '🥳',
+  CONCERT: '🎤',
+  OTHERS: '▦',
+};
+
+function formatDate(dateStr) {
+  return new Date(dateStr).toLocaleDateString('en-US', {
+    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+  });
+}
+function formatTime(dateStr) {
+  return new Date(dateStr).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+function formatCount(n) {
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}K`;
+  return String(n);
+}
 
 export default function EventDetail() {
-  return (
-    <div className="max-w-4xl mx-auto p-4 py-10">
-      <div className="bg-white rounded-3xl p-8 border border-gray-100 shadow-sm text-center">
-        <h1 className="text-3xl font-bold text-gray-900 mb-4">Event Details</h1>
-        <p className="text-gray-500">Connecting to event-service backend...</p>
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const [rsvpLoading, setRsvpLoading] = useState(false);
+  const [bookmarkLoading, setBookmarkLoading] = useState(false);
+  const [notification, setNotification] = useState(null);
+
+  // Fetch event detail
+  const { data: event, isLoading, error } = useQuery({
+    queryKey: ['events', 'detail', id],
+    queryFn: () => eventsApi.getEvent(id),
+    enabled: Boolean(id),
+  });
+
+  const showNotification = (msg, type = 'success') => {
+    setNotification({ msg, type });
+    setTimeout(() => setNotification(null), 3000);
+  };
+
+  const handleRsvp = async () => {
+    if (!user) {
+      showNotification('Please sign in to join events.', 'error');
+      return;
+    }
+    setRsvpLoading(true);
+    try {
+      if (event.is_joined) {
+        await eventsApi.cancelRsvp(id);
+        showNotification('You have left this event.');
+      } else {
+        await eventsApi.rsvp(id);
+        showNotification('You\'ve joined this event! 🎉');
+      }
+      queryClient.invalidateQueries({ queryKey: ['events', 'detail', id] });
+      queryClient.invalidateQueries({ queryKey: ['events'] });
+    } catch (err) {
+      const msg = err.message?.includes('expired') ? 'Session expired. Please sign in again.' :
+        err.message?.includes('full') ? 'This event has reached its capacity.' :
+        err.message || 'Failed to update registration. Please try again.';
+      showNotification(msg, 'error');
+    } finally {
+      setRsvpLoading(false);
+    }
+  };
+
+  const handleBookmark = async () => {
+    if (!user) {
+      showNotification('Please sign in to bookmark events.', 'error');
+      return;
+    }
+    setBookmarkLoading(true);
+    try {
+      if (event.is_bookmarked) {
+        await eventsApi.removeBookmark(id);
+        showNotification('Bookmark removed.');
+      } else {
+        await eventsApi.bookmark(id);
+        showNotification('Event saved! 🔖');
+      }
+      queryClient.invalidateQueries({ queryKey: ['events', 'detail', id] });
+    } catch (err) {
+      showNotification('Failed to update bookmark.', 'error');
+    } finally {
+      setBookmarkLoading(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!window.confirm('Are you sure you want to delete this event? This cannot be undone.')) return;
+    try {
+      await eventsApi.deleteEvent(id);
+      showNotification('Event deleted.');
+      setTimeout(() => navigate('/events'), 1000);
+    } catch (err) {
+      showNotification('Failed to delete event.', 'error');
+    }
+  };
+
+  const isOrganizer = event && user && event.creator_id === user.id;
+  const catColor = event ? (CATEGORY_COLORS[event.event_type] || '#10b981') : '#10b981';
+  const isFull = event?.capacity != null && event.attendee_count >= event.capacity;
+
+  // Loading state
+  if (isLoading) {
+    return (
+      <div style={{ minHeight: '100vh', background: 'var(--bg-main)', paddingTop: '80px' }}>
+        <div style={{ maxWidth: '800px', margin: '0 auto', padding: '24px' }}>
+          <div style={{ height: '300px', background: '#fff', borderRadius: '20px', marginBottom: '20px' }} className="animate-pulse" />
+          <div style={{ height: '200px', background: '#fff', borderRadius: '16px' }} className="animate-pulse" />
+        </div>
       </div>
+    );
+  }
+
+  // Error state
+  if (error || !event) {
+    return (
+      <div style={{ minHeight: '100vh', background: 'var(--bg-main)', paddingTop: '80px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ textAlign: 'center', padding: '48px' }}>
+          <div style={{ fontSize: '48px', marginBottom: '16px' }}>😕</div>
+          <h2 style={{ fontSize: '20px', fontWeight: '700', color: '#09090b', marginBottom: '8px' }}>Event not found</h2>
+          <p style={{ color: '#71717a', marginBottom: '24px' }}>This event may have been deleted or moved.</p>
+          <Link to="/events" style={{ padding: '10px 24px', background: '#09090b', color: '#fff', borderRadius: '10px', textDecoration: 'none', fontSize: '14px', fontWeight: '600' }}>
+            Back to Events
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ minHeight: '100vh', background: 'var(--bg-main)', paddingTop: '64px' }}>
+      {/* Toast notification */}
+      {notification && (
+        <div style={{
+          position: 'fixed', top: '80px', left: '50%', transform: 'translateX(-50%)',
+          background: notification.type === 'error' ? '#fef2f2' : '#f0fdf4',
+          border: `1px solid ${notification.type === 'error' ? '#fecaca' : '#bbf7d0'}`,
+          color: notification.type === 'error' ? '#dc2626' : '#16a34a',
+          padding: '10px 20px', borderRadius: '10px', fontSize: '13px', fontWeight: '600',
+          zIndex: 9999, boxShadow: '0 4px 12px rgba(0,0,0,0.12)',
+          animation: 'fadeIn 0.2s ease',
+        }}>
+          {notification.msg}
+        </div>
+      )}
+
+      <div style={{ maxWidth: '900px', margin: '0 auto', padding: '24px' }}>
+        {/* Back Navigation */}
+        <Link
+          to="/events"
+          style={{
+            display: 'inline-flex', alignItems: 'center', gap: '6px',
+            fontSize: '13px', color: '#52525b', textDecoration: 'none',
+            fontWeight: '500', marginBottom: '20px',
+            transition: 'color 0.15s',
+          }}
+          onMouseEnter={e => e.target.style.color = '#09090b'}
+          onMouseLeave={e => e.target.style.color = '#52525b'}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+          Back to Events
+        </Link>
+
+        {/* Hero Image */}
+        <div style={{
+          width: '100%', height: '320px', borderRadius: '20px', overflow: 'hidden',
+          position: 'relative', background: `${catColor}18`, marginBottom: '24px',
+        }}>
+          {event.cover_image_url ? (
+            <img
+              src={event.cover_image_url}
+              alt={event.title}
+              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            />
+          ) : (
+            <div style={{
+              width: '100%', height: '100%', display: 'flex', alignItems: 'center',
+              justifyContent: 'center', fontSize: '5rem', color: catColor,
+            }}>
+              {CATEGORY_ICONS[event.event_type] || '📅'}
+            </div>
+          )}
+
+          {/* Category badge overlay */}
+          <div style={{ position: 'absolute', top: '16px', left: '16px' }}>
+            <span style={{
+              padding: '5px 14px', borderRadius: '20px', fontSize: '12px', fontWeight: '700',
+              letterSpacing: '0.06em', textTransform: 'uppercase',
+              background: catColor, color: '#fff',
+            }}>
+              {CATEGORY_LABELS[event.event_type] || event.event_type}
+            </span>
+          </div>
+        </div>
+
+        {/* Content Grid */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: '20px', alignItems: 'start' }}>
+
+          {/* Left Column */}
+          <div>
+            {/* Title */}
+            <h1 style={{
+              fontSize: 'clamp(22px, 3vw, 30px)', fontWeight: '800',
+              color: '#09090b', fontFamily: 'var(--font-display)',
+              lineHeight: 1.15, letterSpacing: '-0.02em', marginBottom: '12px',
+            }}>
+              {event.title}
+            </h1>
+
+            {/* Meta row */}
+            <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginBottom: '20px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#52525b' }}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2.5"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <span>{formatDate(event.start_at)}</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#52525b' }}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <span>{formatTime(event.start_at)}{event.end_at ? ` — ${formatTime(event.end_at)}` : ''}</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#52525b' }}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#a855f7" strokeWidth="2.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <span>{formatCount(event.attendee_count)} interested</span>
+                {event.capacity && <span style={{ color: '#a1a1aa' }}>/ {event.capacity} capacity</span>}
+              </div>
+            </div>
+
+            {/* Description */}
+            <div style={{ background: '#fff', borderRadius: '14px', padding: '20px', border: '1px solid rgba(0,0,0,0.08)', marginBottom: '16px' }}>
+              <h2 style={{ fontSize: '14px', fontWeight: '700', color: '#09090b', marginBottom: '10px', fontFamily: 'var(--font-display)' }}>About this Event</h2>
+              <p style={{ fontSize: '14px', color: '#3f3f46', lineHeight: 1.7, whiteSpace: 'pre-line' }}>
+                {event.description}
+              </p>
+            </div>
+
+            {/* Location */}
+            <div style={{ background: '#fff', borderRadius: '14px', padding: '20px', border: '1px solid rgba(0,0,0,0.08)', marginBottom: '16px' }}>
+              <h2 style={{ fontSize: '14px', fontWeight: '700', color: '#09090b', marginBottom: '12px', fontFamily: 'var(--font-display)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                Location
+              </h2>
+              {event.location?.location_name && (
+                <div style={{ fontSize: '14px', fontWeight: '600', color: '#09090b', marginBottom: '4px' }}>
+                  {event.location.location_name}
+                </div>
+              )}
+              {event.location?.address && (
+                <div style={{ fontSize: '13px', color: '#71717a', marginBottom: '8px' }}>
+                  {event.location.address}
+                </div>
+              )}
+              <div style={{ fontSize: '12px', color: '#a1a1aa' }}>
+                {event.location?.city && `${event.location.city}`}
+                {event.location?.state && `, ${event.location.state}`}
+                {event.location?.country && `, ${event.location.country}`}
+              </div>
+              {event.latitude && event.longitude && (
+                <a
+                  href={`https://www.google.com/maps?q=${event.latitude},${event.longitude}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '4px',
+                    fontSize: '12px', color: '#10b981', fontWeight: '600',
+                    textDecoration: 'none', marginTop: '8px',
+                  }}
+                >
+                  View on Google Maps →
+                </a>
+              )}
+            </div>
+
+            {/* Organizer controls */}
+            {isOrganizer && (
+              <div style={{
+                background: '#fffbeb', border: '1px solid #fde68a',
+                borderRadius: '14px', padding: '16px', display: 'flex', gap: '10px',
+              }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2" style={{ flexShrink: 0, marginTop: '1px' }}><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                <div style={{ flex: 1 }}>
+                  <p style={{ fontSize: '13px', color: '#92400e', fontWeight: '600', margin: '0 0 8px 0' }}>You are the organizer</p>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      onClick={() => navigate(`/events/${id}/edit`)}
+                      style={{ padding: '6px 16px', background: '#fff', border: '1px solid #d97706', color: '#d97706', borderRadius: '8px', cursor: 'pointer', fontSize: '12px', fontWeight: '600' }}
+                    >
+                      Edit Event
+                    </button>
+                    <button
+                      onClick={handleDelete}
+                      style={{ padding: '6px 16px', background: '#fff', border: '1px solid #ef4444', color: '#ef4444', borderRadius: '8px', cursor: 'pointer', fontSize: '12px', fontWeight: '600' }}
+                    >
+                      Delete Event
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Right Column — Actions & Info */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            {/* Registration Card */}
+            <div style={{ background: '#fff', border: '1px solid rgba(0,0,0,0.08)', borderRadius: '16px', padding: '20px', boxShadow: '0 4px 16px rgba(0,0,0,0.06)' }}>
+              <div style={{ marginBottom: '16px' }}>
+                <div style={{ fontSize: '22px', fontWeight: '800', color: '#09090b', fontFamily: 'var(--font-display)' }}>
+                  {formatCount(event.attendee_count)}
+                </div>
+                <div style={{ fontSize: '12px', color: '#71717a' }}>
+                  people interested
+                  {event.capacity && ` · ${event.capacity - event.attendee_count} spots left`}
+                </div>
+
+                {/* Capacity bar */}
+                {event.capacity && (
+                  <div style={{ marginTop: '10px' }}>
+                    <div style={{ height: '4px', background: '#f4f5f8', borderRadius: '2px', overflow: 'hidden' }}>
+                      <div style={{
+                        height: '100%', borderRadius: '2px',
+                        width: `${Math.min((event.attendee_count / event.capacity) * 100, 100)}%`,
+                        background: isFull ? '#ef4444' : '#10b981',
+                        transition: 'width 0.5s ease',
+                      }} />
+                    </div>
+                    <div style={{ fontSize: '10px', color: '#a1a1aa', marginTop: '4px', textAlign: 'right' }}>
+                      {event.attendee_count} / {event.capacity}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Join button */}
+              <button
+                onClick={handleRsvp}
+                disabled={rsvpLoading || (isFull && !event.is_joined)}
+                style={{
+                  width: '100%', padding: '12px',
+                  background: event.is_joined ? '#f0fdf4' : (isFull ? '#f4f5f8' : '#09090b'),
+                  color: event.is_joined ? '#16a34a' : (isFull ? '#a1a1aa' : '#fff'),
+                  border: event.is_joined ? '1.5px solid #bbf7d0' : '1.5px solid transparent',
+                  borderRadius: '12px', cursor: (rsvpLoading || (isFull && !event.is_joined)) ? 'not-allowed' : 'pointer',
+                  fontSize: '14px', fontWeight: '700',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
+                  fontFamily: 'var(--font-display)',
+                  transition: 'all 0.15s',
+                }}
+              >
+                {rsvpLoading ? (
+                  <>
+                    <div style={{ width: '14px', height: '14px', border: '2px solid currentColor', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+                    Updating...
+                  </>
+                ) : event.is_joined ? (
+                  <>✓ Joined · Leave Event</>
+                ) : isFull ? (
+                  'Event is Full'
+                ) : (
+                  'Join Event'
+                )}
+              </button>
+
+              {/* Bookmark button */}
+              <button
+                onClick={handleBookmark}
+                disabled={bookmarkLoading}
+                style={{
+                  width: '100%', padding: '10px', marginTop: '10px',
+                  background: event.is_bookmarked ? '#fef3c7' : '#fff',
+                  border: `1.5px solid ${event.is_bookmarked ? '#fde68a' : 'rgba(0,0,0,0.1)'}`,
+                  borderRadius: '12px', cursor: bookmarkLoading ? 'not-allowed' : 'pointer',
+                  fontSize: '13px', fontWeight: '600', color: event.is_bookmarked ? '#d97706' : '#52525b',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
+                  transition: 'all 0.15s',
+                }}
+              >
+                {event.is_bookmarked ? '🔖 Saved' : '🏷️ Save Event'}
+              </button>
+            </div>
+
+            {/* Event info card */}
+            <div style={{ background: '#fff', border: '1px solid rgba(0,0,0,0.08)', borderRadius: '16px', padding: '18px' }}>
+              <h3 style={{ fontSize: '13px', fontWeight: '700', color: '#09090b', marginBottom: '12px', fontFamily: 'var(--font-display)' }}>Event Details</h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'flex', gap: '10px', fontSize: '12px' }}>
+                  <span style={{ color: '#a1a1aa', minWidth: '60px' }}>Start</span>
+                  <span style={{ color: '#09090b', fontWeight: '500' }}>
+                    {formatDate(event.start_at)} at {formatTime(event.start_at)}
+                  </span>
+                </div>
+                {event.end_at && (
+                  <div style={{ display: 'flex', gap: '10px', fontSize: '12px' }}>
+                    <span style={{ color: '#a1a1aa', minWidth: '60px' }}>End</span>
+                    <span style={{ color: '#09090b', fontWeight: '500' }}>
+                      {formatDate(event.end_at)} at {formatTime(event.end_at)}
+                    </span>
+                  </div>
+                )}
+                <div style={{ display: 'flex', gap: '10px', fontSize: '12px' }}>
+                  <span style={{ color: '#a1a1aa', minWidth: '60px' }}>Type</span>
+                  <span style={{ color: catColor, fontWeight: '700', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em' }}>
+                    {CATEGORY_LABELS[event.event_type] || event.event_type}
+                  </span>
+                </div>
+                {event.capacity && (
+                  <div style={{ display: 'flex', gap: '10px', fontSize: '12px' }}>
+                    <span style={{ color: '#a1a1aa', minWidth: '60px' }}>Capacity</span>
+                    <span style={{ color: '#09090b', fontWeight: '500' }}>{event.capacity}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <style>{`
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes fadeIn { from { opacity: 0; transform: translate(-50%, -10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+        .animate-pulse { animation: pulse 2s cubic-bezier(0.4,0,0.6,1) infinite; }
+        @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+      `}</style>
     </div>
   );
 }

@@ -655,31 +655,175 @@ export const RoutingAPI = {
 
 
 // ============================================================================
-// EVENTS API (FAANG Implementation)
+// EVENTS API (Production-ready)
 // ============================================================================
 export const eventsApi = {
-  discover: async (params) => {
-    // params: lat, lon, radius_km, search, category, cursor
-    const query = new URLSearchParams(params).toString();
-    const response = await api.get(`/events?${query}`);
-    return response.data;
+  /**
+   * Discover events near a location with search, filter, sort, date, and pagination.
+   * All params are optional to support the location-denied fallback.
+   */
+  discover: async (params = {}) => {
+    const filteredParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v != null && v !== '' && v !== false)
+    );
+    const query = new URLSearchParams(filteredParams).toString();
+    return await apiFetch(`/events${query ? `?${query}` : ''}`);
   },
-  getEvent: async (id) => {
-    const response = await api.get(`/events/${id}`);
-    return response.data;
-  },
+
+  getEvent: async (id) => apiFetch(`/events/${id}`),
+
   createEvent: async (eventData, idempotencyKey) => {
-    const response = await api.post('/events', eventData, {
-      headers: { 'Idempotency-Key': idempotencyKey }
+    return await apiFetch('/events', {
+      method: 'POST',
+      body: JSON.stringify(eventData),
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
     });
-    return response.data;
   },
-  rsvp: async (eventId) => {
-    const response = await api.post(`/events/${eventId}/rsvp`);
-    return response.data;
+
+  updateEvent: async (id, eventData) => {
+    return await apiFetch(`/events/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(eventData),
+    });
   },
-  cancelRsvp: async (eventId) => {
-    const response = await api.delete(`/events/${eventId}/rsvp`);
-    return response.data;
-  }
+
+  deleteEvent: async (id) => apiFetch(`/events/${id}`, { method: 'DELETE' }),
+
+  rsvp: async (eventId) => apiFetch(`/events/${eventId}/rsvp`, { method: 'POST' }),
+
+  cancelRsvp: async (eventId) => apiFetch(`/events/${eventId}/rsvp`, { method: 'DELETE' }),
+
+  bookmark: async (eventId) => apiFetch(`/events/${eventId}/bookmark`, { method: 'POST' }),
+
+  removeBookmark: async (eventId) => apiFetch(`/events/${eventId}/bookmark`, { method: 'DELETE' }),
+
+  getStats: async (params = {}) => {
+    const query = new URLSearchParams(
+      Object.fromEntries(Object.entries(params).filter(([, v]) => v != null))
+    ).toString();
+    return await apiFetch(`/events/stats${query ? `?${query}` : ''}`);
+  },
+
+  getPopularLocations: async (params = {}) => {
+    const query = new URLSearchParams(
+      Object.fromEntries(Object.entries(params).filter(([, v]) => v != null))
+    ).toString();
+    return await apiFetch(`/events/popular-locations${query ? `?${query}` : ''}`);
+  },
+
+  getCategories: async () => apiFetch('/events/categories'),
 };
+
+// ============================================================================
+// TanStack Query hooks for Events
+// ============================================================================
+export const eventQueryKeys = {
+  all: ['events'],
+  list: (params) => ['events', 'list', params],
+  detail: (id) => ['events', 'detail', id],
+  stats: (params) => ['events', 'stats', params],
+  popularLocations: (params) => ['events', 'popularLocations', params],
+  categories: ['events', 'categories'],
+};
+
+export function useEventsQuery(params, options = {}) {
+  return useQuery({
+    queryKey: eventQueryKeys.list(params),
+    queryFn: () => eventsApi.discover(params),
+    staleTime: 2 * 60 * 1000,
+    ...options,
+  });
+}
+
+export function useEventDetailQuery(id, options = {}) {
+  return useQuery({
+    queryKey: eventQueryKeys.detail(id),
+    queryFn: () => eventsApi.getEvent(id),
+    enabled: Boolean(id),
+    ...options,
+  });
+}
+
+export function useEventStatsQuery(params, options = {}) {
+  return useQuery({
+    queryKey: eventQueryKeys.stats(params),
+    queryFn: () => eventsApi.getStats(params),
+    staleTime: 5 * 60 * 1000,
+    ...options,
+  });
+}
+
+export function usePopularLocationsQuery(params, options = {}) {
+  return useQuery({
+    queryKey: eventQueryKeys.popularLocations(params),
+    queryFn: () => eventsApi.getPopularLocations(params),
+    staleTime: 10 * 60 * 1000,
+    ...options,
+  });
+}
+
+export function useCreateEventMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ eventData, idempotencyKey }) =>
+      eventsApi.createEvent(eventData, idempotencyKey),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
+    },
+  });
+}
+
+export function useUpdateEventMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, eventData }) => eventsApi.updateEvent(id, eventData),
+    onSuccess: (_, { id }) => {
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.detail(id) });
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
+    },
+  });
+}
+
+export function useDeleteEventMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => eventsApi.deleteEvent(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
+    },
+  });
+}
+
+export function useRsvpMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (eventId) => eventsApi.rsvp(eventId),
+    onSuccess: (_, eventId) => {
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.detail(eventId) });
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
+    },
+  });
+}
+
+export function useCancelRsvpMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (eventId) => eventsApi.cancelRsvp(eventId),
+    onSuccess: (_, eventId) => {
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.detail(eventId) });
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
+    },
+  });
+}
+
+export function useBookmarkMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ eventId, isBookmarked }) =>
+      isBookmarked ? eventsApi.removeBookmark(eventId) : eventsApi.bookmark(eventId),
+    onSuccess: (_, { eventId }) => {
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.detail(eventId) });
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
+    },
+  });
+}

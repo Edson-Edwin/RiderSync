@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/mmcloughlin/geohash"
 	"github.com/redis/go-redis/v9"
 	"github.com/ridersync/event-service/internal/domain/event"
@@ -15,7 +16,9 @@ import (
 )
 
 type DiscoveryService interface {
-	DiscoverEvents(ctx context.Context, params event.DiscoveryParams) (event.DiscoveryResult, error)
+	DiscoverEvents(ctx interface{}, params event.DiscoveryParams) (event.DiscoveryResult, error)
+	GetStats(lat, lon float64, radiusKm int, c *gin.Context) (event.StatsResult, error)
+	GetPopularLocations(lat, lon float64, radiusKm, limit int, c *gin.Context) ([]event.PopularLocation, error)
 }
 
 type discoveryService struct {
@@ -27,35 +30,37 @@ func NewDiscoveryService(repo event.DiscoveryRepository, redis *redis.Client) Di
 	return &discoveryService{repo: repo, redis: redis}
 }
 
-func (s *discoveryService) DiscoverEvents(ctx context.Context, p event.DiscoveryParams) (event.DiscoveryResult, error) {
-	// 1. Generate Cache Key using Geohash (Precision 5 is approx 4.9km x 4.9km)
-	gh := geohash.EncodeWithPrecision(p.Latitude, p.Longitude, 5)
-	
-	// Create a stable hash of the filters for the cache key
-	filters := fmt.Sprintf("%d|%s|%s|%d|%s", p.RadiusKm, p.SearchTerm, p.Category, p.Limit, p.Cursor)
-	filterHash := fmt.Sprintf("%x", sha256.Sum256([]byte(filters)))[:8]
-	
-	// Time bucket (every 5 minutes to automatically expire old state naturally)
-	timeBucket := time.Now().Unix() / 300 
-	
-	cacheKey := fmt.Sprintf("events:geo:%s:%d:%s", gh, timeBucket, filterHash)
+func (s *discoveryService) DiscoverEvents(ctxI interface{}, p event.DiscoveryParams) (event.DiscoveryResult, error) {
+	ctx := ctxI.(context.Context)
 
-	// 2. Try Redis Cache
-	cached, err := s.redis.Get(ctx, cacheKey).Result()
-	if err == nil && cached != "" {
-		var result event.DiscoveryResult
-		if err := json.Unmarshal([]byte(cached), &result); err == nil {
-			return result, nil // Cache Hit!
+	// Build cache key
+	var cacheKey string
+	if p.HasLocation {
+		gh := geohash.EncodeWithPrecision(p.Latitude, p.Longitude, 5)
+		filters := fmt.Sprintf("%d|%s|%s|%s|%d|%s", p.RadiusKm, p.SearchTerm, p.Category, string(p.Sort), p.Limit, p.Cursor)
+		filterHash := fmt.Sprintf("%x", sha256.Sum256([]byte(filters)))[:8]
+		timeBucket := time.Now().Unix() / 300
+		cacheKey = fmt.Sprintf("events:geo:%s:%d:%s", gh, timeBucket, filterHash)
+	}
+
+	// Try Redis cache (skip if user-personalized)
+	if cacheKey != "" && p.UserID.String() == "00000000-0000-0000-0000-000000000000" {
+		cached, err := s.redis.Get(ctx, cacheKey).Result()
+		if err == nil && cached != "" {
+			var result event.DiscoveryResult
+			if err := json.Unmarshal([]byte(cached), &result); err == nil {
+				return result, nil
+			}
 		}
 	}
 
-	// 3. Cache Miss - Query PostGIS
+	// Query PostGIS
 	events, err := s.repo.SearchNearby(ctx, p)
 	if err != nil {
 		return event.DiscoveryResult{}, err
 	}
 
-	// 4. Handle Pagination
+	// Handle pagination
 	result := event.DiscoveryResult{
 		Data:    make([]event.DiscoveredEvent, 0),
 		HasMore: false,
@@ -78,12 +83,22 @@ func (s *discoveryService) DiscoverEvents(ctx context.Context, p event.Discovery
 		result.NextCursor = base64.StdEncoding.EncodeToString(cJson)
 	}
 
-	// 5. Store in Redis asynchronously
-	go func() {
-		bgCtx := context.Background()
-		cBytes, _ := json.Marshal(result)
-		s.redis.Set(bgCtx, cacheKey, string(cBytes), 5*time.Minute)
-	}()
+	// Cache async (only non-personalized results)
+	if cacheKey != "" {
+		go func() {
+			bgCtx := context.Background()
+			cBytes, _ := json.Marshal(result)
+			s.redis.Set(bgCtx, cacheKey, string(cBytes), 2*time.Minute)
+		}()
+	}
 
 	return result, nil
+}
+
+func (s *discoveryService) GetStats(lat, lon float64, radiusKm int, c *gin.Context) (event.StatsResult, error) {
+	return s.repo.GetStats(c.Request.Context(), lat, lon, radiusKm)
+}
+
+func (s *discoveryService) GetPopularLocations(lat, lon float64, radiusKm, limit int, c *gin.Context) ([]event.PopularLocation, error) {
+	return s.repo.GetPopularLocations(c.Request.Context(), lat, lon, radiusKm, limit)
 }

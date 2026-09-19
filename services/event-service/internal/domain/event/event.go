@@ -33,12 +33,13 @@ type Location struct {
 	Country      string  `json:"country,omitempty"`
 }
 
+// Event is the core aggregate root
 type Event struct {
 	ID            uuid.UUID  `json:"id"`
 	CreatorID     uuid.UUID  `json:"creator_id"`
 	Title         string     `json:"title"`
 	Description   string     `json:"description"`
-	CategoryID    uuid.UUID  `json:"category_id"`
+	CategoryID    uuid.UUID  `json:"category_id,omitempty"`
 	Status        Status     `json:"status"`
 	Visibility    Visibility `json:"visibility"`
 	EventType     string     `json:"event_type"`
@@ -46,6 +47,7 @@ type Event struct {
 	EndAt         *time.Time `json:"end_at,omitempty"`
 	Location      Location   `json:"location"`
 	CoverImageID  *uuid.UUID `json:"cover_image_id,omitempty"`
+	CoverImageURL *string    `json:"cover_image_url,omitempty"`
 	Capacity      *int       `json:"capacity,omitempty"`
 	AttendeeCount int        `json:"attendee_count"`
 	Version       int64      `json:"version"`
@@ -53,6 +55,8 @@ type Event struct {
 	UpdatedAt     time.Time  `json:"updated_at"`
 	PublishedAt   *time.Time `json:"published_at,omitempty"`
 	CancelledAt   *time.Time `json:"cancelled_at,omitempty"`
+	IsJoined      bool       `json:"is_joined"`
+	IsBookmarked  bool       `json:"is_bookmarked"`
 }
 
 // Validate checks business rules for the Event
@@ -60,9 +64,20 @@ func (e *Event) Validate() error {
 	if e.Title == "" {
 		return errors.New("title is required")
 	}
-	if e.StartAt.Before(time.Now()) && e.Status != StatusOngoing && e.Status != StatusCompleted {
-		return errors.New("start_at must be in the future")
+	if len(e.Title) < 3 {
+		return errors.New("title must be at least 3 characters")
 	}
+	if e.Description == "" {
+		return errors.New("description is required")
+	}
+
+	validTypes := map[string]bool{
+		"FESTIVAL": true, "MEETUP": true, "HACKATHON": true, "CHARITY": true, "DJ": true, "PARTY": true, "CONCERT": true, "OTHERS": true,
+	}
+	if e.EventType != "" && !validTypes[e.EventType] {
+		return errors.New("invalid event_type")
+	}
+
 	if e.EndAt != nil && e.EndAt.Before(e.StartAt) {
 		return errors.New("end_at must be after start_at")
 	}

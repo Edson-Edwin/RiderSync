@@ -2,10 +2,12 @@ package handlers
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/ridersync/event-service/internal/application/attendee"
+	"github.com/ridersync/event-service/internal/interfaces/http/middleware"
 )
 
 type RSVPHandler struct {
@@ -16,7 +18,15 @@ func NewRSVPHandler(service attendee.RSVPService) *RSVPHandler {
 	return &RSVPHandler{service: service}
 }
 
+// RSVP godoc
+// POST /api/v1/events/:id/rsvp  — Requires JWT auth
 func (h *RSVPHandler) RSVP(c *gin.Context) {
+	userID := middleware.GetAuthenticatedUserID(c)
+	if userID == uuid.Nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+		return
+	}
+
 	eventIDStr := c.Param("id")
 	eventID, err := uuid.Parse(eventIDStr)
 	if err != nil {
@@ -24,12 +34,13 @@ func (h *RSVPHandler) RSVP(c *gin.Context) {
 		return
 	}
 
-	// Mocking authenticated user ID for now
-	userID := uuid.New() 
-
 	status, err := h.service.RSVP(c.Request.Context(), eventID, userID)
 	if err != nil {
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		if err.Error() == "already rsvped" {
+			c.JSON(http.StatusConflict, gin.H{"error": "already registered for this event"})
+			return
+		}
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -40,7 +51,15 @@ func (h *RSVPHandler) RSVP(c *gin.Context) {
 	})
 }
 
+// CancelRSVP godoc
+// DELETE /api/v1/events/:id/rsvp  — Requires JWT auth
 func (h *RSVPHandler) CancelRSVP(c *gin.Context) {
+	userID := middleware.GetAuthenticatedUserID(c)
+	if userID == uuid.Nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+		return
+	}
+
 	eventIDStr := c.Param("id")
 	eventID, err := uuid.Parse(eventIDStr)
 	if err != nil {
@@ -48,14 +67,26 @@ func (h *RSVPHandler) CancelRSVP(c *gin.Context) {
 		return
 	}
 
-	// Mocking authenticated user ID for now
-	userID := uuid.New()
-
-	err = h.service.CancelRSVP(c.Request.Context(), eventID, userID)
-	if err != nil {
+	if err := h.service.CancelRSVP(c.Request.Context(), eventID, userID); err != nil {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "RSVP cancelled"})
+	c.JSON(http.StatusOK, gin.H{"message": "RSVP cancelled", "event_id": eventID})
+}
+
+// parseIntParam safely parses an int query param with a default value
+func parseIntParam(c *gin.Context, key string, defaultVal, min, max int) int {
+	str := c.Query(key)
+	if str == "" {
+		return defaultVal
+	}
+	val, err := strconv.Atoi(str)
+	if err != nil || val < min {
+		return min
+	}
+	if val > max {
+		return max
+	}
+	return val
 }
