@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../domain/profile_setup_provider.dart';
-import 'widgets/photo_picker.dart';
-import 'widgets/profile_select_field.dart';
-import 'widgets/searchable_bottom_sheet.dart';
-import 'widgets/date_picker_field.dart';
-import '../../auth/presentation/widgets/auth_text_field.dart';
+import '../../domain/profile_setup_provider.dart';
+import '../widgets/photo_picker.dart';
+import '../widgets/profile_select_field.dart';
+import '../widgets/searchable_bottom_sheet.dart';
+import '../widgets/date_picker_field.dart';
+import '../../../auth/presentation/widgets/auth_text_field.dart';
 
 class PersonalInfoStep extends ConsumerStatefulWidget {
   final GlobalKey<FormState> formKey;

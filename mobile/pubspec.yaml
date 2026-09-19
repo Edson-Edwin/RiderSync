@@ -18,7 +18,7 @@ dependencies:
   flutter_map: ^7.0.2
   latlong2: ^0.9.1
   geolocator: ^13.0.1
-  maplibre_gl: ^0.26.2
+  maplibre_gl: ^0.27.1
   web_socket_channel: ^3.0.3
   protobuf: ^6.1.0
   fixnum: ^1.1.1

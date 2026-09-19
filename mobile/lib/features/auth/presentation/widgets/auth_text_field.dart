@@ -12,6 +12,7 @@ class AuthTextField extends StatelessWidget {
   final TextInputType keyboardType;
   final TextInputAction textInputAction;
   final Iterable<String>? autofillHints;
+  final int maxLines;
 
   const AuthTextField({
     super.key,
@@ -26,6 +27,7 @@ class AuthTextField extends StatelessWidget {
     this.keyboardType = TextInputType.text,
     this.textInputAction = TextInputAction.next,
     this.autofillHints,
+    this.maxLines = 1,
   });
 
   @override
@@ -49,6 +51,7 @@ class AuthTextField extends StatelessWidget {
           keyboardType: keyboardType,
           textInputAction: textInputAction,
           autofillHints: autofillHints,
+          maxLines: maxLines,
           style: const TextStyle(fontSize: 16, color: Colors.black),
           decoration: InputDecoration(
             hintText: hint,
