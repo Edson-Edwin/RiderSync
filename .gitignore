@@ -13,6 +13,10 @@ build/
 .npm
 .eslintcache
 
+# Java
+target/
+*.class
+
 # Flutter / Dart
 .dart_tool/
 .fvm/
