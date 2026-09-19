@@ -1,24 +1,28 @@
 import 'package:flutter/material.dart';
+import 'screens/live_tracking_screen.dart';
 
 void main() {
   runApp(const RiderSyncApp());
 }
 
 class RiderSyncApp extends StatelessWidget {
-  const RiderSyncApp({super.key});
+  const RiderSyncApp({Key? key}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'RiderSync',
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepOrange),
-        useMaterial3: true,
+        primarySwatch: Colors.grey,
+        scaffoldBackgroundColor: Colors.black,
+        brightness: Brightness.dark,
       ),
-      home: const Scaffold(
-        body: Center(
-          child: Text('Welcome to RiderSync Mobile'),
-        ),
+      // For demo purposes, we bypass login and jump straight to the live tracking screen
+      home: const LiveTrackingScreen(
+        rideId: 'ride-456',
+        userId: 'test-user-123',
+        token: 'ey...', // In reality, this would be fetched from auth
       ),
     );
   }

@@ -1,0 +1,469 @@
+package com.ridersync.rides.dto;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.Valid;
+
+import java.time.ZonedDateTime;
+import java.util.List;
+import java.util.UUID;
+
+public class RideDto {
+
+    public static class WaypointRequest {
+        @NotNull
+        private Integer sequenceOrder;
+        private String locationName;
+        @NotNull
+        private Double latitude;
+        @NotNull
+        private Double longitude;
+        private Boolean isStopover = false;
+
+        public WaypointRequest() {}
+
+        public WaypointRequest(Integer sequenceOrder, String locationName, Double latitude, Double longitude, Boolean isStopover) {
+            this.sequenceOrder = sequenceOrder;
+            this.locationName = locationName;
+            this.latitude = latitude;
+            this.longitude = longitude;
+            this.isStopover = isStopover != null ? isStopover : false;
+        }
+
+        public Integer getSequenceOrder() { return sequenceOrder; }
+        public void setSequenceOrder(Integer sequenceOrder) { this.sequenceOrder = sequenceOrder; }
+
+        public String getLocationName() { return locationName; }
+        public void setLocationName(String locationName) { this.locationName = locationName; }
+
+        public Double getLatitude() { return latitude; }
+        public void setLatitude(Double latitude) { this.latitude = latitude; }
+
+        public Double getLongitude() { return longitude; }
+        public void setLongitude(Double longitude) { this.longitude = longitude; }
+
+        public Boolean getIsStopover() { return isStopover; }
+        public void setIsStopover(Boolean isStopover) { this.isStopover = isStopover; }
+    }
+
+    public static class CreateRideRequest {
+        @NotBlank
+        private String title;
+        private String description;
+        private String privacy;
+        private String startLocationName;
+        private String endLocationName;
+        private String vehicleProfile;
+        private String imageUrl;
+        private ZonedDateTime scheduledAt;
+        @NotEmpty
+        @Valid
+        private List<WaypointRequest> waypoints;
+
+        public CreateRideRequest() {}
+
+        public CreateRideRequest(String title, String description, String privacy, String startLocationName, String endLocationName, String vehicleProfile, String imageUrl, ZonedDateTime scheduledAt, List<WaypointRequest> waypoints) {
+            this.title = title;
+            this.description = description;
+            this.privacy = privacy;
+            this.startLocationName = startLocationName;
+            this.endLocationName = endLocationName;
+            this.vehicleProfile = vehicleProfile;
+            this.imageUrl = imageUrl;
+            this.scheduledAt = scheduledAt;
+            this.waypoints = waypoints;
+        }
+
+        public String getTitle() { return title; }
+        public void setTitle(String title) { this.title = title; }
+
+        public String getDescription() { return description; }
+        public void setDescription(String description) { this.description = description; }
+
+        public String getPrivacy() { return privacy; }
+        public void setPrivacy(String privacy) { this.privacy = privacy; }
+
+        public String getStartLocationName() { return startLocationName; }
+        public void setStartLocationName(String startLocationName) { this.startLocationName = startLocationName; }
+
+        public String getEndLocationName() { return endLocationName; }
+        public void setEndLocationName(String endLocationName) { this.endLocationName = endLocationName; }
+
+        public String getVehicleProfile() { return vehicleProfile; }
+        public void setVehicleProfile(String vehicleProfile) { this.vehicleProfile = vehicleProfile; }
+
+        public String getImageUrl() { return imageUrl; }
+        public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
+
+        public ZonedDateTime getScheduledAt() { return scheduledAt; }
+        public void setScheduledAt(ZonedDateTime scheduledAt) { this.scheduledAt = scheduledAt; }
+
+        public List<WaypointRequest> getWaypoints() { return waypoints; }
+        public void setWaypoints(List<WaypointRequest> waypoints) { this.waypoints = waypoints; }
+    }
+
+    public static class WaypointResponse {
+        private UUID id;
+        private Integer sequenceOrder;
+        private String locationName;
+        private Double latitude;
+        private Double longitude;
+        private Boolean isStopover;
+
+        public WaypointResponse() {}
+
+        public WaypointResponse(UUID id, Integer sequenceOrder, String locationName, Double latitude, Double longitude, Boolean isStopover) {
+            this.id = id;
+            this.sequenceOrder = sequenceOrder;
+            this.locationName = locationName;
+            this.latitude = latitude;
+            this.longitude = longitude;
+            this.isStopover = isStopover;
+        }
+
+        public static WaypointResponseBuilder builder() { return new WaypointResponseBuilder(); }
+
+        public UUID getId() { return id; }
+        public void setId(UUID id) { this.id = id; }
+
+        public Integer getSequenceOrder() { return sequenceOrder; }
+        public void setSequenceOrder(Integer sequenceOrder) { this.sequenceOrder = sequenceOrder; }
+
+        public String getLocationName() { return locationName; }
+        public void setLocationName(String locationName) { this.locationName = locationName; }
+
+        public Double getLatitude() { return latitude; }
+        public void setLatitude(Double latitude) { this.latitude = latitude; }
+
+        public Double getLongitude() { return longitude; }
+        public void setLongitude(Double longitude) { this.longitude = longitude; }
+
+        public Boolean getIsStopover() { return isStopover; }
+        public void setIsStopover(Boolean isStopover) { this.isStopover = isStopover; }
+
+        public static class WaypointResponseBuilder {
+            private UUID id;
+            private Integer sequenceOrder;
+            private String locationName;
+            private Double latitude;
+            private Double longitude;
+            private Boolean isStopover;
+
+            public WaypointResponseBuilder id(UUID id) { this.id = id; return this; }
+            public WaypointResponseBuilder sequenceOrder(Integer sequenceOrder) { this.sequenceOrder = sequenceOrder; return this; }
+            public WaypointResponseBuilder locationName(String locationName) { this.locationName = locationName; return this; }
+            public WaypointResponseBuilder latitude(Double latitude) { this.latitude = latitude; return this; }
+            public WaypointResponseBuilder longitude(Double longitude) { this.longitude = longitude; return this; }
+            public WaypointResponseBuilder isStopover(Boolean isStopover) { this.isStopover = isStopover; return this; }
+
+            public WaypointResponse build() {
+                return new WaypointResponse(id, sequenceOrder, locationName, latitude, longitude, isStopover);
+            }
+        }
+    }
+
+    public static class RideResponse {
+        private UUID id;
+        private UUID creatorId;
+        private String title;
+        private String description;
+        private String status;
+        private String privacy;
+        private String joinCode;
+        private Double totalDistanceKm;
+        private Double estimatedDurationMin;
+        private String startLocationName;
+        private String endLocationName;
+        private String vehicleProfile;
+        private String imageUrl;
+        private ZonedDateTime scheduledAt;
+        private Integer participantCount;
+        private List<WaypointResponse> waypoints;
+        private ZonedDateTime createdAt;
+        private ZonedDateTime updatedAt;
+
+        public RideResponse() {}
+
+        public RideResponse(UUID id, UUID creatorId, String title, String description, String status, String privacy, String joinCode, Double totalDistanceKm, Double estimatedDurationMin, String startLocationName, String endLocationName, String vehicleProfile, String imageUrl, ZonedDateTime scheduledAt, Integer participantCount, List<WaypointResponse> waypoints, ZonedDateTime createdAt, ZonedDateTime updatedAt) {
+            this.id = id;
+            this.creatorId = creatorId;
+            this.title = title;
+            this.description = description;
+            this.status = status;
+            this.privacy = privacy;
+            this.joinCode = joinCode;
+            this.totalDistanceKm = totalDistanceKm;
+            this.estimatedDurationMin = estimatedDurationMin;
+            this.startLocationName = startLocationName;
+            this.endLocationName = endLocationName;
+            this.vehicleProfile = vehicleProfile;
+            this.imageUrl = imageUrl;
+            this.scheduledAt = scheduledAt;
+            this.participantCount = participantCount;
+            this.waypoints = waypoints;
+            this.createdAt = createdAt;
+            this.updatedAt = updatedAt;
+        }
+
+        public static RideResponseBuilder builder() { return new RideResponseBuilder(); }
+
+        public UUID getId() { return id; }
+        public void setId(UUID id) { this.id = id; }
+
+        public UUID getCreatorId() { return creatorId; }
+        public void setCreatorId(UUID creatorId) { this.creatorId = creatorId; }
+
+        public String getTitle() { return title; }
+        public void setTitle(String title) { this.title = title; }
+
+        public String getDescription() { return description; }
+        public void setDescription(String description) { this.description = description; }
+
+        public String getStatus() { return status; }
+        public void setStatus(String status) { this.status = status; }
+
+        public String getPrivacy() { return privacy; }
+        public void setPrivacy(String privacy) { this.privacy = privacy; }
+
+        public String getJoinCode() { return joinCode; }
+        public void setJoinCode(String joinCode) { this.joinCode = joinCode; }
+
+        public Double getTotalDistanceKm() { return totalDistanceKm; }
+        public void setTotalDistanceKm(Double totalDistanceKm) { this.totalDistanceKm = totalDistanceKm; }
+
+        public Double getEstimatedDurationMin() { return estimatedDurationMin; }
+        public void setEstimatedDurationMin(Double estimatedDurationMin) { this.estimatedDurationMin = estimatedDurationMin; }
+
+        public String getStartLocationName() { return startLocationName; }
+        public void setStartLocationName(String startLocationName) { this.startLocationName = startLocationName; }
+
+        public String getEndLocationName() { return endLocationName; }
+        public void setEndLocationName(String endLocationName) { this.endLocationName = endLocationName; }
+
+        public String getVehicleProfile() { return vehicleProfile; }
+        public void setVehicleProfile(String vehicleProfile) { this.vehicleProfile = vehicleProfile; }
+
+        public String getImageUrl() { return imageUrl; }
+        public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
+
+        public ZonedDateTime getScheduledAt() { return scheduledAt; }
+        public void setScheduledAt(ZonedDateTime scheduledAt) { this.scheduledAt = scheduledAt; }
+
+        public Integer getParticipantCount() { return participantCount; }
+        public void setParticipantCount(Integer participantCount) { this.participantCount = participantCount; }
+
+        public List<WaypointResponse> getWaypoints() { return waypoints; }
+        public void setWaypoints(List<WaypointResponse> waypoints) { this.waypoints = waypoints; }
+
+        public ZonedDateTime getCreatedAt() { return createdAt; }
+        public void setCreatedAt(ZonedDateTime createdAt) { this.createdAt = createdAt; }
+
+        public ZonedDateTime getUpdatedAt() { return updatedAt; }
+        public void setUpdatedAt(ZonedDateTime updatedAt) { this.updatedAt = updatedAt; }
+
+        public static class RideResponseBuilder {
+            private UUID id;
+            private UUID creatorId;
+            private String title;
+            private String description;
+            private String status;
+            private String privacy;
+            private String joinCode;
+            private Double totalDistanceKm;
+            private Double estimatedDurationMin;
+            private String startLocationName;
+            private String endLocationName;
+            private String vehicleProfile;
+            private String imageUrl;
+            private ZonedDateTime scheduledAt;
+            private Integer participantCount;
+            private List<WaypointResponse> waypoints;
+            private ZonedDateTime createdAt;
+            private ZonedDateTime updatedAt;
+
+            public RideResponseBuilder id(UUID id) { this.id = id; return this; }
+            public RideResponseBuilder creatorId(UUID creatorId) { this.creatorId = creatorId; return this; }
+            public RideResponseBuilder title(String title) { this.title = title; return this; }
+            public RideResponseBuilder description(String description) { this.description = description; return this; }
+            public RideResponseBuilder status(String status) { this.status = status; return this; }
+            public RideResponseBuilder privacy(String privacy) { this.privacy = privacy; return this; }
+            public RideResponseBuilder joinCode(String joinCode) { this.joinCode = joinCode; return this; }
+            public RideResponseBuilder totalDistanceKm(Double totalDistanceKm) { this.totalDistanceKm = totalDistanceKm; return this; }
+            public RideResponseBuilder estimatedDurationMin(Double estimatedDurationMin) { this.estimatedDurationMin = estimatedDurationMin; return this; }
+            public RideResponseBuilder startLocationName(String startLocationName) { this.startLocationName = startLocationName; return this; }
+            public RideResponseBuilder endLocationName(String endLocationName) { this.endLocationName = endLocationName; return this; }
+            public RideResponseBuilder vehicleProfile(String vehicleProfile) { this.vehicleProfile = vehicleProfile; return this; }
+            public RideResponseBuilder imageUrl(String imageUrl) { this.imageUrl = imageUrl; return this; }
+            public RideResponseBuilder scheduledAt(ZonedDateTime scheduledAt) { this.scheduledAt = scheduledAt; return this; }
+            public RideResponseBuilder participantCount(Integer participantCount) { this.participantCount = participantCount; return this; }
+            public RideResponseBuilder waypoints(List<WaypointResponse> waypoints) { this.waypoints = waypoints; return this; }
+            public RideResponseBuilder createdAt(ZonedDateTime createdAt) { this.createdAt = createdAt; return this; }
+            public RideResponseBuilder updatedAt(ZonedDateTime updatedAt) { this.updatedAt = updatedAt; return this; }
+
+            public RideResponse build() {
+                return new RideResponse(id, creatorId, title, description, status, privacy, joinCode, totalDistanceKm, estimatedDurationMin, startLocationName, endLocationName, vehicleProfile, imageUrl, scheduledAt, participantCount, waypoints, createdAt, updatedAt);
+            }
+        }
+    }
+
+    public static class RidePreviewResponse {
+        private UUID id;
+        private String title;
+        private String description;
+        private String startLocationName;
+        private String endLocationName;
+        private Double totalDistanceKm;
+        private List<WaypointResponse> waypoints;
+
+        public RidePreviewResponse(UUID id, String title, String description, String startLocationName, String endLocationName, Double totalDistanceKm, List<WaypointResponse> waypoints) {
+            this.id = id;
+            this.title = title;
+            this.description = description;
+            this.startLocationName = startLocationName;
+            this.endLocationName = endLocationName;
+            this.totalDistanceKm = totalDistanceKm;
+            this.waypoints = waypoints;
+        }
+
+        public UUID getId() { return id; }
+        public String getTitle() { return title; }
+        public String getDescription() { return description; }
+        public String getStartLocationName() { return startLocationName; }
+        public String getEndLocationName() { return endLocationName; }
+        public Double getTotalDistanceKm() { return totalDistanceKm; }
+        public List<WaypointResponse> getWaypoints() { return waypoints; }
+    }
+
+    public static class RideMembershipResponse {
+        private UUID rideId;
+        private UUID userId;
+        private String role;
+        private String status;
+        private boolean member;
+
+        public RideMembershipResponse() {}
+
+        public RideMembershipResponse(UUID rideId, UUID userId, String role, String status, boolean member) {
+            this.rideId = rideId;
+            this.userId = userId;
+            this.role = role;
+            this.status = status;
+            this.member = member;
+        }
+
+        public UUID getRideId() { return rideId; }
+        public void setRideId(UUID rideId) { this.rideId = rideId; }
+
+        public UUID getUserId() { return userId; }
+        public void setUserId(UUID userId) { this.userId = userId; }
+
+        public String getRole() { return role; }
+        public void setRole(String role) { this.role = role; }
+
+        public String getStatus() { return status; }
+        public void setStatus(String status) { this.status = status; }
+
+        public boolean isMember() { return member; }
+        public void setMember(boolean member) { this.member = member; }
+    }
+
+    public static class ParticipantResponse {
+        private UUID id;
+        private UUID rideId;
+        private UUID userId;
+        private String role;
+        private String status;
+        private ZonedDateTime joinedAt;
+        private ZonedDateTime lastSeenAt;
+        private String fullName;
+
+        public ParticipantResponse() {}
+
+        public ParticipantResponse(UUID id, UUID rideId, UUID userId, String role, String status, ZonedDateTime joinedAt, ZonedDateTime lastSeenAt, String fullName) {
+            this.id = id;
+            this.rideId = rideId;
+            this.userId = userId;
+            this.role = role;
+            this.status = status;
+            this.joinedAt = joinedAt;
+            this.lastSeenAt = lastSeenAt;
+            this.fullName = fullName;
+        }
+
+        public static ParticipantResponseBuilder builder() { return new ParticipantResponseBuilder(); }
+
+        public UUID getId() { return id; }
+        public void setId(UUID id) { this.id = id; }
+
+        public UUID getRideId() { return rideId; }
+        public void setRideId(UUID rideId) { this.rideId = rideId; }
+
+        public UUID getUserId() { return userId; }
+        public void setUserId(UUID userId) { this.userId = userId; }
+
+        public String getRole() { return role; }
+        public void setRole(String role) { this.role = role; }
+
+        public String getStatus() { return status; }
+        public void setStatus(String status) { this.status = status; }
+
+        public ZonedDateTime getJoinedAt() { return joinedAt; }
+        public void setJoinedAt(ZonedDateTime joinedAt) { this.joinedAt = joinedAt; }
+
+        public String getFullName() { return fullName; }
+        public void setFullName(String fullName) { this.fullName = fullName; }
+
+        public ZonedDateTime getLastSeenAt() { return lastSeenAt; }
+        public void setLastSeenAt(ZonedDateTime lastSeenAt) { this.lastSeenAt = lastSeenAt; }
+
+        public static class ParticipantResponseBuilder {
+            private UUID id;
+            private UUID rideId;
+            private UUID userId;
+            private String role;
+            private String status;
+            private ZonedDateTime joinedAt;
+            private ZonedDateTime lastSeenAt;
+            private String fullName;
+
+            public ParticipantResponseBuilder id(UUID id) { this.id = id; return this; }
+            public ParticipantResponseBuilder rideId(UUID rideId) { this.rideId = rideId; return this; }
+            public ParticipantResponseBuilder userId(UUID userId) { this.userId = userId; return this; }
+            public ParticipantResponseBuilder role(String role) { this.role = role; return this; }
+            public ParticipantResponseBuilder status(String status) { this.status = status; return this; }
+            public ParticipantResponseBuilder joinedAt(ZonedDateTime joinedAt) { this.joinedAt = joinedAt; return this; }
+            public ParticipantResponseBuilder lastSeenAt(ZonedDateTime lastSeenAt) { this.lastSeenAt = lastSeenAt; return this; }
+            public ParticipantResponseBuilder fullName(String fullName) { this.fullName = fullName; return this; }
+
+            public ParticipantResponse build() {
+                return new ParticipantResponse(id, rideId, userId, role, status, joinedAt, lastSeenAt, fullName);
+            }
+        }
+    }
+
+    public static class InvitationResponse {
+        private UUID id;
+        private UUID rideId;
+        private String rideTitle;
+        private String inviterName;
+        private String status;
+        private ZonedDateTime invitedAt;
+
+        public InvitationResponse(UUID id, UUID rideId, String rideTitle, String inviterName, String status, ZonedDateTime invitedAt) {
+            this.id = id;
+            this.rideId = rideId;
+            this.rideTitle = rideTitle;
+            this.inviterName = inviterName;
+            this.status = status;
+            this.invitedAt = invitedAt;
+        }
+
+        public UUID getId() { return id; }
+        public UUID getRideId() { return rideId; }
+        public String getRideTitle() { return rideTitle; }
+        public String getInviterName() { return inviterName; }
+        public String getStatus() { return status; }
+        public ZonedDateTime getInvitedAt() { return invitedAt; }
+    }
+}

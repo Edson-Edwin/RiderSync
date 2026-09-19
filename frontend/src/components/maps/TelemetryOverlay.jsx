@@ -1,0 +1,282 @@
+import React from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  Radio, Box, Layers, X, Sun, Moon, Mountain, Globe, Bike,
+  Fuel, Wrench, Utensils, Hospital, CreditCard, ShoppingBag, Hotel,
+  CheckCircle, ArrowLeft, Navigation, Volume2, VolumeX, List, Square
+} from 'lucide-react';
+
+const TelemetryOverlay = React.memo(({
+  isNavigating,
+  rideDraft,
+  onCancelRideDraft,
+  handlePublishDraftRideFromMap,
+  onOpenReviewModal,
+  publishingRide,
+  onBackToHome,
+  voiceEnabled,
+  setVoiceEnabled,
+  routeResult,
+  showInstructionsList,
+  setShowInstructionsList,
+  handleStopNavigation,
+  activePoiCategory,
+  fetchNearbyOsmPois,
+  isLiveGpsTracking,
+  toggleLiveGpsTracking,
+  is3D,
+  toggle3D,
+  showLayerModal,
+  setShowLayerModal,
+  mapStyle,
+  changeMapStyle
+}) => {
+  return (
+    <>
+      {/* POI Category Chips */}
+      {!isNavigating && !rideDraft && (
+        <div style={{ position: 'absolute', top: '1rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1150, width: '92%', maxWidth: '580px' }}>
+          <div className="poi-chips-scroll">
+            <button className={`poi-chip-btn ${activePoiCategory === 'fuel' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('fuel')}>
+              <Fuel size={14} color={activePoiCategory === 'fuel' ? '#fff' : '#ef4444'} /> Fuel
+            </button>
+            <button className={`poi-chip-btn ${activePoiCategory === 'mechanic' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('mechanic')}>
+              <Wrench size={14} color={activePoiCategory === 'mechanic' ? '#fff' : '#3b82f6'} /> Mechanic
+            </button>
+            <button className={`poi-chip-btn ${activePoiCategory === 'food' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('food')}>
+              <Utensils size={14} color={activePoiCategory === 'food' ? '#fff' : '#f59e0b'} /> Food & Cafe
+            </button>
+            <button className={`poi-chip-btn ${activePoiCategory === 'hospital' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('hospital')}>
+              <Hospital size={14} color={activePoiCategory === 'hospital' ? '#fff' : '#ec4899'} /> Clinic
+            </button>
+            <button className={`poi-chip-btn ${activePoiCategory === 'atm' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('atm')}>
+              <CreditCard size={14} color={activePoiCategory === 'atm' ? '#fff' : '#10b981'} /> ATM
+            </button>
+            <button className={`poi-chip-btn ${activePoiCategory === 'hotel' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('hotel')}>
+              <Hotel size={14} color={activePoiCategory === 'hotel' ? '#fff' : '#d97706'} /> Stay
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* RIDE DRAFT BANNER */}
+      {rideDraft && !isNavigating && (
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          style={{
+            position: 'absolute', top: '1.2rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1200,
+            width: '90%', maxWidth: '650px', background: 'rgba(15, 23, 42, 0.92)', backdropFilter: 'blur(20px)',
+            color: '#ffffff', borderRadius: '20px', padding: '1rem 1.4rem', border: '2px solid var(--accent-teal)',
+            boxShadow: '0 16px 40px rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem'
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '0.75rem', fontWeight: '800', color: 'var(--accent-teal)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              Group Ride Map Selector
+            </div>
+            <div style={{ fontSize: '1.15rem', fontWeight: '800', marginTop: '0.1rem' }}>
+              Draft: "{rideDraft.title}"
+            </div>
+            <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+              Search places or click map to choose Start, Stops & Destination
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '0.6rem' }}>
+            {onCancelRideDraft && (
+              <button
+                onClick={onCancelRideDraft}
+                style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', border: 'none', padding: '0.6rem 1rem', borderRadius: '10px', fontSize: '0.85rem', fontWeight: '700', cursor: 'pointer' }}
+              >
+                Cancel
+              </button>
+            )}
+            <button
+              onClick={onOpenReviewModal || handlePublishDraftRideFromMap}
+              disabled={publishingRide}
+              style={{ background: 'var(--accent-teal)', color: '#0f172a', border: 'none', padding: '0.66rem 1.3rem', borderRadius: '10px', fontSize: '0.95rem', fontWeight: '800', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', boxShadow: '0 4px 16px rgba(81, 163, 150, 0.4)' }}
+            >
+              <CheckCircle size={18} /> Review Ride
+            </button>
+          </div>
+        </motion.div>
+      )}
+
+      {/* Back Button */}
+      {!isNavigating && !rideDraft && (
+        <div style={{ position: 'absolute', top: '1.2rem', left: '1.2rem', zIndex: 1100, display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
+          <button
+            onClick={onBackToHome}
+            title="Back to Home"
+            style={{
+              width: '44px', height: '44px', borderRadius: '50%', background: 'rgba(255, 255, 255, 0.92)',
+              backdropFilter: 'blur(16px)', border: '1px solid rgba(255, 255, 255, 0.5)',
+              boxShadow: '0 8px 24px rgba(10, 92, 83, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              color: 'var(--accent-teal)', cursor: 'pointer'
+            }}
+          >
+            <ArrowLeft size={22} />
+          </button>
+        </div>
+      )}
+
+      {/* NAVIGATION HEADER */}
+      {isNavigating && (
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          style={{ position: 'absolute', top: '1.2rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1200, width: '90%', maxWidth: '520px', background: '#0a5c53', color: '#ffffff', borderRadius: '20px', padding: '1rem 1.4rem', boxShadow: '0 12px 32px rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', gap: '1rem' }}
+        >
+          <div style={{ background: '#ffffff', color: '#0a5c53', width: '46px', height: '46px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', flexShrink: 0 }}>
+            <Navigation size={26} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: '0.8rem', textTransform: 'uppercase', opacity: 0.8, fontWeight: '700' }}>Next Maneuver</div>
+            <div style={{ fontSize: '1.1rem', fontWeight: '800', marginTop: '0.1rem' }}>
+              {routeResult?.instructions?.[0]?.text || 'Head towards destination along route'}
+            </div>
+          </div>
+          <button
+            onClick={() => setVoiceEnabled(!voiceEnabled)}
+            style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: '#fff', width: '38px', height: '38px', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          >
+            {voiceEnabled ? <Volume2 size={20} /> : <VolumeX size={20} />}
+          </button>
+        </motion.div>
+      )}
+
+      {/* NAVIGATION FOOTER */}
+      {isNavigating && (
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          style={{ position: 'absolute', bottom: '1.5rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1200, width: '90%', maxWidth: '440px', background: 'rgba(15, 23, 42, 0.92)', backdropFilter: 'blur(16px)', color: '#ffffff', borderRadius: '24px', padding: '1.2rem 1.5rem', border: '1px solid rgba(255,255,255,0.15)', boxShadow: '0 16px 40px rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+        >
+          <div>
+            <div style={{ fontSize: '1.6rem', fontWeight: '800', color: 'var(--accent-teal)' }}>
+              {routeResult?.eta_formatted || '45 mins'}
+            </div>
+            <div style={{ fontSize: '0.85rem', color: '#94a3b8', marginTop: '0.1rem' }}>
+              {((routeResult?.distance_meters || 0) / 1000).toFixed(1)} km remaining
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <button
+              onClick={() => setShowInstructionsList(!showInstructionsList)}
+              style={{ background: 'rgba(255,255,255,0.15)', color: '#fff', border: 'none', padding: '0.8rem', borderRadius: '14px', cursor: 'pointer' }}
+            >
+              <List size={18} />
+            </button>
+            <button
+              onClick={handleStopNavigation}
+              style={{ background: '#ef4444', color: '#ffffff', border: 'none', padding: '0.8rem 1.4rem', borderRadius: '14px', fontWeight: '800', fontSize: '0.95rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
+            >
+              <Square size={16} /> Exit Ride
+            </button>
+          </div>
+        </motion.div>
+      )}
+
+      {/* Floating Action Dock */}
+      {!isNavigating && (
+        <div className="fab-dock">
+          <button
+            className={`fab-circle-btn ${isLiveGpsTracking ? 'primary' : ''}`}
+            onClick={toggleLiveGpsTracking}
+            title="My GPS Location"
+          >
+            <Radio size={20} className={isLiveGpsTracking ? 'animate-pulse' : ''} />
+          </button>
+
+          <button
+            className={`fab-circle-btn ${is3D ? 'primary' : ''}`}
+            onClick={toggle3D}
+            title="3D Camera View"
+          >
+            <Box size={20} />
+          </button>
+
+          <button
+            className="fab-circle-btn"
+            onClick={() => setShowLayerModal(!showLayerModal)}
+            title="Map Layers"
+          >
+            <Layers size={20} />
+          </button>
+        </div>
+      )}
+
+      {/* Map Layer Switcher Modal */}
+      <AnimatePresence>
+        {showLayerModal && (
+          <div className="modal-overlay" onClick={() => setShowLayerModal(false)}>
+            <motion.div
+              initial={{ opacity: 0, y: 50 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 50 }}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: '100%',
+                maxWidth: '440px',
+                background: '#ffffff',
+                borderRadius: '24px 24px 0 0',
+                padding: '1.5rem',
+                boxShadow: '0 -10px 30px rgba(0,0,0,0.3)'
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.2rem' }}>
+                <h3 style={{ fontSize: '1.1rem', fontWeight: '800', color: 'var(--accent-teal)' }}>Map Layer Style</h3>
+                <button onClick={() => setShowLayerModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
+                  <X size={20} />
+                </button>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.8rem' }}>
+                {[
+                  { id: 'streets', name: 'Streets', icon: Sun },
+                  { id: 'hybrid', name: 'Hybrid', icon: Layers },
+                  { id: 'satellite', name: 'Satellite', icon: Globe },
+                  { id: 'cyclosm', name: 'Biker Trails', icon: Bike },
+                  { id: 'dark', name: 'Night Dark', icon: Moon },
+                  { id: 'terrain', name: 'Terrain', icon: Mountain },
+                ].map((item) => {
+                  const IconComponent = item.icon;
+                  const isSelected = mapStyle === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => {
+                        changeMapStyle(item.id);
+                        setShowLayerModal(false);
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.6rem',
+                        padding: '0.8rem 1rem',
+                        borderRadius: '16px',
+                        border: isSelected ? '2px solid var(--accent-teal)' : '1px solid rgba(10,92,83,0.15)',
+                        background: isSelected ? '#e6f2f0' : '#f7f8f3',
+                        color: isSelected ? 'var(--accent-teal)' : 'var(--text-main)',
+                        fontWeight: '700',
+                        cursor: 'pointer',
+                        fontSize: '0.88rem'
+                      }}
+                    >
+                      <IconComponent size={18} />
+                      <span>{item.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </>
+  );
+});
+
+export default TelemetryOverlay;

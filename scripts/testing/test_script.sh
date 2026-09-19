@@ -1,0 +1,1 @@
+docker exec roadsync_postgres psql -U roadsync -d auth_db -c "UPDATE auth_schema.users SET hashed_password = '\$2a\$10\$Y3/R.U3/H8C.4I1O.I73Q.A2P34x32q6H3L0L1A51J5x5I8m7nO2e' WHERE email = 'admin@ridersync.com';"

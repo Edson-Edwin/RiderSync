@@ -1,0 +1,104 @@
+package discovery
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/mmcloughlin/geohash"
+	"github.com/redis/go-redis/v9"
+	"github.com/ridersync/event-service/internal/domain/event"
+	"github.com/ridersync/event-service/internal/infrastructure/postgres"
+)
+
+type DiscoveryService interface {
+	DiscoverEvents(ctx interface{}, params event.DiscoveryParams) (event.DiscoveryResult, error)
+	GetStats(lat, lon float64, radiusKm int, c *gin.Context) (event.StatsResult, error)
+	GetPopularLocations(lat, lon float64, radiusKm, limit int, c *gin.Context) ([]event.PopularLocation, error)
+}
+
+type discoveryService struct {
+	repo  event.DiscoveryRepository
+	redis *redis.Client
+}
+
+func NewDiscoveryService(repo event.DiscoveryRepository, redis *redis.Client) DiscoveryService {
+	return &discoveryService{repo: repo, redis: redis}
+}
+
+func (s *discoveryService) DiscoverEvents(ctxI interface{}, p event.DiscoveryParams) (event.DiscoveryResult, error) {
+	ctx := ctxI.(context.Context)
+
+	// Build cache key
+	var cacheKey string
+	if p.HasLocation {
+		gh := geohash.EncodeWithPrecision(p.Latitude, p.Longitude, 5)
+		filters := fmt.Sprintf("%d|%s|%s|%s|%d|%s", p.RadiusKm, p.SearchTerm, p.Category, string(p.Sort), p.Limit, p.Cursor)
+		filterHash := fmt.Sprintf("%x", sha256.Sum256([]byte(filters)))[:8]
+		timeBucket := time.Now().Unix() / 300
+		cacheKey = fmt.Sprintf("events:geo:%s:%d:%s", gh, timeBucket, filterHash)
+	}
+
+	// Try Redis cache (skip if user-personalized)
+	if cacheKey != "" && p.UserID.String() == "00000000-0000-0000-0000-000000000000" {
+		cached, err := s.redis.Get(ctx, cacheKey).Result()
+		if err == nil && cached != "" {
+			var result event.DiscoveryResult
+			if err := json.Unmarshal([]byte(cached), &result); err == nil {
+				return result, nil
+			}
+		}
+	}
+
+	// Query PostGIS
+	events, err := s.repo.SearchNearby(ctx, p)
+	if err != nil {
+		return event.DiscoveryResult{}, err
+	}
+
+	// Handle pagination
+	result := event.DiscoveryResult{
+		Data:    make([]event.DiscoveredEvent, 0),
+		HasMore: false,
+	}
+
+	if len(events) > p.Limit {
+		result.HasMore = true
+		events = events[:p.Limit]
+	}
+	result.Data = events
+
+	if len(events) > 0 {
+		last := events[len(events)-1]
+		cd := postgres.CursorData{
+			StartAt:  last.StartAt,
+			Distance: last.DistanceMeters,
+			ID:       last.ID.String(),
+		}
+		cJson, _ := json.Marshal(cd)
+		result.NextCursor = base64.StdEncoding.EncodeToString(cJson)
+	}
+
+	// Cache async (only non-personalized results)
+	if cacheKey != "" {
+		go func() {
+			bgCtx := context.Background()
+			cBytes, _ := json.Marshal(result)
+			s.redis.Set(bgCtx, cacheKey, string(cBytes), 2*time.Minute)
+		}()
+	}
+
+	return result, nil
+}
+
+func (s *discoveryService) GetStats(lat, lon float64, radiusKm int, c *gin.Context) (event.StatsResult, error) {
+	return s.repo.GetStats(c.Request.Context(), lat, lon, radiusKm)
+}
+
+func (s *discoveryService) GetPopularLocations(lat, lon float64, radiusKm, limit int, c *gin.Context) ([]event.PopularLocation, error) {
+	return s.repo.GetPopularLocations(c.Request.Context(), lat, lon, radiusKm, limit)
+}

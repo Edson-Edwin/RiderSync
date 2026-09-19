@@ -1,0 +1,364 @@
+Commit:060756b
+Date:2026-09-07
+Author:Edson-Edwin
+Message:feat(mobile): update rides screen and API service integration
+
+Commit:684ba79
+Date:2026-09-07
+Author:Edson-Edwin
+Message:refactor(frontend): modularize UI components and remove legacy telemetry widgets
+
+Commit:3a6cf17
+Date:2026-09-07
+Author:Edson-Edwin
+Message:refactor(frontend): update core routing, config, and utility configurations
+
+Commit:bb881cd
+Date:2026-09-07
+Author:Edson-Edwin
+Message:refactor(ride-service): enhance ride lifecycle logic and membership validation
+
+Commit:cf0933d
+Date:2026-09-07
+Author:Edson-Edwin
+Message:feat(ride-service): add RideLocationSnapshot domain and V3 database migrations
+
+Commit:b67a17b
+Date:2026-09-07
+Author:Edson-Edwin
+Message:chore: clean up root directory scripts, old docs, and legacy test files
+
+Commit:555914e
+Date:2026-08-14
+Author:Edson-Edwin
+Message:test(ride): update unit tests for privacy logic and optimize global docker-compose configuration
+
+Commit:34dba02
+Date:2026-08-14
+Author:Edson-Edwin
+Message:feat(ride): implement private ride join codes, SNAKE_CASE mapping, and secure endpoint policies
+
+Commit:c561e0a
+Date:2026-08-14
+Author:Edson-Edwin
+Message:feat(ride): extend ride entities and DTOs with privacy constraints and update repository methods
+
+Commit:6e04845
+Date:2026-08-14
+Author:Edson-Edwin
+Message:feat(ride): add flyway migration for privacy/join codes and base58 encoder utility
+
+Commit:6c9e705
+Date:2026-08-14
+Author:Edson-Edwin
+Message:feat(chat): implement Kafka consumer to automatically provision chat rooms on ride creation
+
+Commit:b426eb6
+Date:2026-08-14
+Author:Edson-Edwin
+Message:build(chat): upgrade Go to 1.23 and integrate kafka-go dependency for event-driven rooms
+
+Commit:3b571f3
+Date:2026-08-14
+Author:Edson-Edwin
+Message:feat(notification): update SMTP processing logic for OTP emails
+
+Commit:65540f5
+Date:2026-08-14
+Author:Edson-Edwin
+Message:feat(auth): refine user management logic and auth service application configurations
+
+Commit:77b0a92
+Date:2026-08-14
+Author:Edson-Edwin
+Message:feat(auth): update user and motorcycle entity models and authentication DTOs
+
+Commit:e8db757
+Date:2026-08-14
+Author:Edson-Edwin
+Message:feat(auth): add flyway database migrations for roles and missing profile fields
+
+Commit:20b5992
+Date:2026-08-14
+Author:Edson-Edwin
+Message:chore(gateway): update NGINX reverse proxy routing for microservices
+
+Commit:0045c9b
+Date:2026-08-14
+Author:Edson-Edwin
+Message:feat(frontend): update API integration layers and admin dashboard state management
+
+Commit:1573fb5
+Date:2026-08-14
+Author:Edson-Edwin
+Message:feat(frontend): fix rides geocoding fallback and integrate garage management UI
+
+Commit:25abf27
+Date:2026-08-14
+Author:Edson-Edwin
+Message:feat(frontend): refine hero section cinematic layout and navigation bar
+
+Commit:6d9e1fc
+Date:2026-08-14
+Author:Edson-Edwin
+Message:feat(frontend): implement profile stepper and refine profile dashboard UI
+
+Commit:3b39398
+Date:2026-08-14
+Author:Edson-Edwin
+Message:feat(frontend): overhaul authentication modal with localized phone inputs and country selector
+
+Commit:ff042ea
+Date:2026-08-14
+Author:Edson-Edwin
+Message:feat(frontend): add shadcn and radix foundational UI components
+
+Commit:ab545e7
+Date:2026-08-14
+Author:Edson-Edwin
+Message:feat(frontend): update core application layout, global styles, and logo assets
+
+Commit:2749c40
+Date:2026-08-14
+Author:Edson-Edwin
+Message:build(frontend): update package dependencies, tailwind configs, and docker build context
+
+Commit:763d866
+Date:2026-08-14
+Author:Edson-Edwin
+Message:chore: add standalone scripts, test utilities, and project assets
+
+Commit:bcca4a3
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(frontend): integrate updated auth modal and api routes
+
+Commit:d71b031
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(notification): implement pure-Go Kafka Consumer with DLQ
+
+Commit:3115cb5
+Date:2026-08-11
+Author:Edson-Edwin
+Message:security(gateway): strictly block Actuator exposure and update endpoints
+
+Commit:e3f01da
+Date:2026-08-11
+Author:Edson-Edwin
+Message:test(auth): fix integration test resource leaks
+
+Commit:d84072f
+Date:2026-08-11
+Author:Edson-Edwin
+Message:chore(auth): database migrations for OTP and Outbox
+
+Commit:c6d367e
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(auth): integrate Redis and Kafka configurations
+
+Commit:d8be8a1
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(auth): implement Redis-backed registration flow in AuthService
+
+Commit:8c1d0af
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(auth): add Redis pending registration and OTP token domains
+
+Commit:63a4963
+Date:2026-08-11
+Author:Edson-Edwin
+Message:test(auth): introduce testcontainers for postgres, redis, and kafka integration
+
+Commit:cea8975
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(auth): integrate logout, device fingerprinting, and outbox password resets
+
+Commit:fbfd6f6
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(security): upgrade to sliding window counter rate limiting via redis lua
+
+Commit:8f4ce7c
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(security): add ip address and user-agent tracking to refresh tokens
+
+Commit:afb8b9e
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(security): implement redis-backed jwt blacklisting for instant revocation
+
+Commit:4538a4c
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(outbox): implement dead letter queue mechanism with retry limits
+
+Commit:4719d1e
+Date:2026-08-11
+Author:Edson-Edwin
+Message:chore(db): add flyway migration for dlq, fingerprinting, and blacklisting
+
+Commit:8f8e132
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(frontend): build admin dashboard UI and integrate api bindings
+
+Commit:6e3cfb2
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(auth): implement role-based access control and admin management api
+
+Commit:9a2ddbe
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(frontend): add mock GPS override for local desktop testing
+
+Commit:867ef84
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(routing): implement OSRM, Redis caching, and Kafka telemetry
+
+Commit:d7aa7ba
+Date:2026-08-11
+Author:Edson-Edwin
+Message:build(routing): upgrade to go 1.24 alpine and add telemetry dependencies
+
+Commit:b5475cb
+Date:2026-08-11
+Author:Edson-Edwin
+Message:refactor(infrastructure): remove legacy graphhopper container
+
+Commit:91c992a
+Date:2026-08-11
+Author:Edson-Edwin
+Message:chore: untrack unwanted documentation and design files
+
+Commit:39fc311
+Date:2026-08-11
+Author:Edson-Edwin
+Message:chore: add Java target directories to gitignore and clean up cached build files
+
+Commit:41188a2
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(routing): update Go routing service for improved GraphHopper integration
+
+Commit:3511b1c
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(frontend): enhance GeospatialExplorer with dynamic routing and telemetry
+
+Commit:d7ed722
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(api): expose POST /rides/{id}/optimize endpoint for route optimization
+
+Commit:dc2529f
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat(ride-service): integrate Jsprit VRP and FAANG-level Redis matrix caching
+
+Commit:0ac8972
+Date:2026-08-11
+Author:Edson-Edwin
+Message:build: update docker-compose and nginx gateway for optimized routing
+
+Commit:5613715
+Date:2026-08-11
+Author:Edson-Edwin
+Message:chore: add engineering loop plans, task artifacts, and phase documentation
+
+Commit:b06b668
+Date:2026-08-11
+Author:Edson-Edwin
+Message:docs(architecture): add UML diagrams, deployment models, and DB schema design
+
+Commit:0dd47b8
+Date:2026-08-11
+Author:Edson-Edwin
+Message:docs: add project report, literature review, and comprehensive testing guides
+
+Commit:593fdf4
+Date:2026-08-11
+Author:Edson-Edwin
+Message:refactor: decommission legacy Python backend and remove unused modules
+
+Commit:8ca30d0
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat: implement Kafka event-driven architecture for user sync
+
+Commit:ad72be9
+Date:2026-08-11
+Author:Edson-Edwin
+Message:refactor: implement strict database-per-service isolation
+
+Commit:4c9b637
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat: extract routing, media, and notification microservices in Go
+
+Commit:b9459f4
+Date:2026-08-11
+Author:Edson-Edwin
+Message:feat: containerize complete microservice architecture
+
+Commit:276418d
+Date:2026-08-06
+Author:Edson-Edwin
+Message:feat(core): optimize spatial bounding-box algorithms, add production deployment guide, and update mobile/web routing services
+
+Commit:b697ec0
+Date:2026-08-05
+Author:Edson-Edwin
+Message:fix(infra):Kafka Listner Network Routing Failure
+
+Commit:5733c8e
+Date:2026-08-05
+Author:Edson-Edwin
+Message:fix(mobile):change hardcode lan ip and monolithic setState
+
+Commit:fb053e6
+Date:2026-08-05
+Author:Edson-Edwin
+Message:fix(infra and monile):minor bug
+
+Commit:9b0a9cc
+Date:2026-08-05
+Author:Edson-Edwin
+Message:fix(frontend): add exponential backoff retries and timeout protection to API client
+
+Commit:d6dd300
+Date:2026-08-05
+Author:Edson-Edwin
+Message:fix(backend): replace unhandled stack traces with structured JSON error responses
+
+Commit:e70e62c
+Date:2026-07-22
+Author:Edson-Edwin
+Message:feat(geospatial): implement Phase 2 full-screen MapLibre vector map, OSRM   road routing, and real-time autocomplete
+
+Commit:fa6a9c1
+Date:2026-07-22
+Author:Edson-Edwin
+Message:feat(frontend): build React web app with glassmorphism UI, live telemetry   HUD & route explorer
+
+Commit:b8b3b18
+Date:2026-07-22
+Author:Edson-Edwin
+Message:feat(geospatial): add OSM downloader, PostGIS spatial core, GraphHopper   routing & Photon geocoding
+
+Commit:a8924ff
+Date:2026-07-22
+Author:Edson-Edwin
+Message:feat(auth/users): implement JWT auth, user profile, motorcycle garage &   emergency contacts
+
+Commit:d11c789
+Date:2026-07-21
+Author:Edson-Edwin
+Message:chore(infra): setup Docker Compose (PostGIS, Redis, Kafka, MinIO) and   FastAPI core

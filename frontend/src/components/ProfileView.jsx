@@ -2,11 +2,18 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { User, Phone, Image, Lock, Save, KeyRound, CheckCircle } from 'lucide-react';
 import { UserAPI } from '../api';
+import { useAuth } from '../context/AuthContext';
 
-export default function ProfileView({ user, onProfileUpdated }) {
+export default function ProfileView({ onProfileUpdated }) {
+  const { user } = useAuth();
   const [fullName, setFullName] = useState(user?.full_name || '');
   const [phoneNumber, setPhoneNumber] = useState(user?.phone_number || '');
   const [avatarUrl, setAvatarUrl] = useState(user?.avatar_url || '');
+  const [nationality, setNationality] = useState(user?.nationality || '');
+  const [bloodGroup, setBloodGroup] = useState(user?.blood_group || '');
+  const [gender, setGender] = useState(user?.gender || '');
+  const [dateOfBirth, setDateOfBirth] = useState(user?.date_of_birth || '');
+  const [address, setAddress] = useState(user?.address || '');
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -27,6 +34,11 @@ export default function ProfileView({ user, onProfileUpdated }) {
         full_name: fullName,
         phone_number: phoneNumber,
         avatar_url: avatarUrl,
+        nationality,
+        blood_group: bloodGroup,
+        gender,
+        date_of_birth: dateOfBirth,
+        address,
       });
       onProfileUpdated(updated);
       setMsg('Profile updated successfully!');
@@ -139,6 +151,75 @@ export default function ProfileView({ user, onProfileUpdated }) {
                   placeholder="https://example.com/avatar.jpg"
                   value={avatarUrl}
                   onChange={(e) => setAvatarUrl(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="input-label-faang">Nationality</label>
+              <div style={{ position: 'relative' }}>
+                <input
+                  type="text"
+                  className="input-faang"
+                  style={{ paddingLeft: '1rem' }}
+                  value={nationality}
+                  onChange={(e) => setNationality(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="input-label-faang">Blood Group</label>
+              <div style={{ position: 'relative' }}>
+                <select className="input-faang" style={{ paddingLeft: '1rem' }} value={bloodGroup} onChange={(e) => setBloodGroup(e.target.value)}>
+                  <option value="">Select</option>
+                  <option value="A+">A+</option>
+                  <option value="A-">A-</option>
+                  <option value="B+">B+</option>
+                  <option value="B-">B-</option>
+                  <option value="AB+">AB+</option>
+                  <option value="AB-">AB-</option>
+                  <option value="O+">O+</option>
+                  <option value="O-">O-</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="input-label-faang">Gender</label>
+              <div style={{ position: 'relative' }}>
+                <select className="input-faang" style={{ paddingLeft: '1rem' }} value={gender} onChange={(e) => setGender(e.target.value)}>
+                  <option value="">Select</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Other">Other</option>
+                  <option value="Prefer not to say">Prefer not to say</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="input-label-faang">Date of Birth</label>
+              <div style={{ position: 'relative' }}>
+                <input
+                  type="date"
+                  className="input-faang"
+                  style={{ paddingLeft: '1rem' }}
+                  value={dateOfBirth}
+                  onChange={(e) => setDateOfBirth(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="input-label-faang">Address</label>
+              <div style={{ position: 'relative' }}>
+                <textarea
+                  className="input-faang"
+                  style={{ paddingLeft: '1rem', paddingTop: '0.8rem', resize: 'vertical' }}
+                  rows={2}
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
                 />
               </div>
             </div>

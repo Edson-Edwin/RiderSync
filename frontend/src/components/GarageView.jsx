@@ -21,6 +21,7 @@ export default function GarageView() {
   const [color, setColor] = useState('');
   const [engineCc, setEngineCc] = useState('');
   const [isPrimary, setIsPrimary] = useState(true);
+  const [ownerName, setOwnerName] = useState('');
 
   const fetchMotorcycles = async () => {
     setLoading(true);
@@ -47,6 +48,7 @@ export default function GarageView() {
     setColor('');
     setEngineCc('');
     setIsPrimary(motorcycles.length === 0);
+    setOwnerName('');
     setShowModal(true);
   };
 
@@ -57,8 +59,9 @@ export default function GarageView() {
     setYear(bike.year || '');
     setLicensePlate(bike.license_plate || '');
     setColor(bike.color || '');
-    setEngineCc(bike.engine_cc || '');
+    setEngineCc(bike.displacement_cc || '');
     setIsPrimary(bike.is_primary);
+    setOwnerName(bike.owner_name || '');
     setShowModal(true);
   };
 
@@ -71,8 +74,9 @@ export default function GarageView() {
       year: year ? parseInt(year, 10) : null,
       license_plate: licensePlate || null,
       color: color || null,
-      engine_cc: engineCc ? parseInt(engineCc, 10) : null,
+      displacement_cc: engineCc ? parseInt(engineCc, 10) : null,
       is_primary: isPrimary,
+      owner_name: ownerName || null,
     };
 
     try {
@@ -171,15 +175,21 @@ export default function GarageView() {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem', background: 'rgba(10, 14, 23, 0.6)', padding: '1rem', borderRadius: '12px', fontSize: '0.9rem', marginBottom: '1.5rem', border: '1px solid var(--border-color)' }}>
                   <div>
                     <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', fontWeight: '700' }}>ENGINE</span>
-                    <strong style={{ color: 'var(--accent-cyan)', fontSize: '1rem' }}>{bike.engine_cc ? `${bike.engine_cc} cc` : 'N/A'}</strong>
+                    <strong style={{ color: 'var(--accent-cyan)', fontSize: '1rem' }}>{bike.displacement_cc ? `${bike.displacement_cc} cc` : 'N/A'}</strong>
                   </div>
                   <div>
                     <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', fontWeight: '700' }}>COLOR</span>
                     <strong>{bike.color || 'N/A'}</strong>
                   </div>
-                  <div style={{ gridColumn: '1 / -1' }}>
-                    <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', fontWeight: '700' }}>LICENSE PLATE</span>
-                    <strong style={{ letterSpacing: '0.08em', color: '#fff' }}>{bike.license_plate || 'Unregistered'}</strong>
+                  <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between' }}>
+                    <div>
+                      <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', fontWeight: '700' }}>LICENSE PLATE</span>
+                      <strong style={{ letterSpacing: '0.08em', color: '#fff' }}>{bike.license_plate || 'Unregistered'}</strong>
+                    </div>
+                    <div>
+                      <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', fontWeight: '700', textAlign: 'right' }}>OWNER NAME</span>
+                      <strong style={{ color: '#fff', textAlign: 'right', display: 'block' }}>{bike.owner_name || 'N/A'}</strong>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -282,6 +292,17 @@ export default function GarageView() {
                   placeholder="e.g. XYZ-1234"
                   value={licensePlate}
                   onChange={(e) => setLicensePlate(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label className="input-label-faang">Owner Name (RC Book)</label>
+                <input
+                  type="text"
+                  className="input-faang"
+                  placeholder="Full Name as per RC"
+                  value={ownerName}
+                  onChange={(e) => setOwnerName(e.target.value)}
                 />
               </div>
 

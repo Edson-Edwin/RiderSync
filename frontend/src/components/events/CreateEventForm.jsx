@@ -1,0 +1,606 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate, Link, useParams } from 'react-router-dom';
+import { useCreateEventMutation, useUpdateEventMutation, eventsApi } from '../../api';
+import { useGeolocation } from '../../hooks/useGeolocation';
+
+const CATEGORIES = [
+  { id: 'FESTIVAL', label: 'Festival', icon: '🎉' },
+  { id: 'MEETUP', label: 'Meetups', icon: '👥' },
+  { id: 'HACKATHON', label: 'Hackathon', icon: '</>' },
+  { id: 'CHARITY', label: 'Charity', icon: '♥' },
+  { id: 'DJ', label: 'DJ', icon: '🎧' },
+  { id: 'PARTY', label: 'Party', icon: '🥳' },
+  { id: 'CONCERT', label: 'Concert', icon: '🎤' },
+  { id: 'OTHERS', label: 'Others', icon: '▦' },
+];
+
+function ensureLeaflet() {
+  return new Promise((resolve) => {
+    if (window.L) return resolve(window.L);
+    if (!document.getElementById('leaflet-css')) {
+      const link = document.createElement('link');
+      link.id = 'leaflet-css'; link.rel = 'stylesheet';
+      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      document.head.appendChild(link);
+    }
+    if (!document.getElementById('leaflet-js')) {
+      const script = document.createElement('script');
+      script.id = 'leaflet-js'; script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      script.onload = () => resolve(window.L);
+      document.head.appendChild(script);
+    }
+  });
+}
+
+function LocationPickerMap({ lat, lng, onChange }) {
+  const mapRef = useRef(null);
+  const containerRef = useRef(null);
+  const markerRef = useRef(null);
+
+  useEffect(() => {
+    let mapInstance = null;
+    ensureLeaflet().then((L) => {
+      if (!containerRef.current) return;
+      
+      const defaultLat = parseFloat(lat) || 9.13478;
+      const defaultLng = parseFloat(lng) || 76.5117;
+      
+      mapInstance = L.map(containerRef.current, {
+        center: [defaultLat, defaultLng],
+        zoom: 13,
+        zoomControl: true,
+        scrollWheelZoom: false,
+      });
+      mapRef.current = mapInstance;
+
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(mapInstance);
+
+      const icon = L.divIcon({
+        html: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="32" viewBox="0 0 24 32">
+                 <path d="M12 0C5.373 0 0 5.373 0 12c0 9 12 20 12 20s12-11 12-20C24 5.373 18.627 0 12 0z" fill="#09090b" opacity="0.95"/>
+                 <circle cx="12" cy="12" r="5" fill="white"/>
+               </svg>`,
+        className: 'custom-marker',
+        iconSize: [24, 32],
+        iconAnchor: [12, 32]
+      });
+
+      const marker = L.marker([defaultLat, defaultLng], { draggable: true, icon }).addTo(mapInstance);
+      markerRef.current = marker;
+
+      marker.on('dragend', () => {
+        const pos = marker.getLatLng();
+        onChange(pos.lat, pos.lng);
+      });
+
+      mapInstance.on('click', (e) => {
+        marker.setLatLng(e.latlng);
+        onChange(e.latlng.lat, e.latlng.lng);
+      });
+    });
+
+    return () => {
+      if (mapInstance) {
+        mapInstance.remove();
+        mapRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (mapRef.current && markerRef.current) {
+      const validLat = parseFloat(lat) || 9.13478;
+      const validLng = parseFloat(lng) || 76.5117;
+      markerRef.current.setLatLng([validLat, validLng]);
+      mapRef.current.setView([validLat, validLng]);
+    }
+  }, [lat, lng]);
+
+  return (
+    <div style={{ width: '100%', height: '240px', borderRadius: '12px', overflow: 'hidden', border: '1px solid rgba(0,0,0,0.12)', position: 'relative', zIndex: 1 }}>
+      <div ref={containerRef} style={{ width: '100%', height: '100%', background: '#f4f5f8' }} />
+      <div style={{ position: 'absolute', top: '10px', left: '10px', zIndex: 1000, background: 'rgba(255,255,255,0.9)', padding: '6px 12px', borderRadius: '20px', fontSize: '11px', fontWeight: '600', color: '#09090b', boxShadow: '0 2px 6px rgba(0,0,0,0.1)', pointerEvents: 'none' }}>
+        Click or drag pin to set location
+      </div>
+    </div>
+  );
+}
+
+export default function CreateEventForm() {
+  const navigate = useNavigate();
+  const { id } = useParams();
+  const isEditMode = Boolean(id);
+  const createEvent = useCreateEventMutation();
+  const updateEvent = useUpdateEventMutation();
+  const { location, placeName, retry: requestLocation } = useGeolocation();
+  
+  const [formData, setFormData] = useState({
+    title: '',
+    description: '',
+    event_type: '',
+    start_date: '',
+    start_time: '',
+    end_date: '',
+    end_time: '',
+    location_name: '',
+    address: '',
+    city: '',
+    state: '',
+    country: '',
+    latitude: '',
+    longitude: '',
+    capacity: '',
+    cover_image_url: '',
+    visibility: 'PUBLIC'
+  });
+
+  const [errors, setErrors] = useState({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isLoading, setIsLoading] = useState(isEditMode);
+  const [globalError, setGlobalError] = useState('');
+
+  // Fetch event details if edit mode
+  useEffect(() => {
+    if (isEditMode) {
+      setIsLoading(true);
+      eventsApi.getEvent(id)
+        .then((eventData) => {
+          const startDateStr = eventData.start_at ? new Date(eventData.start_at).toISOString().split('T')[0] : '';
+          const startTimeStr = eventData.start_at ? new Date(eventData.start_at).toTimeString().substring(0, 5) : '';
+          const endDateStr = eventData.end_at ? new Date(eventData.end_at).toISOString().split('T')[0] : '';
+          const endTimeStr = eventData.end_at ? new Date(eventData.end_at).toTimeString().substring(0, 5) : '';
+
+          setFormData({
+            title: eventData.title || '',
+            description: eventData.description || '',
+            event_type: eventData.event_type || '',
+            start_date: startDateStr,
+            start_time: startTimeStr,
+            end_date: endDateStr,
+            end_time: endTimeStr,
+            location_name: eventData.location?.location_name || '',
+            address: eventData.location?.address || '',
+            city: eventData.location?.city || '',
+            state: eventData.location?.state || '',
+            country: eventData.location?.country || '',
+            latitude: eventData.location?.latitude || '',
+            longitude: eventData.location?.longitude || '',
+            capacity: eventData.capacity || '',
+            cover_image_url: eventData.cover_image_url || '',
+            visibility: eventData.visibility || 'PUBLIC'
+          });
+        })
+        .catch((err) => setGlobalError('Failed to load event details.'))
+        .finally(() => setIsLoading(false));
+    }
+  }, [id, isEditMode]);
+
+  // Handle current location autofill
+  const handleUseCurrentLocation = (e) => {
+    e.preventDefault();
+    if (location) {
+      setFormData(prev => ({
+        ...prev,
+        latitude: location.latitude,
+        longitude: location.longitude,
+        location_name: prev.location_name || placeName || 'Current Location',
+        city: placeName ? placeName.split(',')[0].trim() : ''
+      }));
+    } else {
+      requestLocation();
+    }
+  };
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({ ...prev, [name]: value }));
+    // Clear error for this field
+    if (errors[name]) {
+      setErrors(prev => ({ ...prev, [name]: '' }));
+    }
+  };
+
+  const handleImageUpload = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      if (file.size > 5 * 1024 * 1024) {
+        setGlobalError("Image size must be less than 5MB");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setFormData(prev => ({ ...prev, cover_image_url: reader.result }));
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const validate = () => {
+    const newErrors = {};
+    if (!formData.title || formData.title.length < 3) {
+      newErrors.title = 'Title must be at least 3 characters.';
+    }
+    if (!formData.description || formData.description.length < 10) {
+      newErrors.description = 'Description must be at least 10 characters.';
+    }
+    if (!formData.event_type) {
+      newErrors.event_type = 'Please select a category.';
+    }
+    if (!formData.start_date || !formData.start_time) {
+      newErrors.start_at = 'Start date and time are required.';
+    }
+    if (!formData.location_name) {
+      newErrors.location_name = 'Venue name is required.';
+    }
+    if (!formData.latitude || !formData.longitude) {
+      newErrors.coordinates = 'Valid latitude and longitude are required.';
+    }
+    
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setGlobalError('');
+    
+    if (!validate()) return;
+    
+    setIsSubmitting(true);
+    
+    // Format datetimes to ISO 8601
+    const start_at = new Date(`${formData.start_date}T${formData.start_time}`).toISOString();
+    let end_at = undefined;
+    if (formData.end_date && formData.end_time) {
+      end_at = new Date(`${formData.end_date}T${formData.end_time}`).toISOString();
+    }
+    
+    const payload = {
+      title: formData.title,
+      description: formData.description,
+      event_type: formData.event_type,
+      start_at,
+      end_at,
+      location_name: formData.location_name,
+      address: formData.address,
+      city: formData.city,
+      state: formData.state,
+      country: formData.country,
+      latitude: parseFloat(formData.latitude),
+      longitude: parseFloat(formData.longitude),
+      capacity: formData.capacity ? parseInt(formData.capacity, 10) : undefined,
+      cover_image_url: formData.cover_image_url || undefined,
+      visibility: formData.visibility
+    };
+
+    try {
+      if (isEditMode) {
+        await updateEvent.mutateAsync({
+          id,
+          eventData: payload
+        });
+        navigate(`/events/${id}`);
+      } else {
+        const idempotencyKey = crypto.randomUUID ? crypto.randomUUID() : Date.now().toString();
+        const newEvent = await createEvent.mutateAsync({
+          eventData: payload,
+          idempotencyKey
+        });
+        navigate(`/events/${newEvent.id}`);
+      }
+    } catch (error) {
+      console.error(`Failed to ${isEditMode ? 'update' : 'create'} event:`, error);
+      setGlobalError(error.message || `Failed to ${isEditMode ? 'update' : 'create'} event. Please try again.`);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const inputStyle = {
+    width: '100%',
+    padding: '12px 14px',
+    borderRadius: '10px',
+    border: '1px solid rgba(0,0,0,0.12)',
+    fontSize: '14px',
+    fontFamily: 'var(--font-body)',
+    background: '#fff',
+    transition: 'border-color 0.2s, box-shadow 0.2s',
+    outline: 'none',
+  };
+  
+  const labelStyle = {
+    display: 'block',
+    fontSize: '13px',
+    fontWeight: '600',
+    color: '#09090b',
+    marginBottom: '6px',
+  };
+
+  if (isLoading) {
+    return (
+      <div style={{ minHeight: '100vh', background: '#f4f5f8', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ fontSize: '24px', fontWeight: 'bold' }}>Loading...</div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ minHeight: '100vh', background: '#f4f5f8', paddingTop: '80px', paddingBottom: '40px' }}>
+      <div style={{ maxWidth: '800px', margin: '0 auto', padding: '0 20px' }}>
+        <div style={{ marginBottom: '30px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <button onClick={() => navigate(-1)} style={{ background: '#fff', border: '1px solid rgba(0,0,0,0.1)', borderRadius: '50%', width: '40px', height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: '0 2px 5px rgba(0,0,0,0.05)' }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
+          <div>
+            <h1 style={{ fontSize: '28px', fontWeight: '800', color: '#09090b', fontFamily: 'var(--font-display)', margin: 0 }}>
+              {isEditMode ? 'Edit Event' : 'Create New Event'}
+            </h1>
+            <p style={{ color: '#71717a', margin: '4px 0 0 0', fontSize: '14px' }}>
+              {isEditMode ? 'Update your event details.' : 'Host a ride, meetup, or adventure.'}
+            </p>
+          </div>
+        </div>
+
+        {globalError && (
+          <div style={{
+            background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '12px',
+            padding: '16px', marginBottom: '24px', display: 'flex', gap: '10px', alignItems: 'center'
+          }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <p style={{ fontSize: '14px', color: '#dc2626', fontWeight: '600', margin: 0 }}>{globalError}</p>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+          
+          {/* Section 1: Basic Info */}
+          <div style={{ background: '#fff', padding: '24px', borderRadius: '16px', border: '1px solid rgba(0,0,0,0.08)', boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
+            <h2 style={{ fontSize: '16px', fontWeight: '700', color: '#09090b', marginBottom: '20px', fontFamily: 'var(--font-display)' }}>1. Basic Information</h2>
+            
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <div>
+                <label style={labelStyle}>Event Title *</label>
+                <input
+                  type="text" name="title" value={formData.title} onChange={handleChange}
+                  placeholder="e.g. Summer Tech Festival 2026"
+                  style={{ ...inputStyle, borderColor: errors.title ? '#ef4444' : 'rgba(0,0,0,0.12)' }}
+                />
+                {errors.title && <span style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px', display: 'block' }}>{errors.title}</span>}
+              </div>
+
+              <div>
+                <label style={labelStyle}>Category *</label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: '10px' }}>
+                  {CATEGORIES.map(cat => (
+                    <button
+                      type="button"
+                      key={cat.id}
+                      onClick={() => {
+                        setFormData(prev => ({ ...prev, event_type: cat.id }));
+                        if (errors.event_type) setErrors(prev => ({ ...prev, event_type: '' }));
+                      }}
+                      style={{
+                        padding: '10px', borderRadius: '10px',
+                        border: formData.event_type === cat.id ? '2px solid #09090b' : '1px solid rgba(0,0,0,0.12)',
+                        background: formData.event_type === cat.id ? '#09090b' : '#fff',
+                        color: formData.event_type === cat.id ? '#fff' : '#52525b',
+                        fontSize: '13px', fontWeight: '600', cursor: 'pointer',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                        transition: 'all 0.15s'
+                      }}
+                    >
+                      {cat.icon} {cat.label}
+                    </button>
+                  ))}
+                </div>
+                {errors.event_type && <span style={{ color: '#ef4444', fontSize: '12px', marginTop: '8px', display: 'block' }}>{errors.event_type}</span>}
+              </div>
+
+              <div>
+                <label style={labelStyle}>Description *</label>
+                <textarea
+                  name="description" value={formData.description} onChange={handleChange}
+                  placeholder="What is this event about? Who should attend?"
+                  rows={4}
+                  style={{ ...inputStyle, resize: 'vertical', borderColor: errors.description ? '#ef4444' : 'rgba(0,0,0,0.12)' }}
+                />
+                {errors.description && <span style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px', display: 'block' }}>{errors.description}</span>}
+              </div>
+              
+              <div>
+                <label style={labelStyle}>Cover Image (Optional)</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                  {formData.cover_image_url ? (
+                    <div style={{ position: 'relative', width: '100px', height: '100px', borderRadius: '10px', overflow: 'hidden', border: '1px solid rgba(0,0,0,0.1)' }}>
+                      <img src={formData.cover_image_url} alt="Cover Preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <button 
+                        type="button" 
+                        onClick={() => setFormData(prev => ({ ...prev, cover_image_url: '' }))}
+                        style={{ position: 'absolute', top: '4px', right: '4px', background: 'rgba(0,0,0,0.6)', color: '#fff', border: 'none', borderRadius: '50%', width: '24px', height: '24px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                      </button>
+                    </div>
+                  ) : (
+                    <label style={{ 
+                      width: '100px', height: '100px', borderRadius: '10px', border: '1px dashed rgba(0,0,0,0.2)', 
+                      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', 
+                      cursor: 'pointer', background: '#fafafa', color: '#71717a', fontSize: '12px' 
+                    }}>
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginBottom: '8px' }}>
+                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                        <circle cx="8.5" cy="8.5" r="1.5"/>
+                        <polyline points="21 15 16 10 5 21"/>
+                      </svg>
+                      Upload
+                      <input type="file" accept="image/*" onChange={handleImageUpload} style={{ display: 'none' }} />
+                    </label>
+                  )}
+                  <p style={{ fontSize: '12px', color: '#71717a', margin: 0, flex: 1 }}>
+                    Upload a high-quality image to make your event stand out. Max size: 5MB.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Section 2: Date & Time */}
+          <div style={{ background: '#fff', padding: '24px', borderRadius: '16px', border: '1px solid rgba(0,0,0,0.08)', boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
+            <h2 style={{ fontSize: '16px', fontWeight: '700', color: '#09090b', marginBottom: '20px', fontFamily: 'var(--font-display)' }}>2. Date & Time</h2>
+            
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+              <div>
+                <label style={labelStyle}>Start Date *</label>
+                <input type="date" name="start_date" value={formData.start_date} onChange={handleChange} style={inputStyle} />
+              </div>
+              <div>
+                <label style={labelStyle}>Start Time *</label>
+                <input type="time" name="start_time" value={formData.start_time} onChange={handleChange} style={inputStyle} />
+              </div>
+              {errors.start_at && <div style={{ gridColumn: 'span 2', color: '#ef4444', fontSize: '12px' }}>{errors.start_at}</div>}
+              
+              <div>
+                <label style={labelStyle}>End Date (Optional)</label>
+                <input type="date" name="end_date" value={formData.end_date} onChange={handleChange} style={inputStyle} />
+              </div>
+              <div>
+                <label style={labelStyle}>End Time (Optional)</label>
+                <input type="time" name="end_time" value={formData.end_time} onChange={handleChange} style={inputStyle} />
+              </div>
+            </div>
+          </div>
+
+          {/* Section 3: Location */}
+          <div style={{ background: '#fff', padding: '24px', borderRadius: '16px', border: '1px solid rgba(0,0,0,0.08)', boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+              <h2 style={{ fontSize: '16px', fontWeight: '700', color: '#09090b', margin: 0, fontFamily: 'var(--font-display)' }}>3. Location</h2>
+              <button 
+                type="button" 
+                onClick={handleUseCurrentLocation}
+                style={{ 
+                  background: 'none', border: 'none', color: '#10b981', 
+                  fontSize: '13px', fontWeight: '600', cursor: 'pointer',
+                  display: 'flex', alignItems: 'center', gap: '4px'
+                }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                Use current location
+              </button>
+            </div>
+            
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <div>
+                <label style={labelStyle}>Venue Name *</label>
+                <input
+                  type="text" name="location_name" value={formData.location_name} onChange={handleChange}
+                  placeholder="e.g. Kottarakkara Town Square"
+                  style={{ ...inputStyle, borderColor: errors.location_name ? '#ef4444' : 'rgba(0,0,0,0.12)' }}
+                />
+                {errors.location_name && <span style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px', display: 'block' }}>{errors.location_name}</span>}
+              </div>
+              
+              <div>
+                <label style={labelStyle}>Address</label>
+                <input type="text" name="address" value={formData.address} onChange={handleChange} placeholder="Street address" style={inputStyle} />
+              </div>
+              
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                <div>
+                  <label style={labelStyle}>City</label>
+                  <input type="text" name="city" value={formData.city} onChange={handleChange} placeholder="City" style={inputStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>State</label>
+                  <input type="text" name="state" value={formData.state} onChange={handleChange} placeholder="State / Province" style={inputStyle} />
+                </div>
+              </div>
+
+              <div>
+                <label style={labelStyle}>Map Location *</label>
+                <LocationPickerMap 
+                  lat={formData.latitude} 
+                  lng={formData.longitude} 
+                  onChange={(lat, lng) => setFormData(prev => ({ ...prev, latitude: lat, longitude: lng }))}
+                />
+              </div>
+              {errors.coordinates && <span style={{ color: '#ef4444', fontSize: '12px' }}>{errors.coordinates}</span>}
+            </div>
+          </div>
+
+          {/* Section 4: Details */}
+          <div style={{ background: '#fff', padding: '24px', borderRadius: '16px', border: '1px solid rgba(0,0,0,0.08)', boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
+            <h2 style={{ fontSize: '16px', fontWeight: '700', color: '#09090b', marginBottom: '20px', fontFamily: 'var(--font-display)' }}>4. Additional Details</h2>
+            
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+              <div>
+                <label style={labelStyle}>Maximum Capacity</label>
+                <input
+                  type="number" min="1" name="capacity" value={formData.capacity} onChange={handleChange}
+                  placeholder="e.g. 500 (Optional)" style={inputStyle}
+                />
+              </div>
+              <div>
+                <label style={labelStyle}>Visibility</label>
+                <select name="visibility" value={formData.visibility} onChange={handleChange} style={inputStyle}>
+                  <option value="PUBLIC">Public — Anyone can find and join</option>
+                  <option value="PRIVATE">Private — Unlisted, link only</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Submit Actions */}
+          <div style={{ display: 'flex', gap: '16px', justifyContent: 'flex-end', marginTop: '8px' }}>
+            <button
+              type="button"
+              onClick={() => navigate('/events')}
+              style={{
+                padding: '14px 24px',
+                background: '#fff',
+                color: '#52525b',
+                border: '1px solid rgba(0,0,0,0.12)',
+                borderRadius: '12px',
+                fontSize: '14px',
+                fontWeight: '600',
+                cursor: 'pointer',
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              style={{
+                padding: '14px 32px',
+                background: isSubmitting ? '#a1a1aa' : '#09090b',
+                color: '#fff',
+                border: 'none',
+                borderRadius: '12px',
+                fontSize: '15px',
+                fontWeight: '700',
+                cursor: isSubmitting ? 'not-allowed' : 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                fontFamily: 'var(--font-display)',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+              }}
+            >
+              {isSubmitting && (
+                <div style={{ width: '16px', height: '16px', border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+              )}
+              {isSubmitting ? 'Saving...' : (isEditMode ? 'Save Changes' : 'Publish Event')}
+            </button>
+          </div>
+
+        </form>
+      </div>
+
+      <style>{`
+        @keyframes spin { to { transform: rotate(360deg); } }
+      `}</style>
+    </div>
+  );
+}

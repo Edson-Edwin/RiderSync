@@ -1,0 +1,99 @@
+import { useState } from 'react';
+import { apiFetch } from '../api';
+import maplibregl from 'maplibre-gl';
+
+export default function useMapRouting() {
+  const [calculating, setCalculating] = useState(false);
+  const [routeResult, setRouteResult] = useState(null);
+  const [error, setError] = useState(null);
+
+  const renderRouteOnMap = (routeData, map, isNavigating) => {
+    if (!map || !routeData || !routeData.geometry || !Array.isArray(routeData.geometry.coordinates)) {
+      console.warn("Invalid routeData or missing coordinates array:", routeData);
+      return;
+    }
+
+    const applyLayers = () => {
+      const geojsonFeature = {
+        type: 'Feature',
+        geometry: routeData.geometry,
+        properties: {}
+      };
+
+      if (map.getSource('route')) {
+        map.getSource('route').setData(geojsonFeature);
+      } else {
+        map.addSource('route', { type: 'geojson', data: geojsonFeature });
+
+        map.addLayer({
+          id: 'route-line-bg',
+          type: 'line',
+          source: 'route',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#0284c7', 'line-width': 10, 'line-opacity': 0.35 }
+        });
+
+        map.addLayer({
+          id: 'route-line',
+          type: 'line',
+          source: 'route',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#0a5c53', 'line-width': 5 }
+        });
+      }
+
+      if (!isNavigating) {
+        const bounds = new maplibregl.LngLatBounds();
+        routeData.geometry.coordinates.forEach((coord) => bounds.extend(coord));
+        map.fitBounds(bounds, { padding: 100, maxZoom: 14 });
+      }
+    };
+
+    if (map.isStyleLoaded()) {
+      applyLayers();
+    } else {
+      map.once('style.load', applyLayers);
+    }
+  };
+
+  const handleCalculateRoute = async (targetMap, waypoints, isNavigating) => {
+    const validWps = (waypoints || []).filter(w => w.lat !== null && w.lon !== null && w.lat !== undefined && w.lon !== undefined);
+    if (!validWps || validWps.length < 2) {
+      setRouteResult(null);
+      if (targetMap && targetMap.getSource('route')) {
+        targetMap.getSource('route').setData({
+          type: 'FeatureCollection',
+          features: []
+        });
+      }
+      return;
+    }
+    setCalculating(true);
+    setError(null);
+    try {
+      const payload = {
+        waypoints: validWps.map((w) => ({ latitude: w.lat, longitude: w.lon })),
+        vehicle_profile: 'motorcycle',
+      };
+      const res = await apiFetch('/routing/calculate-route', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+
+      setRouteResult(res);
+      renderRouteOnMap(res, targetMap, isNavigating);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setCalculating(false);
+    }
+  };
+
+  return {
+    calculating,
+    routeResult,
+    error,
+    handleCalculateRoute,
+    renderRouteOnMap
+  };
+}

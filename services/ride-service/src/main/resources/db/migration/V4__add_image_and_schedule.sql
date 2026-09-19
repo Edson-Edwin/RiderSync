@@ -1,0 +1,3 @@
+ALTER TABLE rides_schema.rides
+ADD COLUMN image_url VARCHAR(255),
+ADD COLUMN scheduled_at TIMESTAMP WITH TIME ZONE;

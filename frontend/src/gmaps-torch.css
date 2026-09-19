@@ -1,0 +1,175 @@
+/* Google Maps Style Live Rider Location Torch / Beam Indicator */
+
+.gmaps-rider-wrapper {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+/* Flashlight / Torch Beam Cone */
+.gmaps-torch-beam {
+  position: absolute;
+  top: -36px;
+  left: -26px;
+  width: 100px;
+  height: 100px;
+  pointer-events: none;
+  background: conic-gradient(
+    from 150deg at 50% 50%,
+    rgba(59, 130, 246, 0.55) 0deg,
+    rgba(14, 165, 233, 0.25) 30deg,
+    rgba(59, 130, 246, 0.05) 60deg,
+    transparent 60deg
+  );
+  border-radius: 50%;
+  filter: drop-shadow(0 0 10px rgba(59, 130, 246, 0.7));
+  transform-origin: 50% 50%;
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  animation: torchGlow 2.5s ease-in-out infinite alternate;
+}
+
+@keyframes torchGlow {
+  0% {
+    opacity: 0.75;
+    filter: drop-shadow(0 0 8px rgba(59, 130, 246, 0.5));
+  }
+  100% {
+    opacity: 1;
+    filter: drop-shadow(0 0 16px rgba(59, 130, 246, 0.9));
+  }
+}
+
+/* Pulsing Accuracy Halo */
+.gmaps-pulse-halo {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(16, 185, 129, 0.2);
+  border: 1.5px solid rgba(16, 185, 129, 0.5);
+  animation: haloExpand 2s cubic-bezier(0, 0.2, 0.8, 1) infinite;
+}
+
+@keyframes haloExpand {
+  0% {
+    transform: scale(0.8);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+/* Center Blue Rider Dot */
+.gmaps-rider-dot {
+  position: relative;
+  z-index: 10;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+  border: 3px solid #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), 0 0 0 2px rgba(59, 130, 246, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: bold;
+}
+
+/* Direction Arrow inside Dot */
+.gmaps-direction-arrow {
+  display: inline-block;
+  font-size: 9px;
+  line-height: 1;
+  transition: transform 0.3s ease;
+}
+
+/* Profile Picture Marker Modifications */
+.gmaps-rider-dot.profile-mode {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #18181b;
+  border: 3px solid #fff;
+  /* box-shadow is set via inline style for per-rider color */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  z-index: 10;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.gmaps-rider-wrapper:hover .gmaps-rider-dot.profile-mode {
+  transform: scale(1.15);
+}
+
+.gmaps-rider-avatar-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.gmaps-rider-avatar-text {
+  font-size: 8px;
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: 0.5px;
+}
+
+.gmaps-direction-ring {
+  position: absolute;
+  top: -5px;
+  left: -5px;
+  right: -5px;
+  bottom: -5px;
+  border-radius: 50%;
+  pointer-events: none;
+  transition: transform 0.3s ease;
+  z-index: 11;
+  border: 2px solid transparent;
+}
+
+.gmaps-direction-ring::before {
+  content: '▲';
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 8px;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.6);
+  /* color is inherited from border-top-color inline style */
+  color: inherit;
+}
+
+/* Rider Name Label */
+.rider-name-label {
+  font-family: 'Inter', sans-serif;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+  animation: fadeInLabel 0.3s ease;
+}
+
+@keyframes fadeInLabel {
+  from { opacity: 0; transform: translateX(-50%) translateY(4px); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+/* Better popup styling */
+.maplibregl-popup-content {
+  border-radius: 12px !important;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.15) !important;
+  padding: 8px !important;
+}
+
+.maplibregl-popup-tip {
+  border-top-color: #fff !important;
+}

@@ -1,0 +1,277 @@
+package com.ridersync.auth.service;
+
+import com.ridersync.auth.domain.EmergencyContact;
+import com.ridersync.auth.domain.Motorcycle;
+import com.ridersync.auth.domain.User;
+import com.ridersync.auth.dto.AuthDto;
+import com.ridersync.auth.repository.EmergencyContactRepository;
+import com.ridersync.auth.repository.MotorcycleRepository;
+import com.ridersync.auth.repository.UserRepository;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@Service
+public class UserService {
+
+    private final UserRepository userRepository;
+    private final MotorcycleRepository motorcycleRepository;
+    private final EmergencyContactRepository emergencyContactRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final AuthService authService;
+
+    public UserService(UserRepository userRepository, MotorcycleRepository motorcycleRepository, EmergencyContactRepository emergencyContactRepository, PasswordEncoder passwordEncoder, AuthService authService) {
+        this.userRepository = userRepository;
+        this.motorcycleRepository = motorcycleRepository;
+        this.emergencyContactRepository = emergencyContactRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.authService = authService;
+    }
+
+    @Transactional(readOnly = true)
+    public AuthDto.UserResponse getUserProfile(UUID userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        return authService.mapToUserResponse(user);
+    }
+
+    @Transactional(readOnly = true)
+    public AuthDto.UserResponse getUserByEmail(String email) {
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found with email: " + email));
+        return authService.mapToUserResponse(user);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AuthDto.UserResponse> getUsersBatch(List<UUID> ids) {
+        return userRepository.findAllById(ids).stream()
+                .map(authService::mapToUserResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public AuthDto.UserResponse updateUserProfile(UUID userId, AuthDto.UpdateUserRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+
+        user.updateProfile(
+                request.getFullName(), 
+                request.getPhoneNumber(), 
+                request.getAvatarUrl(),
+                request.getNationality(),
+                request.getBloodGroup(),
+                request.getGender(),
+                request.getDateOfBirth(),
+                request.getAddress()
+        );
+
+        user = userRepository.save(user);
+        return authService.mapToUserResponse(user);
+    }
+
+    @Transactional
+    public void changePassword(UUID userId, AuthDto.ChangePasswordRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+
+        if (!passwordEncoder.matches(request.getCurrentPassword(), user.getHashedPassword())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Incorrect current password");
+        }
+
+        user.changePassword(passwordEncoder.encode(request.getNewPassword()));
+        userRepository.save(user);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AuthDto.MotorcycleResponse> getUserMotorcycles(UUID userId) {
+        return motorcycleRepository.findByUserId(userId).stream()
+                .map(this::mapToMotorcycleResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public AuthDto.MotorcycleResponse addMotorcycle(UUID userId, AuthDto.MotorcycleRequest request) {
+        if (Boolean.TRUE.equals(request.getIsPrimary())) {
+            unsetPrimaryMotorcycles(userId);
+        }
+
+        Motorcycle motorcycle = Motorcycle.builder()
+                .userId(userId)
+                .make(request.getMake())
+                .model(request.getModel())
+                .year(request.getYear())
+                .licensePlate(request.getLicensePlate())
+                .color(request.getColor())
+                .displacementCc(request.getDisplacementCc())
+                .isPrimary(Boolean.TRUE.equals(request.getIsPrimary()))
+                .ownerName(request.getOwnerName())
+                .build();
+
+        motorcycle = motorcycleRepository.save(motorcycle);
+        return mapToMotorcycleResponse(motorcycle);
+    }
+
+    @Transactional
+    public AuthDto.MotorcycleResponse updateMotorcycle(UUID userId, UUID motorcycleId, AuthDto.MotorcycleRequest request) {
+        Motorcycle motorcycle = motorcycleRepository.findByIdAndUserId(motorcycleId, userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Motorcycle not found"));
+
+        if (Boolean.TRUE.equals(request.getIsPrimary())) {
+            unsetPrimaryMotorcycles(userId);
+        }
+
+        motorcycle.setMake(request.getMake());
+        motorcycle.setModel(request.getModel());
+        motorcycle.setYear(request.getYear());
+        if (request.getLicensePlate() != null) motorcycle.setLicensePlate(request.getLicensePlate());
+        if (request.getColor() != null) motorcycle.setColor(request.getColor());
+        if (request.getDisplacementCc() != null) motorcycle.setDisplacementCc(request.getDisplacementCc());
+        if (request.getIsPrimary() != null) motorcycle.setIsPrimary(request.getIsPrimary());
+        if (request.getOwnerName() != null) motorcycle.setOwnerName(request.getOwnerName());
+
+        motorcycle = motorcycleRepository.save(motorcycle);
+        return mapToMotorcycleResponse(motorcycle);
+    }
+
+    @Transactional
+    public void deleteMotorcycle(UUID userId, UUID motorcycleId) {
+        Motorcycle motorcycle = motorcycleRepository.findByIdAndUserId(motorcycleId, userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Motorcycle not found"));
+        motorcycleRepository.delete(motorcycle);
+    }
+
+    private void unsetPrimaryMotorcycles(UUID userId) {
+        List<Motorcycle> primaries = motorcycleRepository.findByUserIdAndIsPrimaryTrue(userId);
+        for (Motorcycle m : primaries) {
+            m.setIsPrimary(false);
+            motorcycleRepository.save(m);
+        }
+    }
+
+    private AuthDto.MotorcycleResponse mapToMotorcycleResponse(Motorcycle m) {
+        return AuthDto.MotorcycleResponse.builder()
+                .id(m.getId())
+                .userId(m.getUserId())
+                .make(m.getMake())
+                .model(m.getModel())
+                .year(m.getYear())
+                .licensePlate(m.getLicensePlate())
+                .color(m.getColor())
+                .displacementCc(m.getDisplacementCc())
+                .isPrimary(m.getIsPrimary())
+                .ownerName(m.getOwnerName())
+                .build();
+    }
+
+    @Transactional(readOnly = true)
+    public List<AuthDto.UserResponse> getAllUsers() {
+        return userRepository.findAll().stream()
+                .map(authService::mapToUserResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public AuthDto.UserResponse adminCreateUser(AuthDto.AdminCreateUserRequest request) {
+        if (userRepository.existsByEmail(request.getEmail())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already exists");
+        }
+
+        User user = User.builder()
+                .email(request.getEmail())
+                .hashedPassword(passwordEncoder.encode(request.getPassword()))
+                .fullName(request.getFullName())
+                .role(request.getRole() != null ? request.getRole() : "ROLE_USER")
+                .isActive(true)
+                .isVerified(true) // Admins can create pre-verified users
+                .build();
+
+        user = userRepository.save(user);
+        return authService.mapToUserResponse(user);
+    }
+
+    @Transactional
+    public AuthDto.UserResponse adminUpdateUser(UUID userId, AuthDto.AdminUpdateUserRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+
+        user.updateProfile(request.getFullName(), request.getPhoneNumber(), null, null, null, null, null, null);
+        
+        if (request.getIsActive() != null) {
+            if (request.getIsActive()) {
+                user.enableAccount();
+            } else {
+                user.disableAccount();
+            }
+        }
+        
+        if (request.getRole() != null) {
+            user.updateRole(request.getRole());
+        }
+
+        user = userRepository.save(user);
+        return authService.mapToUserResponse(user);
+    }
+
+    @Transactional
+    public void adminDeleteUser(UUID userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        userRepository.delete(user);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AuthDto.EmergencyContactResponse> getUserEmergencyContacts(UUID userId) {
+        return emergencyContactRepository.findByUserId(userId).stream()
+                .map(this::mapToEmergencyContactResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public AuthDto.EmergencyContactResponse addEmergencyContact(UUID userId, AuthDto.EmergencyContactRequest request) {
+        EmergencyContact contact = EmergencyContact.builder()
+                .userId(userId)
+                .name(request.getName())
+                .relationship(request.getRelationship())
+                .phoneNumber(request.getPhoneNumber())
+                .build();
+
+        contact = emergencyContactRepository.save(contact);
+        return mapToEmergencyContactResponse(contact);
+    }
+
+    @Transactional
+    public AuthDto.EmergencyContactResponse updateEmergencyContact(UUID userId, UUID contactId, AuthDto.EmergencyContactRequest request) {
+        EmergencyContact contact = emergencyContactRepository.findByIdAndUserId(contactId, userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Emergency contact not found"));
+
+        contact.setName(request.getName());
+        contact.setRelationship(request.getRelationship());
+        contact.setPhoneNumber(request.getPhoneNumber());
+
+        contact = emergencyContactRepository.save(contact);
+        return mapToEmergencyContactResponse(contact);
+    }
+
+    @Transactional
+    public void deleteEmergencyContact(UUID userId, UUID contactId) {
+        EmergencyContact contact = emergencyContactRepository.findByIdAndUserId(contactId, userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Emergency contact not found"));
+        emergencyContactRepository.delete(contact);
+    }
+
+    private AuthDto.EmergencyContactResponse mapToEmergencyContactResponse(EmergencyContact c) {
+        return AuthDto.EmergencyContactResponse.builder()
+                .id(c.getId())
+                .userId(c.getUserId())
+                .name(c.getName())
+                .relationship(c.getRelationship())
+                .phoneNumber(c.getPhoneNumber())
+                .build();
+    }
+}

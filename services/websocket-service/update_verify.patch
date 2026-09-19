@@ -1,0 +1,94 @@
+--- main.go	2023-10-25 10:00:00.000000000 +0000
++++ main.go	2023-10-25 10:00:00.000000000 +0000
+@@ -23,2 +23,3 @@
+ 	"github.com/redis/go-redis/v9"
++	"golang.org/x/sync/singleflight"
+ )
+@@ -282,2 +283,7 @@
+ 
++var (
++	rideMembershipGroup singleflight.Group
++	httpClient          = &http.Client{Timeout: 2 * time.Second}
++)
++
+ func verifyRideMembership(ctx context.Context, userID string, rideID string) error {
+@@ -290,2 +296,20 @@
+ 
++	// 1. Check L1 Cache
++	cacheKey := rideID + ":" + userID
++	if isMember, ok := localMemberCache.Get(cacheKey); ok {
++		if isMember {
++			return nil
++		}
++		return errors.New("user is not a participant of this ride")
++	}
++
++	// 2. Check L2 Cache (Redis)
++	if hub != nil && hub.redisClient != nil {
++		pipe := hub.redisClient.Pipeline()
++		cachedKey := "ride:" + rideID + ":participants:cached"
++		membersKey := "ride:" + rideID + ":participants"
++		
++		existsCmd := pipe.Exists(ctx, cachedKey)
++		isMemberCmd := pipe.SIsMember(ctx, membersKey, userID)
++		_, err := pipe.Exec(ctx)
++		if err == nil && existsCmd.Val() > 0 {
++			// Cache hit
++			if isMemberCmd.Val() {
++				localMemberCache.Set(cacheKey, true, 1*time.Minute)
++				return nil
++			}
++			localMemberCache.Set(cacheKey, false, 1*time.Minute)
++			return errors.New("user is not a participant of this ride")
++		}
++	}
++
++	// 3. Singleflight to prevent Cache Stampede
++	result, err, _ := rideMembershipGroup.Do(rideID, func() (interface{}, error) {
+ 	endpoint := fmt.Sprintf("%s/api/v1/rides/%s/participants", baseURL, rideID)
+@@ -298,3 +322,3 @@
+ 
+-	resp, err := http.DefaultClient.Do(req)
++		resp, err := httpClient.Do(req)
+ 	if err != nil {
+@@ -328,2 +352,24 @@
+ 
++		var memberIDs []interface{}
++		isMember := false
++		for _, p := range participants {
++			uid := p.UserID
++			if uid == "" {
++				uid = p.UserIDAlt
++			}
++			memberIDs = append(memberIDs, uid)
++			if uid == userID {
++				isMember = true
++			}
++		}
++
++		// Populate L2 Cache
++		if hub != nil && hub.redisClient != nil {
++			pipe := hub.redisClient.Pipeline()
++			membersKey := "ride:" + rideID + ":participants"
++			if len(memberIDs) > 0 {
++				pipe.SAdd(ctx, membersKey, memberIDs...)
++			}
++			pipe.Set(ctx, "ride:"+rideID+":participants:cached", "1", 5*time.Minute)
++			pipe.Expire(ctx, membersKey, 5*time.Minute)
++			pipe.Exec(context.Background()) // Background context for safe async execution
++		}
++
++		return isMember, nil
++	})
++
++	if err != nil {
++		return err
++	}
++
++	isMember := result.(bool)
++	localMemberCache.Set(cacheKey, isMember, 1*time.Minute)
++
++	if isMember {
++		return nil
++	}
+ 	return errors.New("user is not a participant of this ride")

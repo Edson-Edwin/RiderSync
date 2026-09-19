@@ -1,0 +1,11 @@
+go 1.26.8
+
+use (
+	./services/chat-service
+	./services/event-service
+	./services/gps-service
+	./services/media-service
+	./services/notification-service
+	./services/routing-service
+	./services/websocket-service
+)

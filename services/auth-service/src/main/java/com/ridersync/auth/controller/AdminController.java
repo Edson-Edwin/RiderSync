@@ -1,0 +1,44 @@
+package com.ridersync.auth.controller;
+
+import com.ridersync.auth.dto.AuthDto;
+import com.ridersync.auth.service.UserService;
+import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/admin/users")
+public class AdminController {
+
+    private final UserService userService;
+    public AdminController(UserService userService) {
+        this.userService = userService;
+    }
+
+    @GetMapping
+    public ResponseEntity<List<AuthDto.UserResponse>> getAllUsers() {
+        return ResponseEntity.ok(userService.getAllUsers());
+    }
+
+    @PostMapping
+    public ResponseEntity<AuthDto.UserResponse> createUser(@Valid @RequestBody AuthDto.AdminCreateUserRequest request) {
+        return ResponseEntity.ok(userService.adminCreateUser(request));
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<AuthDto.UserResponse> updateUser(
+            @PathVariable UUID id,
+            @Valid @RequestBody AuthDto.AdminUpdateUserRequest request) {
+        return ResponseEntity.ok(userService.adminUpdateUser(id, request));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteUser(@PathVariable UUID id) {
+        userService.adminDeleteUser(id);
+        return ResponseEntity.noContent().build();
+    }
+
+}

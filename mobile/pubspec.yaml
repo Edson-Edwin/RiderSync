@@ -10,6 +10,17 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.2
+  http: ^1.1.0
+  flutter_secure_storage: ^9.0.0
+  flutter_riverpod: ^2.4.9
+  shared_preferences: ^2.2.2
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+  geolocator: ^13.0.1
+  maplibre_gl: ^0.26.2
+  web_socket_channel: ^3.0.3
+  protobuf: ^6.1.0
+  fixnum: ^1.1.1
 
 dev_dependencies:
   flutter_test:

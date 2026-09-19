@@ -13,24 +13,21 @@ build/
 .npm
 .eslintcache
 
+# Java
+target/
+*.class
+
 # Flutter / Dart
 .dart_tool/
 .fvm/
 .pub-cache/
 .pub/
-build/
 mobile/.packages
 mobile/.flutter-plugins
 
 # Environment & Secrets
 .env
-.env.example
 *.env.local
-
-# Image & Document Formats
-*.png
-*.pdf
-*.md
 
 # IDEs
 .vscode/
@@ -45,3 +42,12 @@ kafka_data/
 graphhopper_data/
 minio_data/
 data/
+
+# Documents & Images
+*.png
+*.pdf
+*.jpg
+*.svg
+*.md
+*.puml
+.env.example

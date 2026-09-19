@@ -1,31 +1,152 @@
 const API_BASE = '/api/v1';
 
-export async function apiFetch(endpoint, options = {}) {
-  const token = localStorage.getItem('ridersync_token');
+let inMemoryToken = null;
+let inMemoryRefreshToken = null;
+
+export function setAuthToken(token, refreshToken = null) {
+  inMemoryToken = token;
+  if (token) {
+    localStorage.setItem('ridersync_token', token);
+  } else {
+    localStorage.removeItem('ridersync_token');
+  }
+
+  if (refreshToken !== null) {
+    inMemoryRefreshToken = refreshToken;
+    if (refreshToken) {
+      localStorage.setItem('ridersync_refresh_token', refreshToken);
+    } else {
+      localStorage.removeItem('ridersync_refresh_token');
+    }
+  }
+}
+
+export function getAuthToken() {
+  if (!inMemoryToken) {
+    inMemoryToken = localStorage.getItem('ridersync_token');
+  }
+  return inMemoryToken;
+}
+
+export function getRefreshToken() {
+  if (!inMemoryRefreshToken) {
+    inMemoryRefreshToken = localStorage.getItem('ridersync_refresh_token');
+  }
+  return inMemoryRefreshToken;
+}
+
+let isRefreshing = false;
+let refreshSubscribers = [];
+
+function subscribeTokenRefresh(cb) {
+  refreshSubscribers.push(cb);
+}
+
+function onRrefreshed(token) {
+  refreshSubscribers.map(cb => cb(token));
+  refreshSubscribers = [];
+}
+
+/**
+ * Resilient API fetch function with exponential backoff, timeout protection, credentials, and JSON parsing.
+ */
+export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 300) {
+  const token = getAuthToken();
   const headers = {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...options.headers,
   };
 
-  const response = await fetch(`${API_BASE}${endpoint}`, {
-    ...options,
-    headers,
-  });
+  const timeoutMs = options.timeout || 10000;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-  const contentType = response.headers.get('content-type');
-  let data = null;
-  if (contentType && contentType.includes('application/json')) {
-    data = await response.json();
+  if (options.signal) {
+    if (options.signal.aborted) {
+      controller.abort();
+    } else {
+      options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
   }
 
-  if (!response.ok) {
-    const errorMsg = data?.detail || data?.message || `API Error (${response.status})`;
-    throw new Error(errorMsg);
-  }
+  try {
+    const response = await fetch(`${API_BASE}${endpoint}`, {
+      ...options,
+      credentials: 'same-origin',
+      headers,
+      signal: controller.signal,
+    });
 
-  return data;
+    clearTimeout(timeoutId);
+
+    const contentType = response.headers.get('content-type');
+    let data = null;
+    if (contentType && contentType.includes('application/json')) {
+      data = await response.json();
+    }
+
+    // Automatic retry on transient server errors (502, 503, 504) and 401 Refresh Logic
+    if (!response.ok) {
+      if (response.status === 401 && !options._retry && endpoint !== '/auth/login' && endpoint !== '/auth/refresh') {
+        if (isRefreshing) {
+          try {
+            const newToken = await new Promise((resolve, reject) => {
+              subscribeTokenRefresh((token) => {
+                if (token) resolve(token);
+                else reject(new Error("Token refresh failed"));
+              });
+            });
+            return apiFetch(endpoint, { ...options, _retry: true }, retries, delayMs);
+          } catch (e) {
+            throw e;
+          }
+        } else {
+          isRefreshing = true;
+          try {
+            const newToken = await AuthAPI.refresh();
+            isRefreshing = false;
+            onRrefreshed(newToken);
+            return apiFetch(endpoint, { ...options, _retry: true }, retries, delayMs);
+          } catch (e) {
+            isRefreshing = false;
+            onRrefreshed(null);
+            // Force logout
+            setAuthToken(null, null);
+            throw new Error("Session expired. Please log in again.");
+          }
+        }
+      }
+
+      if (retries > 0 && [502, 503, 504].includes(response.status)) {
+        await new Promise((res) => setTimeout(res, delayMs));
+        return apiFetch(endpoint, options, retries - 1, delayMs * 2);
+      }
+      const errorMsg = data?.detail || data?.message || `API Error (${response.status})`;
+      throw new Error(errorMsg);
+    }
+
+    return data;
+  } catch (error) {
+    clearTimeout(timeoutId);
+
+    if (error.name === 'AbortError') {
+      if (options.signal && options.signal.aborted) {
+        throw error; // Propagate the explicit abort
+      }
+      throw new Error(`Request timed out after ${timeoutMs / 1000}s`);
+    }
+
+    // Retry transient network errors
+    if (retries > 0 && (error.name === 'TypeError' || error.message.includes('fetch'))) {
+      await new Promise((res) => setTimeout(res, delayMs));
+      return apiFetch(endpoint, options, retries - 1, delayMs * 2);
+    }
+
+    throw error;
+  }
 }
+
 
 export const AuthAPI = {
   login: async (email, password) => {
@@ -33,8 +154,10 @@ export const AuthAPI = {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
-    if (res.access_token) {
-      localStorage.setItem('ridersync_token', res.access_token);
+    const token = res.accessToken || res.access_token;
+    const refreshToken = res.refreshToken || res.refresh_token;
+    if (token) {
+      setAuthToken(token, refreshToken);
     }
     return res;
   },
@@ -44,10 +167,54 @@ export const AuthAPI = {
       method: 'POST',
       body: JSON.stringify(userData),
     });
-    if (res.access_token) {
-      localStorage.setItem('ridersync_token', res.access_token);
+    return res;
+  },
+
+  verifyOtp: async (email, otp) => {
+    const res = await apiFetch('/auth/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({ email, otp }),
+    });
+    const token = res.accessToken || res.access_token;
+    const refreshToken = res.refreshToken || res.refresh_token;
+    if (token) {
+      setAuthToken(token, refreshToken);
     }
     return res;
+  },
+
+  resendOtp: async (email) => {
+    return await apiFetch('/auth/resend-otp', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  refresh: async () => {
+    const rToken = getRefreshToken();
+    if (!rToken) throw new Error("No refresh token available");
+    
+    // Call without apiFetch to avoid interceptor loop
+    const response = await fetch(`${API_BASE}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: rToken })
+    });
+    
+    if (!response.ok) {
+      throw new Error("Failed to refresh token");
+    }
+    
+    const res = await response.json();
+    const newToken = res.accessToken || res.access_token;
+    const newRefresh = res.refreshToken || res.refresh_token;
+    
+    if (newToken) {
+      setAuthToken(newToken, newRefresh || rToken);
+      return newToken;
+    } else {
+      throw new Error("No token returned");
+    }
   },
 
   requestPasswordReset: async (email) => {
@@ -64,11 +231,16 @@ export const AuthAPI = {
     });
   },
 
-  logout: () => {
-    localStorage.removeItem('ridersync_token');
+  logout: async () => {
+    try {
+      await apiFetch('/auth/logout', { method: 'POST' });
+    } catch (e) {
+      // Ignore network errors on logout
+    }
+    setAuthToken(null, null);
   },
 
-  getToken: () => localStorage.getItem('ridersync_token'),
+  getToken: () => getAuthToken(),
 };
 
 export const UserAPI = {
@@ -142,3 +314,516 @@ export const EmergencyContactAPI = {
     });
   },
 };
+
+export const RidesAPI = {
+  list: async (params = {}) => {
+    const searchParams = new URLSearchParams();
+    if (params.status) searchParams.append('status', params.status);
+    if (params.mine_only) searchParams.append('mine_only', 'true');
+    const query = searchParams.toString();
+    return await apiFetch(`/rides${query ? `?${query}` : ''}`);
+  },
+
+  get: async (id) => {
+    return await apiFetch(`/rides/${id}`);
+  },
+
+  create: async (rideData) => {
+    return await apiFetch('/rides', {
+      method: 'POST',
+      body: JSON.stringify(rideData),
+    });
+  },
+
+  update: async (id, rideData) => {
+    return await apiFetch(`/rides/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(rideData),
+    });
+  },
+
+  delete: async (id) => {
+    return await apiFetch(`/rides/${id}`, {
+      method: 'DELETE',
+    });
+  },
+
+  updateStatus: async (id, status) => {
+    return await apiFetch(`/rides/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  invite: async (rideId, inviteData) => {
+    // Backend endpoint not implemented yet
+    console.log(`Mock invite sent to ${inviteData.invitee_email} for ride ${rideId}`);
+    return { success: true };
+  },
+
+  listMyInvitations: async () => {
+    // return await apiFetch('/rides/invitations/me');
+    return []; // Backend endpoint not implemented yet
+  },
+
+  respondToInvitation: async (invitationId, status) => {
+    // return await apiFetch(`/rides/invitations/${invitationId}`, {
+    //   method: 'PATCH',
+    //   body: JSON.stringify({ status }),
+    // });
+    console.log(`Mock respond to invitation ${invitationId} with status ${status}`);
+    return { success: true };
+  },
+
+  join: async (rideId) => {
+    return await apiFetch(`/rides/${rideId}/join`, {
+      method: 'POST',
+    });
+  },
+
+  getByJoinCode: async (code) => {
+    return await apiFetch(`/rides/code/${code}`);
+  },
+
+  joinByCode: async (code) => {
+    return await apiFetch(`/rides/join-by-code/${code}`, {
+      method: 'POST',
+    });
+  },
+
+  leave: async (rideId) => {
+    return await apiFetch(`/rides/${rideId}/leave`, {
+      method: 'POST',
+    });
+  },
+
+  listParticipants: async (rideId) => {
+    return await apiFetch(`/rides/${rideId}/participants`);
+  },
+
+  updateParticipantRole: async (rideId, userId, role) => {
+    return await apiFetch(`/rides/${rideId}/participants/${userId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+  },
+};
+
+export const TrackingAPI = {
+  getLiveLocations: async (rideId) => {
+    return await apiFetch(`/rides/${rideId}/locations`);
+  },
+
+  checkOffRoute: async (rideId, latitude, longitude, thresholdMeters = 100) => {
+    return await apiFetch('/tracking/check-off-route', {
+      method: 'POST',
+      body: JSON.stringify({ ride_id: rideId, latitude, longitude, threshold_meters: thresholdMeters }),
+    });
+  },
+
+  getNearbyRiders: async (lat, lon, radiusMeters = 5000) => {
+    return await apiFetch(`/tracking/nearby-riders?lat=${lat}&lon=${lon}&radius_meters=${radiusMeters}`);
+  },
+
+  postLocation: async (rideId, locationData) => {
+    // 1. Post to historical DB
+    const dbRes = await apiFetch(`/rides/${rideId}/locations`, {
+      method: 'POST',
+      body: JSON.stringify(locationData),
+    });
+
+    // 2. Broadcast to real-time clients via WebSocket Service
+    try {
+      const token = getAuthToken();
+      let userId = 'unknown';
+      if (token) {
+        const payload = JSON.parse(atob(token.split('.')[1]));
+        userId = payload.user_id || payload.sub;
+      }
+      
+      await apiFetch(`/ws/broadcast`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ride_id: rideId,
+          user_id: userId,
+          latitude: locationData.latitude,
+          longitude: locationData.longitude,
+          speed_kmh: locationData.speed_kmh || 0,
+          heading: locationData.heading || 0,
+        }),
+      });
+    } catch (e) {
+      console.warn("Failed to broadcast location to real-time stream", e);
+    }
+    
+    return dbRes;
+  },
+
+  createWebSocket: (rideId, userId) => {
+    const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
+    const host = window.location.host;
+    const token = getAuthToken();
+    const queryParams = new URLSearchParams();
+    if (rideId) queryParams.set('ride_id', rideId);
+    if (token) queryParams.set('token', token);
+    const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
+    
+    // The backend uses SSE (Server-Sent Events) via text/event-stream, not WebSocket
+    return new EventSource(`${protocol}//${host}/ws/tracking${queryString}`);
+  },
+
+  broadcastStop: async (rideId) => {
+    try {
+      const token = getAuthToken();
+      let userId = 'unknown';
+      if (token) {
+        const payload = JSON.parse(atob(token.split('.')[1]));
+        userId = payload.user_id || payload.sub;
+      }
+      
+      await apiFetch(`/ws/broadcast`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ride_id: rideId,
+          user_id: userId,
+          latitude: 0,
+          longitude: 0,
+          speed_kmh: -1,
+          heading: 0,
+        }),
+      });
+    } catch (e) {
+      console.warn("Failed to broadcast stop location", e);
+    }
+  },
+};
+
+export const AdminAPI = {
+  listUsers: async () => {
+    return await apiFetch('/admin/users');
+  },
+  createUser: async (userData) => {
+    return await apiFetch('/admin/users', {
+      method: 'POST',
+      body: JSON.stringify(userData),
+    });
+  },
+  updateUser: async (id, userData) => {
+    return await apiFetch(`/admin/users/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(userData),
+    });
+  },
+  deleteUser: async (id) => {
+    return await apiFetch(`/admin/users/${id}`, {
+      method: 'DELETE',
+    });
+  },
+};
+
+// ==========================================
+// TanStack React Query Hooks & Cache Keys
+// ==========================================
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+
+export const queryKeys = {
+  user: ['user', 'profile'],
+  rides: (filters) => ['rides', filters || {}],
+  rideDetails: (id) => ['rides', id],
+  liveLocations: (rideId) => ['tracking', 'locations', rideId],
+  nearbyRiders: (lat, lon, radius) => ['tracking', 'nearby', { lat, lon, radius }],
+  garage: ['garage', 'motorcycles'],
+  emergencyContacts: ['user', 'emergencyContacts'],
+  adminUsers: ['admin', 'users'],
+};
+
+export function useAdminUsersQuery(options = {}) {
+  return useQuery({
+    queryKey: queryKeys.adminUsers,
+    queryFn: () => AdminAPI.listUsers(),
+    ...options,
+  });
+}
+
+export function useCurrentUser(options = {}) {
+  return useQuery({
+    queryKey: queryKeys.user,
+    queryFn: () => UserAPI.getProfile(),
+    enabled: Boolean(getAuthToken()),
+    ...options,
+  });
+}
+
+export function useRidesQuery(statusFilter = null, mineOnly = false, options = {}) {
+  return useQuery({
+    queryKey: queryKeys.rides({ statusFilter, mineOnly }),
+    queryFn: () => RidesAPI.list({ status: statusFilter, mine_only: mineOnly }),
+    ...options,
+  });
+}
+
+export function useRideDetailsQuery(rideId, options = {}) {
+  return useQuery({
+    queryKey: queryKeys.rideDetails(rideId),
+    queryFn: () => RidesAPI.get(rideId),
+    enabled: Boolean(rideId),
+    ...options,
+  });
+}
+
+export function useLiveLocationsQuery(rideId, options = {}) {
+  return useQuery({
+    queryKey: queryKeys.liveLocations(rideId),
+    queryFn: () => TrackingAPI.getLiveLocations(rideId),
+    enabled: Boolean(rideId),
+    refetchInterval: 5000,
+    ...options,
+  });
+}
+
+export function useNearbyRidersQuery(lat, lon, radiusMeters = 5000, options = {}) {
+  return useQuery({
+    queryKey: queryKeys.nearbyRiders(lat, lon, radiusMeters),
+    queryFn: () => TrackingAPI.getNearbyRiders(lat, lon, radiusMeters),
+    enabled: lat != null && lon != null,
+    ...options,
+  });
+}
+
+export function useGarageQuery(options = {}) {
+  return useQuery({
+    queryKey: queryKeys.garage,
+    queryFn: () => MotorcycleAPI.list(),
+    ...options,
+  });
+}
+
+export function useEmergencyContactsQuery(options = {}) {
+  return useQuery({
+    queryKey: queryKeys.emergencyContacts,
+    queryFn: () => EmergencyContactAPI.list(),
+    ...options,
+  });
+}
+
+export function useCreateRideMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload) => RidesAPI.create(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['rides'] });
+    },
+  });
+}
+
+export function useJoinRideMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (rideId) => RidesAPI.join(rideId),
+    onSuccess: (_, rideId) => {
+      queryClient.invalidateQueries({ queryKey: ['rides'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.rideDetails(rideId) });
+    },
+  });
+}
+
+export function useAddMotorcycleMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data) => MotorcycleAPI.create(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.garage });
+    },
+  });
+}
+
+export function useAddEmergencyContactMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data) => EmergencyContactAPI.create(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.emergencyContacts });
+    },
+  });
+}
+
+export const RoutingAPI = {
+  geocode: async (query) => {
+    return await apiFetch(`/geocoding/search?q=${encodeURIComponent(query)}`);
+  }
+};
+
+
+// ============================================================================
+// EVENTS API (Production-ready)
+// ============================================================================
+export const eventsApi = {
+  /**
+   * Discover events near a location with search, filter, sort, date, and pagination.
+   * All params are optional to support the location-denied fallback.
+   */
+  discover: async (params = {}) => {
+    const filteredParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v != null && v !== '' && v !== false)
+    );
+    const query = new URLSearchParams(filteredParams).toString();
+    return await apiFetch(`/events${query ? `?${query}` : ''}`);
+  },
+
+  getEvent: async (id) => apiFetch(`/events/${id}`),
+
+  createEvent: async (eventData, idempotencyKey) => {
+    return await apiFetch('/events', {
+      method: 'POST',
+      body: JSON.stringify(eventData),
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
+    });
+  },
+
+  updateEvent: async (id, eventData) => {
+    return await apiFetch(`/events/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(eventData),
+    });
+  },
+
+  deleteEvent: async (id) => apiFetch(`/events/${id}`, { method: 'DELETE' }),
+
+  rsvp: async (eventId) => apiFetch(`/events/${eventId}/rsvp`, { method: 'POST' }),
+
+  cancelRsvp: async (eventId) => apiFetch(`/events/${eventId}/rsvp`, { method: 'DELETE' }),
+
+  bookmark: async (eventId) => apiFetch(`/events/${eventId}/bookmark`, { method: 'POST' }),
+
+  removeBookmark: async (eventId) => apiFetch(`/events/${eventId}/bookmark`, { method: 'DELETE' }),
+
+  getStats: async (params = {}) => {
+    const query = new URLSearchParams(
+      Object.fromEntries(Object.entries(params).filter(([, v]) => v != null))
+    ).toString();
+    return await apiFetch(`/events/stats${query ? `?${query}` : ''}`);
+  },
+
+  getPopularLocations: async (params = {}) => {
+    const query = new URLSearchParams(
+      Object.fromEntries(Object.entries(params).filter(([, v]) => v != null))
+    ).toString();
+    return await apiFetch(`/events/popular-locations${query ? `?${query}` : ''}`);
+  },
+
+  getCategories: async () => apiFetch('/events/categories'),
+};
+
+// ============================================================================
+// TanStack Query hooks for Events
+// ============================================================================
+export const eventQueryKeys = {
+  all: ['events'],
+  list: (params) => ['events', 'list', params],
+  detail: (id) => ['events', 'detail', id],
+  stats: (params) => ['events', 'stats', params],
+  popularLocations: (params) => ['events', 'popularLocations', params],
+  categories: ['events', 'categories'],
+};
+
+export function useEventsQuery(params, options = {}) {
+  return useQuery({
+    queryKey: eventQueryKeys.list(params),
+    queryFn: () => eventsApi.discover(params),
+    staleTime: 2 * 60 * 1000,
+    ...options,
+  });
+}
+
+export function useEventDetailQuery(id, options = {}) {
+  return useQuery({
+    queryKey: eventQueryKeys.detail(id),
+    queryFn: () => eventsApi.getEvent(id),
+    enabled: Boolean(id),
+    ...options,
+  });
+}
+
+export function useEventStatsQuery(params, options = {}) {
+  return useQuery({
+    queryKey: eventQueryKeys.stats(params),
+    queryFn: () => eventsApi.getStats(params),
+    staleTime: 5 * 60 * 1000,
+    ...options,
+  });
+}
+
+export function usePopularLocationsQuery(params, options = {}) {
+  return useQuery({
+    queryKey: eventQueryKeys.popularLocations(params),
+    queryFn: () => eventsApi.getPopularLocations(params),
+    staleTime: 10 * 60 * 1000,
+    ...options,
+  });
+}
+
+export function useCreateEventMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ eventData, idempotencyKey }) =>
+      eventsApi.createEvent(eventData, idempotencyKey),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
+    },
+  });
+}
+
+export function useUpdateEventMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, eventData }) => eventsApi.updateEvent(id, eventData),
+    onSuccess: (_, { id }) => {
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.detail(id) });
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
+    },
+  });
+}
+
+export function useDeleteEventMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => eventsApi.deleteEvent(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
+    },
+  });
+}
+
+export function useRsvpMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (eventId) => eventsApi.rsvp(eventId),
+    onSuccess: (_, eventId) => {
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.detail(eventId) });
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
+    },
+  });
+}
+
+export function useCancelRsvpMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (eventId) => eventsApi.cancelRsvp(eventId),
+    onSuccess: (_, eventId) => {
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.detail(eventId) });
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
+    },
+  });
+}
+
+export function useBookmarkMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ eventId, isBookmarked }) =>
+      isBookmarked ? eventsApi.removeBookmark(eventId) : eventsApi.bookmark(eventId),
+    onSuccess: (_, { eventId }) => {
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.detail(eventId) });
+      queryClient.invalidateQueries({ queryKey: eventQueryKeys.all });
+    },
+  });
+}

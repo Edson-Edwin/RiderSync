@@ -1,0 +1,794 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Plus, Send, AlertTriangle, CheckCircle2, XCircle, Radio,
+  Clock, MapPin, Mountain, Navigation, Search, SlidersHorizontal, Shield, Wrench
+} from 'lucide-react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { RidesAPI, TrackingAPI } from '../api';
+
+import JoinRideInput from './rides/JoinRideInput';
+import RideDetailsPane from './rides/RideDetailsPane';
+import CreateRideForm from './rides/CreateRideForm';
+import { useAuth } from '../context/AuthContext';
+
+const FALLBACK_IMAGES = [
+  'https://images.unsplash.com/photo-1501785888041-af3ef285b470?q=80&w=400&auto=format&fit=crop',
+  'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?q=80&w=400&auto=format&fit=crop',
+  'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?q=80&w=400&auto=format&fit=crop',
+  'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?q=80&w=400&auto=format&fit=crop',
+];
+
+const HERO_MAP_IMAGE =
+  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=80&w=800&auto=format&fit=crop';
+
+function formatDuration(minutes) {
+  const total = Math.round(minutes || 0);
+  if (total === 0) return '0m';
+  const hrs = Math.floor(total / 60);
+  const mins = total % 60;
+  if (hrs > 0 && mins > 0) return `${hrs}h ${mins}m`;
+  if (hrs > 0) return `${hrs}h`;
+  return `${mins}m`;
+}
+
+function formatRideDate(value) {
+  if (!value) return 'Date TBD';
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return 'Date TBD';
+  return d.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }) + ' • ' + d.toLocaleTimeString('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function rideLocation(ride) {
+  return ride.end_location_name || ride.start_location_name || ride.description || 'Route details TBD';
+}
+
+function rideImage(ride, index) {
+  return ride.image_url || FALLBACK_IMAGES[index % FALLBACK_IMAGES.length];
+}
+
+function isCompletedStatus(status) {
+  return String(status || '').toUpperCase() === 'COMPLETED';
+}
+
+function getRelativeTimeStatus(scheduledAt) {
+  if (!scheduledAt) return 'Scheduled';
+  const now = new Date();
+  const target = new Date(scheduledAt);
+  const diffMs = target - now;
+  if (diffMs <= 0) return 'In Progress';
+  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  const diffHrs = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+  if (diffDays > 0) return `In ${diffDays}d ${diffHrs}h`;
+  if (diffHrs > 0) return `In ${diffHrs}h`;
+  return 'Starting soon';
+}
+
+function RideMeta({ ride }) {
+  const distance = ride.total_distance_km ? `${Number(ride.total_distance_km).toFixed(0)} km` : '0 km';
+  const elevation = ride.elevation_gain_m ? `${Number(ride.elevation_gain_m).toLocaleString()} m` : '—';
+
+  return (
+    <div className="ride-row-meta">
+      <span><MapPin size={13} /> {distance}</span>
+      <span><Mountain size={13} /> {elevation}</span>
+      <span><Clock size={13} /> {formatDuration(ride.estimated_duration_min)}</span>
+    </div>
+  );
+}
+
+export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, initialJoinCode, rideIdFromUrl }) {
+  const { user, setShowAuthModal } = useAuth();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  
+  const [activeTab, setActiveTab] = useState('browse'); // 'browse' or 'create' or 'invitations'
+  const [listTab, setListTab] = useState('upcoming'); // 'upcoming', 'mine', 'history'
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showJoinModal, setShowJoinModal] = useState(false);
+
+  const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+
+  const [selectedRide, setSelectedRide] = useState(null);
+  const [liveLocations, setLiveLocations] = useState([]);
+  const [offRouteAlert, setOffRouteAlert] = useState(null);
+
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+
+  // Fetch real user rides
+  const { data: rides = [], isLoading: isLoadingRides, error: ridesQueryError } = useQuery({
+    queryKey: ['rides'],
+    queryFn: () => RidesAPI.list(),
+    enabled: !!user
+  });
+
+  const { data: myRides = [] } = useQuery({
+    queryKey: ['my_rides'],
+    queryFn: () => RidesAPI.list({ mineOnly: true }),
+    enabled: !!user
+  });
+
+  const { data: invitations = [] } = useQuery({
+    queryKey: ['invitations'],
+    queryFn: RidesAPI.listMyInvitations,
+    enabled: !!user
+  });
+
+  useEffect(() => {
+    if (ridesQueryError) {
+      setError(ridesQueryError.message || 'Failed to load rides');
+    }
+  }, [ridesQueryError]);
+
+  // Load ride from URL param on mount/change
+  useEffect(() => {
+    if (rideIdFromUrl && user) {
+      handleSelectRide(rideIdFromUrl);
+    }
+  }, [rideIdFromUrl, user]);
+
+  useEffect(() => {
+    if (initialJoinCode) {
+      setShowJoinModal(true);
+    }
+  }, [initialJoinCode]);
+
+  const deleteRideMutation = useMutation({
+    mutationFn: (rideId) => RidesAPI.delete(rideId),
+    onSuccess: (_, rideId) => {
+      setSuccessMsg('Group ride deleted successfully.');
+      if (selectedRide?.id === rideId) setSelectedRide(null);
+      queryClient.invalidateQueries(['rides']);
+      queryClient.invalidateQueries(['my_rides']);
+    },
+    onError: (err) => setError(err.message || 'Failed to delete ride'),
+  });
+
+  const inviteMutation = useMutation({
+    mutationFn: ({ rideId, payload }) => RidesAPI.invite(rideId, payload),
+    onSuccess: (_, variables) => {
+      setSuccessMsg(`Invitation sent to ${variables.payload.invitee_email}!`);
+      setInviteEmail('');
+      setShowInviteModal(false);
+      handleSelectRide(variables.rideId);
+    },
+    onError: (err) => setError(err.message || 'Failed to send invitation'),
+  });
+
+  const respondInvitationMutation = useMutation({
+    mutationFn: ({ invitationId, status }) => RidesAPI.respondToInvitation(invitationId, status),
+    onSuccess: (_, variables) => {
+      setSuccessMsg(`Invitation ${variables.status}!`);
+      queryClient.invalidateQueries(['invitations']);
+      queryClient.invalidateQueries(['rides']);
+      queryClient.invalidateQueries(['my_rides']);
+    },
+    onError: (err) => setError(err.message || 'Failed to respond to invitation'),
+  });
+
+  const joinMutation = useMutation({
+    mutationFn: (rideId) => RidesAPI.join(rideId),
+    onSuccess: (_, rideId) => {
+      setSuccessMsg('You joined this ride successfully!');
+      queryClient.invalidateQueries(['rides']);
+      queryClient.invalidateQueries(['my_rides']);
+      handleSelectRide(rideId);
+    },
+    onError: (err) => setError(err.message || 'Failed to join ride'),
+  });
+
+  const leaveMutation = useMutation({
+    mutationFn: (rideId) => RidesAPI.leave(rideId),
+    onSuccess: (_, rideId) => {
+      setSuccessMsg('You exited this ride.');
+      queryClient.invalidateQueries(['rides']);
+      queryClient.invalidateQueries(['my_rides']);
+      handleSelectRide(rideId);
+    },
+    onError: (err) => setError(err.message || 'Failed to exit ride'),
+  });
+
+  const handleSelectRide = async (rideId) => {
+    setError('');
+    // Push ride ID into URL for deep-link / refresh support
+    if (window.location.pathname !== `/rides/${rideId}`) {
+      navigate(`/rides/${rideId}`, { replace: false });
+    }
+    try {
+      const ride = await RidesAPI.get(rideId);
+      try {
+        const participants = await RidesAPI.listParticipants(rideId);
+        ride.participants = participants;
+      } catch (err) {
+        console.warn('Failed to fetch participants:', err.message);
+      }
+      setSelectedRide(ride);
+      try {
+        const locs = await TrackingAPI.getLiveLocations(rideId);
+        setLiveLocations(locs || []);
+      } catch (err) {
+        console.warn('Failed to fetch live locations:', err.message);
+        setLiveLocations([]);
+      }
+    } catch (err) {
+      setError(err.message || 'Failed to load ride details');
+    }
+  };
+
+  const handleDeleteRide = (rideId, e) => {
+    if (e) e.stopPropagation();
+    if (!window.confirm('Are you sure you want to delete this group ride?')) return;
+    deleteRideMutation.mutate(rideId);
+  };
+
+  const handleRideCreated = (createdRide) => {
+    setSuccessMsg(`Group Ride "${createdRide.title}" created successfully!`);
+    queryClient.invalidateQueries(['rides']);
+    queryClient.invalidateQueries(['my_rides']);
+    setActiveTab('browse');
+    setSelectedRide(createdRide);
+  };
+
+  const handleSendInvite = () => {
+    if (!inviteEmail || !selectedRide) return;
+    setError('');
+    inviteMutation.mutate({ rideId: selectedRide.id, payload: { invitee_email: inviteEmail } });
+  };
+
+  const handleSimulateGPSUpdate = async (offRoute = false) => {
+    if (!selectedRide || !user) return;
+    try {
+      let lat = selectedRide.waypoints?.[0]?.latitude || 9.5283;
+      let lon = selectedRide.waypoints?.[0]?.longitude || 76.8227;
+
+      if (!offRoute && navigator.geolocation) {
+        try {
+          const pos = await new Promise((resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 3000 });
+          });
+          lat = pos.coords.latitude;
+          lon = pos.coords.longitude;
+        } catch (_) { }
+      }
+
+      if (offRoute) {
+        lat = lat + 0.045;
+        lon = lon + 0.045;
+      }
+
+      const locPayload = { latitude: lat, longitude: lon, speed: 68.4, heading: 145.0, battery_level: 95.0 };
+      await TrackingAPI.postLocation(selectedRide.id, locPayload);
+
+      const checkRes = await TrackingAPI.checkOffRoute(selectedRide.id, lat, lon, 100);
+      if (checkRes.is_off_route) {
+        setOffRouteAlert(`⚠️ SPATIAL ALERT: Rider is ${checkRes.distance_off_route_meters}m OFF ROUTE!`);
+      } else {
+        setOffRouteAlert(null);
+      }
+
+      const locs = await TrackingAPI.getLiveLocations(selectedRide.id);
+      setLiveLocations(locs || []);
+    } catch (err) {
+      console.warn('GPS Update failed:', err.message);
+    }
+  };
+
+  const myRideIds = useMemo(() => new Set(myRides.map((r) => r.id)), [myRides]);
+
+  // Real aggregate stats calculated strictly from user's actual rides (NO mock data!)
+  const topStats = useMemo(() => {
+    const total = rides.length;
+    const completed = rides.filter((r) => isCompletedStatus(r.status)).length;
+    const upcoming = total - completed;
+
+    const totalDurationMinutes = rides.reduce((acc, r) => acc + (Number(r.estimated_duration_min) || 0), 0);
+    const hrs = Math.floor(totalDurationMinutes / 60);
+    const mins = totalDurationMinutes % 60;
+    let totalDurationStr = '0m';
+    if (hrs > 0 && mins > 0) totalDurationStr = `${hrs}h ${mins}m`;
+    else if (hrs > 0) totalDurationStr = `${hrs}h`;
+    else if (mins > 0) totalDurationStr = `${mins}m`;
+
+    const totalDistanceSum = rides.reduce((acc, r) => acc + (Number(r.total_distance_km) || 0), 0);
+    const totalDistanceStr = `${Math.round(totalDistanceSum)} km`;
+
+    return {
+      total,
+      upcoming,
+      totalDurationStr,
+      totalDistanceStr,
+    };
+  }, [rides]);
+
+  // Filtered rides list based on active tab and search query
+  const filteredRides = useMemo(() => {
+    let result = [...rides];
+
+    if (listTab === 'upcoming') {
+      result = result.filter((r) => !isCompletedStatus(r.status));
+    } else if (listTab === 'mine') {
+      result = result.filter((r) => myRideIds.has(r.id) || r.creator_id === user?.id);
+    } else if (listTab === 'history') {
+      result = result.filter((r) => isCompletedStatus(r.status));
+    }
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      result = result.filter(
+        (r) =>
+          r.title?.toLowerCase().includes(q) ||
+          r.start_location_name?.toLowerCase().includes(q) ||
+          r.end_location_name?.toLowerCase().includes(q) ||
+          r.description?.toLowerCase().includes(q)
+      );
+    }
+
+    return result;
+  }, [rides, listTab, searchQuery, myRideIds, user]);
+
+  const recentHistory = useMemo(
+    () => rides.filter((r) => isCompletedStatus(r.status)).slice(0, 4),
+    [rides]
+  );
+
+  // Unauthenticated State Check
+  if (!user) {
+    return (
+      <div className="ride-management-page">
+        <div className="ride-dashboard-container" style={{ textAlign: 'center', padding: '60px 24px' }}>
+          <div className="ride-dashboard-card" style={{ maxWidth: 520, margin: '0 auto', padding: 40 }}>
+            <Shield size={48} style={{ color: '#111827', margin: '0 auto 16px' }} />
+            <h2 style={{ fontSize: 24, fontWeight: 800, color: '#111827', marginBottom: 8 }}>Sign In Required</h2>
+            <p style={{ color: '#6b7280', fontSize: 14, marginBottom: 24, lineHeight: 1.5 }}>
+              The Rides Dashboard is personalized for each user. Please sign in to create group rides, track your travel history, and access live GPS telemetry.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowAuthModal && setShowAuthModal(true)}
+              style={{
+                padding: '12px 28px',
+                borderRadius: 12,
+                background: '#111827',
+                color: '#ffffff',
+                fontWeight: 800,
+                fontSize: 14,
+                border: 'none',
+                cursor: 'pointer'
+              }}
+            >
+              Sign In / Register
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="ride-management-page">
+      <div className="ride-dashboard-container">
+        
+        {/* Top Hero Section matching image mockup */}
+        <div className="ride-hero">
+          <div className="ride-hero-copy">
+            <span className="ride-eyebrow">Riders / Management</span>
+            <h1>Ride Management</h1>
+            <p className="ride-hero-subtitle">
+              Plan, organize, and follow your team or solo rides across map routes with real-time telemetry.
+            </p>
+            <div className="ride-hero-links">
+              <button type="button" onClick={() => setActiveTab(activeTab === 'create' ? 'browse' : 'create')}>
+                <Plus size={15} /> {activeTab === 'create' ? 'View rides list' : 'Plan a ride'}
+              </button>
+              <button type="button" onClick={() => setActiveTab('invitations')}>
+                <Send size={14} /> Invites ({invitations.length})
+              </button>
+            </div>
+          </div>
+          <img className="ride-hero-image" src={HERO_MAP_IMAGE} alt="Panoramic map route" />
+        </div>
+
+        {/* 4 Stat Cards Row displaying REAL USER DATA strictly */}
+        <div className="ride-stats-grid">
+          <div className="ride-stat-card">
+            <span className="ride-stat-icon"><MapPin size={20} /></span>
+            <div>
+              <span className="ride-stat-label">TOTAL RIDES</span>
+              <strong className="ride-stat-value">{topStats.total}</strong>
+            </div>
+          </div>
+
+          <div className="ride-stat-card">
+            <span className="ride-stat-icon"><Navigation size={20} /></span>
+            <div>
+              <span className="ride-stat-label">UPCOMING RIDES</span>
+              <strong className="ride-stat-value">{topStats.upcoming}</strong>
+            </div>
+          </div>
+
+          <div className="ride-stat-card">
+            <span className="ride-stat-icon"><Clock size={20} /></span>
+            <div>
+              <span className="ride-stat-label">TOTAL DURATION</span>
+              <strong className="ride-stat-value">{topStats.totalDurationStr}</strong>
+            </div>
+          </div>
+
+          <div className="ride-stat-card">
+            <span className="ride-stat-icon"><Mountain size={20} /></span>
+            <div>
+              <span className="ride-stat-label">TOTAL DISTANCE</span>
+              <strong className="ride-stat-value">{topStats.totalDistanceStr}</strong>
+            </div>
+          </div>
+        </div>
+
+        {/* Alerts & Notifications */}
+        {(showJoinModal || initialJoinCode) && (
+          <div className="ride-alert" style={{ background: '#fff', borderColor: 'var(--ride-border)', marginBottom: 20 }}>
+            <JoinRideInput
+              initialJoinCode={initialJoinCode}
+              onJoinSuccess={(ride) => {
+                setSuccessMsg(`Joined "${ride.title || 'ride'}" successfully.`);
+                queryClient.invalidateQueries(['rides']);
+                queryClient.invalidateQueries(['my_rides']);
+                setSelectedRide(ride);
+                setShowJoinModal(false);
+              }}
+              onError={setError}
+            />
+            <button type="button" onClick={() => setShowJoinModal(false)}><XCircle size={16} /></button>
+          </div>
+        )}
+
+        {error && (
+          <div className="ride-alert">
+            <AlertTriangle size={16} />
+            <span>{error}</span>
+            <button type="button" onClick={() => setError('')}><XCircle size={16} /></button>
+          </div>
+        )}
+        {successMsg && (
+          <div className="ride-alert" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#047857' }}>
+            <CheckCircle2 size={16} />
+            <span>{successMsg}</span>
+            <button type="button" onClick={() => setSuccessMsg('')}><XCircle size={16} /></button>
+          </div>
+        )}
+
+        {offRouteAlert && (
+          <div className="ride-alert" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' }}>
+            <Radio size={18} />
+            <span>{offRouteAlert}</span>
+            <button type="button" onClick={() => setOffRouteAlert(null)}><XCircle size={16} /></button>
+          </div>
+        )}
+
+        {/* Main 2-Column Section */}
+        <div className="ride-main-grid">
+          
+          {/* Left Container: Rides List OR Create Ride Form */}
+          <div className="ride-list-card">
+            {activeTab === 'create' ? (
+              <CreateRideForm
+                onStartMapRideDraft={onStartMapRideDraft}
+                onRideCreated={handleRideCreated}
+                onCancel={() => setActiveTab('browse')}
+                onError={setError}
+              />
+            ) : (
+              <>
+                {/* Toolbar / Header Tabs & Search */}
+                <div className="ride-toolbar">
+                  <div className="ride-tabs">
+                    <button
+                      type="button"
+                      className={listTab === 'upcoming' ? 'is-active' : ''}
+                      onClick={() => setListTab('upcoming')}
+                    >
+                      Upcoming Rides
+                    </button>
+                    <button
+                      type="button"
+                      className={listTab === 'mine' ? 'is-active' : ''}
+                      onClick={() => setListTab('mine')}
+                    >
+                      My Rides
+                    </button>
+                    <button
+                      type="button"
+                      className={listTab === 'history' ? 'is-active' : ''}
+                      onClick={() => setListTab('history')}
+                    >
+                      Past History
+                    </button>
+                  </div>
+
+                  <div className="ride-toolbar-controls">
+                    <div className="ride-search-field">
+                      <Search size={15} />
+                      <input
+                        type="text"
+                        placeholder="Search rides..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+                        >
+                          <XCircle size={14} />
+                        </button>
+                      )}
+                    </div>
+                    <button type="button" className="ride-filter-button" title="Filter Options">
+                      <SlidersHorizontal size={16} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* List Body */}
+                {isLoadingRides && <div className="ride-list-loading" style={{ padding: 40, textAlign: 'center', color: '#6b7280' }}>Loading rides...</div>}
+                
+                {!isLoadingRides && filteredRides.length === 0 && (
+                  <div className="ride-empty-state" style={{ padding: '48px 24px', textAlign: 'center' }}>
+                    <Navigation size={36} style={{ margin: '0 auto 12px', color: '#9ca3af' }} />
+                    <h3 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 4px', color: '#111827' }}>No rides found</h3>
+                    <p style={{ fontSize: 14, color: '#6b7280', margin: 0 }}>
+                      {searchQuery ? 'Try matching a different title or location.' : 'Plan a new ride to populate your dashboard.'}
+                    </p>
+                  </div>
+                )}
+
+                <div className="ride-rows">
+                  {filteredRides.map((ride, index) => {
+                    const completed = isCompletedStatus(ride.status);
+                    const alreadyJoined = myRideIds.has(ride.id) || ride.creator_id === user?.id;
+                    const joiningThis = joinMutation.isPending && joinMutation.variables === ride.id;
+                    const timeStatusText = completed ? 'Completed' : getRelativeTimeStatus(ride.scheduled_at);
+
+                    const riderCount = ride.participant_count ?? ride.participantCount ?? (ride.participants ? ride.participants.length : 1);
+
+                    return (
+                      <div
+                        key={ride.id}
+                        className={`ride-row${selectedRide?.id === ride.id ? ' is-selected' : ''}`}
+                        onClick={() => handleSelectRide(ride.id)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') handleSelectRide(ride.id); }}
+                        role="button"
+                        tabIndex={0}
+                      >
+                        <img className="ride-thumbnail" src={rideImage(ride, index)} alt="" />
+                        <div className="ride-row-content">
+                          <h3>{ride.title}</h3>
+                          <p><MapPin size={13} style={{ flexShrink: 0 }} /> {rideLocation(ride)}</p>
+                          <p style={{ fontSize: 12, color: '#9ca3af', marginBottom: 4 }}>{formatRideDate(ride.scheduled_at)}</p>
+                          <RideMeta ride={ride} />
+                        </div>
+                        
+                        <div className="ride-row-side">
+                          <span className="ride-rider-count">{riderCount} {riderCount === 1 ? 'Rider' : 'Riders'}</span>
+                          <button
+                            type="button"
+                            className="ride-join-btn"
+                            disabled={joiningThis}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (alreadyJoined || completed) {
+                                handleSelectRide(ride.id);
+                              } else {
+                                joinMutation.mutate(ride.id);
+                              }
+                            }}
+                          >
+                            {joiningThis ? '...' : (alreadyJoined ? 'VIEW' : 'JOIN')}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Right Sidebar Stack */}
+          <aside className="ride-sidebar">
+            <div className="ride-sidebar-card">
+              <h2>⚡ Quick Actions</h2>
+              <div className="ride-quick-actions">
+                <button
+                  type="button"
+                  className="ride-action-btn"
+                  onClick={() => setActiveTab('create')}
+                >
+                  <span className="ride-action-btn-icon"><Plus size={18} /></span>
+                  <div className="ride-action-btn-text">
+                    <strong>Plan a New Ride</strong>
+                    <span>Create custom route & invite friends</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className="ride-action-btn"
+                  onClick={() => setActiveTab('invitations')}
+                >
+                  <span className="ride-action-btn-icon"><Send size={18} /></span>
+                  <div className="ride-action-btn-text">
+                    <strong>Manage Invitations</strong>
+                    <span>View and respond to pending invites</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className="ride-action-btn"
+                  onClick={() => navigate('/garage')}
+                >
+                  <span className="ride-action-btn-icon"><Wrench size={18} /></span>
+                  <div className="ride-action-btn-text">
+                    <strong>Garage</strong>
+                    <span>Manage your bikes, gear & maintenance</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className="ride-action-btn"
+                  onClick={() => navigate('/contacts')}
+                >
+                  <span className="ride-action-btn-icon"><Shield size={18} /></span>
+                  <div className="ride-action-btn-text">
+                    <strong>SOS</strong>
+                    <span>Emergency assistance & live location</span>
+                  </div>
+                </button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      {/* Slide-over Right Drawer for Selected Ride Details matching mockup */}
+      {selectedRide && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.25)',
+            backdropFilter: 'blur(2px)',
+            zIndex: 1000,
+            display: 'flex',
+            justifyContent: 'flex-end'
+          }}
+          onClick={() => { setSelectedRide(null); navigate('/rides'); }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: '460px',
+              height: '100%',
+              backgroundColor: '#ffffff',
+              boxShadow: '-10px 0 30px rgba(0, 0, 0, 0.12)',
+              overflowY: 'auto',
+              boxSizing: 'border-box'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <RideDetailsPane
+              selectedRide={selectedRide}
+              user={user}
+              liveLocations={liveLocations}
+              offRouteAlert={offRouteAlert}
+              onDeleteRide={handleDeleteRide}
+              onOpenMapWithRide={onOpenMapWithRide}
+              onSimulateGPSUpdate={handleSimulateGPSUpdate}
+              onShowInviteModal={setShowInviteModal}
+              onClearOffRouteAlert={() => setOffRouteAlert(null)}
+              onSuccessMsg={setSuccessMsg}
+              onClose={() => { setSelectedRide(null); navigate('/rides'); }}
+              onJoinRide={(rideId) => joinMutation.mutate(rideId)}
+              onLeaveRide={(rideId) => leaveMutation.mutate(rideId)}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Invite Modal */}
+      {showInviteModal && selectedRide && (
+        <div className="modal-overlay">
+          <div className="ride-dashboard-card" style={{ maxWidth: 420, width: '100%', padding: 28 }}>
+            <h2 style={{ fontSize: 22, fontWeight: 800, marginBottom: 8, color: '#111827' }}>Invite Rider</h2>
+            <p style={{ color: '#6b7280', fontSize: 14, marginBottom: 16 }}>
+              Send an email invitation to join "{selectedRide.title}".
+            </p>
+            <input
+              type="email"
+              placeholder="rider@example.com"
+              value={inviteEmail}
+              onChange={(e) => setInviteEmail(e.target.value)}
+              className="ride-search-field"
+              style={{ width: '100%', height: 44, marginBottom: 16 }}
+            />
+            <div className="ride-modal-actions" style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
+              <button type="button" className="ride-secondary-button" onClick={() => setShowInviteModal(false)}>Cancel</button>
+              <button
+                type="button"
+                className="ride-primary-button"
+                onClick={handleSendInvite}
+                disabled={!inviteEmail || inviteMutation.isPending}
+              >
+                {inviteMutation.isPending ? 'Sending...' : 'Send Invite'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pending Invitations Panel */}
+      {activeTab === 'invitations' && (
+        <div className="modal-overlay" style={{ alignItems: 'flex-start', overflowY: 'auto' }}>
+          <div className="ride-dashboard-card ride-invites-panel" style={{ maxWidth: 720, width: '100%', margin: '48px auto', padding: 28 }}>
+            <div className="ride-panel-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+              <h2 style={{ fontSize: 20, fontWeight: 800, margin: 0, color: '#111827' }}>Pending Ride Invitations</h2>
+              <button type="button" className="ride-secondary-button" onClick={() => setActiveTab('browse')}>
+                Back to Dashboard
+              </button>
+            </div>
+            {invitations.length === 0 ? (
+              <div className="ride-empty-state" style={{ textAlign: 'center', padding: 40 }}>
+                <Send size={40} style={{ color: '#9ca3af', marginBottom: 12 }} />
+                <h3 style={{ fontSize: 16, fontWeight: 700, color: '#111827' }}>You're all caught up!</h3>
+                <p style={{ fontSize: 14, color: '#6b7280' }}>No pending invitations at the moment.</p>
+              </div>
+            ) : (
+              <div className="ride-invite-list" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {invitations.map((inv) => (
+                  <div key={inv.id} className="ride-invite-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 16, border: '1px solid #e5e7eb', borderRadius: 12 }}>
+                    <div>
+                      <h3 style={{ fontSize: 15, fontWeight: 700, margin: 0, color: '#111827' }}>{inv.ride_title || 'Group Ride'}</h3>
+                      <p style={{ fontSize: 13, color: '#6b7280', margin: '2px 0 0' }}>Invited by: {inv.inviter_name || 'Ride Leader'}</p>
+                    </div>
+                    <div className="ride-invite-actions" style={{ display: 'flex', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="ride-primary-button"
+                        onClick={() => respondInvitationMutation.mutate({ invitationId: inv.id, status: 'accepted' })}
+                        disabled={respondInvitationMutation.isPending}
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        className="ride-secondary-button"
+                        onClick={() => respondInvitationMutation.mutate({ invitationId: inv.id, status: 'declined' })}
+                        disabled={respondInvitationMutation.isPending}
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
