@@ -1,0 +1,8 @@
+--- main.go	2023-10-25 10:00:00.000000000 +0000
++++ main.go	2023-10-25 10:00:00.000000000 +0000
+@@ -63,3 +64,3 @@
+ 	redisClient *redis.Client
+-	sync.RWMutex
+-	locations map[string]LocationUpdate
++	grid        *SpatialGrid
++	users       sync.Map

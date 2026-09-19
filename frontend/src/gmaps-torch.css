@@ -2,8 +2,8 @@
 
 .gmaps-rider-wrapper {
   position: relative;
-  width: 48px;
-  height: 48px;
+  width: 24px;
+  height: 24px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -46,8 +46,8 @@
 /* Pulsing Accuracy Halo */
 .gmaps-pulse-halo {
   position: absolute;
-  width: 32px;
-  height: 32px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: rgba(16, 185, 129, 0.2);
   border: 1.5px solid rgba(16, 185, 129, 0.5);
@@ -93,8 +93,8 @@
 
 /* Profile Picture Marker Modifications */
 .gmaps-rider-dot.profile-mode {
-  width: 38px;
-  height: 38px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: #18181b;
   border: 3px solid #fff;
@@ -119,7 +119,7 @@
 }
 
 .gmaps-rider-avatar-text {
-  font-size: 14px;
+  font-size: 8px;
   font-weight: 800;
   color: #fff;
   letter-spacing: 0.5px;
@@ -144,7 +144,7 @@
   top: -9px;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 14px;
+  font-size: 8px;
   text-shadow: 0 1px 3px rgba(0,0,0,0.6);
   /* color is inherited from border-top-color inline style */
   color: inherit;

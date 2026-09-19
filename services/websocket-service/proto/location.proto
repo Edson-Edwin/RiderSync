@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package location;
+
+option go_package = "github.com/ridersync/websocket-service/proto";
+
+message LocationUpdate {
+    string user_id = 1;
+    string ride_id = 2;
+    double latitude = 3;
+    double longitude = 4;
+    double speed_kmh = 5;
+    double heading = 6;
+    int64 timestamp = 7;
+}

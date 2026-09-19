@@ -1,0 +1,231 @@
+services:
+  postgres:
+    image: postgis/postgis:15-3.3
+    container_name: roadsync_postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-roadsync}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-roadsync_password}
+      POSTGRES_DB: ${POSTGRES_DB:-roadsync_db}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./DB/init-schemas.sql:/docker-entrypoint-initdb.d/init-schemas.sql
+    networks:
+      - roadsync_network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U roadsync -d roadsync_db" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  gateway:
+    image: nginx:alpine
+    container_name: roadsync_gateway
+    ports:
+      - "8000:80"
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - postgres
+      - redis
+      - auth-service
+      - ride-service
+      - gps-service
+      - websocket-service
+      - chat-service
+      - ai-service
+    networks:
+      - roadsync_network
+
+  redis:
+    image: redis:7-alpine
+    container_name: roadsync_redis
+    command: redis-server --maxmemory 256mb --maxmemory-policy volatile-lru
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - roadsync_network
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: roadsync_zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    networks:
+      - roadsync_network
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: roadsync_kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "127.0.0.1:9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    networks:
+      - roadsync_network
+
+  auth-service:
+    build:
+      context: ./services/auth-service
+    container_name: roadsync_auth_service
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
+      SPRING_DATASOURCE_USERNAME: roadsync
+      SPRING_DATASOURCE_PASSWORD: roadsync_password
+      SPRING_DATA_REDIS_HOST: redis
+      JWT_SECRET: roadsync-secret-key-change-in-production-min-32-chars-long
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - roadsync_network
+
+  ride-service:
+    build:
+      context: ./services/ride-service
+    container_name: roadsync_ride_service
+    ports:
+      - "127.0.0.1:8082:8082"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ride_db
+      SPRING_DATASOURCE_USERNAME: roadsync
+      SPRING_DATASOURCE_PASSWORD: roadsync_password
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      GRAPHHOPPER_URL: http://graphhopper:8989
+      JWT_SECRET: roadsync-secret-key-change-in-production-min-32-chars-long
+      AUTH_SERVICE_URL: http://auth-service:8081
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+    networks:
+      - roadsync_network
+
+  routing-service:
+    build:
+      context: ./services/routing-service
+    container_name: roadsync_routing_service
+    ports:
+      - "127.0.0.1:8087:8087"
+    environment:
+      PORT: 8087
+      GRAPHHOPPER_URL: http://graphhopper:8989
+    networks:
+      - roadsync_network
+
+  media-service:
+    build:
+      context: ./services/media-service
+    container_name: roadsync_media_service
+    ports:
+      - "127.0.0.1:8088:8088"
+    environment:
+      PORT: 8088
+    networks:
+      - roadsync_network
+
+  notification-service:
+    build:
+      context: ./services/notification-service
+    container_name: roadsync_notification_service
+    ports:
+      - "127.0.0.1:8089:8089"
+    environment:
+      PORT: 8089
+      KAFKA_BROKER: kafka:29092
+      SMTP_HOST: smtp.gmail.com
+      SMTP_PORT: 587
+      SMTP_USER: edsonedwin01@gmail.com
+      SMTP_PASS: ugohqhhgyirelwma
+      FROM_EMAIL: noreply@gmail.com
+    depends_on:
+      - kafka
+    networks:
+      - roadsync_network
+
+  gps-service:
+    build:
+      context: ./services/gps-service
+    container_name: roadsync_gps_service
+    ports:
+      - "127.0.0.1:8083:8083"
+    environment:
+      PORT: 8083
+    networks:
+      - roadsync_network
+
+  websocket-service:
+    build:
+      context: ./services/websocket-service
+    container_name: roadsync_websocket_service
+    ports:
+      - "127.0.0.1:8084:8084"
+    environment:
+      PORT: 8084
+      JWT_SECRET: roadsync-secret-key-change-in-production-min-32-chars-long
+      RIDE_SERVICE_URL: http://ride-service:8082
+    networks:
+      - roadsync_network
+
+  chat-service:
+    build:
+      context: ./services/chat-service
+    container_name: roadsync_chat_service
+    ports:
+      - "127.0.0.1:8085:8085"
+    environment:
+      PORT: 8085
+    networks:
+      - roadsync_network
+
+  ai-service:
+    build:
+      context: ./services/ai-service
+    container_name: roadsync_ai_service
+    ports:
+      - "127.0.0.1:8086:8086"
+    environment:
+      PORT: 8086
+    networks:
+      - roadsync_network
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: roadsync_frontend
+    ports:
+      - "3001:80"
+    depends_on:
+      - gateway
+    networks:
+      - roadsync_network
+
+
+volumes:
+  postgres_data:
+  redis_data:
+  kafka_data:
+
+networks:
+  roadsync_network:
+    driver: bridge

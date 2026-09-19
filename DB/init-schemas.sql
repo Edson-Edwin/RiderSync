@@ -12,3 +12,9 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 \c ride_db
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+CREATE DATABASE event_db;
+
+\c event_db
+CREATE EXTENSION IF NOT EXISTS postgis;
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";

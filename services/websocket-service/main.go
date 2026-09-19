@@ -15,6 +15,9 @@ import (
 	"time"
 
 	jwt "github.com/golang-jwt/jwt/v5"
+	"github.com/redis/go-redis/v9"
+	"github.com/segmentio/kafka-go"
+	"golang.org/x/sync/singleflight"
 )
 
 type Config struct {
@@ -22,6 +25,7 @@ type Config struct {
 	JWTSecret       string
 	RideServiceURL  string
 	AllowedOrigins  string
+	RedisAddr       string
 	ReadTimeout     time.Duration
 	WriteTimeout    time.Duration
 	IdleTimeout     time.Duration
@@ -53,10 +57,136 @@ type SSEClient struct {
 
 type Hub struct {
 	sync.RWMutex
-	rooms map[string]map[*SSEClient]bool
+	rooms       map[string]map[*SSEClient]bool
+	redisClient *redis.Client
+	subs        map[string]*redis.PubSub
+	cancels     map[string]context.CancelFunc
 }
 
-var hub = &Hub{rooms: make(map[string]map[*SSEClient]bool)}
+func newHub(redisAddr string) *Hub {
+	h := &Hub{
+		rooms:   make(map[string]map[*SSEClient]bool),
+		subs:    make(map[string]*redis.PubSub),
+		cancels: make(map[string]context.CancelFunc),
+	}
+	if strings.TrimSpace(redisAddr) != "" {
+		rdb := redis.NewClient(&redis.Options{
+			Addr:        redisAddr,
+			DialTimeout: 2 * time.Second,
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := rdb.Ping(ctx).Err(); err != nil {
+			log.Printf("[WARN] Redis ping failed at %s: %v. Operating in standalone local mode.", redisAddr, err)
+			_ = rdb.Close()
+		} else {
+			log.Printf("[INFO] Connected to Redis Pub/Sub cluster at %s", redisAddr)
+			h.redisClient = rdb
+		}
+	}
+	return h
+}
+
+var hub = newHub(os.Getenv("REDIS_ADDR"))
+
+func (h *Hub) Register(client *SSEClient) {
+	h.Lock()
+	defer h.Unlock()
+
+	room, exists := h.rooms[client.ride]
+	if !exists {
+		room = make(map[*SSEClient]bool)
+		h.rooms[client.ride] = room
+
+		if h.redisClient != nil {
+			channel := "ride:tracking:" + client.ride
+			ctx, cancel := context.WithCancel(context.Background())
+			pubsub := h.redisClient.Subscribe(ctx, channel)
+			h.subs[client.ride] = pubsub
+			h.cancels[client.ride] = cancel
+
+			go h.listenRedis(ctx, client.ride, pubsub)
+		}
+	}
+	room[client] = true
+}
+
+func (h *Hub) Unregister(client *SSEClient) {
+	h.Lock()
+	defer h.Unlock()
+
+	if room, exists := h.rooms[client.ride]; exists {
+		delete(room, client)
+		if len(room) == 0 {
+			delete(h.rooms, client.ride)
+
+			if cancel, ok := h.cancels[client.ride]; ok {
+				cancel()
+				delete(h.cancels, client.ride)
+			}
+			if pubsub, ok := h.subs[client.ride]; ok {
+				_ = pubsub.Close()
+				delete(h.subs, client.ride)
+			}
+		}
+	}
+	close(client.ch)
+}
+
+func (h *Hub) Broadcast(ctx context.Context, msg LocationBroadcast) error {
+	payload, err := json.Marshal(msg)
+	if err != nil {
+		return fmt.Errorf("marshal location broadcast: %w", err)
+	}
+
+	if h.redisClient != nil {
+		channel := "ride:tracking:" + msg.RideID
+		err := h.redisClient.Publish(ctx, channel, payload).Err()
+		if err != nil {
+			log.Printf("[WARN] Redis Publish failed for channel %s: %v, falling back to local dispatch", channel, err)
+			h.DispatchLocal(msg.RideID, msg)
+			return err
+		}
+		return nil
+	}
+
+	h.DispatchLocal(msg.RideID, msg)
+	return nil
+}
+
+func (h *Hub) listenRedis(ctx context.Context, rideID string, pubsub *redis.PubSub) {
+	ch := pubsub.Channel()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case redisMsg, ok := <-ch:
+			if !ok {
+				return
+			}
+			var msg LocationBroadcast
+			if err := json.Unmarshal([]byte(redisMsg.Payload), &msg); err != nil {
+				log.Printf("[WARN] Failed to decode Redis pubsub payload on ride %s: %v", rideID, err)
+				continue
+			}
+			h.DispatchLocal(rideID, msg)
+		}
+	}
+}
+
+func (h *Hub) DispatchLocal(rideID string, msg LocationBroadcast) {
+	h.RLock()
+	clients, ok := h.rooms[rideID]
+	if ok {
+		for client := range clients {
+			select {
+			case client.ch <- msg:
+			default:
+			}
+		}
+	}
+	h.RUnlock()
+}
 
 func getConfig() Config {
 	return Config{
@@ -64,6 +194,7 @@ func getConfig() Config {
 		JWTSecret:       strings.TrimSpace(getEnv("JWT_SECRET", "change-me-in-production-please-use-32-plus-chars")),
 		RideServiceURL:  strings.TrimRight(strings.TrimSpace(getEnv("RIDE_SERVICE_URL", "")), "/"),
 		AllowedOrigins:  strings.TrimSpace(getEnv("ALLOWED_ORIGINS", "*")),
+		RedisAddr:       strings.TrimSpace(getEnv("REDIS_ADDR", "")),
 		ReadTimeout:     10 * time.Second,
 		WriteTimeout:    60 * time.Second,
 		IdleTimeout:     120 * time.Second,
@@ -80,12 +211,17 @@ func getEnv(key, fallback string) string {
 
 func main() {
 	cfg := getConfig()
+	if hub.redisClient == nil && cfg.RedisAddr != "" {
+		hub = newHub(cfg.RedisAddr)
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "UP", "service": "websocket-service"})
 	})
 	mux.HandleFunc("/api/v1/ws/broadcast", handleBroadcastIngest)
+	mux.HandleFunc("/api/v1/ws/ingest", handleWebSocketIngest)
 	mux.HandleFunc("/ws/tracking", handleSSETrackingStream)
 
 	server := &http.Server{
@@ -146,6 +282,11 @@ func parseAuthToken(token string) (AuthClaims, error) {
 	return *claims, nil
 }
 
+var (
+	rideMembershipGroup singleflight.Group
+	httpClient          = &http.Client{Timeout: 2 * time.Second}
+)
+
 func verifyRideMembership(ctx context.Context, userID string, rideID string) error {
 	if strings.TrimSpace(userID) == "" {
 		return errors.New("missing authenticated user")
@@ -158,43 +299,113 @@ func verifyRideMembership(ctx context.Context, userID string, rideID string) err
 		return nil
 	}
 
-	endpoint := fmt.Sprintf("%s/api/v1/rides/%s/participants", baseURL, rideID)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return fmt.Errorf("create membership request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+extractBearerTokenFromContext(ctx))
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("fetch ride participants: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		log.Printf("ride membership verification failed: status=%d", resp.StatusCode)
-		return fmt.Errorf("ride membership verification failed: %s", http.StatusText(resp.StatusCode))
-	}
-
-	var participants []struct {
-		UserID string `json:"user_id"`
-	}
-	bodyBytes, _ := io.ReadAll(resp.Body)
-	log.Printf("fetch ride participants response: %s", string(bodyBytes))
-
-	if err := json.Unmarshal(bodyBytes, &participants); err != nil {
-		log.Printf("decode ride participants error: %v", err)
-		return fmt.Errorf("decode ride participants: %w", err)
-	}
-
-	for _, participant := range participants {
-		if strings.EqualFold(strings.TrimSpace(participant.UserID), strings.TrimSpace(userID)) {
+	// 1. Check L1 Cache
+	cacheKey := rideID + ":" + userID
+	if isMember, ok := localMemberCache.Get(cacheKey); ok {
+		if isMember {
 			return nil
+		}
+		return errors.New("user is not a participant of this ride")
+	}
+
+	// 2. Check L2 Cache (Redis)
+	if hub != nil && hub.redisClient != nil {
+		pipe := hub.redisClient.Pipeline()
+		cachedKey := "ride:" + rideID + ":participants:cached"
+		membersKey := "ride:" + rideID + ":participants"
+		
+		existsCmd := pipe.Exists(ctx, cachedKey)
+		isMemberCmd := pipe.SIsMember(ctx, membersKey, userID)
+		_, err := pipe.Exec(ctx)
+		
+		// If cached key exists, then our set of participants is valid and loaded
+		if err == nil && existsCmd.Val() > 0 {
+			isMember := isMemberCmd.Val()
+			localMemberCache.Set(cacheKey, isMember, 1*time.Minute)
+			if isMember {
+				return nil
+			}
+			return errors.New("user is not a participant of this ride")
 		}
 	}
 
-	log.Printf("user %s is not a participant. participants found: %+v", userID, participants)
-	return errors.New("user is not a participant in this ride")
+	// 3. Singleflight & HTTP Call (Only 1 goroutine executes this per rideID)
+	result, err, _ := rideMembershipGroup.Do(rideID, func() (interface{}, error) {
+		endpoint := fmt.Sprintf("%s/api/v1/rides/%s/participants", baseURL, rideID)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		if err != nil {
+			return false, fmt.Errorf("create membership request: %w", err)
+		}
+		req.Header.Set("Authorization", "Bearer "+extractBearerTokenFromContext(ctx))
+
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			return false, fmt.Errorf("fetch ride participants: %w", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			log.Printf("ride membership verification failed: status=%d", resp.StatusCode)
+			return false, fmt.Errorf("ride membership verification failed: %s", http.StatusText(resp.StatusCode))
+		}
+
+		var participants []struct {
+			UserID    string `json:"user_id"`
+			UserIDAlt string `json:"userId"`
+		}
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		
+		if err := json.Unmarshal(bodyBytes, &participants); err != nil {
+			log.Printf("decode ride participants error: %v", err)
+			return false, fmt.Errorf("decode ride participants: %w", err)
+		}
+
+		var memberIDs []interface{}
+		isMember := false
+		for _, p := range participants {
+			pID := strings.TrimSpace(p.UserID)
+			if pID == "" {
+				pID = strings.TrimSpace(p.UserIDAlt)
+			}
+			if pID != "" {
+				memberIDs = append(memberIDs, pID)
+				if strings.EqualFold(pID, strings.TrimSpace(userID)) {
+					isMember = true
+				}
+			}
+		}
+
+		// Populate L2 Cache via background context (so we don't tie up request ctx)
+		if hub != nil && hub.redisClient != nil {
+			bgCtx := context.Background()
+			pipe := hub.redisClient.Pipeline()
+			membersKey := "ride:" + rideID + ":participants"
+			if len(memberIDs) > 0 {
+				pipe.SAdd(bgCtx, membersKey, memberIDs...)
+			}
+			pipe.Set(bgCtx, "ride:"+rideID+":participants:cached", "1", 5*time.Minute)
+			pipe.Expire(bgCtx, membersKey, 5*time.Minute)
+			_, pErr := pipe.Exec(bgCtx)
+			if pErr != nil {
+				log.Printf("redis pipeline exec error (populating L2 cache): %v", pErr)
+			}
+		}
+
+		return isMember, nil
+	})
+
+	if err != nil {
+		return err
+	}
+
+	isMember := result.(bool)
+	// Update L1 Cache for the current user
+	localMemberCache.Set(cacheKey, isMember, 1*time.Minute)
+
+	if isMember {
+		return nil
+	}
+	return errors.New("user is not a participant of this ride")
 }
 
 func extractBearerTokenFromContext(ctx context.Context) string {
@@ -272,17 +483,17 @@ func handleBroadcastIngest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hub.RLock()
-	clients, ok := hub.rooms[msg.RideID]
-	if ok {
-		for client := range clients {
-			select {
-			case client.ch <- msg:
-			default:
-			}
-		}
+	if err := hub.Broadcast(r.Context(), msg); err != nil {
+		log.Printf("[WARN] Hub broadcast returned error: %v", err)
 	}
-	hub.RUnlock()
+
+	payload, _ := json.Marshal(msg)
+	_ = kafkaWriter.WriteMessages(context.Background(),
+		kafka.Message{
+			Key:   []byte(msg.RideID),
+			Value: payload,
+		},
+	)
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "broadcasted", "ride_id": msg.RideID, "user_id": msg.UserID})
@@ -328,24 +539,10 @@ func handleSSETrackingStream(w http.ResponseWriter, r *http.Request) {
 		ch:   make(chan LocationBroadcast, 100),
 	}
 
-	hub.Lock()
-	if _, exists := hub.rooms[rideID]; !exists {
-		hub.rooms[rideID] = make(map[*SSEClient]bool)
-	}
-	hub.rooms[rideID][client] = true
-	hub.Unlock()
+	log.Printf("[INFO] Client %s connected to SSE for ride %s", claims.UserID, rideID)
 
-	defer func() {
-		hub.Lock()
-		if clients, exists := hub.rooms[rideID]; exists {
-			delete(clients, client)
-			if len(clients) == 0 {
-				delete(hub.rooms, rideID)
-			}
-		}
-		hub.Unlock()
-		close(client.ch)
-	}()
+	hub.Register(client)
+	defer hub.Unregister(client)
 
 	pingTicker := time.NewTicker(25 * time.Second)
 	defer pingTicker.Stop()

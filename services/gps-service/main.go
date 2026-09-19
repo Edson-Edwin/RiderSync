@@ -1,13 +1,19 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"math"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/redis/go-redis/v9"
+	"golang.org/x/sync/singleflight"
 )
 
 type LocationUpdate struct {
@@ -47,18 +53,179 @@ type RideServiceResponse struct {
 
 
 type GPSStore struct {
-	sync.RWMutex
-	locations map[string]LocationUpdate
+	redisClient *redis.Client
+	grid        *SpatialGrid
+	users       sync.Map
 }
 
-var store = &GPSStore{
-	locations: make(map[string]LocationUpdate),
+func newGPSStore(redisAddr string) *GPSStore {
+	s := &GPSStore{
+		grid: newSpatialGrid(),
+	}
+	if strings.TrimSpace(redisAddr) != "" {
+		rdb := redis.NewClient(&redis.Options{
+			Addr:        redisAddr,
+			DialTimeout: 2 * time.Second,
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := rdb.Ping(ctx).Err(); err != nil {
+			log.Printf("[WARN] Redis ping failed at %s: %v. Operating in standalone in-memory mode.", redisAddr, err)
+			_ = rdb.Close()
+		} else {
+			log.Printf("[INFO] Connected to Redis at %s for distributed geospatial tracking.", redisAddr)
+			s.redisClient = rdb
+		}
+	}
+	return s
+}
+
+var store = newGPSStore(os.Getenv("REDIS_ADDR"))
+
+func (s *GPSStore) SaveLocation(ctx context.Context, update LocationUpdate) error {
+	var oldLat, oldLon float64
+	var hasOld bool
+	if old, ok := s.users.Load(update.UserID); ok {
+		oldLoc := old.(LocationUpdate)
+		oldLat, oldLon = oldLoc.Latitude, oldLoc.Longitude
+		hasOld = true
+	}
+	s.users.Store(update.UserID, update)
+	s.grid.Set(update.UserID, update, oldLat, oldLon, hasOld)
+
+	if s.redisClient == nil {
+		return nil
+	}
+
+	payload, err := json.Marshal(update)
+	if err != nil {
+		return fmt.Errorf("marshal location payload: %w", err)
+	}
+
+	pipe := s.redisClient.Pipeline()
+	pipe.GeoAdd(ctx, "riders:geo", &redis.GeoLocation{
+		Name:      update.UserID,
+		Longitude: update.Longitude,
+		Latitude:  update.Latitude,
+	})
+	pipe.Set(ctx, "rider:"+update.UserID+":loc", payload, 5*time.Minute)
+
+	if update.RideID != "" {
+		rideKey := "ride:" + update.RideID + ":riders"
+		pipe.SAdd(ctx, rideKey, update.UserID)
+		pipe.Expire(ctx, rideKey, 24*time.Hour)
+	}
+
+	_, err = pipe.Exec(ctx)
+	if err != nil {
+		log.Printf("[WARN] Redis pipeline save failed: %v", err)
+	}
+	return err
+}
+
+func (s *GPSStore) GetNearby(ctx context.Context, lat, lon, radiusKm float64) []LocationUpdate {
+	if s.redisClient != nil {
+		geoResults, err := s.redisClient.GeoSearch(ctx, "riders:geo", &redis.GeoSearchQuery{
+			Longitude:  lon,
+			Latitude:   lat,
+			Radius:     radiusKm,
+			RadiusUnit: "km",
+			Sort:       "ASC",
+		}).Result()
+
+		if err == nil {
+			if len(geoResults) == 0 {
+				return []LocationUpdate{}
+			}
+
+			keys := make([]string, len(geoResults))
+			for i, uid := range geoResults {
+				keys[i] = "rider:" + uid + ":loc"
+			}
+
+			rawVals, err := s.redisClient.MGet(ctx, keys...).Result()
+			if err == nil {
+				nearby := make([]LocationUpdate, 0, len(rawVals))
+				for i, raw := range rawVals {
+					if raw == nil {
+						// Evict expired rider from geo index
+						go func(uid string) {
+							_ = s.redisClient.ZRem(context.Background(), "riders:geo", uid).Err()
+						}(geoResults[i])
+						continue
+					}
+					var loc LocationUpdate
+					if err := json.Unmarshal([]byte(raw.(string)), &loc); err == nil {
+						nearby = append(nearby, loc)
+					}
+				}
+				return nearby
+			}
+			log.Printf("[WARN] Redis MGet nearby failed: %v, falling back to in-memory", err)
+		} else {
+			log.Printf("[WARN] Redis GeoSearch failed: %v, falling back to in-memory", err)
+		}
+	}
+
+	return s.grid.GetNearby(lat, lon, radiusKm)
+}
+
+func (s *GPSStore) GetRidePositions(ctx context.Context, rideID string) []LocationUpdate {
+	if s.redisClient != nil {
+		rideKey := "ride:" + rideID + ":riders"
+		userIDs, err := s.redisClient.SMembers(ctx, rideKey).Result()
+		if err == nil {
+			if len(userIDs) == 0 {
+				return []LocationUpdate{}
+			}
+
+			keys := make([]string, len(userIDs))
+			for i, uid := range userIDs {
+				keys[i] = "rider:" + uid + ":loc"
+			}
+
+			rawVals, err := s.redisClient.MGet(ctx, keys...).Result()
+			if err == nil {
+				rideRiders := make([]LocationUpdate, 0, len(rawVals))
+				for _, raw := range rawVals {
+					if raw == nil {
+						continue
+					}
+					var loc LocationUpdate
+					if err := json.Unmarshal([]byte(raw.(string)), &loc); err == nil {
+						if loc.RideID == rideID {
+							rideRiders = append(rideRiders, loc)
+						}
+					}
+				}
+				return rideRiders
+			}
+			log.Printf("[WARN] Redis MGet ride riders failed: %v, falling back to in-memory", err)
+		} else {
+			log.Printf("[WARN] Redis SMembers failed for ride %s: %v, falling back to in-memory", rideID, err)
+		}
+	}
+
+	rideRiders := make([]LocationUpdate, 0)
+	s.users.Range(func(key, value interface{}) bool {
+		loc := value.(LocationUpdate)
+		if loc.RideID == rideID && time.Since(loc.Timestamp) < 5*time.Minute {
+			rideRiders = append(rideRiders, loc)
+		}
+		return true
+	})
+	return rideRiders
 }
 
 func main() {
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8083"
+	}
+
+	redisAddr := os.Getenv("REDIS_ADDR")
+	if store.redisClient == nil && redisAddr != "" {
+		store = newGPSStore(redisAddr)
 	}
 
 	http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
@@ -70,6 +237,8 @@ func main() {
 	http.HandleFunc("/api/v1/gps/nearby", handleNearbyQuery)
 	http.HandleFunc("/api/v1/gps/ride/", handleRidePositions)
 	http.HandleFunc("/api/v1/tracking/check-off-route", handleCheckOffRoute)
+
+	go startKafkaConsumer()
 
 	log.Printf("Starting GPS Microservice on port %s...", port)
 	if err := http.ListenAndServe(":"+port, nil); err != nil {
@@ -98,9 +267,9 @@ func handleLocationIngest(w http.ResponseWriter, r *http.Request) {
 		update.Timestamp = time.Now()
 	}
 
-	store.Lock()
-	store.locations[update.UserID] = update
-	store.Unlock()
+	if err := store.SaveLocation(r.Context(), update); err != nil {
+		log.Printf("[WARN] Location save error: %v", err)
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
@@ -131,16 +300,7 @@ func handleNearbyQuery(w http.ResponseWriter, r *http.Request) {
 		req.RadiusKm = 10.0
 	}
 
-	store.RLock()
-	defer store.RUnlock()
-
-	nearby := make([]LocationUpdate, 0)
-	for _, loc := range store.locations {
-		dist := haversineKm(req.Latitude, req.Longitude, loc.Latitude, loc.Longitude)
-		if dist <= req.RadiusKm {
-			nearby = append(nearby, loc)
-		}
-	}
+	nearby := store.GetNearby(r.Context(), req.Latitude, req.Longitude, req.RadiusKm)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -157,15 +317,7 @@ func handleRidePositions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	store.RLock()
-	defer store.RUnlock()
-
-	rideRiders := make([]LocationUpdate, 0)
-	for _, loc := range store.locations {
-		if loc.RideID == rideID {
-			rideRiders = append(rideRiders, loc)
-		}
-	}
+	rideRiders := store.GetRidePositions(r.Context(), rideID)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -186,6 +338,16 @@ func haversineKm(lat1, lon1, lat2, lon2 float64) float64 {
 	return R * c
 }
 
+var (
+	rideWaypointsGroup singleflight.Group
+	httpClient         = &http.Client{Timeout: 2 * time.Second}
+)
+
+type Waypoint struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+}
+
 func handleCheckOffRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -202,29 +364,76 @@ func handleCheckOffRoute(w http.ResponseWriter, r *http.Request) {
 		req.ThresholdMeters = 100
 	}
 
-	resp, err := http.Get("http://ride-service:8082/api/v1/rides/" + req.RideID)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		http.Error(w, "Failed to get ride", http.StatusNotFound)
-		return
-	}
-	defer resp.Body.Close()
+	var waypoints []Waypoint
 
-	var rideResp RideServiceResponse
-	if err := json.NewDecoder(resp.Body).Decode(&rideResp); err != nil {
-		http.Error(w, "Invalid ride response", http.StatusInternalServerError)
-		return
+	if cached, ok := localRideCache.Get(req.RideID); ok {
+		waypoints = cached.([]Waypoint)
+	} else {
+		result, err, _ := rideWaypointsGroup.Do(req.RideID, func() (interface{}, error) {
+			if store != nil && store.redisClient != nil {
+				val, err := store.redisClient.Get(r.Context(), "ride:"+req.RideID+":waypoints").Result()
+				if err == nil {
+					var wps []Waypoint
+					if json.Unmarshal([]byte(val), &wps) == nil {
+						return wps, nil
+					}
+				}
+			}
+
+			resp, err := httpClient.Get("http://ride-service:8082/api/v1/rides/" + req.RideID)
+			if err != nil || resp.StatusCode != http.StatusOK {
+				return nil, fmt.Errorf("failed to get ride")
+			}
+			defer resp.Body.Close()
+
+			var rideResp RideServiceResponse
+			if err := json.NewDecoder(resp.Body).Decode(&rideResp); err != nil {
+				return nil, fmt.Errorf("invalid ride response")
+			}
+
+			var wps []Waypoint
+			for _, wp := range rideResp.Waypoints {
+				wps = append(wps, Waypoint{Latitude: wp.Latitude, Longitude: wp.Longitude})
+			}
+
+			if store != nil && store.redisClient != nil {
+				if b, err := json.Marshal(wps); err == nil {
+					store.redisClient.Set(r.Context(), "ride:"+req.RideID+":waypoints", b, 15*time.Minute)
+				}
+			}
+			return wps, nil
+		})
+
+		if err != nil {
+			http.Error(w, "Failed to get ride", http.StatusNotFound)
+			return
+		}
+		waypoints = result.([]Waypoint)
+		localRideCache.Set(req.RideID, waypoints, 1*time.Minute)
 	}
 
-	if len(rideResp.Waypoints) < 2 {
+	if len(waypoints) < 2 {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(CheckOffRouteResponse{IsOffRoute: false, DistanceOffRouteM: 0})
 		return
 	}
 
 	minDist := math.MaxFloat64
-	for i := 0; i < len(rideResp.Waypoints)-1; i++ {
-		wp1 := rideResp.Waypoints[i]
-		wp2 := rideResp.Waypoints[i+1]
+	for i := 0; i < len(waypoints)-1; i++ {
+		wp1 := waypoints[i]
+		wp2 := waypoints[i+1]
+		
+		// AABB Early Exit Optimization (Bounding Box + padding)
+		pad := 0.01 // ~1km padding
+		minLat := math.Min(wp1.Latitude, wp2.Latitude) - pad
+		maxLat := math.Max(wp1.Latitude, wp2.Latitude) + pad
+		minLon := math.Min(wp1.Longitude, wp2.Longitude) - pad
+		maxLon := math.Max(wp1.Longitude, wp2.Longitude) + pad
+		
+		if req.Latitude < minLat || req.Latitude > maxLat || req.Longitude < minLon || req.Longitude > maxLon {
+			continue
+		}
+
 		dist := pointToSegmentDistMeters(req.Latitude, req.Longitude, wp1.Latitude, wp1.Longitude, wp2.Latitude, wp2.Longitude)
 		if dist < minDist {
 			minDist = dist

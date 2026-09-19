@@ -1,9 +1,9 @@
-FROM golang:1.22-alpine AS builder
+FROM golang:alpine AS builder
 WORKDIR /app
 COPY go.mod go.sum* ./
 RUN go mod download || true
-COPY main.go ./
-RUN go build -o gps-service main.go
+COPY *.go ./
+RUN go build -o gps-service .
 
 FROM alpine:latest
 WORKDIR /app

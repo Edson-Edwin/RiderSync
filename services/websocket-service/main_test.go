@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	jwt "github.com/golang-jwt/jwt/v5"
 )
 
@@ -169,3 +171,69 @@ func TestBroadcastIngest_MethodNotAllowed(t *testing.T) {
 		t.Errorf("Expected status 405 Method Not Allowed, got %d", w.Result().StatusCode)
 	}
 }
+
+func TestDistributedMultiPodBroadcast(t *testing.T) {
+	// Start an in-memory Redis instance to simulate shared Redis infrastructure
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatalf("Failed to start miniredis: %v", err)
+	}
+	defer mr.Close()
+
+	// Simulate Pod 1 and Pod 2 as separate Hub instances connected to the same Redis
+	pod1Hub := newHub(mr.Addr())
+	pod2Hub := newHub(mr.Addr())
+
+	rideID := "ride-cross-pod-1"
+	userID1 := "rider-on-pod-1"
+	userID2 := "rider-on-pod-2"
+
+	clientChanPod2 := make(chan LocationBroadcast, 10)
+	clientPod2 := &SSEClient{
+		id:   "client-pod-2",
+		ride: rideID,
+		user: userID2,
+		ch:   clientChanPod2,
+	}
+
+	// User B registers on Pod 2
+	pod2Hub.Register(clientPod2)
+	defer pod2Hub.Unregister(clientPod2)
+
+	// Small wait to ensure Redis pub/sub subscription handshake completes
+	time.Sleep(50 * time.Millisecond)
+
+	// User A broadcasts location on Pod 1
+	broadcastMsg := LocationBroadcast{
+		RideID:    rideID,
+		UserID:    userID1,
+		Latitude:  12.9716,
+		Longitude: 77.5946,
+		SpeedKmh:  55.5,
+		Heading:   180.0,
+		Timestamp: time.Now().UTC(),
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	err = pod1Hub.Broadcast(ctx, broadcastMsg)
+	if err != nil {
+		t.Fatalf("Pod 1 failed to broadcast: %v", err)
+	}
+
+	// Verify that Pod 2 receives the broadcast from Pod 1 via Redis
+	select {
+	case received := <-clientChanPod2:
+		if received.RideID != rideID || received.UserID != userID1 {
+			t.Errorf("Pod 2 received unexpected payload: %+v", received)
+		}
+		if received.Latitude != broadcastMsg.Latitude || received.Longitude != broadcastMsg.Longitude {
+			t.Errorf("Pod 2 coordinates mismatch: got (%f, %f), want (%f, %f)",
+				received.Latitude, received.Longitude, broadcastMsg.Latitude, broadcastMsg.Longitude)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("Timeout: Pod 2 never received broadcast message published by Pod 1!")
+	}
+}
+

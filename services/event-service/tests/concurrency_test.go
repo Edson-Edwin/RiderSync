@@ -1,0 +1,116 @@
+package tests
+
+import (
+	"context"
+	"os"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ridersync/event-service/internal/domain/attendee"
+	"github.com/ridersync/event-service/internal/infrastructure/postgres"
+)
+
+func TestRSVPConcurrency(t *testing.T) {
+	// Skip if no DB URL is provided (i.e. running in basic CI without Postgres)
+	dbURL := os.Getenv("TEST_DB_URL")
+	if dbURL == "" {
+		t.Skip("Skipping integration test: TEST_DB_URL not set")
+	}
+
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dbURL)
+	if err != nil {
+		t.Fatalf("Failed to connect to database: %v", err)
+	}
+	defer pool.Close()
+
+	// 1. Setup: Create a Category and an Event with Capacity = 10
+	catID := uuid.New()
+	_, err = pool.Exec(ctx, "INSERT INTO event_categories (id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING", catID, "TEST_CATEGORY")
+	if err != nil {
+		t.Fatalf("Failed to create category: %v", err)
+	}
+
+	eventID := uuid.New()
+	capacity := 10
+	_, err = pool.Exec(ctx, `
+		INSERT INTO events (
+			id, creator_id, title, category_id, status, visibility, event_type, 
+			start_at, location, capacity, attendee_count
+		) VALUES (
+			$1, $2, 'Concurrency Test Event', $3, 'PUBLISHED', 'PUBLIC', 'MEETUP',
+			NOW() + INTERVAL '1 day', ST_SetSRID(ST_MakePoint(0,0), 4326)::geography, $4, 0
+		)
+	`, eventID, uuid.New(), catID, capacity)
+	
+	if err != nil {
+		t.Fatalf("Failed to insert test event: %v", err)
+	}
+	
+	defer pool.Exec(ctx, "DELETE FROM events WHERE id = $1", eventID)
+
+	// 2. Concurrency Test: 100 goroutines attempt to RSVP simultaneously
+	repo := postgres.NewAttendeeRepository(pool)
+	
+	workers := 100
+	var wg sync.WaitGroup
+	wg.Add(workers)
+
+	results := make(chan attendee.Status, workers)
+	errorsChan := make(chan error, workers)
+
+	t.Log("Firing 100 simultaneous RSVP requests...")
+	
+	for i := 0; i < workers; i++ {
+		go func() {
+			defer wg.Done()
+			userID := uuid.New()
+			status, err := repo.RSVPTx(ctx, eventID, userID)
+			if err != nil {
+				errorsChan <- err
+				return
+			}
+			results <- status
+		}()
+	}
+
+	wg.Wait()
+	close(results)
+	close(errorsChan)
+
+	// 3. Verification
+	goingCount := 0
+	waitlistCount := 0
+	errorCount := 0
+
+	for s := range results {
+		if s == attendee.StatusGoing {
+			goingCount++
+		} else if s == attendee.StatusWaitlisted {
+			waitlistCount++
+		}
+	}
+
+	for err := range errorsChan {
+		t.Logf("Worker error: %v", err)
+		errorCount++
+	}
+
+	t.Logf("Results -> GOING: %d, WAITLISTED: %d, ERRORS: %d", goingCount, waitlistCount, errorCount)
+
+	if goingCount != capacity {
+		t.Errorf("Expected exactly %d GOING, got %d", capacity, goingCount)
+	}
+	if waitlistCount != (workers - capacity - errorCount) {
+		t.Errorf("Expected exactly %d WAITLISTED, got %d", (workers - capacity - errorCount), waitlistCount)
+	}
+
+	// Verify DB state
+	var dbCount int
+	pool.QueryRow(ctx, "SELECT attendee_count FROM events WHERE id = $1", eventID).Scan(&dbCount)
+	if dbCount != capacity {
+		t.Errorf("Database attendee_count mismatch: expected %d, got %d", capacity, dbCount)
+	}
+}

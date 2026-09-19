@@ -23,7 +23,7 @@ services:
     image: nginx:alpine
     container_name: roadsync_gateway
     ports:
-      - "8000:80"
+      - "127.0.0.1:8000:80"
     volumes:
       - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
@@ -35,6 +35,7 @@ services:
       - websocket-service
       - chat-service
       - ai-service
+      - event-service
     networks:
       - roadsync_network
 
@@ -171,6 +172,13 @@ services:
       - "127.0.0.1:8083:8083"
     environment:
       PORT: 8083
+      REDIS_ADDR: redis:6379
+      KAFKA_BROKER: kafka:29092
+    depends_on:
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_started
     networks:
       - roadsync_network
 
@@ -182,8 +190,15 @@ services:
       - "127.0.0.1:8084:8084"
     environment:
       PORT: 8084
+      REDIS_ADDR: redis:6379
+      KAFKA_BROKER: kafka:29092
       JWT_SECRET: roadsync-secret-key-change-in-production-min-32-chars-long
       RIDE_SERVICE_URL: http://ride-service:8082
+    depends_on:
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_started
     networks:
       - roadsync_network
 
@@ -206,6 +221,29 @@ services:
       - "127.0.0.1:8086:8086"
     environment:
       PORT: 8086
+    networks:
+      - roadsync_network
+
+
+  event-service:
+    build:
+      context: ./services/event-service
+    container_name: roadsync_event_service
+    ports:
+      - "127.0.0.1:8090:8090"
+    environment:
+      PORT: 8090
+      DB_URL: postgres://roadsync:roadsync_password@postgres:5432/event_db?sslmode=disable
+      REDIS_ADDR: redis:6379
+      KAFKA_BROKER: kafka:29092
+      JWT_SECRET: roadsync-secret-key-change-in-production-min-32-chars-long
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_started
     networks:
       - roadsync_network
 

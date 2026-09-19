@@ -1,5 +1,10 @@
 import React, { useEffect, Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams } from 'react-router-dom';
+import EventsFeed from './components/events/EventsFeed';
+import CreateEvent from './components/events/CreateEvent';
+import EventDetail from './components/events/EventDetail';
+
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LiveTrackingProvider } from './context/LiveTrackingContext';
@@ -173,6 +178,22 @@ function InnerApp() {
                 }}
               />
             </div>
+          } />
+
+          <Route path="/events" element={
+            <ProtectedRoute>
+              <EventsFeed userLocation={{latitude: 12.9716, longitude: 77.5946}} />
+            </ProtectedRoute>
+          } />
+          <Route path="/events/create" element={
+            <ProtectedRoute>
+              <CreateEvent />
+            </ProtectedRoute>
+          } />
+          <Route path="/events/:id" element={
+            <ProtectedRoute>
+              <EventDetail />
+            </ProtectedRoute>
           } />
 
           <Route path="/garage" element={

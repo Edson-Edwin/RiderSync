@@ -92,7 +92,7 @@ export const LiveTrackingProvider = ({ children }) => {
         else if (err.code === 2) alert('⚠️ GPS Position Unavailable.');
         else if (err.code === 3) alert('⚠️ GPS Request Timed Out.');
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      { enableHighAccuracy: true, maximumAge: 10000, timeout: 5000 }
     );
   }, [isTracking, trackingRideId, stopTracking]);
 

@@ -49,7 +49,7 @@ export default function GeospatialExplorer({
   const [showInstructionsList, setShowInstructionsList] = useState(false);
 
   const { calculating, routeResult, error, handleCalculateRoute, renderRouteOnMap } = useMapRouting();
-  const { renderGoogleMapsTorchMarker } = useLiveRiders(rideToLoad, mapRef);
+  const { renderGoogleMapsTorchMarker } = useLiveRiders(rideToLoad, mapRef, mapLoaded);
   
   const {
     activeQuery, setActiveQuery, searchResults, setSearchResults,
@@ -113,7 +113,7 @@ export default function GeospatialExplorer({
           renderGoogleMapsTorchMarker(mapRef.current, myTelemetryRef.current);
         },
         () => {},
-        { timeout: 3500 }
+        { timeout: 5000, maximumAge: 60000, enableHighAccuracy: true }
       );
     }
   }, [rideToLoad, renderGoogleMapsTorchMarker]);

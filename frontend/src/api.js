@@ -653,3 +653,33 @@ export const RoutingAPI = {
   }
 };
 
+
+// ============================================================================
+// EVENTS API (FAANG Implementation)
+// ============================================================================
+export const eventsApi = {
+  discover: async (params) => {
+    // params: lat, lon, radius_km, search, category, cursor
+    const query = new URLSearchParams(params).toString();
+    const response = await api.get(`/events?${query}`);
+    return response.data;
+  },
+  getEvent: async (id) => {
+    const response = await api.get(`/events/${id}`);
+    return response.data;
+  },
+  createEvent: async (eventData, idempotencyKey) => {
+    const response = await api.post('/events', eventData, {
+      headers: { 'Idempotency-Key': idempotencyKey }
+    });
+    return response.data;
+  },
+  rsvp: async (eventId) => {
+    const response = await api.post(`/events/${eventId}/rsvp`);
+    return response.data;
+  },
+  cancelRsvp: async (eventId) => {
+    const response = await api.delete(`/events/${eventId}/rsvp`);
+    return response.data;
+  }
+};
