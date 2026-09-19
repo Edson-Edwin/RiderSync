@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Plus, Send, AlertTriangle, CheckCircle2, XCircle, Radio,
-  Clock, MapPin, Mountain, Navigation, Search, SlidersHorizontal, Shield
+  Clock, MapPin, Mountain, Navigation, Search, SlidersHorizontal, Shield, Wrench
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { RidesAPI, TrackingAPI } from '../api';
@@ -623,18 +623,6 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                 <button
                   type="button"
                   className="ride-action-btn"
-                  onClick={() => setShowJoinModal(true)}
-                >
-                  <span className="ride-action-btn-icon"><MapPin size={18} /></span>
-                  <div className="ride-action-btn-text">
-                    <strong>Enter Join Code</strong>
-                    <span>Join private ride using 6-digit code</span>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  className="ride-action-btn"
                   onClick={() => setActiveTab('invitations')}
                 >
                   <span className="ride-action-btn-icon"><Send size={18} /></span>
@@ -643,47 +631,31 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                     <span>View and respond to pending invites</span>
                   </div>
                 </button>
-              </div>
-            </div>
 
-            {/* Recent Travel History Card */}
-            <div className="ride-sidebar-card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <h2 style={{ margin: 0 }}>Recent Travel History</h2>
                 <button
                   type="button"
-                  onClick={() => setListTab('history')}
-                  style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                  className="ride-action-btn"
+                  onClick={() => navigate('/garage')}
                 >
-                  View all
+                  <span className="ride-action-btn-icon"><Wrench size={18} /></span>
+                  <div className="ride-action-btn-text">
+                    <strong>Garage</strong>
+                    <span>Manage your bikes, gear & maintenance</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className="ride-action-btn"
+                  onClick={() => navigate('/contacts')}
+                >
+                  <span className="ride-action-btn-icon"><Shield size={18} /></span>
+                  <div className="ride-action-btn-text">
+                    <strong>SOS</strong>
+                    <span>Emergency assistance & live location</span>
+                  </div>
                 </button>
               </div>
-
-              {recentHistory.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '24px 12px', color: '#9ca3af' }}>
-                  <Clock size={24} style={{ margin: '0 auto 8px', opacity: 0.6 }} />
-                  <strong style={{ display: 'block', fontSize: 13, color: '#374151', marginBottom: 2 }}>No recent rides</strong>
-                  <span style={{ fontSize: 12 }}>Completed rides will show up here.</span>
-                </div>
-              ) : (
-                <div className="ride-history-list">
-                  {recentHistory.map((ride) => (
-                    <button
-                      key={ride.id}
-                      type="button"
-                      className="ride-history-entry"
-                      onClick={() => handleSelectRide(ride.id)}
-                    >
-                      <div className="ride-history-entry-top">
-                        <strong>{ride.title}</strong>
-                        <span className="ride-status-badge">Completed</span>
-                      </div>
-                      <time>{formatRideDate(ride.scheduled_at)}</time>
-                      <RideMeta ride={ride} />
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
           </aside>
         </div>

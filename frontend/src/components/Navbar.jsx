@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { useAuth } from '../context/AuthContext';
@@ -7,6 +7,8 @@ import { useAuth } from '../context/AuthContext';
 export default function Navbar({ onOpenAuth }) {
   const { user, handleLogout } = useAuth();
   const [hidden, setHidden] = useState(false);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const dropdownRef = useRef(null);
   const location = useLocation();
 
   useEffect(() => {
@@ -18,6 +20,7 @@ export default function Navbar({ onOpenAuth }) {
       // Hide if scrolling down and past the top 50px
       if (currentScrollY > lastScrollY && currentScrollY > 50) {
         setHidden(true);
+        setDropdownOpen(false);
       } 
       // Show if scrolling up
       else if (currentScrollY < lastScrollY) {
@@ -31,18 +34,32 @@ export default function Navbar({ onOpenAuth }) {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setDropdownOpen(false);
+      }
+    };
+    
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setDropdownOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
+
   const navItems = [
-    { label: "Home", path: "/" },
     { label: "Explorer", path: "/maps" },
     { label: "Rides", path: "/rides" },
-    ...(user
-      ? [
-        { label: "Garage", path: "/garage" },
-        { label: "SOS", path: "/contacts" },
-        { label: "Profile", path: "/profile" },
-        ...(user.role === 'ROLE_ADMIN' ? [{ label: "Admin", path: "/admin" }] : []),
-      ]
-      : []),
+    { label: "Events", path: "/events" },
+    ...(user && user.role === 'ROLE_ADMIN' ? [{ label: "Admin", path: "/admin" }] : []),
   ];
 
   const initials = (user?.full_name || user?.email || "")
@@ -108,19 +125,50 @@ export default function Navbar({ onOpenAuth }) {
         {/* Right: Action */}
         <div className="flex items-center justify-end gap-4">
           {user ? (
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 relative" ref={dropdownRef}>
               <span className="text-[14px] font-medium text-zinc-700 hidden sm:block">
                 {user.full_name || user.email}
               </span>
-              <div className="w-8 h-8 rounded-full bg-zinc-900 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
-                {initials || "?"}
-              </div>
-              <button
-                onClick={handleLogout}
-                className="hidden sm:inline-flex h-9 px-4 items-center rounded-full text-[13px] font-medium text-zinc-600 hover:text-black hover:bg-black/[0.04] transition-colors cursor-pointer border border-transparent hover:border-black/[0.08]"
+              <button 
+                onClick={() => setDropdownOpen(!dropdownOpen)}
+                className="w-8 h-8 rounded-full bg-zinc-900 text-white text-[11px] font-bold flex items-center justify-center shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-black"
+                aria-haspopup="true"
+                aria-expanded={dropdownOpen}
               >
-                Sign out
+                {initials || "?"}
               </button>
+              
+              {/* Dropdown Menu */}
+              {dropdownOpen && (
+                <div className="absolute top-full right-0 mt-2 w-56 bg-white rounded-xl shadow-lg border border-black/[0.08] overflow-hidden flex flex-col py-1 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+                  <Link 
+                    to="/profile"
+                    onClick={() => setDropdownOpen(false)}
+                    className="flex items-center gap-3 px-4 py-3 text-sm text-zinc-700 hover:bg-zinc-50 hover:text-black transition-colors"
+                  >
+                    <svg className="w-5 h-5 text-zinc-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                    </svg>
+                    <div className="flex flex-col">
+                      <span className="font-medium">Profile</span>
+                      <span className="text-xs text-zinc-500">View your profile</span>
+                    </div>
+                  </Link>
+                  <div className="h-px bg-black/[0.04] w-full my-1"></div>
+                  <button 
+                    onClick={() => {
+                      setDropdownOpen(false);
+                      handleLogout();
+                    }}
+                    className="flex items-center gap-3 px-4 py-3 text-sm text-zinc-700 hover:bg-zinc-50 hover:text-black transition-colors text-left w-full cursor-pointer"
+                  >
+                    <svg className="w-5 h-5 text-zinc-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                    </svg>
+                    <span className="font-medium">Sign out</span>
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <button
