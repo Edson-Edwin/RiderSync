@@ -151,7 +151,7 @@ export default function Navbar({ onOpenAuth }) {
                     </svg>
                     <div className="flex flex-col">
                       <span className="font-medium">Profile</span>
-                      <span className="text-xs text-zinc-500">View your profile</span>
+                      <span className="text-xs text-zinc-500">View and manage your profile</span>
                     </div>
                   </Link>
                   <div className="h-px bg-black/[0.04] w-full my-1"></div>
@@ -165,7 +165,10 @@ export default function Navbar({ onOpenAuth }) {
                     <svg className="w-5 h-5 text-zinc-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
                     </svg>
-                    <span className="font-medium">Sign out</span>
+                    <div className="flex flex-col">
+                      <span className="font-medium">Sign out</span>
+                      <span className="text-xs text-zinc-500">Sign out of your RiderSync account</span>
+                    </div>
                   </button>
                 </div>
               )}
