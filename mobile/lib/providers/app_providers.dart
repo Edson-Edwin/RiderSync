@@ -60,6 +60,40 @@ final ridesProvider = AsyncNotifierProvider<RidesNotifier, List<RideModel>>(() {
   return RidesNotifier();
 });
 
+class DashboardStats {
+  final int totalRides;
+  final int upcomingRides;
+  final int totalDurationSeconds;
+  final double totalDistanceMeters;
+
+  DashboardStats({
+    required this.totalRides,
+    required this.upcomingRides,
+    required this.totalDurationSeconds,
+    required this.totalDistanceMeters,
+  });
+}
+
+final dashboardStatsProvider = Provider<AsyncValue<DashboardStats>>((ref) {
+  final ridesAsync = ref.watch(ridesProvider);
+  return ridesAsync.whenData((rides) {
+    int upcoming = 0;
+    int duration = 0;
+    double distance = 0.0;
+    for (var r in rides) {
+      if (r.status == 'PLANNED') upcoming++;
+      duration += r.durationSeconds;
+      distance += r.distanceMeters;
+    }
+    return DashboardStats(
+      totalRides: rides.length,
+      upcomingRides: upcoming,
+      totalDurationSeconds: duration,
+      totalDistanceMeters: distance,
+    );
+  });
+});
+
 class RidesNotifier extends AsyncNotifier<List<RideModel>> {
   static const _cacheKey = 'cached_rides_list';
 

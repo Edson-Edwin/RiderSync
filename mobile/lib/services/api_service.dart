@@ -64,37 +64,7 @@ class ApiService {
         if (_authToken != null) 'Authorization': 'Bearer $_authToken',
       };
 
-  // Auth Endpoints
-  static Future<Map<String, dynamic>> login(String email, String password) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/auth/token'),
-      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-      body: {'username': email, 'password': password},
-    );
 
-    if (response.statusCode == 200) {
-      final data = json.decode(response.body);
-      final token = data['access_token'];
-      await setAuthToken(token);
-      return data;
-    } else {
-      throw Exception('Login failed: ${response.body}');
-    }
-  }
-
-  static Future<Map<String, dynamic>> register(Map<String, dynamic> payload) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/auth/register'),
-      headers: _headers,
-      body: json.encode(payload),
-    );
-
-    if (response.statusCode == 201 || response.statusCode == 200) {
-      return json.decode(response.body);
-    } else {
-      throw Exception('Registration failed: ${response.body}');
-    }
-  }
 
   static Future<UserModel> getProfile() async {
     final response = await http.get(

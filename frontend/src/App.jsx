@@ -162,7 +162,7 @@ function InnerApp() {
 
           <Route path="/setup-profile" element={
             <ProtectedRoute>
-              <ProfileStepper onComplete={() => navigate('/rides')} />
+              <ProfileStepper user={user} onComplete={() => navigate('/rides')} />
             </ProtectedRoute>
           } />
 

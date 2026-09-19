@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Camera, ChevronRight, Check, CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import CountrySelector from './CountrySelector';
@@ -30,6 +30,51 @@ export default function ProfileStepper({ user, onComplete }) {
     ]
   });
 
+  useEffect(() => {
+    fetch('https://ipapi.co/json/')
+      .then(res => res.json())
+      .then(data => {
+        if (data && data.country_calling_code) {
+          setFormData(prev => {
+            const code = data.country_calling_code;
+            const newContacts = prev.emergencyContacts.map(contact => 
+              contact.code === '+1' ? { ...contact, code } : contact
+            );
+            return {
+              ...prev,
+              phoneNumberCode: prev.phoneNumberCode === '+1' ? code : prev.phoneNumberCode,
+              nationality: prev.nationality === '' ? data.country_name : prev.nationality,
+              emergencyContacts: newContacts
+            };
+          });
+        }
+      })
+      .catch(err => console.error('Failed to fetch IP location:', err));
+  }, []);
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+  const [dobError, setDobError] = useState(null);
+
+  useEffect(() => {
+    if (formData.dateOfBirth) {
+      const dob = new Date(formData.dateOfBirth);
+      const today = new Date();
+      let age = today.getFullYear() - dob.getFullYear();
+      const m = today.getMonth() - dob.getMonth();
+      if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) {
+        age--;
+      }
+      if (age < 13) {
+        setDobError('You must be at least 13 years old to register.');
+      } else {
+        setDobError(null);
+      }
+    } else {
+      setDobError(null);
+    }
+  }, [formData.dateOfBirth]);
+
   const handleEmergencyContactChange = (index, field, value) => {
     setFormData(prev => {
       const newContacts = [...prev.emergencyContacts];
@@ -41,7 +86,7 @@ export default function ProfileStepper({ user, onComplete }) {
   const addEmergencyContact = () => {
     setFormData(prev => ({
       ...prev,
-      emergencyContacts: [...prev.emergencyContacts, { person: '', relationship: '', code: '+1', number: '' }]
+      emergencyContacts: [...prev.emergencyContacts, { person: '', relationship: '', code: prev.phoneNumberCode, number: '' }]
     }));
   };
 
@@ -60,11 +105,17 @@ export default function ProfileStepper({ user, onComplete }) {
 
   const handleNext = (e) => {
     e.preventDefault();
+    setError(null);
+    
+    if (step === 1) {
+      if (dobError) {
+        setError(dobError);
+        return;
+      }
+    }
+    
     setStep(prev => prev + 1);
   };
-
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState(null);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -216,7 +267,7 @@ export default function ProfileStepper({ user, onComplete }) {
                   <div style={{ gridColumn: '1 / -1', display: 'flex', gap: '1.25rem' }}>
                     <div style={{ flex: 1 }}>
                       <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#4b5563' }}>Full Name</label>
-                      <input type="text" value={user?.full_name || ''} readOnly style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#f3f4f6', color: '#6b7280', outline: 'none' }} />
+                      <input type="text" value={user?.full_name || user?.fullName || user?.name || ''} readOnly style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#f3f4f6', color: '#6b7280', outline: 'none' }} />
                     </div>
                     <div style={{ flex: 1 }}>
                       <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#4b5563' }}>Email</label>
@@ -274,7 +325,14 @@ export default function ProfileStepper({ user, onComplete }) {
 
                   <div>
                     <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Date of Birth</label>
-                    <input type="date" name="dateOfBirth" value={formData.dateOfBirth} onChange={handleChange} required style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#ffffff', color: '#111827', outline: 'none' }} />
+                    <input type="date" name="dateOfBirth" value={formData.dateOfBirth} onChange={handleChange} required style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: `1px solid ${dobError ? '#ef4444' : '#d1d5db'}`, background: '#ffffff', color: '#111827', outline: 'none' }} />
+                    <AnimatePresence>
+                      {dobError && (
+                        <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} style={{ color: '#ef4444', fontSize: '0.75rem', marginTop: '0.5rem', fontWeight: '500' }}>
+                          {dobError}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
 
                   <div style={{ gridColumn: '1 / -1' }}>
@@ -291,6 +349,12 @@ export default function ProfileStepper({ user, onComplete }) {
                   </div>
 
                 </div>
+
+                {error && step === 1 && (
+                  <div style={{ marginTop: '1rem', padding: '1rem', background: '#fee2e2', color: '#991b1b', borderRadius: '8px', fontSize: '0.875rem' }}>
+                    {error}
+                  </div>
+                )}
 
                 <div style={{ marginTop: '2.5rem', display: 'flex', justifyContent: 'flex-end' }}>
                   <button type="submit" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#000000', color: '#ffffff', border: 'none', padding: '0.85rem 2rem', borderRadius: '8px', fontWeight: '600', cursor: 'pointer', fontSize: '1rem', transition: 'transform 0.1s, background 0.2s' }} onMouseOver={(e) => e.currentTarget.style.background = '#1a1a1a'} onMouseOut={(e) => e.currentTarget.style.background = '#000000'}>

@@ -12,6 +12,10 @@ class RideStore {
       distanceMeters: 145000,
       durationSeconds: 7200,
       isPrivate: false,
+      date: DateTime.now().add(const Duration(days: 3)),
+      difficulty: 'Medium',
+      riderCount: 4,
+      organizerName: 'Elena Rodriguez',
       waypoints: [
         WaypointModel(order: 0, name: 'Monterey Bay', latitude: 36.6002, longitude: -121.8947),
         WaypointModel(order: 1, name: 'Big Sur Pass', latitude: 36.2704, longitude: -121.8081),
@@ -27,6 +31,10 @@ class RideStore {
       distanceMeters: 89000,
       durationSeconds: 4500,
       isPrivate: false,
+      date: DateTime.now().add(const Duration(days: 7)),
+      difficulty: 'Hard',
+      riderCount: 8,
+      organizerName: 'Arjun Menon',
       waypoints: [
         WaypointModel(order: 0, name: 'Kollam, Kerala', latitude: 8.8932, longitude: 76.5864),
         WaypointModel(order: 1, name: 'Vagamon Heights', latitude: 9.6865, longitude: 76.9060),

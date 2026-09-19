@@ -42,6 +42,13 @@ class RideModel {
   final int durationSeconds;
   final bool isPrivate;
   final String? secretCode;
+  
+  // UI related / inferred fields
+  final DateTime? date;
+  final String difficulty;
+  final int riderCount;
+  final String organizerName;
+  final String? organizerAvatar;
 
   RideModel({
     required this.id,
@@ -55,6 +62,11 @@ class RideModel {
     this.durationSeconds = 0,
     this.isPrivate = false,
     this.secretCode,
+    this.date,
+    this.difficulty = 'Medium',
+    this.riderCount = 1,
+    this.organizerName = 'Organizer',
+    this.organizerAvatar,
   });
 
   factory RideModel.fromJson(Map<String, dynamic> json) {
@@ -73,6 +85,11 @@ class RideModel {
       durationSeconds: json['duration_seconds'] ?? 0,
       isPrivate: json['is_private'] ?? false,
       secretCode: json['secret_code'],
+      date: json['date'] != null ? DateTime.tryParse(json['date']) : null,
+      difficulty: json['difficulty'] ?? 'Medium',
+      riderCount: json['rider_count'] ?? 1,
+      organizerName: json['organizer_name'] ?? 'Organizer',
+      organizerAvatar: json['organizer_avatar'],
     );
   }
 
@@ -89,6 +106,11 @@ class RideModel {
       'duration_seconds': durationSeconds,
       'is_private': isPrivate,
       'secret_code': secretCode,
+      if (date != null) 'date': date!.toIso8601String(),
+      'difficulty': difficulty,
+      'rider_count': riderCount,
+      'organizer_name': organizerName,
+      'organizer_avatar': organizerAvatar,
     };
   }
 }

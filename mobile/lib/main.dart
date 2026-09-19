@@ -1,15 +1,25 @@
 import 'package:flutter/material.dart';
-import 'screens/live_tracking_screen.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'services/api_service.dart';
+import 'features/auth/presentation/sign_in_screen.dart';
+import 'screens/main_navigation_screen.dart';
+import 'features/auth/domain/auth_provider.dart';
 
 void main() {
-  runApp(const RiderSyncApp());
+  runApp(
+    const ProviderScope(
+      child: RiderSyncApp(),
+    ),
+  );
 }
 
-class RiderSyncApp extends StatelessWidget {
+class RiderSyncApp extends ConsumerWidget {
   const RiderSyncApp({Key? key}) : super(key: key);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isAuth = ref.watch(authStateProvider);
+
     return MaterialApp(
       title: 'RiderSync',
       debugShowCheckedModeBanner: false,
@@ -18,12 +28,19 @@ class RiderSyncApp extends StatelessWidget {
         scaffoldBackgroundColor: Colors.black,
         brightness: Brightness.dark,
       ),
-      // For demo purposes, we bypass login and jump straight to the live tracking screen
-      home: const LiveTrackingScreen(
-        rideId: 'ride-456',
-        userId: 'test-user-123',
-        token: 'ey...', // In reality, this would be fetched from auth
-      ),
+      home: () {
+        if (isAuth) {
+          return MainNavigationScreen(
+            onLogout: () async {
+              await ref.read(authStateProvider.notifier).logout();
+            },
+          );
+        } else {
+          return SignInScreen(
+            onAuthSuccess: () {},
+          );
+        }
+      }(),
     );
   }
 }
