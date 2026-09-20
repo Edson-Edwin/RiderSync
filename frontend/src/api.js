@@ -1,4 +1,6 @@
-const API_BASE = '/api/v1';
+const API_BASE = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_URL 
+  ? import.meta.env.VITE_API_URL 
+  : '/api/v1').replace(/\/+$/, '');
 
 let inMemoryToken = null;
 let inMemoryRefreshToken = null;
@@ -71,9 +73,11 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
   }
 
   try {
-    const response = await fetch(`${API_BASE}${endpoint}`, {
+    const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+    const url = endpoint.startsWith('http') ? endpoint : `${API_BASE}${cleanEndpoint}`;
+    const response = await fetch(url, {
       ...options,
-      credentials: 'same-origin',
+      credentials: options.credentials || (API_BASE.startsWith('http') ? 'include' : 'same-origin'),
       headers,
       signal: controller.signal,
     });
@@ -460,16 +464,31 @@ export const TrackingAPI = {
   },
 
   createWebSocket: (rideId, userId) => {
-    const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
-    const host = window.location.host;
     const token = getAuthToken();
     const queryParams = new URLSearchParams();
     if (rideId) queryParams.set('ride_id', rideId);
     if (token) queryParams.set('token', token);
     const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
     
+    // Resolve base origin for SSE tracking
+    let wsOrigin = '';
+    const envWs = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_WS_URL : null;
+    const envApi = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_API_URL : null;
+
+    if (envWs) {
+      wsOrigin = envWs.replace(/\/+$/, '');
+    } else if (envApi && envApi.startsWith('http')) {
+      try {
+        wsOrigin = new URL(envApi).origin;
+      } catch (e) {
+        wsOrigin = window.location.origin;
+      }
+    } else if (typeof window !== 'undefined' && window.location) {
+      wsOrigin = window.location.origin;
+    }
+    
     // The backend uses SSE (Server-Sent Events) via text/event-stream, not WebSocket
-    return new EventSource(`${protocol}//${host}/ws/tracking${queryString}`);
+    return new EventSource(`${wsOrigin}/ws/tracking${queryString}`);
   },
 
   broadcastStop: async (rideId) => {

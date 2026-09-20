@@ -246,10 +246,11 @@ export default function CreateRideForm({
             {/* Row 1: Title & Date/Time */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
+                <label htmlFor="ride-title" style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
                   Ride Title <span style={{ color: '#ef4444' }}>*</span>
                 </label>
                 <input
+                  id="ride-title"
                   type="text"
                   required
                   value={title}
@@ -271,12 +272,14 @@ export default function CreateRideForm({
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
+                <label htmlFor="ride-date" style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
                   Ride Date & Departure Time
                 </label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                   {/* Date Input */}
                   <input
+                    id="ride-date"
+                    aria-label="Ride Date & Time"
                     type="date"
                     value={rideDate}
                     onChange={(e) => setRideDate(e.target.value)}

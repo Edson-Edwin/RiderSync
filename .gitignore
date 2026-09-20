@@ -50,4 +50,3 @@ data/
 *.svg
 *.md
 *.puml
-.env.example

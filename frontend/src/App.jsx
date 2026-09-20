@@ -7,6 +7,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { LiveTrackingProvider } from './context/LiveTrackingContext';
 import Navbar from './components/Navbar';
 import AuthModal from './components/AuthModal';
+import { RidesAPI } from './api';
 
 // Lazy-loaded routes
 const HeroSection = lazy(() => import('./components/HeroSection'));
@@ -63,20 +64,18 @@ function MapRouteWrapper(props) {
 
   useEffect(() => {
     if (rideId && (!rideToLoad || rideToLoad.id !== rideId)) {
-      import('./api').then(({ RidesAPI }) => {
-        RidesAPI.get(rideId).then(ride => {
-          if (!ride.waypoints) {
-            ride.waypoints = [
-              { id: 1, name: ride.start_location_name || 'Start', latitude: ride.start_lat || 8.8932, longitude: ride.start_lon || 76.5864 },
-              { id: 2, name: ride.end_location_name || 'Destination', latitude: ride.end_lat || 11.6854, longitude: ride.end_lon || 76.1320 }
-            ];
-          }
-          RidesAPI.listParticipants(rideId).then(participants => {
-            ride.participants = participants;
-            setRideToLoad(ride);
-          }).catch(() => setRideToLoad(ride));
-        }).catch(err => console.error('Failed to load ride for map:', err));
-      });
+      RidesAPI.get(rideId).then(ride => {
+        if (!ride.waypoints) {
+          ride.waypoints = [
+            { id: 1, name: ride.start_location_name || 'Start', latitude: ride.start_lat || 8.8932, longitude: ride.start_lon || 76.5864 },
+            { id: 2, name: ride.end_location_name || 'Destination', latitude: ride.end_lat || 11.6854, longitude: ride.end_lon || 76.1320 }
+          ];
+        }
+        RidesAPI.listParticipants(rideId).then(participants => {
+          ride.participants = participants;
+          setRideToLoad(ride);
+        }).catch(() => setRideToLoad(ride));
+      }).catch(err => console.error('Failed to load ride for map:', err));
     }
   }, [rideId, rideToLoad, setRideToLoad]);
 
