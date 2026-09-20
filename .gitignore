@@ -29,9 +29,15 @@ mobile/.flutter-plugins
 .env
 *.env.local
 
-# IDEs
+# IDEs & Local tooling
 .vscode/
 .idea/
+.agents/
+.planning/
+.cursor/
+.windsurf/
+.claude/
+.gemini/
 *.swp
 *.swo
 
