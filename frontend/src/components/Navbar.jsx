@@ -98,31 +98,33 @@ export default function Navbar({ onOpenAuth }) {
 
         {/* Center: Tabs */}
         <div className="hidden md:flex items-center">
-          <ul className="flex items-center gap-8">
-            {navItems.map((item) => {
-            const isActive = item.path === '/rent'
-                ? location.pathname.startsWith('/rent')
-                : location.pathname === item.path;
-              return (
-                <li key={item.path} className="relative">
-                  <Link
-                    to={item.path}
-                    className={cn(
-                      "relative z-10 px-4 py-2 flex items-center rounded-full cursor-pointer",
-                      "text-[16px] font-medium transition-colors duration-200",
-                      "focus-visible:outline-none",
-                      isActive
-                        ? "text-black"
-                        : "text-zinc-500 hover:text-black"
-                    )}
-                    style={{ fontSize: '16.5px' }}
-                  >
-                    {item.label}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+          {user && (
+            <ul className="flex items-center gap-8">
+              {navItems.map((item) => {
+              const isActive = item.path === '/rent'
+                  ? location.pathname.startsWith('/rent')
+                  : location.pathname === item.path;
+                return (
+                  <li key={item.path} className="relative">
+                    <Link
+                      to={item.path}
+                      className={cn(
+                        "relative z-10 px-4 py-2 flex items-center rounded-full cursor-pointer",
+                        "text-[16px] font-medium transition-colors duration-200",
+                        "focus-visible:outline-none",
+                        isActive
+                          ? "text-black"
+                          : "text-zinc-500 hover:text-black"
+                      )}
+                      style={{ fontSize: '16.5px' }}
+                    >
+                      {item.label}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
 
         {/* Right: Action */}

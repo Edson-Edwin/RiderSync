@@ -150,20 +150,22 @@ function InnerApp() {
           <Route path="/join/:code" element={<JoinRoute />} />
 
           <Route path="/maps/:rideId?" element={
-            <div style={{ height: '100%' }}>
-              <MapRouteWrapper
-                onBackToHome={() => navigate('/')}
-                rideToLoad={selectedRideForMap}
-                setRideToLoad={setSelectedRideForMap}
-                rideDraft={rideDraft}
-                onCancelRideDraft={() => setRideDraft(null)}
-                onRideCreatedSuccess={(createdRide) => {
-                  setRideDraft(null);
-                  setSelectedRideForMap(createdRide);
-                  navigate(`/rides/${createdRide.id}`);
-                }}
-              />
-            </div>
+            <ProtectedRoute>
+              <div style={{ height: '100%' }}>
+                <MapRouteWrapper
+                  onBackToHome={() => navigate('/')}
+                  rideToLoad={selectedRideForMap}
+                  setRideToLoad={setSelectedRideForMap}
+                  rideDraft={rideDraft}
+                  onCancelRideDraft={() => setRideDraft(null)}
+                  onRideCreatedSuccess={(createdRide) => {
+                    setRideDraft(null);
+                    setSelectedRideForMap(createdRide);
+                    navigate(`/rides/${createdRide.id}`);
+                  }}
+                />
+              </div>
+            </ProtectedRoute>
           } />
 
           <Route path="/setup-profile" element={
@@ -173,19 +175,21 @@ function InnerApp() {
           } />
 
           <Route path="/rides/:rideId?" element={
-            <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
-              <RidesRouteWrapper
-                initialJoinCode={sessionStorage.getItem('pendingJoinCode')}
-                onOpenMapWithRide={(ride) => {
-                  setSelectedRideForMap(ride);
-                  navigate(`/maps/${ride.id}`);
-                }}
-                onStartMapRideDraft={(draft) => {
-                  setRideDraft(draft);
-                  navigate('/maps');
-                }}
-              />
-            </div>
+            <ProtectedRoute>
+              <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
+                <RidesRouteWrapper
+                  initialJoinCode={sessionStorage.getItem('pendingJoinCode')}
+                  onOpenMapWithRide={(ride) => {
+                    setSelectedRideForMap(ride);
+                    navigate(`/maps/${ride.id}`);
+                  }}
+                  onStartMapRideDraft={(draft) => {
+                    setRideDraft(draft);
+                    navigate('/maps');
+                  }}
+                />
+              </div>
+            </ProtectedRoute>
           } />
 
           {/* Events Routes — EventsFeed handles its own geolocation */}
@@ -211,13 +215,15 @@ function InnerApp() {
           } />
 
           {/* ── Rent a Bike routes ── */}
-          <Route path="/rent" element={<RentLanding />} />
-          <Route path="/rent/bikes" element={<RentLanding />} />
-          <Route path="/rent/agencies" element={<RentLanding />} />
+          <Route path="/rent" element={<ProtectedRoute><RentLanding /></ProtectedRoute>} />
+          <Route path="/rent/bikes" element={<ProtectedRoute><RentLanding /></ProtectedRoute>} />
+          <Route path="/rent/agencies" element={<ProtectedRoute><RentLanding /></ProtectedRoute>} />
           <Route path="/rent/bikes/:id" element={
-            <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
-              <BikeDetail />
-            </div>
+            <ProtectedRoute>
+              <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
+                <BikeDetail />
+              </div>
+            </ProtectedRoute>
           } />
           <Route path="/rent/bookings" element={
             <ProtectedRoute>

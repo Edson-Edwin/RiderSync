@@ -26,10 +26,10 @@ export default function RideDetailsPane({
   const waypoints = selectedRide.waypoints && selectedRide.waypoints.length > 0
     ? selectedRide.waypoints
     : [
-        { id: 1, name: selectedRide.start_location_name || 'Kollam, Kerala, India', latitude: 8.8932, longitude: 76.5864 },
-        { id: 2, name: 'Pathanamthitta, Kerala, India', latitude: 9.2648, longitude: 76.7870 },
-        { id: 3, name: selectedRide.end_location_name || 'Wayanad, Kerala, India', latitude: 11.6854, longitude: 76.1320 }
-      ];
+      { id: 1, name: selectedRide.start_location_name || 'Kollam, Kerala, India', latitude: 8.8932, longitude: 76.5864 },
+      { id: 2, name: 'Pathanamthitta, Kerala, India', latitude: 9.2648, longitude: 76.7870 },
+      { id: 3, name: selectedRide.end_location_name || 'Wayanad, Kerala, India', latitude: 11.6854, longitude: 76.1320 }
+    ];
 
   const handleCopyLink = () => {
     if (selectedRide.join_code) {
@@ -266,13 +266,13 @@ export default function RideDetailsPane({
           {(() => {
             const allParticipants = selectedRide.participants || [];
             const creatorId = selectedRide.creator_id || selectedRide.creatorId;
-            
+
             // Helper to get normalized user id from a participant
             const getUid = (p) => p.user_id || p.userId || p.id;
-            
+
             // Find actual creator in participants list
             const creatorEntry = allParticipants.find(p => getUid(p) === creatorId);
-            
+
             // Others = everyone except creator (deduplicated)
             const seen = new Set();
             if (creatorEntry) seen.add(getUid(creatorEntry));
@@ -310,7 +310,7 @@ export default function RideDetailsPane({
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: '#111827' }}>
             <Radio size={15} color={isTracking && trackingRideId === selectedRide.id ? "#10b981" : "#6b7280"} /> Live GPS Stream
           </div>
-          
+
           <button
             type="button"
             onClick={() => {
