@@ -23,13 +23,12 @@ import java.util.Map;
 import java.util.Collections;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import java.security.MessageDigest;
-import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
+import java.security.SecureRandom;
 import java.util.Optional;
 import com.ridersync.rides.util.Base58Encoder;
 
 @Service
+@SuppressWarnings("null")
 public class RideService {
 
     private final RideRepository rideRepository;
@@ -60,7 +59,7 @@ public class RideService {
         UUID rideId = UUID.randomUUID();
 
         if ("PRIVATE".equalsIgnoreCase(request.getPrivacy())) {
-            joinCode = generateDeterministicJoinCode(rideId);
+            joinCode = generateJoinCode();
         }
 
         Ride ride = Ride.builder()
@@ -105,7 +104,7 @@ public class RideService {
 
         eventPublisher.publishRideCreated(ride.getId(), creatorId, ride.getTitle());
 
-        return mapToRideResponse(ride);
+        return mapToRideResponse(ride, creatorId);
     }
 
     @Transactional(readOnly = true)
@@ -122,22 +121,32 @@ public class RideService {
             }
         } else {
             if (status != null && !status.isBlank()) {
-                rides = rideRepository.findByStatus(status);
+                rides = rideRepository.findByStatusAndPrivacy(status, "PUBLIC");
             } else {
-                rides = rideRepository.findAll();
+                rides = rideRepository.findByPrivacy("PUBLIC");
             }
         }
 
         return rides.stream()
-                .map(this::mapToRideResponse)
+                .map(r -> mapToRideResponse(r, userId))
                 .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
-    public RideDto.RideResponse getRideById(UUID rideId) {
+    public RideDto.RideResponse getRideById(UUID rideId, UUID userId) {
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
-        return mapToRideResponse(ride);
+        
+        if ("PRIVATE".equalsIgnoreCase(ride.getPrivacy())) {
+            if (userId == null) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required to view private rides");
+            }
+            if (!ride.getCreatorId().equals(userId) && !isRideMember(rideId, userId)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride members can view this private ride");
+            }
+        }
+        
+        return mapToRideResponse(ride, userId);
     }
 
     @Transactional
@@ -178,7 +187,7 @@ public class RideService {
         }
 
         ride = rideRepository.save(ride);
-        return mapToRideResponse(ride);
+        return mapToRideResponse(ride, userId);
     }
 
     @Transactional
@@ -225,7 +234,7 @@ public class RideService {
         }
 
         ride = rideRepository.save(ride);
-        return mapToRideResponse(ride);
+        return mapToRideResponse(ride, userId);
     }
 
     @Transactional
@@ -369,7 +378,7 @@ public class RideService {
 
         ride.setStatus("ACTIVE");
         ride = rideRepository.save(ride);
-        return mapToRideResponse(ride);
+        return mapToRideResponse(ride, userId);
     }
 
     @Transactional
@@ -385,7 +394,7 @@ public class RideService {
 
         ride.setStatus("COMPLETED");
         ride = rideRepository.save(ride);
-        return mapToRideResponse(ride);
+        return mapToRideResponse(ride, userId);
     }
 
     @Transactional
@@ -448,7 +457,7 @@ public class RideService {
         String normalized = normalizeRideStatus(status);
         ride.setStatus(normalized);
         ride = rideRepository.save(ride);
-        return mapToRideResponse(ride);
+        return mapToRideResponse(ride, userId);
     }
 
     @Transactional
@@ -483,7 +492,7 @@ public class RideService {
 
     @Transactional(readOnly = true)
     public List<RideLocationSnapshot> getRideLocationSnapshots(UUID rideId, UUID userId) {
-        Ride ride = rideRepository.findById(rideId)
+        rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
         if (!isActiveRideMember(rideId, userId)) {
@@ -523,7 +532,7 @@ public class RideService {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported ride status: " + status);
     }
 
-    private RideDto.RideResponse mapToRideResponse(Ride ride) {
+    private RideDto.RideResponse mapToRideResponse(Ride ride, UUID requesterId) {
         List<RideDto.WaypointResponse> waypointResponses = ride.getWaypoints().stream()
                 .map(wp -> RideDto.WaypointResponse.builder()
                         .id(wp.getId())
@@ -535,6 +544,11 @@ public class RideService {
                         .build())
                 .collect(Collectors.toList());
 
+        String safeJoinCode = null;
+        if (requesterId != null && requesterId.equals(ride.getCreatorId())) {
+            safeJoinCode = ride.getJoinCode();
+        }
+
         return RideDto.RideResponse.builder()
                 .id(ride.getId())
                 .creatorId(ride.getCreatorId())
@@ -542,7 +556,7 @@ public class RideService {
                 .description(ride.getDescription())
                 .status(ride.getStatus())
                 .privacy(ride.getPrivacy())
-                .joinCode(ride.getJoinCode())
+                .joinCode(safeJoinCode)
                 .totalDistanceKm(ride.getTotalDistanceKm())
                 .estimatedDurationMin(ride.getEstimatedDurationMin())
                 .startLocationName(ride.getStartLocationName())
@@ -557,17 +571,16 @@ public class RideService {
                 .build();
     }
 
-    private String generateDeterministicJoinCode(UUID rideId) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            String salt = "RIDESYNC_SECURE_SALT_99";
-            byte[] hash = digest.digest((rideId.toString() + salt).getBytes(StandardCharsets.UTF_8));
-            byte[] truncated = Arrays.copyOf(hash, 8);
-            String encoded = Base58Encoder.encode(truncated);
-            return encoded.substring(0, Math.min(encoded.length(), 8));
-        } catch (Exception e) {
-            throw new RuntimeException("Failed to generate join code", e);
-        }
+    private String generateJoinCode() {
+        SecureRandom random = new SecureRandom();
+        byte[] bytes = new byte[8];
+        String code;
+        do {
+            random.nextBytes(bytes);
+            String encoded = Base58Encoder.encode(bytes);
+            code = encoded.substring(0, Math.min(encoded.length(), 8));
+        } while (rideRepository.findByJoinCode(code).isPresent());
+        return code;
     }
 
     @Transactional(readOnly = true)

@@ -56,3 +56,9 @@ data/
 *.svg
 *.md
 *.puml
+*.txt
+.env.example
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
+frontend/dev.log

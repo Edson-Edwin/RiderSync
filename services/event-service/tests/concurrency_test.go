@@ -2,25 +2,48 @@ package tests
 
 import (
 	"context"
-	"os"
+	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ridersync/event-service/internal/domain/attendee"
 	"github.com/ridersync/event-service/internal/infrastructure/postgres"
+	"github.com/testcontainers/testcontainers-go"
+	postgrescontainer "github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/testcontainers/testcontainers-go/wait"
 )
 
 func TestRSVPConcurrency(t *testing.T) {
-	// Skip if no DB URL is provided (i.e. running in basic CI without Postgres)
-	dbURL := os.Getenv("TEST_DB_URL")
-	if dbURL == "" {
-		t.Skip("Skipping integration test: TEST_DB_URL not set")
+	ctx := context.Background()
+
+	// 1. Spin up PostgreSQL test container
+	pgContainer, err := postgrescontainer.RunContainer(ctx,
+		testcontainers.WithImage("postgis/postgis:15-3.3-alpine"),
+		postgrescontainer.WithDatabase("events_test"),
+		postgrescontainer.WithUsername("testuser"),
+		postgrescontainer.WithPassword("testpass"),
+		postgrescontainer.WithInitScripts(
+			filepath.Join("..", "migrations", "001_initial_schema.up.sql"),
+			filepath.Join("..", "migrations", "002_events_enhancement.up.sql"),
+		),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(10*time.Second),
+		),
+	)
+	if err != nil {
+		t.Fatalf("failed to start postgres container: %s", err)
+	}
+	defer pgContainer.Terminate(ctx)
+
+	connStr, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatalf("failed to get connection string: %s", err)
 	}
 
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dbURL)
+	pool, err := pgxpool.New(ctx, connStr)
 	if err != nil {
 		t.Fatalf("Failed to connect to database: %v", err)
 	}

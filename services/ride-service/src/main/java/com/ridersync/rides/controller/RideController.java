@@ -39,8 +39,10 @@ public class RideController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<RideDto.RideResponse> getRideById(@PathVariable UUID id) {
-        return ResponseEntity.ok(rideService.getRideById(id));
+    public ResponseEntity<RideDto.RideResponse> getRideById(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UUID userId) {
+        return ResponseEntity.ok(rideService.getRideById(id, userId));
     }
 
     @PutMapping("/{id}")
@@ -109,7 +111,7 @@ public class RideController {
         if (userId == null) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Authentication required");
         }
-        RideDto.RideResponse ride = rideService.getRideById(id);
+        RideDto.RideResponse ride = rideService.getRideById(id, userId);
         if (!"PUBLIC".equalsIgnoreCase(ride.getPrivacy()) && !rideService.isRideMember(id, userId)) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Only ride members can view participants");
         }

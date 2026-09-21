@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import java.time.Duration;
 
 @Service
+@SuppressWarnings("null")
 public class TokenBlacklistService {
 
     private final StringRedisTemplate redisTemplate;

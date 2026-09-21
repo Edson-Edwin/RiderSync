@@ -25,18 +25,10 @@ public abstract class AbstractIntegrationTest {
 
     static final KafkaContainer kafka = new KafkaContainer(DockerImageName.parse("confluentinc/cp-kafka:7.4.0"));
 
-    @BeforeAll
-    static void startContainers() {
+    static {
         postgres.start();
         redis.start();
         kafka.start();
-    }
-
-    @AfterAll
-    static void stopContainers() {
-        postgres.stop();
-        redis.stop();
-        kafka.stop();
     }
 
     @DynamicPropertySource

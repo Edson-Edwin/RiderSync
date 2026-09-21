@@ -28,7 +28,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
-public class RideServiceTest {
+@SuppressWarnings("null")
+class RideServiceTest {
 
     @Mock
     private RideRepository rideRepository;
@@ -252,5 +253,91 @@ public class RideServiceTest {
         assertEquals("ACTIVE", started.getStatus());
         assertEquals(rideId, snapshot.getRideId());
         assertEquals("COMPLETED", ended.getStatus());
+    }
+
+    @Test
+    @DisplayName("Should reject access to private ride for non-members")
+    void shouldRejectAccessToPrivateRideForNonMembers() {
+        UUID rideId = UUID.randomUUID();
+        UUID creatorId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+
+        Ride ride = Ride.builder()
+                .id(rideId)
+                .creatorId(creatorId)
+                .privacy("PRIVATE")
+                .build();
+
+        when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        when(participantRepository.findByRideIdAndUserId(rideId, requesterId)).thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> rideService.getRideById(rideId, requesterId));
+
+        assertEquals(403, exception.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("Should allow member to view private ride but hide join code")
+    void shouldAllowMemberToViewPrivateRideButHideJoinCode() {
+        UUID rideId = UUID.randomUUID();
+        UUID creatorId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+
+        Ride ride = Ride.builder()
+                .id(rideId)
+                .creatorId(creatorId)
+                .privacy("PRIVATE")
+                .joinCode("SECRET58")
+                .build();
+
+        RideParticipant participant = RideParticipant.builder()
+                .rideId(rideId)
+                .userId(requesterId)
+                .status("ACCEPTED")
+                .build();
+
+        when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        when(participantRepository.findByRideIdAndUserId(rideId, requesterId)).thenReturn(Optional.of(participant));
+
+        RideDto.RideResponse response = rideService.getRideById(rideId, requesterId);
+
+        assertNotNull(response);
+        assertNull(response.getJoinCode());
+    }
+
+    @Test
+    @DisplayName("Should expose join code only to ride creator")
+    void shouldExposeJoinCodeToRideCreator() {
+        UUID rideId = UUID.randomUUID();
+        UUID creatorId = UUID.randomUUID();
+
+        Ride ride = Ride.builder()
+                .id(rideId)
+                .creatorId(creatorId)
+                .privacy("PRIVATE")
+                .joinCode("SECRET58")
+                .build();
+
+        when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+
+        RideDto.RideResponse response = rideService.getRideById(rideId, creatorId);
+
+        assertNotNull(response);
+        assertEquals("SECRET58", response.getJoinCode());
+    }
+
+    @Test
+    @DisplayName("Should only return PUBLIC rides on global feed")
+    void shouldOnlyReturnPublicRidesOnGlobalFeed() {
+        Ride publicRide = Ride.builder().id(UUID.randomUUID()).privacy("PUBLIC").build();
+
+        when(rideRepository.findByPrivacy("PUBLIC")).thenReturn(List.of(publicRide));
+
+        List<RideDto.RideResponse> responses = rideService.getAllRides(null, false, UUID.randomUUID());
+
+        assertEquals(1, responses.size());
+        assertEquals("PUBLIC", responses.get(0).getPrivacy());
+        verify(rideRepository).findByPrivacy("PUBLIC");
     }
 }

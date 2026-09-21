@@ -14,6 +14,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 @Service
+@SuppressWarnings("null")
 public class GraphHopperMatrixService {
 
     private static final Logger log = LoggerFactory.getLogger(GraphHopperMatrixService.class);

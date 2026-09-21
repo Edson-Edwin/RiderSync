@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import java.util.UUID;
 
 @Component
+@SuppressWarnings("null")
 public class RideEventPublisher {
 
     private static final Logger log = LoggerFactory.getLogger(RideEventPublisher.class);

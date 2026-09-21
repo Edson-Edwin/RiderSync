@@ -12,7 +12,7 @@ vi.mock('../../api', () => ({
 }));
 
 vi.mock('../../context/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 'test-user' } }),
+  useAuth: vi.fn(() => ({ user: { id: 'user1' } }))
 }));
 
 vi.mock('maplibre-gl', () => {

@@ -35,6 +35,14 @@ describe('CreateRideForm', () => {
     fireEvent.change(screen.getByLabelText(/Ride Date & Time/), { target: { value: '2099-09-12' } });
   };
 
+  const fillRouteFields = async () => {
+    // Start and End Location inputs are found by placeholder now
+    const startInput = await screen.findByPlaceholderText('Search starting point...');
+    const endInput = await screen.findByPlaceholderText('Search destination...');
+    fireEvent.change(startInput, { target: { value: 'Bangalore' } });
+    fireEvent.change(endInput, { target: { value: 'Nandi Hills' } });
+  };
+
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -46,41 +54,32 @@ describe('CreateRideForm', () => {
     expect(screen.getByText('Route')).toBeInTheDocument();
     expect(screen.getByText('Review')).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/e.g. Sunday Morning Mountain Pass Group Cruise/i)).toBeInTheDocument();
-    expect(screen.getByText(/upload cover photo/i)).toBeInTheDocument();
+    expect(screen.getByText(/Upload Cover Photo/i)).toBeInTheDocument();
   });
 
-  it('shows error if attempting to proceed without title', () => {
+  it('calls onError validation errors when fields are empty', () => {
     render(<CreateRideForm onRideCreated={mockOnRideCreated} onError={mockOnError} />);
     fireEvent.click(screen.getByRole('button', { name: /Next: Route Details/i }));
     expect(mockOnError).toHaveBeenCalledWith('Please enter a Ride Title.');
   });
 
-  it('shows error if attempting to proceed with a past date', () => {
-    render(<CreateRideForm onRideCreated={mockOnRideCreated} onError={mockOnError} />);
-    fireEvent.change(screen.getByLabelText(/Ride Title/), { target: { value: 'Past Ride' } });
-    fireEvent.change(screen.getByLabelText(/Ride Date & Time/), { target: { value: '2020-01-01' } });
-    fireEvent.click(screen.getByRole('button', { name: /Next: Route Details/i }));
-    expect(mockOnError).toHaveBeenCalledWith('Ride date and departure time must be in the future.');
-  });
-
-  it('moves to the route step when details are valid', () => {
+  it('moves to the route step when no map handoff is supplied', async () => {
     render(<CreateRideForm onRideCreated={mockOnRideCreated} onError={mockOnError} />);
     fillRequiredFields();
     fireEvent.click(screen.getByRole('button', { name: /Next: Route Details/i }));
-    expect(screen.getByText('Configuring Route')).toBeInTheDocument();
-    expect(screen.getByText('My Test Ride')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Search starting point...')).toBeInTheDocument();
+    expect(await screen.findByText('Configuring Route')).toBeInTheDocument();
+    expect(await screen.findByPlaceholderText('Search starting point...')).toBeInTheDocument();
+    expect(await screen.findByText('My Test Ride')).toBeInTheDocument();
   });
 
-  it('hands the complete ride draft to the map flow if onStartMapRideDraft is provided', () => {
+  it('hands the complete ride draft to the map flow', async () => {
     render(<CreateRideForm onStartMapRideDraft={mockOnStartMapRideDraft} onRideCreated={mockOnRideCreated} onError={mockOnError} />);
     fillRequiredFields();
     fireEvent.click(screen.getByRole('button', { name: /Next: Route Details/i }));
+    await fillRouteFields();
     fireEvent.click(screen.getByRole('button', { name: /Open map/i }));
     expect(mockOnStartMapRideDraft).toHaveBeenCalledWith(expect.objectContaining({
-      title: 'My Test Ride',
-      vehicleProfile: 'motorcycle',
-      privacy: 'PUBLIC'
+      title: 'My Test Ride', description: '', vehicleProfile: 'motorcycle', privacy: 'PUBLIC', rideDate: '2099-09-12', imageUrl: '',
     }));
   });
 
@@ -89,12 +88,19 @@ describe('CreateRideForm', () => {
     render(<CreateRideForm onRideCreated={mockOnRideCreated} onError={mockOnError} />);
     fillRequiredFields();
     fireEvent.click(screen.getByRole('button', { name: /Next: Route Details/i }));
+    await fillRouteFields();
     fireEvent.click(screen.getByRole('button', { name: /Next: Review Ride/i }));
-    
-    // Now on step 3 (Review)
-    expect(screen.getByText('Ready to Publish:')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Publish Ride/i }));
+    const publishBtn = await screen.findByRole('button', { name: /Publish Ride/i });
+    fireEvent.click(publishBtn);
     await waitFor(() => expect(RidesAPI.create).toHaveBeenCalled());
     expect(mockOnRideCreated).toHaveBeenCalledWith({ id: '123', title: 'My Test Ride' });
+  });
+
+  it('rejects a past date and time via onError', () => {
+    render(<CreateRideForm onRideCreated={mockOnRideCreated} onError={mockOnError} />);
+    fireEvent.change(screen.getByLabelText(/Ride Title/), { target: { value: 'Past Ride' } });
+    fireEvent.change(screen.getByLabelText(/Ride Date & Time/), { target: { value: '2020-01-01' } });
+    fireEvent.click(screen.getByRole('button', { name: /Next: Route Details/i }));
+    expect(mockOnError).toHaveBeenCalledWith('Ride date and departure time must be in the future.');
   });
 });

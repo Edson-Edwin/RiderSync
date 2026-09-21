@@ -26,6 +26,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import java.time.Duration;
 
 @Service
+@SuppressWarnings("null")
 public class AuthService {
 
     private final UserRepository userRepository;
@@ -209,10 +210,12 @@ public class AuthService {
     }
 
     @Transactional
-    public String createPasswordResetToken(String email) {
+    public void createPasswordResetToken(String email) {
         User user = userRepository.findByEmail(email).orElse(null);
         if (user == null) {
-            return UUID.randomUUID().toString();
+            // Prevent email enumeration via timing attacks by doing dummy work
+            UUID.randomUUID().toString();
+            return;
         }
 
         String token = UUID.randomUUID().toString();
@@ -231,8 +234,6 @@ public class AuthService {
                 String.format("{\"email\":\"%s\",\"resetToken\":\"%s\",\"fullName\":\"%s\"}", user.getEmail(), token, user.getFullName())
         );
         outboxEventRepository.save(outboxEvent);
-
-        return token;
     }
 
     @Transactional
