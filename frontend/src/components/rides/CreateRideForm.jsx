@@ -246,10 +246,11 @@ export default function CreateRideForm({
             {/* Row 1: Title & Date/Time */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
+                <label htmlFor="rideTitle" style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
                   Ride Title <span style={{ color: '#ef4444' }}>*</span>
                 </label>
                 <input
+                  id="rideTitle"
                   type="text"
                   required
                   value={title}
@@ -271,12 +272,13 @@ export default function CreateRideForm({
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
-                  Ride Date & Departure Time
+                <label htmlFor="rideDate" style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
+                  Ride Date & Time
                 </label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                   {/* Date Input */}
                   <input
+                    id="rideDate"
                     type="date"
                     value={rideDate}
                     onChange={(e) => setRideDate(e.target.value)}
@@ -328,10 +330,11 @@ export default function CreateRideForm({
             {/* Row 3: Vehicle Profile & Visibility */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
+                <label htmlFor="vehicleProfile" style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
                   Vehicle Profile
                 </label>
                 <select
+                  id="vehicleProfile"
                   value={vehicleProfile}
                   onChange={(e) => setVehicleProfile(e.target.value)}
                   style={{
@@ -356,10 +359,11 @@ export default function CreateRideForm({
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
+                <label htmlFor="privacy" style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
                   Visibility
                 </label>
                 <select
+                  id="privacy"
                   value={privacy}
                   onChange={(e) => setPrivacy(e.target.value)}
                   style={{

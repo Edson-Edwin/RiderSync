@@ -58,3 +58,7 @@ data/
 .windsurf/
 .claude/
 .gemini/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
+frontend/dev.log
