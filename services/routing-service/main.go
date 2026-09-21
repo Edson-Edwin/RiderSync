@@ -55,7 +55,10 @@ func main() {
 
 	jwtSecret = os.Getenv("JWT_SECRET")
 	if jwtSecret == "" {
-		jwtSecret = "routing-service-secret-change-in-production"
+		log.Fatal("FATAL: JWT_SECRET environment variable must be set")
+	}
+	if len(jwtSecret) < 32 {
+		log.Fatal("FATAL: JWT_SECRET must be at least 32 characters long")
 	}
 
 	// Initialize Redis with retry

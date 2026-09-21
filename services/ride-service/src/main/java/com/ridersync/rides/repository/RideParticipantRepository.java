@@ -11,6 +11,7 @@ import java.util.UUID;
 @Repository
 public interface RideParticipantRepository extends JpaRepository<RideParticipant, UUID> {
     List<RideParticipant> findByRideId(UUID rideId);
+    long countByRideId(UUID rideId);
     List<RideParticipant> findByUserId(UUID userId);
     Optional<RideParticipant> findByRideIdAndUserId(UUID rideId, UUID userId);
     void deleteByRideIdAndUserId(UUID rideId, UUID userId);

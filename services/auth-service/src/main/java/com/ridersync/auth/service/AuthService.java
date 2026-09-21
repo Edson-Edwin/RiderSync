@@ -62,24 +62,37 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email already registered");
         }
 
+        final String encodedPassword;
+        final String pendingUserJson;
         try {
-            // Save pending registration to Redis with 10 minute TTL
-            request.setPassword(passwordEncoder.encode(request.getPassword()));
-            String pendingUserJson = objectMapper.writeValueAsString(request);
-            redisTemplate.opsForValue().set(PENDING_USER_PREFIX + request.getEmail(), pendingUserJson, Duration.ofMinutes(10));
+            encodedPassword = passwordEncoder.encode(request.getPassword());
+            request.setPassword(encodedPassword);
+            pendingUserJson = objectMapper.writeValueAsString(request);
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Error processing registration");
         }
-        
-        // Generate and save OTP
+
+        // Generate and save OTP inside the DB transaction
         otpTokenRepository.deleteByEmail(request.getEmail());
         String rawOtp = generateOtp();
         String hashedOtp = passwordEncoder.encode(rawOtp);
         otpTokenRepository.save(new OtpToken(request.getEmail(), hashedOtp, ZonedDateTime.now().plusMinutes(10)));
-        
-        // Outbox event for email notification
+
+        // Outbox event for email notification (written to DB — safe under the same transaction)
         OutboxEvent otpEvent = new OutboxEvent("otp.requested", "{\"email\":\"" + request.getEmail() + "\",\"otp\":\"" + rawOtp + "\"}");
         outboxEventRepository.save(otpEvent);
+
+        // Defer the Redis write until AFTER the DB transaction commits.
+        // This prevents stale Redis state if the transaction rolls back (e.g., unique constraint violation).
+        final String emailKey = PENDING_USER_PREFIX + request.getEmail();
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+            new org.springframework.transaction.support.TransactionSynchronizationAdapter() {
+                @Override
+                public void afterCommit() {
+                    redisTemplate.opsForValue().set(emailKey, pendingUserJson, Duration.ofMinutes(10));
+                }
+            }
+        );
 
         return new AuthDto.MessageResponse("Registration successful. Please verify your email with the OTP sent.");
     }

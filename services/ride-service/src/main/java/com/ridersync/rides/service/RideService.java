@@ -127,14 +127,25 @@ public class RideService {
             }
         }
 
+        // Batch-load participant counts to avoid N+1 per-ride query
+        List<UUID> rideIds = rides.stream().map(Ride::getId).collect(Collectors.toList());
+        Map<UUID, Long> participantCounts = rideIds.isEmpty()
+                ? Collections.emptyMap()
+                : rideRepository.countParticipantsByRideIds(rideIds).stream()
+                        .collect(Collectors.toMap(
+                                row -> (UUID) row[0],
+                                row -> (Long) row[1]
+                        ));
+
         return rides.stream()
-                .map(r -> mapToRideResponse(r, userId))
+                .map(r -> mapToRideResponse(r, userId, participantCounts.getOrDefault(r.getId(), 0L)))
                 .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public RideDto.RideResponse getRideById(UUID rideId, UUID userId) {
-        Ride ride = rideRepository.findById(rideId)
+        // Use JOIN FETCH to load waypoints in a single query (avoids LazyInitializationException)
+        Ride ride = rideRepository.findByIdWithWaypoints(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
         
         if ("PRIVATE".equalsIgnoreCase(ride.getPrivacy())) {
@@ -146,7 +157,8 @@ public class RideService {
             }
         }
         
-        return mapToRideResponse(ride, userId);
+        long participantCount = participantRepository.findByRideId(rideId).size();
+        return mapToRideResponse(ride, userId, participantCount);
     }
 
     @Transactional
@@ -367,34 +379,37 @@ public class RideService {
 
     @Transactional
     public RideDto.RideResponse startRide(UUID rideId, UUID userId) {
-        Ride ride = rideRepository.findById(rideId)
+        Ride ride = rideRepository.findByIdWithWaypoints(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
         ensureLeaderAccess(ride, userId);
 
-        if (!"PLANNED".equalsIgnoreCase(ride.getStatus()) && !"PUBLISHED".equalsIgnoreCase(ride.getStatus())) {
+        // Atomic conditional update — prevents two concurrent requests both starting the ride
+        int updated = rideRepository.updateStatusConditional(
+                rideId, "ACTIVE", List.of("PLANNED", "PUBLISHED"));
+        if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride cannot be started from its current state");
         }
-
-        ride.setStatus("ACTIVE");
-        ride = rideRepository.save(ride);
-        return mapToRideResponse(ride, userId);
+        ride.setStatus("ACTIVE"); // Keep in-memory state consistent for the response
+        long participantCount = participantRepository.findByRideId(rideId).size();
+        return mapToRideResponse(ride, userId, participantCount);
     }
 
     @Transactional
     public RideDto.RideResponse endRide(UUID rideId, UUID userId) {
-        Ride ride = rideRepository.findById(rideId)
+        Ride ride = rideRepository.findByIdWithWaypoints(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
         ensureLeaderAccess(ride, userId);
 
-        if (!"ACTIVE".equalsIgnoreCase(ride.getStatus())) {
+        // Atomic conditional update — prevents concurrent end requests
+        int updated = rideRepository.updateStatusConditional(rideId, "COMPLETED", List.of("ACTIVE"));
+        if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride is not currently active");
         }
-
-        ride.setStatus("COMPLETED");
-        ride = rideRepository.save(ride);
-        return mapToRideResponse(ride, userId);
+        ride.setStatus("COMPLETED"); // Keep in-memory state consistent for the response
+        long participantCount = participantRepository.findByRideId(rideId).size();
+        return mapToRideResponse(ride, userId, participantCount);
     }
 
     @Transactional
@@ -533,6 +548,11 @@ public class RideService {
     }
 
     private RideDto.RideResponse mapToRideResponse(Ride ride, UUID requesterId) {
+        long count = participantRepository.countByRideId(ride.getId());
+        return mapToRideResponse(ride, requesterId, count);
+    }
+
+    private RideDto.RideResponse mapToRideResponse(Ride ride, UUID requesterId, long participantCount) {
         List<RideDto.WaypointResponse> waypointResponses = ride.getWaypoints().stream()
                 .map(wp -> RideDto.WaypointResponse.builder()
                         .id(wp.getId())
@@ -564,7 +584,7 @@ public class RideService {
                 .vehicleProfile(ride.getVehicleProfile())
                 .imageUrl(ride.getImageUrl())
                 .scheduledAt(ride.getScheduledAt())
-                .participantCount(participantRepository.findByRideId(ride.getId()).size())
+                .participantCount(participantCount)
                 .waypoints(waypointResponses)
                 .createdAt(ride.getCreatedAt())
                 .updatedAt(ride.getUpdatedAt())
