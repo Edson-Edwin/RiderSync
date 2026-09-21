@@ -50,4 +50,11 @@ data/
 *.svg
 *.md
 *.puml
+*.txt
+.planning/
 .env.example
+.agents/
+.cursor/
+.windsurf/
+.claude/
+.gemini/

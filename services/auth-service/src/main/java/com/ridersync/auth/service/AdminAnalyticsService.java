@@ -26,6 +26,7 @@ public class AdminAnalyticsService {
         return userRepository.getUserGrowthStats(startDate);
     }
 
+    @SuppressWarnings("null")
     public Map<String, String> getSystemHealth() {
         Map<String, String> healthStatus = new HashMap<>();
         

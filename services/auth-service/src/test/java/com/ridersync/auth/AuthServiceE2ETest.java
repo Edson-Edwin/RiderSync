@@ -11,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Disabled("Docker environment not available in test agent")
+@SuppressWarnings("null")
 public class AuthServiceE2ETest extends AbstractIntegrationTest {
 
     @Autowired

@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Disabled("Docker environment not available in test agent")
+@SuppressWarnings("null")
 public class RideExposureIntegrationTest {
 
     @Autowired

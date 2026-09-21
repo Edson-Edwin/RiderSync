@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 @Service
+@SuppressWarnings("null")
 public class OutboxEventProcessor {
 
     private static final Logger logger = LoggerFactory.getLogger(OutboxEventProcessor.class);

@@ -111,7 +111,7 @@ public class RideController {
         if (userId == null) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Authentication required");
         }
-        RideDto.RideResponse ride = rideService.getRideById(id);
+        RideDto.RideResponse ride = rideService.getRideById(id, userId);
         if (!"PUBLIC".equalsIgnoreCase(ride.getPrivacy()) && !rideService.isRideMember(id, userId)) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Only ride members can view participants");
         }

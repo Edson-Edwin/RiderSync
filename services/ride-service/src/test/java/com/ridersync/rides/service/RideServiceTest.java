@@ -28,7 +28,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
-public class RideServiceTest {
+@SuppressWarnings("null")
+class RideServiceTest {
 
     @Mock
     private RideRepository rideRepository;

@@ -24,12 +24,11 @@ import java.util.Collections;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.security.SecureRandom;
-import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.Optional;
 import com.ridersync.rides.util.Base58Encoder;
 
 @Service
+@SuppressWarnings("null")
 public class RideService {
 
     private final RideRepository rideRepository;
@@ -493,7 +492,7 @@ public class RideService {
 
     @Transactional(readOnly = true)
     public List<RideLocationSnapshot> getRideLocationSnapshots(UUID rideId, UUID userId) {
-        Ride ride = rideRepository.findById(rideId)
+        rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
         if (!isActiveRideMember(rideId, userId)) {

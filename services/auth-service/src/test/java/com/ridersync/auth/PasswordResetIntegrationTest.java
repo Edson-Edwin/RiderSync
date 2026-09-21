@@ -21,6 +21,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Disabled("Docker environment not available in test agent")
+@SuppressWarnings({"null", "unchecked", "rawtypes"})
 public class PasswordResetIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
@@ -57,7 +58,6 @@ public class PasswordResetIntegrationTest extends AbstractIntegrationTest {
     void testPasswordResetRequestDoesNotLeakToken() {
         AuthDto.PasswordResetRequest request = new AuthDto.PasswordResetRequest("test.reset@example.com");
 
-        @SuppressWarnings("rawtypes")
         ResponseEntity<Map> response = restTemplate.postForEntity(
                 "/api/v1/auth/password-reset-request",
                 request,
