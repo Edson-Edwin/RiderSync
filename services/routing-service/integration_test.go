@@ -8,7 +8,51 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/testcontainers/testcontainers-go"
 	rediscontainer "github.com/testcontainers/testcontainers-go/modules/redis"
+	"net/http"
+	"net/http/httptest"
 )
+
+func TestIntegration_RateLimiter(t *testing.T) {
+	ctx := context.Background()
+
+	// Spin up Redis container
+	redisC, err := rediscontainer.RunContainer(ctx, testcontainers.WithImage("redis:7-alpine"))
+	if err != nil {
+		t.Fatalf("failed to start container: %s", err)
+	}
+	defer redisC.Terminate(ctx)
+
+	addr, _ := redisC.Endpoint(ctx, "")
+	rdb = redis.NewClient(&redis.Options{Addr: addr})
+	defer rdb.Close()
+
+	// Setup a mock handler using the rate limiter middleware
+	handler := withAuth(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	// Make 100 fast requests
+	for i := 1; i <= 100; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/routing/calculate-route", nil)
+		req.Header.Set("Authorization", "Bearer dummy1234567890123456.payload.sig")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+
+		if w.Result().StatusCode != http.StatusOK {
+			t.Fatalf("Expected OK for request %d, got %d", i, w.Result().StatusCode)
+		}
+	}
+
+	// Make the 101st request (should fail)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/routing/calculate-route", nil)
+	req.Header.Set("Authorization", "Bearer dummy1234567890123456.payload.sig")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Result().StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("Expected 429 Too Many Requests for 101st request, got %d", w.Result().StatusCode)
+	}
+}
 
 func TestIntegration_RedisCache(t *testing.T) {
 	ctx := context.Background()
