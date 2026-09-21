@@ -39,8 +39,10 @@ public class RideController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<RideDto.RideResponse> getRideById(@PathVariable UUID id) {
-        return ResponseEntity.ok(rideService.getRideById(id));
+    public ResponseEntity<RideDto.RideResponse> getRideById(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UUID userId) {
+        return ResponseEntity.ok(rideService.getRideById(id, userId));
     }
 
     @PutMapping("/{id}")

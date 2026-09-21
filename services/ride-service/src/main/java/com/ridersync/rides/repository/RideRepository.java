@@ -13,6 +13,8 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
     List<Ride> findByCreatorId(UUID creatorId);
     List<Ride> findByStatus(String status);
     Optional<Ride> findByJoinCode(String joinCode);
+    List<Ride> findByPrivacy(String privacy);
+    List<Ride> findByStatusAndPrivacy(String status, String privacy);
 
     @org.springframework.data.jpa.repository.Query("SELECT DISTINCT r FROM Ride r WHERE r.creatorId = :userId OR r.id IN (SELECT p.rideId FROM RideParticipant p WHERE p.userId = :userId AND p.status = 'ACCEPTED')")
     List<Ride> findRidesByUserId(@org.springframework.data.repository.query.Param("userId") UUID userId);
