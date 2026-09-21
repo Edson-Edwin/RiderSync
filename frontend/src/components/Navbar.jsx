@@ -59,6 +59,7 @@ export default function Navbar({ onOpenAuth }) {
     { label: "Explorer", path: "/maps" },
     { label: "Rides", path: "/rides" },
     { label: "Events", path: "/events" },
+    { label: "Rent Bike", path: "/rent" },
     ...(user && user.role === 'ROLE_ADMIN' ? [{ label: "Admin", path: "/admin" }] : []),
   ];
 
@@ -99,7 +100,9 @@ export default function Navbar({ onOpenAuth }) {
         <div className="hidden md:flex items-center">
           <ul className="flex items-center gap-8">
             {navItems.map((item) => {
-              const isActive = location.pathname === item.path;
+            const isActive = item.path === '/rent'
+                ? location.pathname.startsWith('/rent')
+                : location.pathname === item.path;
               return (
                 <li key={item.path} className="relative">
                   <Link

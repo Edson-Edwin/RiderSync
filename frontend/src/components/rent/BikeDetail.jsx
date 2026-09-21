@@ -1,0 +1,355 @@
+/**
+ * BikeDetail.jsx — Single listing details + booking flow.
+ *
+ * NOTE: GET /api/v1/rent/bikes/:id is NOT yet implemented in backend.
+ * Page gracefully shows the "endpoint not ready" state.
+ * Once the backend ships this endpoint, it will work automatically.
+ *
+ * Backend-supported booking:
+ *   POST /api/v1/rent/bookings  (Idempotency-Key header)
+ *   Fields: listingId, startTime, endTime, pricingUnit
+ */
+
+import React, { useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+import { useBikeDetailQuery, useCreateBookingMutation, estimateTotal, formatPrice, pricingUnitLabel } from '../../rentApi';
+import { ArrowLeft, MapPin, RefreshCw, AlertTriangle, CheckCircle } from 'lucide-react';
+
+const PRICING_UNITS = [
+  { value: 'HOURLY', label: 'Hourly', field: 'hourlyPrice' },
+  { value: 'DAILY', label: 'Daily', field: 'dailyPrice' },
+  { value: 'MONTHLY', label: 'Monthly', field: 'monthlyPrice' },
+];
+
+// ─── Booking form ─────────────────────────────────────────────────────────────
+function BookingForm({ listing, onSuccess }) {
+  const { user, setShowAuthModal } = useAuth();
+  const navigate = useNavigate();
+
+  const availableUnits = PRICING_UNITS.filter((u) => listing[u.field] != null);
+  const [pricingUnit, setPricingUnit] = useState(availableUnits[0]?.value || 'DAILY');
+  const [startTime, setStartTime] = useState('');
+  const [endTime, setEndTime] = useState('');
+  const [step, setStep] = useState(1); // 1=select, 2=confirm, 3=done
+  const [bookingResult, setBookingResult] = useState(null);
+
+  const createBooking = useCreateBookingMutation();
+
+  const selectedUnitConfig = PRICING_UNITS.find((u) => u.value === pricingUnit);
+  const unitPrice = selectedUnitConfig ? listing[selectedUnitConfig.field] : null;
+  const estimated = estimateTotal(unitPrice, pricingUnit, startTime, endTime);
+
+  const handleConfirm = async () => {
+    if (!user) {
+      setShowAuthModal(true);
+      return;
+    }
+    if (!startTime || !endTime) return;
+
+    try {
+      const result = await createBooking.mutateAsync({
+        listingId: listing.id,
+        startTime: new Date(startTime).toISOString(),
+        endTime: new Date(endTime).toISOString(),
+        pricingUnit,
+      });
+      setBookingResult(result);
+      setStep(3);
+      if (onSuccess) onSuccess(result);
+    } catch (err) {
+      const msg = err.message || '';
+      // Map backend errors to user-friendly messages
+      let userMsg = 'Booking failed. Please try again.';
+      if (msg.toLowerCase().includes('overlap') || msg.toLowerCase().includes('conflict') || msg.toLowerCase().includes('constraint')) {
+        userMsg = 'Bike is no longer available for this time. Please choose a different slot.';
+      } else if (msg.toLowerCase().includes('unauthorized') || msg.toLowerCase().includes('401')) {
+        userMsg = 'You need to be logged in to book a bike.';
+      } else if (msg.toLowerCase().includes('active') || msg.toLowerCase().includes('not active')) {
+        userMsg = 'This listing is no longer active.';
+      } else if (msg) {
+        userMsg = msg;
+      }
+      setStep(2); // Stay on confirm step with error
+      createBooking.reset();
+      // Show inline error
+      alert(userMsg); // Replace with inline error display in production
+    }
+  };
+
+  if (step === 3 && bookingResult) {
+    return (
+      <div style={{ textAlign: 'center', padding: '32px 24px' }}>
+        <CheckCircle size={48} color="#10b981" style={{ margin: '0 auto 16px' }} />
+        <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '1.2rem', fontWeight: 800, marginBottom: '8px' }}>
+          Booking Confirmed!
+        </h3>
+        <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '20px' }}>
+          Your booking is <strong>{bookingResult.status}</strong>. The owner will confirm shortly.
+        </p>
+        <div style={{ background: 'var(--bg-card-subtle)', borderRadius: '10px', padding: '16px', marginBottom: '20px', textAlign: 'left' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+            <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Pricing unit</span>
+            <span style={{ fontSize: '13px', fontWeight: 600 }}>{bookingResult.pricingUnit}</span>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+            <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Unit price</span>
+            <span style={{ fontSize: '13px', fontWeight: 600 }}>₹{Number(bookingResult.unitPrice).toLocaleString('en-IN')}</span>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Total</span>
+            <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--accent-teal)' }}>₹{Number(bookingResult.totalAmount).toLocaleString('en-IN')}</span>
+          </div>
+        </div>
+        <button
+          onClick={() => navigate('/rent/bookings')}
+          style={{ width: '100%', padding: '12px', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 700, fontSize: '14px', cursor: 'pointer' }}
+        >
+          View My Rentals
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {/* Pricing unit selector */}
+      <div style={{ marginBottom: '16px' }}>
+        <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '8px' }}>
+          Pricing
+        </label>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          {availableUnits.map((u) => (
+            <button
+              key={u.value}
+              onClick={() => setPricingUnit(u.value)}
+              style={{
+                flex: 1,
+                padding: '10px',
+                borderRadius: '10px',
+                border: pricingUnit === u.value ? '2px solid var(--text-main)' : '1px solid var(--border-color)',
+                background: pricingUnit === u.value ? 'var(--text-main)' : 'var(--bg-card)',
+                color: pricingUnit === u.value ? '#fff' : 'var(--text-sub)',
+                cursor: 'pointer',
+                fontSize: '13px',
+                fontWeight: 600,
+                textAlign: 'center',
+              }}
+            >
+              <div>{u.label}</div>
+              <div style={{ fontSize: '12px', marginTop: '2px', fontWeight: 700, color: pricingUnit === u.value ? '#d1fae5' : 'var(--accent-teal)' }}>
+                ₹{Number(listing[u.field]).toLocaleString('en-IN')}{pricingUnitLabel(u.value)}
+              </div>
+            </button>
+          ))}
+        </div>
+        {availableUnits.length === 0 && (
+          <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>No pricing available for this listing.</p>
+        )}
+      </div>
+
+      {/* Date/time pickers */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '16px' }}>
+        <div>
+          <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '6px' }}>
+            Start
+          </label>
+          <input
+            type="datetime-local"
+            value={startTime}
+            onChange={(e) => setStartTime(e.target.value)}
+            min={new Date().toISOString().slice(0, 16)}
+            style={{ width: '100%', padding: '9px 10px', border: '1px solid var(--border-color)', borderRadius: '8px', fontSize: '13px', background: 'var(--bg-card)', color: 'var(--text-main)', outline: 'none' }}
+            aria-label="Start date and time"
+          />
+        </div>
+        <div>
+          <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '6px' }}>
+            End
+          </label>
+          <input
+            type="datetime-local"
+            value={endTime}
+            onChange={(e) => setEndTime(e.target.value)}
+            min={startTime || new Date().toISOString().slice(0, 16)}
+            style={{ width: '100%', padding: '9px 10px', border: '1px solid var(--border-color)', borderRadius: '8px', fontSize: '13px', background: 'var(--bg-card)', color: 'var(--text-main)', outline: 'none' }}
+            aria-label="End date and time"
+          />
+        </div>
+      </div>
+
+      {/* Estimated total (UX only — backend is authoritative) */}
+      {estimated != null && (
+        <div style={{ background: 'var(--bg-card-subtle)', borderRadius: '10px', padding: '14px 16px', marginBottom: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '2px' }}>Estimated total</p>
+              <p style={{ fontSize: '11px', color: 'var(--text-muted)' }}>(Final amount confirmed by backend)</p>
+            </div>
+            <p style={{ fontSize: '1.4rem', fontWeight: 800, fontFamily: 'var(--font-display)', color: 'var(--text-main)' }}>
+              ₹{estimated.toLocaleString('en-IN')}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* CTA */}
+      <button
+        onClick={handleConfirm}
+        disabled={!startTime || !endTime || !unitPrice || createBooking.isPending}
+        style={{
+          width: '100%',
+          padding: '13px',
+          background: (!startTime || !endTime || !unitPrice) ? 'var(--bg-card-subtle)' : 'var(--text-main)',
+          color: (!startTime || !endTime || !unitPrice) ? 'var(--text-muted)' : '#fff',
+          border: 'none',
+          borderRadius: '12px',
+          fontWeight: 700,
+          fontSize: '15px',
+          cursor: (!startTime || !endTime || !unitPrice) ? 'not-allowed' : 'pointer',
+          fontFamily: 'var(--font-display)',
+          transition: 'all 0.2s',
+        }}
+      >
+        {createBooking.isPending ? 'Booking...' : 'Book Now'}
+      </button>
+
+      {!user && (
+        <p style={{ textAlign: 'center', fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>
+          You'll be asked to sign in before confirming.
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ─── Main page ────────────────────────────────────────────────────────────────
+export default function BikeDetail() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+
+  const { data: listing, isLoading, isError, error, refetch } = useBikeDetailQuery(id);
+
+  const handleBack = () => navigate(-1);
+
+  return (
+    <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '0 16px 60px' }}>
+      {/* Back button */}
+      <button
+        onClick={handleBack}
+        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', marginBottom: '24px', background: 'none', border: 'none', cursor: 'pointer', fontSize: '14px', color: 'var(--text-sub)', fontWeight: 500, padding: '4px 0' }}
+        aria-label="Go back"
+      >
+        <ArrowLeft size={16} /> Back to listings
+      </button>
+
+      {/* Loading */}
+      {isLoading && (
+        <div style={{ textAlign: 'center', padding: '60px', color: 'var(--text-muted)' }}>
+          <div style={{ fontSize: '2rem', animation: 'spin 1.5s linear infinite' }}>↻</div>
+          <p style={{ marginTop: '12px' }}>Loading bike details...</p>
+        </div>
+      )}
+
+      {/* Error — backend endpoint not yet ready */}
+      {isError && (
+        <div style={{ textAlign: 'center', padding: '48px 20px', maxWidth: '480px', margin: '0 auto' }}>
+          <AlertTriangle size={40} color="#f59e0b" style={{ margin: '0 auto 16px' }} />
+          <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 800, marginBottom: '8px' }}>
+            Could Not Load Listing
+          </h2>
+          <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '6px' }}>{error?.message}</p>
+          <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '24px' }}>
+            The bike detail endpoint (GET /api/v1/rent/bikes/:id) may not yet be available in the backend.
+          </p>
+          <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+            <button onClick={() => refetch()} style={{ padding: '10px 20px', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <RefreshCw size={14} /> Retry
+            </button>
+            <button onClick={handleBack} style={{ padding: '10px 20px', background: 'none', color: 'var(--text-sub)', border: '1px solid var(--border-color)', borderRadius: '10px', fontWeight: 600, cursor: 'pointer' }}>
+              Go Back
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Listing content */}
+      {listing && !isLoading && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 380px', gap: '32px', alignItems: 'start' }}>
+          {/* Left: details */}
+          <div>
+            {/* Hero image */}
+            <div style={{ borderRadius: '16px', overflow: 'hidden', background: 'linear-gradient(135deg, #1e293b 0%, #334155 100%)', aspectRatio: '16/9', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '5rem', marginBottom: '24px' }}>
+              🏍️
+            </div>
+
+            {/* Listing info */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+              <span style={{ padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', background: listing.listingType === 'AGENCY' ? '#eff6ff' : '#f0fdf4', color: listing.listingType === 'AGENCY' ? '#3b82f6' : '#10b981', border: `1px solid ${listing.listingType === 'AGENCY' ? '#bfdbfe' : '#bbf7d0'}` }}>
+                {listing.listingType === 'AGENCY' ? '🏢 Agency' : '👤 Individual'}
+              </span>
+              <span style={{ padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, background: listing.status === 'ACTIVE' ? '#d1fae5' : '#f4f5f8', color: listing.status === 'ACTIVE' ? '#065f46' : '#71717a' }}>
+                {listing.status === 'ACTIVE' ? '● Available' : listing.status}
+              </span>
+            </div>
+
+            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: '1.8rem', fontWeight: 800, color: 'var(--text-main)', marginBottom: '16px' }}>
+              Rental Bike Listing
+            </h1>
+
+            {/* Location */}
+            {listing.latitude && listing.longitude && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '14px', color: 'var(--text-muted)', marginBottom: '20px' }}>
+                <MapPin size={14} />
+                <span>Approx. {listing.latitude.toFixed(3)}°N, {listing.longitude.toFixed(3)}°E</span>
+              </div>
+            )}
+
+            {/* Pricing breakdown */}
+            <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '20px', marginBottom: '24px' }}>
+              <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '15px', fontWeight: 700, marginBottom: '14px' }}>Pricing</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: '12px' }}>
+                {listing.hourlyPrice != null && (
+                  <div style={{ textAlign: 'center', padding: '14px', background: 'var(--bg-card-subtle)', borderRadius: '10px' }}>
+                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600, textTransform: 'uppercase' }}>Per Hour</div>
+                    <div style={{ fontSize: '1.1rem', fontWeight: 800, fontFamily: 'var(--font-display)' }}>₹{Number(listing.hourlyPrice).toLocaleString('en-IN')}</div>
+                  </div>
+                )}
+                {listing.dailyPrice != null && (
+                  <div style={{ textAlign: 'center', padding: '14px', background: 'var(--bg-card-subtle)', borderRadius: '10px' }}>
+                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600, textTransform: 'uppercase' }}>Per Day</div>
+                    <div style={{ fontSize: '1.1rem', fontWeight: 800, fontFamily: 'var(--font-display)' }}>₹{Number(listing.dailyPrice).toLocaleString('en-IN')}</div>
+                  </div>
+                )}
+                {listing.monthlyPrice != null && (
+                  <div style={{ textAlign: 'center', padding: '14px', background: 'var(--bg-card-subtle)', borderRadius: '10px' }}>
+                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600, textTransform: 'uppercase' }}>Per Month</div>
+                    <div style={{ fontSize: '1.1rem', fontWeight: 800, fontFamily: 'var(--font-display)' }}>₹{Number(listing.monthlyPrice).toLocaleString('en-IN')}</div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Booking panel */}
+          <div style={{ position: 'sticky', top: '80px' }}>
+            <div className="glass-panel" style={{ padding: '24px' }}>
+              <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '16px', fontWeight: 800, marginBottom: '20px' }}>
+                Book This Bike
+              </h3>
+              {listing.status !== 'ACTIVE' ? (
+                <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>
+                  <AlertTriangle size={32} style={{ margin: '0 auto 12px' }} />
+                  <p style={{ fontWeight: 600, color: 'var(--text-sub)' }}>Not Available</p>
+                  <p style={{ fontSize: '13px' }}>This bike listing is currently {listing.status.toLowerCase()}.</p>
+                </div>
+              ) : (
+                <BookingForm listing={listing} />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

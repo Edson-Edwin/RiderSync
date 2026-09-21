@@ -36,6 +36,7 @@ services:
       - chat-service
       - ai-service
       - event-service
+      - rental-service
     networks:
       - roadsync_network
 
@@ -119,6 +120,27 @@ services:
         condition: service_healthy
       kafka:
         condition: service_started
+    networks:
+      - roadsync_network
+
+  rental-service:
+    build:
+      context: ./services/rental-service
+    container_name: roadsync_rental_service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/rental_db
+      SPRING_DATASOURCE_USERNAME: roadsync
+      SPRING_DATASOURCE_PASSWORD: roadsync_password
+      SPRING_DATA_REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      JWT_SECRET: roadsync-secret-key-change-in-production-min-32-chars-long
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      redis:
+        condition: service_healthy
     networks:
       - roadsync_network
 

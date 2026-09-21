@@ -24,6 +24,13 @@ const EventsFeed = lazy(() => import('./components/events/EventsFeed'));
 const EventDetail = lazy(() => import('./components/events/EventDetail'));
 const CreateEventForm = lazy(() => import('./components/events/CreateEventForm'));
 
+// Rent — lazy loaded
+const RentLanding = lazy(() => import('./components/rent/RentLanding'));
+const BikeDetail = lazy(() => import('./components/rent/BikeDetail'));
+const MyRentals = lazy(() => import('./components/rent/MyRentals'));
+const MyRentalBikes = lazy(() => import('./components/rent/MyRentalBikes'));
+const ListBikeForm = lazy(() => import('./components/rent/ListBikeForm'));
+
 // Global fallback loader for lazy loading
 function GlobalLoader() {
   return (
@@ -200,6 +207,37 @@ function InnerApp() {
           <Route path="/events/:id" element={
             <ProtectedRoute>
               <EventDetail />
+            </ProtectedRoute>
+          } />
+
+          {/* ── Rent a Bike routes ── */}
+          <Route path="/rent" element={<RentLanding />} />
+          <Route path="/rent/bikes" element={<RentLanding />} />
+          <Route path="/rent/agencies" element={<RentLanding />} />
+          <Route path="/rent/bikes/:id" element={
+            <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
+              <BikeDetail />
+            </div>
+          } />
+          <Route path="/rent/bookings" element={
+            <ProtectedRoute>
+              <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
+                <MyRentals />
+              </div>
+            </ProtectedRoute>
+          } />
+          <Route path="/rent/my-listings" element={
+            <ProtectedRoute>
+              <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
+                <MyRentalBikes />
+              </div>
+            </ProtectedRoute>
+          } />
+          <Route path="/rent/list-bike" element={
+            <ProtectedRoute>
+              <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
+                <ListBikeForm />
+              </div>
             </ProtectedRoute>
           } />
 
