@@ -63,7 +63,7 @@ export default function JoinRideInput({
       const raw = detectedCodes[0].rawValue;
       const parts = raw.split('/join/');
       const code = parts.length > 1 ? parts[1] : raw;
-      const cleanCode = code.toUpperCase().trim();
+      const cleanCode = code.trim();
       setJoinCodeInput(cleanCode);
       setIsScanning(false);
       handlePreviewJoinCode(cleanCode);
@@ -78,7 +78,7 @@ export default function JoinRideInput({
             type="text" 
             placeholder="ENTER JOIN CODE"
             value={joinCodeInput}
-            onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+            onChange={(e) => setJoinCodeInput(e.target.value.trim())}
             className="flex-1 bg-white border border-gray-300 text-gray-900 px-4 py-3 rounded-xl outline-none tracking-widest font-mono text-lg focus:ring-2 focus:ring-[var(--accent-teal)] transition-all"
             maxLength={8}
           />
@@ -115,30 +115,43 @@ export default function JoinRideInput({
       </div>
 
       {previewRide && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-6 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white p-10 rounded-[24px] max-w-md w-full shadow-2xl">
-            <span className="text-xs font-extrabold uppercase text-[var(--accent-teal)]">PRIVATE RIDE INVITATION</span>
-            <h2 className="text-3xl font-extrabold mb-4 mt-1 text-gray-900">{previewRide.title}</h2>
-            <p className="text-gray-600 text-[0.95rem] mb-6">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 bg-black/60 backdrop-blur-md">
+          <div className="bg-white p-8 rounded-[32px] max-w-lg w-full shadow-2xl flex flex-col overflow-hidden relative">
+            
+            <div className="flex justify-between items-start mb-2">
+              <span className="inline-block px-3 py-1 bg-teal-100 text-[var(--accent-teal)] text-xs font-bold uppercase tracking-wider rounded-full">
+                Private Ride Invitation
+              </span>
+              <button 
+                onClick={() => setPreviewRide(null)}
+                className="text-gray-400 hover:text-gray-800 bg-gray-100 hover:bg-gray-200 rounded-full p-2 transition-colors cursor-pointer border-none"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            
+            <h2 className="text-3xl font-extrabold text-gray-900 mb-2">{previewRide.title}</h2>
+            <p className="text-gray-500 text-sm mb-6 leading-relaxed">
               {previewRide.description || 'No description provided.'}
             </p>
-            <div className="flex flex-col gap-2 mb-4 text-sm text-gray-600">
-              <div className="flex justify-between">
-                <span>From:</span>
-                <span className="font-semibold text-gray-900">{previewRide.start_location_name || 'N/A'}</span>
+
+            <div className="bg-gray-50 rounded-2xl p-5 mb-6 border border-gray-100 flex flex-col gap-3 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-gray-500 font-medium">From</span>
+                <span className="font-bold text-gray-900 text-right">{previewRide.start_location_name || 'TBD'}</span>
               </div>
-              <div className="flex justify-between">
-                <span>To:</span>
-                <span className="font-semibold text-gray-900">{previewRide.end_location_name || 'N/A'}</span>
+              <div className="flex items-center justify-between">
+                <span className="text-gray-500 font-medium">To</span>
+                <span className="font-bold text-gray-900 text-right">{previewRide.end_location_name || 'TBD'}</span>
               </div>
-              <div className="flex justify-between">
-                <span>Total Distance:</span>
-                <span className="font-semibold text-gray-900">{previewRide.total_distance_km ? previewRide.total_distance_km.toFixed(1) : 0} km</span>
+              <div className="flex items-center justify-between pt-3 border-t border-gray-200">
+                <span className="text-gray-500 font-medium">Distance</span>
+                <span className="font-black text-[var(--accent-teal)] text-base">{previewRide.total_distance_km ? previewRide.total_distance_km.toFixed(1) : 0} km</span>
               </div>
             </div>
             
             {mapWaypoints.length > 0 && (
-              <div className="w-full h-48 rounded-xl overflow-hidden mb-6 border border-gray-200 shadow-inner bg-gray-100 relative">
+              <div className="w-full h-56 rounded-2xl overflow-hidden mb-6 border border-gray-200 shadow-sm relative z-0">
                 <MapCanvas 
                   mapStyle="streets"
                   is3D={false}
@@ -152,21 +165,13 @@ export default function JoinRideInput({
               </div>
             )}
 
-            <div className="flex gap-4">
-              <button 
-                onClick={() => setPreviewRide(null)}
-                className="flex-1 py-3 bg-gray-100 hover:bg-gray-200 text-gray-900 border-none rounded-xl font-bold cursor-pointer transition-colors"
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={handleConfirmJoin}
-                disabled={joining}
-                className={`flex-1 py-3 bg-[var(--accent-teal)] hover:bg-[#059669] text-gray-900 border-none rounded-xl font-extrabold transition-all ${joining ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'}`}
-              >
-                {joining ? 'Joining...' : 'Confirm Join'}
-              </button>
-            </div>
+            <button 
+              onClick={handleConfirmJoin}
+              disabled={joining}
+              className={`w-full py-4 bg-[var(--accent-teal)] hover:bg-[#059669] text-gray-900 border-none rounded-2xl font-extrabold text-lg transition-all shadow-lg shadow-teal-500/30 ${joining ? 'opacity-70 cursor-wait scale-[0.98]' : 'cursor-pointer hover:-translate-y-1'}`}
+            >
+              {joining ? 'Joining Ride...' : 'Confirm & Join'}
+            </button>
           </div>
         </div>
       )}

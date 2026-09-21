@@ -323,7 +323,7 @@ export const RidesAPI = {
   list: async (params = {}) => {
     const searchParams = new URLSearchParams();
     if (params.status) searchParams.append('status', params.status);
-    if (params.mine_only) searchParams.append('mine_only', 'true');
+    if (params.mineOnly || params.mine_only) searchParams.append('mineOnly', 'true');
     const query = searchParams.toString();
     return await apiFetch(`/rides${query ? `?${query}` : ''}`);
   },

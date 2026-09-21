@@ -32,9 +32,9 @@ export default function RideDetailsPane({
     ];
 
   const handleCopyLink = () => {
-    if (selectedRide.join_code) {
-      navigator.clipboard.writeText(`${window.location.origin}/join/${selectedRide.join_code}`);
-      if (onSuccessMsg) onSuccessMsg('Join link copied to clipboard!');
+    if (selectedRide?.join_code) {
+      navigator.clipboard.writeText(selectedRide.join_code);
+      if (onSuccessMsg) onSuccessMsg('Join code copied to clipboard!');
     }
   };
 
