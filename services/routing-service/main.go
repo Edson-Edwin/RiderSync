@@ -25,9 +25,7 @@ var (
 	ctx         = context.Background()
 	jwtSecret   string
 
-	// Rate limiting
-	rulesPerMinute   map[string]int64 = make(map[string]int64)
-	rulesPerMinuteMu sync.RWMutex
+	// Memory-leaking map removed: rate limiting now backed by Redis
 
 	// Metrics
 	routeRequestsTotal int64
@@ -57,7 +55,10 @@ func main() {
 
 	jwtSecret = os.Getenv("JWT_SECRET")
 	if jwtSecret == "" {
-		jwtSecret = "routing-service-secret-change-in-production"
+		log.Fatal("FATAL: JWT_SECRET environment variable must be set")
+	}
+	if len(jwtSecret) < 32 {
+		log.Fatal("FATAL: JWT_SECRET must be at least 32 characters long")
 	}
 
 	// Initialize Redis with retry
@@ -198,16 +199,20 @@ func withAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		// Rate limit: 100 requests per minute per user
-		rulesPerMinuteMu.Lock()
-		count := rulesPerMinute[userID]
-		if count >= 100 {
-			rulesPerMinuteMu.Unlock()
-			http.Error(w, `{"error":"rate_limit_exceeded"}`, http.StatusTooManyRequests)
-			return
+		// Rate limit: 100 requests per minute per user using Redis
+		rateKey := fmt.Sprintf("rate_limit:%s:%d", userID, time.Now().Unix()/60)
+		count, err := rdb.Incr(ctx, rateKey).Result()
+		if err == nil {
+			if count == 1 {
+				rdb.Expire(ctx, rateKey, 2*time.Minute)
+			}
+			if count > 100 {
+				http.Error(w, `{"error":"rate_limit_exceeded"}`, http.StatusTooManyRequests)
+				return
+			}
+		} else {
+			log.Printf("[WARN] Rate limiter Redis error, allowing traffic: %v", err)
 		}
-		rulesPerMinute[userID] = count + 1
-		rulesPerMinuteMu.Unlock()
 
 		r.Header.Set("X-User-Id", userID)
 		next(w, r)

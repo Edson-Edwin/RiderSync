@@ -11,6 +11,10 @@ vi.mock('../../api', () => ({
   }
 }));
 
+vi.mock('../../context/AuthContext', () => ({
+  useAuth: vi.fn(() => ({ user: { id: 'user1' } }))
+}));
+
 vi.mock('maplibre-gl', () => {
   const MockMarker = vi.fn().mockImplementation(function() {
     this.setLngLat = vi.fn().mockReturnThis();
@@ -64,7 +68,7 @@ describe('useLiveRiders', () => {
     };
     TrackingAPI.createWebSocket.mockReturnValue(mockEventSource);
 
-    const { unmount } = renderHook(() => useLiveRiders(ride, mapRef));
+    const { unmount } = renderHook(() => useLiveRiders(ride, mapRef, true));
 
     // Wait for initial fetch
     await waitFor(() => {

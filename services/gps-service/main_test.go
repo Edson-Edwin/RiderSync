@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"math"
 	"net/http"
@@ -11,6 +14,32 @@ import (
 	"testing"
 	"time"
 )
+
+const testJWTSecret = "test-jwt-secret-with-at-least-32-chars-long"
+
+func init() {
+	if s := os.Getenv("JWT_SECRET"); len(s) >= 32 {
+		jwtSecret = s
+	} else if jwtSecret == "" {
+		jwtSecret = testJWTSecret
+	}
+}
+
+func makeTestJWT(userID string) string {
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
+	payloadBytes, _ := json.Marshal(map[string]interface{}{
+		"sub": userID,
+		"exp": time.Now().Add(1 * time.Hour).Unix(),
+	})
+	payload := base64.RawURLEncoding.EncodeToString(payloadBytes)
+	signingInput := header + "." + payload
+
+	mac := hmac.New(sha256.New, []byte(jwtSecret))
+	mac.Write([]byte(signingInput))
+	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+
+	return signingInput + "." + sig
+}
 
 func TestHaversineKm(t *testing.T) {
 	// Distance between Bengaluru (12.9716, 77.5946) and Nandi Hills (13.3702, 77.6835) is roughly 47-50 km
@@ -40,6 +69,7 @@ func TestHandleLocationIngest(t *testing.T) {
 	body, _ := json.Marshal(update)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/gps/location", bytes.NewBuffer(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+makeTestJWT(update.UserID))
 	w := httptest.NewRecorder()
 
 	handleLocationIngest(w, req)
@@ -68,8 +98,22 @@ func TestHandleLocationIngest_MissingUser(t *testing.T) {
 
 	handleLocationIngest(w, req)
 
+	// Since authentication is required and user_id is extracted from the JWT token,
+	// missing authentication header results in 401 Unauthorized.
+	if w.Result().StatusCode != http.StatusUnauthorized {
+		t.Errorf("Expected status 401 Unauthorized for missing user auth, got %d", w.Result().StatusCode)
+	}
+}
+
+func TestHandleLocationIngest_InvalidBody(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/gps/location", bytes.NewBufferString("{invalid-json"))
+	req.Header.Set("Authorization", "Bearer "+makeTestJWT("rider-in-101"))
+	w := httptest.NewRecorder()
+
+	handleLocationIngest(w, req)
+
 	if w.Result().StatusCode != http.StatusBadRequest {
-		t.Errorf("Expected status 400 Bad Request for missing user_id, got %d", w.Result().StatusCode)
+		t.Errorf("Expected status 400 Bad Request for invalid body, got %d", w.Result().StatusCode)
 	}
 }
 

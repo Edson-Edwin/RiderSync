@@ -1,0 +1,221 @@
+import 'dart:io';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../data/profile_setup_repository.dart';
+
+final profileSetupProvider = StateNotifierProvider<ProfileSetupNotifier, ProfileSetupState>((ref) {
+  return ProfileSetupNotifier(ref.watch(profileSetupRepositoryProvider));
+});
+
+class ProfileSetupState {
+  final int currentStep;
+  final bool isLoading;
+  final String? errorMessage;
+  
+  // Step 1: Personal Info
+  final String fullName;
+  final String email;
+  final String phone;
+  final String nationality;
+  final String bloodGroup;
+  final String gender;
+  final String dateOfBirth;
+  final String address;
+  final File? profilePhoto;
+
+  // Step 2: Vehicle
+  final String vehicleMake;
+  final String vehicleModel;
+  final String vehicleYear;
+  final String licensePlate;
+  final String engineCc;
+
+  // Step 3: SOS
+  final String emergencyName;
+  final String emergencyRelationship;
+  final String emergencyPhone;
+
+  ProfileSetupState({
+    this.currentStep = 0,
+    this.isLoading = false,
+    this.errorMessage,
+    
+    this.fullName = '',
+    this.email = '',
+    this.phone = '',
+    this.nationality = '',
+    this.bloodGroup = '',
+    this.gender = '',
+    this.dateOfBirth = '',
+    this.address = '',
+    this.profilePhoto,
+
+    this.vehicleMake = '',
+    this.vehicleModel = '',
+    this.vehicleYear = '',
+    this.licensePlate = '',
+    this.engineCc = '',
+
+    this.emergencyName = '',
+    this.emergencyRelationship = '',
+    this.emergencyPhone = '',
+  });
+
+  ProfileSetupState copyWith({
+    int? currentStep,
+    bool? isLoading,
+    String? errorMessage,
+    
+    String? fullName,
+    String? email,
+    String? phone,
+    String? nationality,
+    String? bloodGroup,
+    String? gender,
+    String? dateOfBirth,
+    String? address,
+    File? profilePhoto,
+
+    String? vehicleMake,
+    String? vehicleModel,
+    String? vehicleYear,
+    String? licensePlate,
+    String? engineCc,
+
+    String? emergencyName,
+    String? emergencyRelationship,
+    String? emergencyPhone,
+  }) {
+    return ProfileSetupState(
+      currentStep: currentStep ?? this.currentStep,
+      isLoading: isLoading ?? this.isLoading,
+      errorMessage: errorMessage, // Intentionally not coalescing to allow clearing errors
+      
+      fullName: fullName ?? this.fullName,
+      email: email ?? this.email,
+      phone: phone ?? this.phone,
+      nationality: nationality ?? this.nationality,
+      bloodGroup: bloodGroup ?? this.bloodGroup,
+      gender: gender ?? this.gender,
+      dateOfBirth: dateOfBirth ?? this.dateOfBirth,
+      address: address ?? this.address,
+      profilePhoto: profilePhoto ?? this.profilePhoto,
+
+      vehicleMake: vehicleMake ?? this.vehicleMake,
+      vehicleModel: vehicleModel ?? this.vehicleModel,
+      vehicleYear: vehicleYear ?? this.vehicleYear,
+      licensePlate: licensePlate ?? this.licensePlate,
+      engineCc: engineCc ?? this.engineCc,
+
+      emergencyName: emergencyName ?? this.emergencyName,
+      emergencyRelationship: emergencyRelationship ?? this.emergencyRelationship,
+      emergencyPhone: emergencyPhone ?? this.emergencyPhone,
+    );
+  }
+}
+
+class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
+  final ProfileSetupRepository _repository;
+
+  ProfileSetupNotifier(this._repository) : super(ProfileSetupState());
+
+  void updateField({
+    String? fullName,
+    String? email,
+    String? phone,
+    String? nationality,
+    String? bloodGroup,
+    String? gender,
+    String? dateOfBirth,
+    String? address,
+    File? profilePhoto,
+    String? vehicleMake,
+    String? vehicleModel,
+    String? vehicleYear,
+    String? licensePlate,
+    String? engineCc,
+    String? emergencyName,
+    String? emergencyRelationship,
+    String? emergencyPhone,
+  }) {
+    state = state.copyWith(
+      fullName: fullName,
+      email: email,
+      phone: phone,
+      nationality: nationality,
+      bloodGroup: bloodGroup,
+      gender: gender,
+      dateOfBirth: dateOfBirth,
+      address: address,
+      profilePhoto: profilePhoto,
+      vehicleMake: vehicleMake,
+      vehicleModel: vehicleModel,
+      vehicleYear: vehicleYear,
+      licensePlate: licensePlate,
+      engineCc: engineCc,
+      emergencyName: emergencyName,
+      emergencyRelationship: emergencyRelationship,
+      emergencyPhone: emergencyPhone,
+    );
+  }
+
+  void nextStep() {
+    if (state.currentStep < 2) {
+      state = state.copyWith(currentStep: state.currentStep + 1);
+    }
+  }
+
+  void previousStep() {
+    if (state.currentStep > 0) {
+      state = state.copyWith(currentStep: state.currentStep - 1);
+    }
+  }
+
+  Future<void> submitProfile() async {
+    state = state.copyWith(isLoading: true, errorMessage: null);
+
+    try {
+      String? photoUrl;
+      if (state.profilePhoto != null) {
+        photoUrl = await _repository.uploadProfilePhoto(state.profilePhoto!);
+      }
+
+      // 1. Submit Personal Info
+      await _repository.updatePersonalInfo({
+        'full_name': state.fullName,
+        'email': state.email,
+        'phone_number': state.phone,
+        'nationality': state.nationality,
+        'blood_group': state.bloodGroup,
+        'gender': state.gender,
+        'date_of_birth': state.dateOfBirth,
+        'address': state.address,
+        if (photoUrl != null) 'profile_photo_url': photoUrl,
+      });
+
+      // 2. Submit Vehicle
+      await _repository.addMotorcycle({
+        'make': state.vehicleMake,
+        'model': state.vehicleModel,
+        'year': int.tryParse(state.vehicleYear),
+        'license_plate': state.licensePlate,
+        'engine_cc': int.tryParse(state.engineCc),
+        'is_primary': true,
+      });
+
+      // 3. Submit Emergency Contact
+      await _repository.addEmergencyContact({
+        'name': state.emergencyName,
+        'relationship': state.emergencyRelationship,
+        'phone_number': state.emergencyPhone,
+      });
+
+      state = state.copyWith(isLoading: false);
+    } catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: e.toString().replaceAll('Exception: ', '').replaceAll('ServerException: ', ''),
+      );
+      rethrow;
+    }
+  }
+}

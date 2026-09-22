@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:fixnum/fixnum.dart';
 import '../proto/location.pb.dart';
+import '../services/api_service.dart';
 
 class LiveTrackingScreen extends StatefulWidget {
   final String rideId;
@@ -56,12 +57,15 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
   }
 
   void _connectWebSocket() {
-    final wsUrl = Uri.parse('ws://10.0.2.2:8000/api/v1/ws/ingest?token=${widget.token}');
+    // Determine the base WebSocket URL based on HTTP scheme
+    final scheme = ApiService.wsBaseUrl.startsWith('https') ? 'wss' : 'ws';
+    final hostPort = ApiService.wsBaseUrl.replaceFirst(RegExp(r'^https?://'), '');
+    final wsUrl = Uri.parse('$scheme://$hostPort/api/v1/ws/ingest?token=${widget.token}');
     _wsChannel = WebSocketChannel.connect(wsUrl);
   }
 
   void _connectSSE() async {
-    final sseUrl = Uri.parse('http://10.0.2.2:8000/ws/tracking?ride_id=${widget.rideId}&token=${widget.token}');
+    final sseUrl = Uri.parse('${ApiService.wsBaseUrl}/ws/tracking?ride_id=${widget.rideId}&token=${widget.token}');
     _sseClient = http.Client();
     try {
       final request = http.Request('GET', sseUrl)

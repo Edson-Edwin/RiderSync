@@ -192,7 +192,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
       setSuccessMsg('You exited this ride.');
       queryClient.invalidateQueries(['rides']);
       queryClient.invalidateQueries(['my_rides']);
-      handleSelectRide(rideId);
+      setSelectedRide(null);
+      navigate('/rides');
     },
     onError: (err) => setError(err.message || 'Failed to exit ride'),
   });
@@ -286,19 +287,19 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
 
   // Real aggregate stats calculated strictly from user's actual rides (NO mock data!)
   const topStats = useMemo(() => {
-    const total = rides.length;
-    const completed = rides.filter((r) => isCompletedStatus(r.status)).length;
+    const total = myRides.length;
+    const completed = myRides.filter((r) => isCompletedStatus(r.status)).length;
     const upcoming = total - completed;
 
-    const totalDurationMinutes = rides.reduce((acc, r) => acc + (Number(r.estimated_duration_min) || 0), 0);
+    const totalDurationMinutes = Math.round(myRides.reduce((acc, r) => acc + (Number(r.estimated_duration_min) || 0), 0));
     const hrs = Math.floor(totalDurationMinutes / 60);
-    const mins = totalDurationMinutes % 60;
+    const mins = Math.round(totalDurationMinutes % 60);
     let totalDurationStr = '0m';
     if (hrs > 0 && mins > 0) totalDurationStr = `${hrs}h ${mins}m`;
     else if (hrs > 0) totalDurationStr = `${hrs}h`;
     else if (mins > 0) totalDurationStr = `${mins}m`;
 
-    const totalDistanceSum = rides.reduce((acc, r) => acc + (Number(r.total_distance_km) || 0), 0);
+    const totalDistanceSum = myRides.reduce((acc, r) => acc + (Number(r.total_distance_km) || 0), 0);
     const totalDistanceStr = `${Math.round(totalDistanceSum)} km`;
 
     return {
@@ -307,16 +308,14 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
       totalDurationStr,
       totalDistanceStr,
     };
-  }, [rides]);
+  }, [myRides]);
 
   // Filtered rides list based on active tab and search query
   const filteredRides = useMemo(() => {
-    let result = [...rides];
+    let result = (listTab === 'mine' || listTab === 'history') ? [...myRides] : [...rides];
 
     if (listTab === 'upcoming') {
       result = result.filter((r) => !isCompletedStatus(r.status));
-    } else if (listTab === 'mine') {
-      result = result.filter((r) => myRideIds.has(r.id) || r.creator_id === user?.id);
     } else if (listTab === 'history') {
       result = result.filter((r) => isCompletedStatus(r.status));
     }
@@ -333,11 +332,11 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     }
 
     return result;
-  }, [rides, listTab, searchQuery, myRideIds, user]);
+  }, [rides, myRides, listTab, searchQuery]);
 
   const recentHistory = useMemo(
-    () => rides.filter((r) => isCompletedStatus(r.status)).slice(0, 4),
-    [rides]
+    () => myRides.filter((r) => isCompletedStatus(r.status)).slice(0, 4),
+    [myRides]
   );
 
   // Unauthenticated State Check
@@ -617,6 +616,18 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                   <div className="ride-action-btn-text">
                     <strong>Plan a New Ride</strong>
                     <span>Create custom route & invite friends</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className="ride-action-btn"
+                  onClick={() => setShowJoinModal(true)}
+                >
+                  <span className="ride-action-btn-icon"><Navigation size={18} /></span>
+                  <div className="ride-action-btn-text">
+                    <strong>Join a Ride</strong>
+                    <span>Enter a code to join an existing ride</span>
                   </div>
                 </button>
 

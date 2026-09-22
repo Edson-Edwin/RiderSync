@@ -84,7 +84,10 @@ func (e *jwtError) Error() string { return e.msg }
 func getJWTSecret() string {
 	s := os.Getenv("JWT_SECRET")
 	if s == "" {
-		s = "roadsync-secret-key-change-in-production-min-32-chars-long"
+		panic("JWT_SECRET environment variable must be set")
+	}
+	if len(s) < 32 {
+		panic("JWT_SECRET must be at least 32 characters long")
 	}
 	return s
 }

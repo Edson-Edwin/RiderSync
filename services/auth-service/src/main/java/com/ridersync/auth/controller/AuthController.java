@@ -72,8 +72,8 @@ public class AuthController {
 
     @PostMapping("/password-reset-request")
     public ResponseEntity<Map<String, String>> requestPasswordReset(@Valid @RequestBody AuthDto.PasswordResetRequest request) {
-        String token = authService.createPasswordResetToken(request.getEmail());
-        return ResponseEntity.ok(Map.of("message", "Password reset instructions sent", "token", token));
+        authService.createPasswordResetToken(request.getEmail());
+        return ResponseEntity.ok(Map.of("message", "If this email is registered, password reset instructions have been sent."));
     }
 
     @PostMapping("/password-reset-confirm")

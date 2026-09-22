@@ -69,8 +69,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         const res = await AuthAPI.register({
           email,
           password,
-          fullName,
-          phoneNumber,
+          full_name: fullName,
+          phone_number: phoneNumber,
         });
         setMode('otp');
         setOtpMessage(res.message || "An OTP has been sent to your email.");

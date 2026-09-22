@@ -191,7 +191,7 @@ func (h *Hub) DispatchLocal(rideID string, msg LocationBroadcast) {
 func getConfig() Config {
 	return Config{
 		Port:            strings.TrimSpace(getEnv("PORT", "8084")),
-		JWTSecret:       strings.TrimSpace(getEnv("JWT_SECRET", "change-me-in-production-please-use-32-plus-chars")),
+		JWTSecret:       strings.TrimSpace(getEnv("JWT_SECRET", "")),
 		RideServiceURL:  strings.TrimRight(strings.TrimSpace(getEnv("RIDE_SERVICE_URL", "")), "/"),
 		AllowedOrigins:  strings.TrimSpace(getEnv("ALLOWED_ORIGINS", "*")),
 		RedisAddr:       strings.TrimSpace(getEnv("REDIS_ADDR", "")),
@@ -211,6 +211,12 @@ func getEnv(key, fallback string) string {
 
 func main() {
 	cfg := getConfig()
+	if cfg.JWTSecret == "" {
+		log.Fatal("FATAL: JWT_SECRET environment variable must be set")
+	}
+	if len(cfg.JWTSecret) < 32 {
+		log.Fatal("FATAL: JWT_SECRET must be at least 32 characters long")
+	}
 	if hub.redisClient == nil && cfg.RedisAddr != "" {
 		hub = newHub(cfg.RedisAddr)
 	}

@@ -53,7 +53,7 @@ public class Ride {
     @Column(name = "scheduled_at")
     private ZonedDateTime scheduledAt;
 
-    @OneToMany(mappedBy = "ride", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
+    @OneToMany(mappedBy = "ride", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @OrderBy("sequenceOrder ASC")
     private List<Waypoint> waypoints = new ArrayList<>();
 

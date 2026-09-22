@@ -23,7 +23,7 @@ services:
     image: nginx:alpine
     container_name: roadsync_gateway
     ports:
-      - "127.0.0.1:8000:80"
+      - "8000:80"
     volumes:
       - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
@@ -36,6 +36,7 @@ services:
       - chat-service
       - ai-service
       - event-service
+      - rental-service
     networks:
       - roadsync_network
 
@@ -89,11 +90,16 @@ services:
       - "127.0.0.1:8081:8081"
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
-      SPRING_DATASOURCE_USERNAME: roadsync
-      SPRING_DATASOURCE_PASSWORD: roadsync_password
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
       SPRING_DATA_REDIS_HOST: redis
-      JWT_SECRET: roadsync-secret-key-change-in-production-min-32-chars-long
+      JWT_SECRET: ${JWT_SECRET}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+          cpus: '1.0'
     depends_on:
       postgres:
         condition: service_healthy
@@ -108,17 +114,48 @@ services:
       - "127.0.0.1:8082:8082"
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ride_db
-      SPRING_DATASOURCE_USERNAME: roadsync
-      SPRING_DATASOURCE_PASSWORD: roadsync_password
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       GRAPHHOPPER_URL: http://graphhopper:8989
-      JWT_SECRET: roadsync-secret-key-change-in-production-min-32-chars-long
+      JWT_SECRET: ${JWT_SECRET}
       AUTH_SERVICE_URL: http://auth-service:8081
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+          cpus: '1.0'
     depends_on:
       postgres:
         condition: service_healthy
       kafka:
         condition: service_started
+    networks:
+      - roadsync_network
+
+  rental-service:
+    build:
+      context: ./services/rental-service
+    container_name: roadsync_rental_service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/rental_db
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_DATA_REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      JWT_SECRET: ${JWT_SECRET}
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+          cpus: '1.0'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      redis:
+        condition: service_healthy
     networks:
       - roadsync_network
 
@@ -131,6 +168,12 @@ services:
     environment:
       PORT: 8087
       GRAPHHOPPER_URL: http://graphhopper:8989
+      JWT_SECRET: ${JWT_SECRET}
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+          cpus: '0.5'
     networks:
       - roadsync_network
 
@@ -156,9 +199,14 @@ services:
       KAFKA_BROKER: kafka:29092
       SMTP_HOST: smtp.gmail.com
       SMTP_PORT: 587
-      SMTP_USER: edsonedwin01@gmail.com
-      SMTP_PASS: ugohqhhgyirelwma
-      FROM_EMAIL: noreply@gmail.com
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASS: ${SMTP_PASS}
+      FROM_EMAIL: ${SMTP_FROM_EMAIL:-noreply@ridersync.app}
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+          cpus: '0.5'
     depends_on:
       - kafka
     networks:
@@ -174,6 +222,12 @@ services:
       PORT: 8083
       REDIS_ADDR: redis:6379
       KAFKA_BROKER: kafka:29092
+      JWT_SECRET: ${JWT_SECRET}
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+          cpus: '0.5'
     depends_on:
       redis:
         condition: service_healthy
@@ -187,13 +241,18 @@ services:
       context: ./services/websocket-service
     container_name: roadsync_websocket_service
     ports:
-      - "127.0.0.1:8084:8084"
+      - "8084:8084"
     environment:
       PORT: 8084
       REDIS_ADDR: redis:6379
       KAFKA_BROKER: kafka:29092
-      JWT_SECRET: roadsync-secret-key-change-in-production-min-32-chars-long
+      JWT_SECRET: ${JWT_SECRET}
       RIDE_SERVICE_URL: http://ride-service:8082
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+          cpus: '0.5'
     depends_on:
       redis:
         condition: service_healthy
@@ -233,10 +292,15 @@ services:
       - "127.0.0.1:8090:8090"
     environment:
       PORT: 8090
-      DB_URL: postgres://roadsync:roadsync_password@postgres:5432/event_db?sslmode=disable
+      DB_URL: postgres://${POSTGRES_USER:-roadsync}:${POSTGRES_PASSWORD}@postgres:5432/event_db?sslmode=disable
       REDIS_ADDR: redis:6379
       KAFKA_BROKER: kafka:29092
-      JWT_SECRET: roadsync-secret-key-change-in-production-min-32-chars-long
+      JWT_SECRET: ${JWT_SECRET}
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+          cpus: '0.5'
     depends_on:
       postgres:
         condition: service_healthy

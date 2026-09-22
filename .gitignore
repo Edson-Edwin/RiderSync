@@ -29,9 +29,15 @@ mobile/.flutter-plugins
 .env
 *.env.local
 
-# IDEs
+# IDEs & Local tooling
 .vscode/
 .idea/
+.agents/
+.planning/
+.cursor/
+.windsurf/
+.claude/
+.gemini/
 *.swp
 *.swo
 
@@ -50,4 +56,9 @@ data/
 *.svg
 *.md
 *.puml
+*.txt
 .env.example
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
+frontend/dev.log

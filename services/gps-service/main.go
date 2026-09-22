@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -217,10 +220,20 @@ func (s *GPSStore) GetRidePositions(ctx context.Context, rideID string) []Locati
 	return rideRiders
 }
 
+var jwtSecret string
+
 func main() {
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8083"
+	}
+
+	jwtSecret = os.Getenv("JWT_SECRET")
+	if jwtSecret == "" {
+		log.Fatal("FATAL: JWT_SECRET environment variable must be set")
+	}
+	if len(jwtSecret) < 32 {
+		log.Fatal("FATAL: JWT_SECRET must be at least 32 characters long")
 	}
 
 	redisAddr := os.Getenv("REDIS_ADDR")
@@ -246,9 +259,49 @@ func main() {
 	}
 }
 
+// verifyJWTAndGetUserID validates a Bearer JWT token and returns the user ID from the sub claim.
+// Returns empty string on failure.
+func verifyJWTAndGetUserID(authHeader string) string {
+	if !strings.HasPrefix(authHeader, "Bearer ") {
+		return ""
+	}
+	token := strings.TrimPrefix(authHeader, "Bearer ")
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	// Verify HMAC-SHA256 signature
+	mac := hmac.New(sha256.New, []byte(jwtSecret))
+	mac.Write([]byte(parts[0] + "." + parts[1]))
+	expectedSig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	if !hmac.Equal([]byte(expectedSig), []byte(parts[2])) {
+		return ""
+	}
+	// Decode payload
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return ""
+	}
+	var claims struct {
+		Sub string `json:"sub"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return ""
+	}
+	return claims.Sub
+}
+
+
 func handleLocationIngest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	// Authenticate: require a valid JWT and extract user ID from token (not from body)
+	tokenUserID := verifyJWTAndGetUserID(r.Header.Get("Authorization"))
+	if tokenUserID == "" {
+		http.Error(w, "Unauthorized: valid Bearer token required", http.StatusUnauthorized)
 		return
 	}
 
@@ -258,10 +311,9 @@ func handleLocationIngest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if update.UserID == "" {
-		http.Error(w, "user_id is required", http.StatusBadRequest)
-		return
-	}
+	// Always use the user ID from the verified token — ignores any user_id in the request body.
+	// This prevents a client from spoofing another user's GPS position.
+	update.UserID = tokenUserID
 
 	if update.Timestamp.IsZero() {
 		update.Timestamp = time.Now()
@@ -327,6 +379,8 @@ func handleRidePositions(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// haversineKm returns the great-circle distance in km between two lat/lon points.
+// Used by the in-memory SpatialGrid (grid.go) for nearby-rider lookups when Redis is unavailable.
 func haversineKm(lat1, lon1, lat2, lon2 float64) float64 {
 	const R = 6371.0 // Radius of Earth in km
 	dLat := (lat2 - lat1) * (math.Pi / 180.0)
@@ -337,6 +391,7 @@ func haversineKm(lat1, lon1, lat2, lon2 float64) float64 {
 	c := 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
 	return R * c
 }
+
 
 var (
 	rideWaypointsGroup singleflight.Group

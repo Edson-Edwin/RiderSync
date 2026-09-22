@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'map_explorer_screen.dart';
 import 'rides_screen.dart';
-import 'garage_screen.dart';
-import 'emergency_sos_screen.dart';
+import 'events_screen.dart';
 import 'profile_screen.dart';
 import '../theme/app_theme.dart';
 
@@ -35,8 +34,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         },
       ),
       const RidesScreen(),
-      const GarageScreen(),
-      const EmergencySosScreen(),
+      const EventsScreen(),
       ProfileScreen(onLogout: widget.onLogout),
     ];
   }
@@ -96,14 +94,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                     label: 'Rides',
                   ),
                   BottomNavigationBarItem(
-                    icon: Icon(Icons.two_wheeler_outlined),
-                    activeIcon: Icon(Icons.two_wheeler, color: AppTheme.primaryTeal),
-                    label: 'Garage',
-                  ),
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.emergency_outlined),
-                    activeIcon: Icon(Icons.emergency, color: AppTheme.accentCrimson),
-                    label: 'SOS',
+                    icon: Icon(Icons.event_outlined),
+                    activeIcon: Icon(Icons.event, color: AppTheme.primaryTeal),
+                    label: 'Events',
                   ),
                   BottomNavigationBarItem(
                     icon: Icon(Icons.person_outline),

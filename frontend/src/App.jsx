@@ -7,6 +7,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { LiveTrackingProvider } from './context/LiveTrackingContext';
 import Navbar from './components/Navbar';
 import AuthModal from './components/AuthModal';
+import { RidesAPI } from './api';
 
 // Lazy-loaded routes
 const HeroSection = lazy(() => import('./components/HeroSection'));
@@ -22,6 +23,13 @@ const ProfileStepper = lazy(() => import('./components/ProfileStepper'));
 const EventsFeed = lazy(() => import('./components/events/EventsFeed'));
 const EventDetail = lazy(() => import('./components/events/EventDetail'));
 const CreateEventForm = lazy(() => import('./components/events/CreateEventForm'));
+
+// Rent — lazy loaded
+const RentLanding = lazy(() => import('./components/rent/RentLanding'));
+const BikeDetail = lazy(() => import('./components/rent/BikeDetail'));
+const MyRentals = lazy(() => import('./components/rent/MyRentals'));
+const MyRentalBikes = lazy(() => import('./components/rent/MyRentalBikes'));
+const ListBikeForm = lazy(() => import('./components/rent/ListBikeForm'));
 
 // Global fallback loader for lazy loading
 function GlobalLoader() {
@@ -63,20 +71,18 @@ function MapRouteWrapper(props) {
 
   useEffect(() => {
     if (rideId && (!rideToLoad || rideToLoad.id !== rideId)) {
-      import('./api').then(({ RidesAPI }) => {
-        RidesAPI.get(rideId).then(ride => {
-          if (!ride.waypoints) {
-            ride.waypoints = [
-              { id: 1, name: ride.start_location_name || 'Start', latitude: ride.start_lat || 8.8932, longitude: ride.start_lon || 76.5864 },
-              { id: 2, name: ride.end_location_name || 'Destination', latitude: ride.end_lat || 11.6854, longitude: ride.end_lon || 76.1320 }
-            ];
-          }
-          RidesAPI.listParticipants(rideId).then(participants => {
-            ride.participants = participants;
-            setRideToLoad(ride);
-          }).catch(() => setRideToLoad(ride));
-        }).catch(err => console.error('Failed to load ride for map:', err));
-      });
+      RidesAPI.get(rideId).then(ride => {
+        if (!ride.waypoints) {
+          ride.waypoints = [
+            { id: 1, name: ride.start_location_name || 'Start', latitude: ride.start_lat || 8.8932, longitude: ride.start_lon || 76.5864 },
+            { id: 2, name: ride.end_location_name || 'Destination', latitude: ride.end_lat || 11.6854, longitude: ride.end_lon || 76.1320 }
+          ];
+        }
+        RidesAPI.listParticipants(rideId).then(participants => {
+          ride.participants = participants;
+          setRideToLoad(ride);
+        }).catch(() => setRideToLoad(ride));
+      }).catch(err => console.error('Failed to load ride for map:', err));
     }
   }, [rideId, rideToLoad, setRideToLoad]);
 
@@ -144,42 +150,46 @@ function InnerApp() {
           <Route path="/join/:code" element={<JoinRoute />} />
 
           <Route path="/maps/:rideId?" element={
-            <div style={{ height: '100%' }}>
-              <MapRouteWrapper
-                onBackToHome={() => navigate('/')}
-                rideToLoad={selectedRideForMap}
-                setRideToLoad={setSelectedRideForMap}
-                rideDraft={rideDraft}
-                onCancelRideDraft={() => setRideDraft(null)}
-                onRideCreatedSuccess={(createdRide) => {
-                  setRideDraft(null);
-                  setSelectedRideForMap(createdRide);
-                  navigate(`/rides/${createdRide.id}`);
-                }}
-              />
-            </div>
+            <ProtectedRoute>
+              <div style={{ height: '100%' }}>
+                <MapRouteWrapper
+                  onBackToHome={() => navigate('/')}
+                  rideToLoad={selectedRideForMap}
+                  setRideToLoad={setSelectedRideForMap}
+                  rideDraft={rideDraft}
+                  onCancelRideDraft={() => setRideDraft(null)}
+                  onRideCreatedSuccess={(createdRide) => {
+                    setRideDraft(null);
+                    setSelectedRideForMap(createdRide);
+                    navigate(`/rides/${createdRide.id}`);
+                  }}
+                />
+              </div>
+            </ProtectedRoute>
           } />
 
           <Route path="/setup-profile" element={
             <ProtectedRoute>
-              <ProfileStepper onComplete={() => navigate('/rides')} />
+              <ProfileStepper user={user} onComplete={() => navigate('/rides')} />
             </ProtectedRoute>
           } />
 
           <Route path="/rides/:rideId?" element={
-            <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
-              <RidesRouteWrapper
-                initialJoinCode={sessionStorage.getItem('pendingJoinCode')}
-                onOpenMapWithRide={(ride) => {
-                  setSelectedRideForMap(ride);
-                  navigate(`/maps/${ride.id}`);
-                }}
-                onStartMapRideDraft={(draft) => {
-                  setRideDraft(draft);
-                  navigate('/maps');
-                }}
-              />
-            </div>
+            <ProtectedRoute>
+              <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
+                <RidesRouteWrapper
+                  initialJoinCode={sessionStorage.getItem('pendingJoinCode')}
+                  onOpenMapWithRide={(ride) => {
+                    setSelectedRideForMap(ride);
+                    navigate(`/maps/${ride.id}`);
+                  }}
+                  onStartMapRideDraft={(draft) => {
+                    setRideDraft(draft);
+                    navigate('/maps');
+                  }}
+                />
+              </div>
+            </ProtectedRoute>
           } />
 
           {/* Events Routes — EventsFeed handles its own geolocation */}
@@ -201,6 +211,39 @@ function InnerApp() {
           <Route path="/events/:id" element={
             <ProtectedRoute>
               <EventDetail />
+            </ProtectedRoute>
+          } />
+
+          {/* ── Rent a Bike routes ── */}
+          <Route path="/rent" element={<ProtectedRoute><RentLanding /></ProtectedRoute>} />
+          <Route path="/rent/bikes" element={<ProtectedRoute><RentLanding /></ProtectedRoute>} />
+          <Route path="/rent/agencies" element={<ProtectedRoute><RentLanding /></ProtectedRoute>} />
+          <Route path="/rent/bikes/:id" element={
+            <ProtectedRoute>
+              <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
+                <BikeDetail />
+              </div>
+            </ProtectedRoute>
+          } />
+          <Route path="/rent/bookings" element={
+            <ProtectedRoute>
+              <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
+                <MyRentals />
+              </div>
+            </ProtectedRoute>
+          } />
+          <Route path="/rent/my-listings" element={
+            <ProtectedRoute>
+              <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
+                <MyRentalBikes />
+              </div>
+            </ProtectedRoute>
+          } />
+          <Route path="/rent/list-bike" element={
+            <ProtectedRoute>
+              <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
+                <ListBikeForm />
+              </div>
             </ProtectedRoute>
           } />
 
