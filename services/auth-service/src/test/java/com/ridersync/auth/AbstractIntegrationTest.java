@@ -40,5 +40,6 @@ public abstract class AbstractIntegrationTest {
         registry.add("spring.flyway.url", postgres::getJdbcUrl);
         registry.add("spring.flyway.user", postgres::getUsername);
         registry.add("spring.flyway.password", postgres::getPassword);
+        registry.add("jwt.secret", () -> "test-jwt-secret-at-least-32-characters-long-for-testing");
     }
 }
