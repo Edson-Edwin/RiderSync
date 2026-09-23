@@ -116,4 +116,19 @@ describe('rentalQueryKeys', () => {
   it('generates myListings key', () => {
     expect(rentalQueryKeys.myListings()).toEqual(['rent', 'listings', 'me']);
   });
+
+  it('generates owner portal query keys', () => {
+    expect(rentalQueryKeys.ownerStatus()).toEqual(['rent', 'owner', 'status']);
+    expect(rentalQueryKeys.ownerDashboard()).toEqual(['rent', 'owner', 'dashboard']);
+    expect(rentalQueryKeys.ownerBookings({ status: 'ACTIVE' })).toEqual([
+      'rent',
+      'owner',
+      'bookings',
+      { status: 'ACTIVE' },
+    ]);
+    expect(rentalQueryKeys.ownerCalendar()).toEqual(['rent', 'owner', 'calendar']);
+    expect(rentalQueryKeys.ownerAnalytics()).toEqual(['rent', 'owner', 'analytics']);
+    expect(rentalQueryKeys.bikePhotos('bike-123')).toEqual(['rent', 'bikes', 'bike-123', 'photos']);
+    expect(rentalQueryKeys.myAgency()).toEqual(['rent', 'agencies', 'me']);
+  });
 });

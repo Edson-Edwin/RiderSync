@@ -1,6 +1,5 @@
 import React, { useEffect, Suspense, lazy } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams } from 'react-router-dom';
-
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, Link } from 'react-router-dom';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -8,6 +7,7 @@ import { LiveTrackingProvider } from './context/LiveTrackingContext';
 import Navbar from './components/Navbar';
 import AuthModal from './components/AuthModal';
 import { RidesAPI } from './api';
+import { useOwnerStatusQuery } from './rentApi';
 
 // Lazy-loaded routes
 const HeroSection = lazy(() => import('./components/HeroSection'));
@@ -30,6 +30,19 @@ const BikeDetail = lazy(() => import('./components/rent/BikeDetail'));
 const MyRentals = lazy(() => import('./components/rent/MyRentals'));
 const MyRentalBikes = lazy(() => import('./components/rent/MyRentalBikes'));
 const ListBikeForm = lazy(() => import('./components/rent/ListBikeForm'));
+
+// Rental Owner Portal — lazy loaded
+const OwnerLayout = lazy(() => import('./components/rent/owner/OwnerLayout'));
+const OwnerGuard = lazy(() => import('./components/rent/owner/OwnerGuard'));
+const OwnerLoginView = lazy(() => import('./components/rent/owner/OwnerLoginView'));
+const OwnerAuthView = lazy(() => import('./components/rent/owner/OwnerAuthView'));
+const OwnerDashboard = lazy(() => import('./components/rent/owner/OwnerDashboard'));
+const OwnerBikesView = lazy(() => import('./components/rent/owner/OwnerBikesView'));
+const OwnerAddBikeView = lazy(() => import('./components/rent/owner/OwnerAddBikeView'));
+const OwnerBookingsView = lazy(() => import('./components/rent/owner/OwnerBookingsView'));
+const OwnerCalendarView = lazy(() => import('./components/rent/owner/OwnerCalendarView'));
+const OwnerAgencyView = lazy(() => import('./components/rent/owner/OwnerAgencyView'));
+const OwnerAnalyticsView = lazy(() => import('./components/rent/owner/OwnerAnalyticsView'));
 
 // Global fallback loader for lazy loading
 function GlobalLoader() {
@@ -93,6 +106,7 @@ function MapRouteWrapper(props) {
 function InnerApp() {
   const { user, loading, showAuthModal, setShowAuthModal, handleLogout, handleAuthSuccess } = useAuth();
   const navigate = useNavigate();
+  const { data: ownerStatus } = useOwnerStatusQuery({ enabled: Boolean(user) });
 
   // Selected ride states for Map View
   const [selectedRideForMap, setSelectedRideForMap] = React.useState(null);
@@ -247,6 +261,27 @@ function InnerApp() {
             </ProtectedRoute>
           } />
 
+          {/* ── Rental Owner Portal routes ── */}
+          <Route path="/rental-owner/login" element={<OwnerLoginView />} />
+          <Route path="/rental-owner/auth" element={<OwnerAuthView />} />
+          <Route path="/rental-owner/register" element={<Navigate to="/rental-owner/auth" replace />} />
+          <Route path="/rental-owner" element={
+            <ProtectedRoute>
+              <OwnerGuard>
+                <OwnerLayout />
+              </OwnerGuard>
+            </ProtectedRoute>
+          }>
+            <Route index element={<Navigate to="/rental-owner/dashboard" replace />} />
+            <Route path="dashboard" element={<OwnerDashboard />} />
+            <Route path="bikes" element={<OwnerBikesView />} />
+            <Route path="bikes/new" element={<OwnerAddBikeView />} />
+            <Route path="bookings" element={<OwnerBookingsView />} />
+            <Route path="calendar" element={<OwnerCalendarView />} />
+            <Route path="agency" element={<OwnerAgencyView />} />
+            <Route path="analytics" element={<OwnerAnalyticsView />} />
+          </Route>
+
           <Route path="/garage" element={
             <ProtectedRoute>
               <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
@@ -287,7 +322,7 @@ function InnerApp() {
 
       {!isMapRoute && (
         <footer style={{ background: '#ffffff', color: '#09090b', padding: '5rem 2.5rem 3rem 2.5rem', marginTop: '4rem', borderTop: '1px solid rgba(0, 0, 0, 0.1)' }}>
-          <div style={{ maxWidth: '1280px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '2.5rem', marginBottom: '3rem' }}>
+          <div style={{ maxWidth: '1280px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '2.5rem', marginBottom: '3rem' }}>
             <div>
               <span style={{ fontSize: '1.8rem', fontWeight: '800', color: '#09090b', fontFamily: 'var(--font-display)', letterSpacing: '-0.03em', textTransform: 'lowercase' }}>
                 ridersync
@@ -312,6 +347,60 @@ function InnerApp() {
                 <li>PostGIS 15 Spatial DB</li>
                 <li>Apache Kafka Event Streaming</li>
                 <li>GraphHopper Motorcycle Routing</li>
+              </ul>
+            </div>
+            <div>
+              <h4 style={{ fontSize: '0.85rem', fontWeight: '700', color: '#09090b', marginBottom: '1rem', textTransform: 'uppercase', letterSpacing: '0.08em' }}>For Bike Owners</h4>
+              
+              {/* Primary "Rent My Bike" CTA Button */}
+              <div style={{ marginBottom: '1.2rem' }}>
+                <Link
+                  to={ownerStatus?.isOwner || ownerStatus?.owner ? "/rental-owner/dashboard" : "/rental-owner/auth"}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    width: '100%',
+                    padding: '10px 14px',
+                    borderRadius: '10px',
+                    background: '#09090b',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    fontSize: '0.85rem',
+                    textDecoration: 'none',
+                    border: '1px solid #09090b',
+                    boxShadow: '0 2px 6px rgba(0, 0, 0, 0.12)',
+                    transition: 'all 0.2s ease',
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = '#27272a'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = '#09090b'; }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    🏍️ Rent My Bike
+                  </span>
+                  <span style={{ fontSize: '11px', fontWeight: 600, color: '#a1a1aa' }}>
+                    {ownerStatus?.isOwner || ownerStatus?.owner ? 'Dashboard →' : 'Create Dashboard →'}
+                  </span>
+                </Link>
+              </div>
+
+              <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.6rem', fontSize: '0.88rem', color: '#52525b', padding: 0, margin: 0 }}>
+                {ownerStatus?.isOwner || ownerStatus?.owner ? (
+                  <>
+                    <li><Link to="/rental-owner/dashboard" style={{ color: '#09090b', textDecoration: 'none', fontWeight: 600 }}>Owner Dashboard</Link></li>
+                    <li><Link to="/rental-owner/bikes" style={{ color: '#52525b', textDecoration: 'none' }}>Fleet & Listings</Link></li>
+                    <li><Link to="/rental-owner/bikes/new" style={{ color: '#52525b', textDecoration: 'none' }}>+ List Another Bike</Link></li>
+                    <li><Link to="/rental-owner/bookings" style={{ color: '#52525b', textDecoration: 'none' }}>Booking Management</Link></li>
+                    <li><Link to="/rental-owner/calendar" style={{ color: '#52525b', textDecoration: 'none' }}>Availability Calendar</Link></li>
+                    <li><Link to="/rental-owner/analytics" style={{ color: '#52525b', textDecoration: 'none' }}>Revenue & Analytics</Link></li>
+                  </>
+                ) : (
+                  <>
+                    <li><Link to="/rental-owner/auth" style={{ color: '#09090b', textDecoration: 'none', fontWeight: 600 }}>Register Agency</Link></li>
+                    <li><Link to="/rental-owner/login" style={{ color: '#52525b', textDecoration: 'none' }}>Agency Portal Sign In</Link></li>
+                    <li><Link to="/rent" style={{ color: '#52525b', textDecoration: 'none' }}>Browse Marketplace</Link></li>
+                  </>
+                )}
               </ul>
             </div>
             <div>

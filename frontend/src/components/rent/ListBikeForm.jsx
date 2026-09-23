@@ -81,7 +81,7 @@ export default function ListBikeForm() {
 
   // Form state
   const [selectedMotoId, setSelectedMotoId] = useState('');
-  const [listingType, setListingType] = useState('INDIVIDUAL');
+  const [listingType] = useState('AGENCY'); // Hardcoded to Agency for compliance
   const [status, setStatus] = useState('ACTIVE');
 
   // Pricing
@@ -169,16 +169,16 @@ export default function ListBikeForm() {
   if (submitSuccess) {
     return (
       <div style={{ maxWidth: '600px', margin: '80px auto', padding: '0 16px', textAlign: 'center' }}>
-        <CheckCircle size={56} color="#10b981" style={{ margin: '0 auto 20px' }} />
+        <CheckCircle size={56} color="var(--text-main)" style={{ margin: '0 auto 20px' }} />
         <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.6rem', fontWeight: 800, marginBottom: '10px' }}>
           Your Bike is Listed!
         </h2>
         <p style={{ color: 'var(--text-muted)', marginBottom: '28px', fontSize: '14px' }}>
-          Riders near you can now discover and book your bike.
+          Riders near you can now discover and book your bike. Manage it seamlessly from your Owner Dashboard.
         </p>
         <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-          <button onClick={() => navigate('/rent/my-listings')} style={{ padding: '12px 24px', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-display)' }}>
-            My Rental Bikes
+          <button onClick={() => navigate('/rental-owner/dashboard')} style={{ padding: '12px 24px', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-display)' }}>
+            Go to Owner Dashboard
           </button>
           <button onClick={() => { setSubmitSuccess(false); setSelectedMotoId(''); setPickedLocation(null); }} style={{ padding: '12px 24px', background: 'none', border: '1px solid var(--border-color)', borderRadius: '12px', fontWeight: 600, cursor: 'pointer', color: 'var(--text-sub)' }}>
             List Another
@@ -240,24 +240,7 @@ export default function ListBikeForm() {
             </div>
           )}
 
-          {/* Listing type */}
-          <div style={{ marginTop: '16px' }}>
-            <label style={{ fontSize: '12px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', display: 'block', marginBottom: '8px' }}>
-              Listing Type
-            </label>
-            <div style={{ display: 'flex', gap: '10px' }}>
-              {[{ value: 'INDIVIDUAL', label: '👤 Individual' }, { value: 'AGENCY', label: '🏢 Agency' }].map((t) => (
-                <button
-                  key={t.value}
-                  type="button"
-                  onClick={() => setListingType(t.value)}
-                  style={{ padding: '9px 18px', border: listingType === t.value ? '2px solid var(--text-main)' : '1px solid var(--border-color)', borderRadius: '10px', background: listingType === t.value ? 'var(--text-main)' : 'var(--bg-card)', color: listingType === t.value ? '#fff' : 'var(--text-sub)', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          {/* Listing type is strictly Agency now */}
         </FormSection>
 
         {/* Pricing */}
@@ -286,9 +269,9 @@ export default function ListBikeForm() {
             </button>
           </div>
           {activeLocation ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '10px', fontSize: '13px' }}>
-              <CheckCircle size={14} color="#10b981" />
-              <span style={{ color: '#065f46', fontWeight: 600 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', background: 'var(--bg-card-subtle, #f4f4f5)', border: '1px solid var(--border-color, #e4e4e7)', borderRadius: '10px', fontSize: '13px' }}>
+              <CheckCircle size={14} color="var(--text-main, #09090b)" />
+              <span style={{ color: 'var(--text-main, #09090b)', fontWeight: 600 }}>
                 {pickedLocation
                   ? `${pickedLocation.latitude.toFixed(4)}, ${pickedLocation.longitude.toFixed(4)}`
                   : `${geoLocation.latitude.toFixed(4)}, ${geoLocation.longitude.toFixed(4)}`}

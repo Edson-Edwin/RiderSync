@@ -47,6 +47,27 @@ public class RentalListing {
     @Column(name = "monthly_price")
     private BigDecimal monthlyPrice;
 
+    @Column(name = "make", length = 100)
+    private String make;
+
+    @Column(name = "model", length = 100)
+    private String model;
+
+    @Column(name = "year")
+    private Integer year;
+
+    @Column(name = "displacement_cc")
+    private Integer displacementCc;
+
+    @Column(name = "bike_title")
+    private String bikeTitle;
+
+    @Column(name = "primary_image_url", length = 2048)
+    private String primaryImageUrl;
+
+    @Column(columnDefinition = "TEXT")
+    private String description;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private ZonedDateTime createdAt;
@@ -86,6 +107,27 @@ public class RentalListing {
 
     public BigDecimal getMonthlyPrice() { return monthlyPrice; }
     public void setMonthlyPrice(BigDecimal monthlyPrice) { this.monthlyPrice = monthlyPrice; }
+
+    public String getMake() { return make; }
+    public void setMake(String make) { this.make = make; }
+
+    public String getModel() { return model; }
+    public void setModel(String model) { this.model = model; }
+
+    public Integer getYear() { return year; }
+    public void setYear(Integer year) { this.year = year; }
+
+    public Integer getDisplacementCc() { return displacementCc; }
+    public void setDisplacementCc(Integer displacementCc) { this.displacementCc = displacementCc; }
+
+    public String getBikeTitle() { return bikeTitle; }
+    public void setBikeTitle(String bikeTitle) { this.bikeTitle = bikeTitle; }
+
+    public String getPrimaryImageUrl() { return primaryImageUrl; }
+    public void setPrimaryImageUrl(String primaryImageUrl) { this.primaryImageUrl = primaryImageUrl; }
+
+    public String getDescription() { return description; }
+    public void setDescription(String description) { this.description = description; }
 
     public ZonedDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(ZonedDateTime createdAt) { this.createdAt = createdAt; }

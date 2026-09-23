@@ -1,25 +1,10 @@
 /**
  * rentApi.js — Rental-service API module
  *
- * Follows the exact same conventions as api.js:
+ * Follows the exact conventions as api.js:
  *  - All requests through apiFetch() for auth, retry, timeout
  *  - TanStack Query hooks exported alongside raw API objects
- *  - No hardcoded URLs, no fake data, no duplicated JWT logic
- *
- * Backend contract (rental-service controllers):
- *   POST /api/v1/rent/bikes                  — create listing
- *   GET  /api/v1/rent/bikes/nearby           — nearby listings
- *   POST /api/v1/rent/bookings               — create booking (Idempotency-Key header)
- *   PATCH /api/v1/rent/bookings/:id/status   — update booking status
- *   POST /api/v1/rent/agencies               — create agency
- *   GET  /api/v1/rent/agencies               — list agencies
- *
- * Endpoints NOT yet implemented in backend (graceful stubs only):
- *   GET  /api/v1/rent/bikes/:id
- *   GET  /api/v1/rent/bookings/me
- *   GET  /api/v1/rent/my/listings
- *   GET  /api/v1/rent/agencies/nearby
- *   GET  /api/v1/rent/agencies/:id
+ *  - Real backend endpoints connected through API Gateway
  */
 
 import { apiFetch } from './api';
@@ -34,32 +19,28 @@ export const rentalQueryKeys = {
   myBookings: () => ['rent', 'bookings', 'me'],
   myListings: () => ['rent', 'listings', 'me'],
   agencyDetail: (id) => ['rent', 'agencies', id],
+  myAgency: () => ['rent', 'agencies', 'me'],
+  bikePhotos: (id) => ['rent', 'bikes', id, 'photos'],
+  ownerStatus: () => ['rent', 'owner', 'status'],
+  ownerDashboard: () => ['rent', 'owner', 'dashboard'],
+  ownerBookings: (filters) => ['rent', 'owner', 'bookings', filters],
+  ownerCalendar: () => ['rent', 'owner', 'calendar'],
+  ownerAnalytics: () => ['rent', 'owner', 'analytics'],
 };
 
-// ─── Raw API ──────────────────────────────────────────────────────────────────
+// ─── Raw APIs ─────────────────────────────────────────────────────────────────
+
 export const RentalListingsAPI = {
-  /**
-   * GET /api/v1/rent/bikes/nearby
-   * Returns listings near a given lat/lon within radius meters.
-   */
   nearby: async ({ lat, lon, radius = 10000 }) => {
     return await apiFetch(
       `/rent/bikes/nearby?lat=${lat}&lon=${lon}&radius=${radius}`
     );
   },
 
-  /**
-   * GET /api/v1/rent/bikes/:id  (NOT YET implemented in backend)
-   * Fetch a single listing's full details.
-   */
   get: async (id) => {
     return await apiFetch(`/rent/bikes/${id}`);
   },
 
-  /**
-   * POST /api/v1/rent/bikes
-   * Create a new rental listing for the authenticated user.
-   */
   create: async (listingData) => {
     return await apiFetch('/rent/bikes', {
       method: 'POST',
@@ -67,9 +48,6 @@ export const RentalListingsAPI = {
     });
   },
 
-  /**
-   * PATCH /api/v1/rent/bikes/:id  (NOT YET implemented in backend)
-   */
   update: async (id, listingData) => {
     return await apiFetch(`/rent/bikes/${id}`, {
       method: 'PATCH',
@@ -77,36 +55,46 @@ export const RentalListingsAPI = {
     });
   },
 
-  /**
-   * GET /api/v1/rent/my/listings  (NOT YET implemented in backend)
-   */
   myListings: async () => {
     return await apiFetch('/rent/my/listings');
   },
 
-  /**
-   * PATCH /api/v1/rent/bikes/:id/status  (NOT YET implemented in backend)
-   */
   updateStatus: async (id, status) => {
-    return await apiFetch(`/rent/bikes/${id}/status`, {
+    return await apiFetch(`/rent/bikes/${id}/status?status=${status}`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
     });
   },
 
-  /**
-   * DELETE /api/v1/rent/bikes/:id  (NOT YET implemented in backend)
-   */
   delete: async (id) => {
     return await apiFetch(`/rent/bikes/${id}`, { method: 'DELETE' });
+  },
+
+  getPhotos: async (listingId) => {
+    return await apiFetch(`/rent/bikes/${listingId}/photos`);
+  },
+
+  addPhoto: async (listingId, { mediaUrl, displayOrder }) => {
+    return await apiFetch(`/rent/bikes/${listingId}/photos`, {
+      method: 'POST',
+      body: JSON.stringify({ mediaUrl, displayOrder }),
+    });
+  },
+
+  deletePhoto: async (listingId, photoId) => {
+    return await apiFetch(`/rent/bikes/${listingId}/photos/${photoId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  reorderPhotos: async (listingId, photoIds) => {
+    return await apiFetch(`/rent/bikes/${listingId}/photos/reorder`, {
+      method: 'PATCH',
+      body: JSON.stringify(photoIds),
+    });
   },
 };
 
 export const RentalAgenciesAPI = {
-  /**
-   * POST /api/v1/rent/agencies
-   * Create an agency for the authenticated user.
-   */
   create: async (agencyData) => {
     return await apiFetch('/rent/agencies', {
       method: 'POST',
@@ -114,36 +102,29 @@ export const RentalAgenciesAPI = {
     });
   },
 
-  /**
-   * GET /api/v1/rent/agencies  (partially implemented)
-   */
-  list: async () => {
-    return await apiFetch('/rent/agencies');
+  me: async () => {
+    return await apiFetch('/rent/agencies/me');
   },
 
-  /**
-   * GET /api/v1/rent/agencies/nearby  (NOT YET implemented in backend)
-   */
+  updateMe: async (agencyData) => {
+    return await apiFetch('/rent/agencies/me', {
+      method: 'PATCH',
+      body: JSON.stringify(agencyData),
+    });
+  },
+
   nearby: async ({ lat, lon, radius = 10000 }) => {
     return await apiFetch(
       `/rent/agencies/nearby?lat=${lat}&lon=${lon}&radius=${radius}`
     );
   },
 
-  /**
-   * GET /api/v1/rent/agencies/:id  (NOT YET implemented in backend)
-   */
   get: async (id) => {
     return await apiFetch(`/rent/agencies/${id}`);
   },
 };
 
 export const RentalBookingsAPI = {
-  /**
-   * POST /api/v1/rent/bookings
-   * Creates a booking with an idempotency key to handle retries safely.
-   * Backend uses Idempotency-Key header per BookingController contract.
-   */
   create: async (bookingData) => {
     const idempotencyKey = uuidv4();
     return await apiFetch('/rent/bookings', {
@@ -153,17 +134,10 @@ export const RentalBookingsAPI = {
     });
   },
 
-  /**
-   * GET /api/v1/rent/bookings/me  (NOT YET implemented in backend)
-   */
   mine: async () => {
     return await apiFetch('/rent/bookings/me');
   },
 
-  /**
-   * PATCH /api/v1/rent/bookings/:id/status
-   * Update booking status. Owner-only for CONFIRMED/ACTIVE/COMPLETED transitions.
-   */
   updateStatus: async (bookingId, status) => {
     return await apiFetch(`/rent/bookings/${bookingId}/status?status=${status}`, {
       method: 'PATCH',
@@ -171,38 +145,61 @@ export const RentalBookingsAPI = {
   },
 };
 
+export const RentalOwnerAPI = {
+  getStatus: async () => {
+    return await apiFetch('/rent/owner/status');
+  },
+
+  onboard: async (data) => {
+    return await apiFetch('/rent/owner/onboard', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  getDashboard: async () => {
+    return await apiFetch('/rent/owner/dashboard');
+  },
+
+  getBookings: async (params = {}) => {
+    const query = new URLSearchParams();
+    if (params.status) query.set('status', params.status);
+    if (params.listingId) query.set('listingId', params.listingId);
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    return await apiFetch(`/rent/owner/bookings${qs}`);
+  },
+
+  getCalendar: async () => {
+    return await apiFetch('/rent/owner/calendar');
+  },
+
+  getAnalytics: async () => {
+    return await apiFetch('/rent/owner/analytics');
+  },
+};
+
 // ─── TanStack Query Hooks ─────────────────────────────────────────────────────
 
-/**
- * Query for bikes near a lat/lon within radius meters.
- * Only fires when lat/lon are available.
- */
 export function useNearbyBikesQuery({ lat, lon, radius = 10000 }, options = {}) {
   return useQuery({
     queryKey: rentalQueryKeys.nearbyBikes(lat, lon, radius),
     queryFn: () => RentalListingsAPI.nearby({ lat, lon, radius }),
     enabled: lat != null && lon != null,
-    staleTime: 2 * 60 * 1000, // 2 minutes
+    staleTime: 2 * 60 * 1000,
     ...options,
   });
 }
 
-/**
- * Query for a single bike's full details.
- */
 export function useBikeDetailQuery(id, options = {}) {
   return useQuery({
     queryKey: rentalQueryKeys.bikeDetail(id),
     queryFn: () => RentalListingsAPI.get(id),
     enabled: Boolean(id),
-    staleTime: 60 * 1000, // 1 minute
+    staleTime: 60 * 1000,
     ...options,
   });
 }
 
-/**
- * Query for agencies near a lat/lon.
- */
 export function useNearbyAgenciesQuery({ lat, lon, radius = 10000 }, options = {}) {
   return useQuery({
     queryKey: rentalQueryKeys.nearbyAgencies(lat, lon, radius),
@@ -213,9 +210,15 @@ export function useNearbyAgenciesQuery({ lat, lon, radius = 10000 }, options = {
   });
 }
 
-/**
- * Query for the authenticated user's own bookings.
- */
+export function useMyAgencyQuery(options = {}) {
+  return useQuery({
+    queryKey: rentalQueryKeys.myAgency(),
+    queryFn: () => RentalAgenciesAPI.me(),
+    staleTime: 5 * 60 * 1000,
+    ...options,
+  });
+}
+
 export function useMyBookingsQuery(options = {}) {
   return useQuery({
     queryKey: rentalQueryKeys.myBookings(),
@@ -225,9 +228,6 @@ export function useMyBookingsQuery(options = {}) {
   });
 }
 
-/**
- * Query for the authenticated user's own listings.
- */
 export function useMyListingsQuery(options = {}) {
   return useQuery({
     queryKey: rentalQueryKeys.myListings(),
@@ -237,56 +237,98 @@ export function useMyListingsQuery(options = {}) {
   });
 }
 
-/**
- * Mutation for creating a new rental listing.
- */
+// ─── Owner Query Hooks ────────────────────────────────────────────────────────
+
+export function useOwnerStatusQuery(options = {}) {
+  return useQuery({
+    queryKey: rentalQueryKeys.ownerStatus(),
+    queryFn: async () => {
+      const res = await RentalOwnerAPI.getStatus();
+      if (res) {
+        const isOwnerVal = Boolean(res.isOwner ?? res.owner);
+        return { ...res, isOwner: isOwnerVal, owner: isOwnerVal };
+      }
+      return res;
+    },
+    staleTime: 2 * 60 * 1000,
+    ...options,
+  });
+}
+
+export function useOwnerDashboardQuery(options = {}) {
+  return useQuery({
+    queryKey: rentalQueryKeys.ownerDashboard(),
+    queryFn: () => RentalOwnerAPI.getDashboard(),
+    staleTime: 30 * 1000, // 30s fresh
+    ...options,
+  });
+}
+
+export function useOwnerBookingsQuery(filters = {}, options = {}) {
+  return useQuery({
+    queryKey: rentalQueryKeys.ownerBookings(filters),
+    queryFn: () => RentalOwnerAPI.getBookings(filters),
+    staleTime: 30 * 1000,
+    ...options,
+  });
+}
+
+export function useOwnerCalendarQuery(options = {}) {
+  return useQuery({
+    queryKey: rentalQueryKeys.ownerCalendar(),
+    queryFn: () => RentalOwnerAPI.getCalendar(),
+    staleTime: 60 * 1000,
+    ...options,
+  });
+}
+
+export function useOwnerAnalyticsQuery(options = {}) {
+  return useQuery({
+    queryKey: rentalQueryKeys.ownerAnalytics(),
+    queryFn: () => RentalOwnerAPI.getAnalytics(),
+    staleTime: 2 * 60 * 1000,
+    ...options,
+  });
+}
+
+export function useBikePhotosQuery(listingId, options = {}) {
+  return useQuery({
+    queryKey: rentalQueryKeys.bikePhotos(listingId),
+    queryFn: () => RentalListingsAPI.getPhotos(listingId),
+    enabled: Boolean(listingId),
+    staleTime: 60 * 1000,
+    ...options,
+  });
+}
+
+// ─── Mutations ────────────────────────────────────────────────────────────────
+
 export function useCreateListingMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (listingData) => RentalListingsAPI.create(listingData),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['rent', 'listings', 'me'] });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myListings() });
       queryClient.invalidateQueries({ queryKey: ['rent', 'bikes'] });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerStatus() });
     },
   });
 }
 
-/**
- * Mutation for creating a booking.
- * Invalidates both my-bookings AND the listing details so availability is re-fetched.
- */
-export function useCreateBookingMutation() {
+export function useUpdateListingMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (bookingData) => RentalBookingsAPI.create(bookingData),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myBookings() });
-      if (variables.listingId) {
-        queryClient.invalidateQueries({
-          queryKey: rentalQueryKeys.bikeDetail(variables.listingId),
-        });
-      }
+    mutationFn: ({ id, ...data }) => RentalListingsAPI.update(id, data),
+    onSuccess: (data, variables) => {
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myListings() });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.bikeDetail(variables.id) });
+      queryClient.invalidateQueries({ queryKey: ['rent', 'bikes'] });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
     },
   });
 }
 
-/**
- * Mutation for updating a booking's status.
- */
-export function useUpdateBookingStatusMutation() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ bookingId, status }) =>
-      RentalBookingsAPI.updateStatus(bookingId, status),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myBookings() });
-    },
-  });
-}
-
-/**
- * Mutation for updating a listing's status.
- */
 export function useUpdateListingStatusMutation() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -294,6 +336,105 @@ export function useUpdateListingStatusMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myListings() });
       queryClient.invalidateQueries({ queryKey: ['rent', 'bikes'] });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
+    },
+  });
+}
+
+export function useDeleteListingMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => RentalListingsAPI.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myListings() });
+      queryClient.invalidateQueries({ queryKey: ['rent', 'bikes'] });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
+    },
+  });
+}
+
+export function useCreateBookingMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (bookingData) => RentalBookingsAPI.create(bookingData),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myBookings() });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
+    },
+  });
+}
+
+export function useUpdateBookingStatusMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ bookingId, status }) =>
+      RentalBookingsAPI.updateStatus(bookingId, status),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myBookings() });
+      queryClient.invalidateQueries({ queryKey: ['rent', 'owner', 'bookings'] });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerCalendar() });
+    },
+  });
+}
+
+export function useOnboardOwnerMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data) => RentalOwnerAPI.onboard(data),
+    onSuccess: (data) => {
+      const normalized = { ...data, isOwner: true, owner: true };
+      queryClient.setQueryData(rentalQueryKeys.ownerStatus(), normalized);
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerStatus() });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
+    },
+  });
+}
+
+export function useAddPhotoMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ listingId, mediaUrl, displayOrder }) =>
+      RentalListingsAPI.addPhoto(listingId, { mediaUrl, displayOrder }),
+    onSuccess: (data, variables) => {
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.bikePhotos(variables.listingId) });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.bikeDetail(variables.listingId) });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myListings() });
+    },
+  });
+}
+
+export function useDeletePhotoMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ listingId, photoId }) =>
+      RentalListingsAPI.deletePhoto(listingId, photoId),
+    onSuccess: (data, variables) => {
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.bikePhotos(variables.listingId) });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.bikeDetail(variables.listingId) });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myListings() });
+    },
+  });
+}
+
+export function useUpdateAgencyMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data) => RentalAgenciesAPI.updateMe(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myAgency() });
+      queryClient.invalidateQueries({ queryKey: ['rent', 'agencies'] });
+    },
+  });
+}
+
+export function useRegisterAgencyMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data) => RentalAgenciesAPI.register(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myAgency() });
+      queryClient.invalidateQueries({ queryKey: ['rent', 'agencies'] });
     },
   });
 }

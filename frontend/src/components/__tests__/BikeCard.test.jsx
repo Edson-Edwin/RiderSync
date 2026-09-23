@@ -103,4 +103,16 @@ describe('BikeCard', () => {
     renderCard({ listing: noPriceListing });
     expect(screen.getByText('Price on request')).toBeTruthy();
   });
+
+  it('renders custom bike title and specs if provided', () => {
+    const customBike = {
+      ...baseListing,
+      bikeTitle: 'Royal Enfield Himalayan 450',
+      displacementCc: 452,
+      year: 2024,
+    };
+    renderCard({ listing: customBike });
+    expect(screen.getByText('Royal Enfield Himalayan 450')).toBeTruthy();
+    expect(screen.getByText('2024 • 452cc')).toBeTruthy();
+  });
 });

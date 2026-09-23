@@ -227,10 +227,22 @@ function BookingForm({ listing, onSuccess }) {
 export default function BikeDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [selectedPhoto, setSelectedPhoto] = useState(null);
+  const [imgError, setImgError] = useState(false);
 
   const { data: listing, isLoading, isError, error, refetch } = useBikeDetailQuery(id);
 
   const handleBack = () => navigate(-1);
+
+  const title =
+    listing?.bikeTitle ||
+    (listing?.make ? `${listing.year ? listing.year + ' ' : ''}${listing.make} ${listing.model || ''}` : 'Rental Bike Listing');
+
+  const photos = listing?.photos || [];
+  const currentPhotoUrl =
+    selectedPhoto ||
+    listing?.primaryImageUrl ||
+    (photos.length > 0 ? photos[0].url : null);
 
   return (
     <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '0 16px 60px' }}>
@@ -251,17 +263,14 @@ export default function BikeDetail() {
         </div>
       )}
 
-      {/* Error — backend endpoint not yet ready */}
+      {/* Error */}
       {isError && (
         <div style={{ textAlign: 'center', padding: '48px 20px', maxWidth: '480px', margin: '0 auto' }}>
           <AlertTriangle size={40} color="#f59e0b" style={{ margin: '0 auto 16px' }} />
           <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 800, marginBottom: '8px' }}>
             Could Not Load Listing
           </h2>
-          <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '6px' }}>{error?.message}</p>
-          <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '24px' }}>
-            The bike detail endpoint (GET /api/v1/rent/bikes/:id) may not yet be available in the backend.
-          </p>
+          <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '16px' }}>{error?.message || 'Unable to retrieve rental motorcycle information.'}</p>
           <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
             <button onClick={() => refetch()} style={{ padding: '10px 20px', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
               <RefreshCw size={14} /> Retry
@@ -278,10 +287,44 @@ export default function BikeDetail() {
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 380px', gap: '32px', alignItems: 'start' }}>
           {/* Left: details */}
           <div>
-            {/* Hero image */}
-            <div style={{ borderRadius: '16px', overflow: 'hidden', background: 'linear-gradient(135deg, #1e293b 0%, #334155 100%)', aspectRatio: '16/9', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '5rem', marginBottom: '24px' }}>
-              🏍️
+            {/* Hero image / Gallery */}
+            <div style={{ borderRadius: '16px', overflow: 'hidden', background: '#0e0e12', aspectRatio: '16/9', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', marginBottom: photos.length > 1 ? '12px' : '24px', border: '1px solid var(--border-color)' }}>
+              {currentPhotoUrl && !imgError ? (
+                <img
+                  src={currentPhotoUrl}
+                  alt={title}
+                  onError={() => setImgError(true)}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              ) : (
+                <div style={{ fontSize: '5rem' }}>🏍️</div>
+              )}
             </div>
+
+            {/* Thumbnail Gallery */}
+            {photos.length > 1 && (
+              <div style={{ display: 'flex', gap: '10px', overflowX: 'auto', paddingBottom: '12px', marginBottom: '20px' }}>
+                {photos.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => { setSelectedPhoto(p.url); setImgError(false); }}
+                    style={{
+                      width: '72px',
+                      height: '52px',
+                      borderRadius: '8px',
+                      overflow: 'hidden',
+                      border: (currentPhotoUrl === p.url) ? '2px solid #10b981' : '1px solid rgba(255, 255, 255, 0.15)',
+                      padding: 0,
+                      background: 'none',
+                      cursor: 'pointer',
+                      flexShrink: 0
+                    }}
+                  >
+                    <img src={p.url} alt="thumbnail" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* Listing info */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
@@ -291,11 +334,23 @@ export default function BikeDetail() {
               <span style={{ padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, background: listing.status === 'ACTIVE' ? '#d1fae5' : '#f4f5f8', color: listing.status === 'ACTIVE' ? '#065f46' : '#71717a' }}>
                 {listing.status === 'ACTIVE' ? '● Available' : listing.status}
               </span>
+              {(listing.year || listing.displacementCc) && (
+                <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
+                  {[listing.year, listing.displacementCc ? `${listing.displacementCc}cc` : null].filter(Boolean).join(' • ')}
+                </span>
+              )}
             </div>
 
-            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: '1.8rem', fontWeight: 800, color: 'var(--text-main)', marginBottom: '16px' }}>
-              Rental Bike Listing
+            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: '1.8rem', fontWeight: 800, color: 'var(--text-main)', marginBottom: '12px' }}>
+              {title}
             </h1>
+
+            {/* Description */}
+            {listing.description && (
+              <p style={{ fontSize: '14px', lineHeight: 1.6, color: 'var(--text-sub)', marginBottom: '20px' }}>
+                {listing.description}
+              </p>
+            )}
 
             {/* Location */}
             {listing.latitude && listing.longitude && (

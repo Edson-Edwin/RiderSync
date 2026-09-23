@@ -21,6 +21,12 @@ public class BookingStateMachineTest {
     @Mock
     private BookingRepository bookingRepository;
 
+    @Mock
+    private com.ridersync.rental.repository.RentalListingRepository rentalListingRepository;
+
+    @Mock
+    private com.ridersync.rental.repository.OutboxEventRepository outboxEventRepository;
+
     @InjectMocks
     private BookingService bookingService;
 

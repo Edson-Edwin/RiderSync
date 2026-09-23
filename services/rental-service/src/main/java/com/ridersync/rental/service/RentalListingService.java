@@ -1,10 +1,11 @@
 package com.ridersync.rental.service;
 
-import com.ridersync.rental.domain.Agency;
-import com.ridersync.rental.domain.ListingType;
-import com.ridersync.rental.domain.RentalListing;
+import com.ridersync.rental.domain.*;
 import com.ridersync.rental.dto.RentalListingDto;
+import com.ridersync.rental.dto.RentalListingPhotoDto;
 import com.ridersync.rental.repository.AgencyRepository;
+import com.ridersync.rental.repository.OutboxEventRepository;
+import com.ridersync.rental.repository.RentalListingPhotoRepository;
 import com.ridersync.rental.repository.RentalListingRepository;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
@@ -19,11 +20,19 @@ import java.util.stream.Collectors;
 public class RentalListingService {
     private final RentalListingRepository rentalListingRepository;
     private final AgencyRepository agencyRepository;
+    private final RentalListingPhotoRepository rentalListingPhotoRepository;
+    private final OutboxEventRepository outboxEventRepository;
     private final GeometryFactory geometryFactory = new GeometryFactory();
 
-    public RentalListingService(RentalListingRepository rentalListingRepository, AgencyRepository agencyRepository) {
+    public RentalListingService(
+            RentalListingRepository rentalListingRepository,
+            AgencyRepository agencyRepository,
+            RentalListingPhotoRepository rentalListingPhotoRepository,
+            OutboxEventRepository outboxEventRepository) {
         this.rentalListingRepository = rentalListingRepository;
         this.agencyRepository = agencyRepository;
+        this.rentalListingPhotoRepository = rentalListingPhotoRepository;
+        this.outboxEventRepository = outboxEventRepository;
     }
 
     @Transactional
@@ -32,8 +41,8 @@ public class RentalListingService {
         listing.setMotorcycleId(dto.getMotorcycleId());
         listing.setOwnerUserId(ownerUserId);
         listing.setListingType(dto.getListingType());
-        listing.setStatus(dto.getStatus());
-        
+        listing.setStatus(dto.getStatus() != null ? dto.getStatus() : ListingStatus.ACTIVE);
+
         if (dto.getListingType() == ListingType.AGENCY) {
             if (dto.getAgencyId() == null) {
                 throw new IllegalArgumentException("Agency ID must be provided for AGENCY listings");
@@ -56,18 +65,234 @@ public class RentalListingService {
         listing.setDailyPrice(dto.getDailyPrice());
         listing.setMonthlyPrice(dto.getMonthlyPrice());
 
+        // Snapshot fields
+        listing.setMake(dto.getMake());
+        listing.setModel(dto.getModel());
+        listing.setYear(dto.getYear());
+        listing.setDisplacementCc(dto.getDisplacementCc());
+        listing.setBikeTitle(deriveBikeTitle(dto));
+        listing.setPrimaryImageUrl(dto.getPrimaryImageUrl());
+        listing.setDescription(dto.getDescription());
+
         listing = rentalListingRepository.save(listing);
-        dto.setId(listing.getId());
-        dto.setOwnerUserId(ownerUserId);
-        return dto;
+
+        // Save initial photos if provided
+        if (dto.getPhotos() != null && !dto.getPhotos().isEmpty()) {
+            for (int i = 0; i < dto.getPhotos().size(); i++) {
+                RentalListingPhotoDto pDto = dto.getPhotos().get(i);
+                RentalListingPhoto photo = new RentalListingPhoto();
+                photo.setListing(listing);
+                photo.setMediaUrl(pDto.getMediaUrl());
+                photo.setDisplayOrder(pDto.getDisplayOrder() != null ? pDto.getDisplayOrder() : i);
+                rentalListingPhotoRepository.save(photo);
+                if (listing.getPrimaryImageUrl() == null && i == 0) {
+                    listing.setPrimaryImageUrl(pDto.getMediaUrl());
+                }
+            }
+        }
+
+        saveOutboxEvent("listing", listing.getId().toString(), "LISTING_CREATED",
+                "{\"listingId\":\"" + listing.getId() + "\",\"ownerUserId\":\"" + ownerUserId + "\"}");
+
+        return toDto(listing);
     }
 
+    @Transactional(readOnly = true)
+    public RentalListingDto getListingById(UUID id) {
+        RentalListing listing = rentalListingRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Listing not found"));
+        return toDto(listing);
+    }
+
+    @Transactional(readOnly = true)
     public List<RentalListingDto> findNearbyActiveListings(double lon, double lat, double radiusMeters) {
         return rentalListingRepository.findNearbyActiveListings(lon, lat, radiusMeters)
                 .stream().map(this::toDto).collect(Collectors.toList());
     }
 
-    private RentalListingDto toDto(RentalListing listing) {
+    @Transactional(readOnly = true)
+    public List<RentalListingDto> getMyListings(UUID ownerUserId) {
+        return rentalListingRepository.findByOwnerUserId(ownerUserId)
+                .stream().map(this::toDto).collect(Collectors.toList());
+    }
+
+    @Transactional
+    public RentalListingDto updateListing(UUID id, UUID ownerUserId, RentalListingDto dto) {
+        RentalListing listing = rentalListingRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Listing not found"));
+
+        if (!listing.getOwnerUserId().equals(ownerUserId)) {
+            throw new SecurityException("User does not own this listing");
+        }
+
+        if (dto.getHourlyPrice() != null) listing.setHourlyPrice(dto.getHourlyPrice());
+        if (dto.getDailyPrice() != null) listing.setDailyPrice(dto.getDailyPrice());
+        if (dto.getMonthlyPrice() != null) listing.setMonthlyPrice(dto.getMonthlyPrice());
+        if (dto.getDescription() != null) listing.setDescription(dto.getDescription());
+        if (dto.getMake() != null) listing.setMake(dto.getMake());
+        if (dto.getModel() != null) listing.setModel(dto.getModel());
+        if (dto.getYear() != null) listing.setYear(dto.getYear());
+        if (dto.getDisplacementCc() != null) listing.setDisplacementCc(dto.getDisplacementCc());
+        if (dto.getBikeTitle() != null) listing.setBikeTitle(dto.getBikeTitle());
+        if (dto.getPrimaryImageUrl() != null) listing.setPrimaryImageUrl(dto.getPrimaryImageUrl());
+
+        if (dto.getLongitude() != null && dto.getLatitude() != null) {
+            org.locationtech.jts.geom.Point point = geometryFactory.createPoint(new Coordinate(dto.getLongitude(), dto.getLatitude()));
+            point.setSRID(4326);
+            listing.setLocation(point);
+        }
+
+        listing = rentalListingRepository.save(listing);
+
+        saveOutboxEvent("listing", listing.getId().toString(), "LISTING_UPDATED",
+                "{\"listingId\":\"" + listing.getId() + "\",\"ownerUserId\":\"" + ownerUserId + "\"}");
+
+        return toDto(listing);
+    }
+
+    @Transactional
+    public void updateListingStatus(UUID id, UUID ownerUserId, ListingStatus status) {
+        RentalListing listing = rentalListingRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Listing not found"));
+
+        if (!listing.getOwnerUserId().equals(ownerUserId)) {
+            throw new SecurityException("User does not own this listing");
+        }
+
+        listing.setStatus(status);
+        rentalListingRepository.save(listing);
+
+        saveOutboxEvent("listing", listing.getId().toString(), "LISTING_STATUS_CHANGED",
+                "{\"listingId\":\"" + listing.getId() + "\",\"status\":\"" + status + "\"}");
+    }
+
+    @Transactional
+    public void deleteListing(UUID id, UUID ownerUserId) {
+        RentalListing listing = rentalListingRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Listing not found"));
+
+        if (!listing.getOwnerUserId().equals(ownerUserId)) {
+            throw new SecurityException("User does not own this listing");
+        }
+
+        rentalListingRepository.delete(listing);
+
+        saveOutboxEvent("listing", id.toString(), "LISTING_DELETED",
+                "{\"listingId\":\"" + id + "\",\"ownerUserId\":\"" + ownerUserId + "\"}");
+    }
+
+    // ─── Photo Management ─────────────────────────────────────────────────────────
+
+    @Transactional(readOnly = true)
+    public List<RentalListingPhotoDto> getPhotos(UUID listingId) {
+        return rentalListingPhotoRepository.findByListingIdOrderByDisplayOrderAsc(listingId)
+                .stream().map(p -> new RentalListingPhotoDto(p.getId(), listingId, p.getMediaUrl(), p.getDisplayOrder(), p.getCreatedAt()))
+                .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public RentalListingPhotoDto addPhoto(UUID listingId, UUID ownerUserId, String mediaUrl, Integer displayOrder) {
+        RentalListing listing = rentalListingRepository.findById(listingId)
+                .orElseThrow(() -> new IllegalArgumentException("Listing not found"));
+
+        if (!listing.getOwnerUserId().equals(ownerUserId)) {
+            throw new SecurityException("User does not own this listing");
+        }
+
+        if (mediaUrl == null || mediaUrl.trim().isEmpty()) {
+            throw new IllegalArgumentException("Photo mediaUrl cannot be empty");
+        }
+
+        int order = displayOrder != null ? displayOrder : (int) rentalListingPhotoRepository.count();
+
+        RentalListingPhoto photo = new RentalListingPhoto();
+        photo.setListing(listing);
+        photo.setMediaUrl(mediaUrl.trim());
+        photo.setDisplayOrder(order);
+
+        photo = rentalListingPhotoRepository.save(photo);
+
+        if (listing.getPrimaryImageUrl() == null || listing.getPrimaryImageUrl().isBlank()) {
+            listing.setPrimaryImageUrl(photo.getMediaUrl());
+            rentalListingRepository.save(listing);
+        }
+
+        return new RentalListingPhotoDto(photo.getId(), listingId, photo.getMediaUrl(), photo.getDisplayOrder(), photo.getCreatedAt());
+    }
+
+    @Transactional
+    public void deletePhoto(UUID listingId, UUID photoId, UUID ownerUserId) {
+        RentalListing listing = rentalListingRepository.findById(listingId)
+                .orElseThrow(() -> new IllegalArgumentException("Listing not found"));
+
+        if (!listing.getOwnerUserId().equals(ownerUserId)) {
+            throw new SecurityException("User does not own this listing");
+        }
+
+        RentalListingPhoto photo = rentalListingPhotoRepository.findById(photoId)
+                .orElseThrow(() -> new IllegalArgumentException("Photo not found"));
+
+        if (!photo.getListing().getId().equals(listingId)) {
+            throw new IllegalArgumentException("Photo does not belong to this listing");
+        }
+
+        rentalListingPhotoRepository.delete(photo);
+
+        // Update primary image if the deleted photo was primary
+        if (photo.getMediaUrl().equals(listing.getPrimaryImageUrl())) {
+            List<RentalListingPhoto> remaining = rentalListingPhotoRepository.findByListingIdOrderByDisplayOrderAsc(listingId);
+            listing.setPrimaryImageUrl(remaining.isEmpty() ? null : remaining.get(0).getMediaUrl());
+            rentalListingRepository.save(listing);
+        }
+    }
+
+    @Transactional
+    public void reorderPhotos(UUID listingId, UUID ownerUserId, List<UUID> photoIds) {
+        RentalListing listing = rentalListingRepository.findById(listingId)
+                .orElseThrow(() -> new IllegalArgumentException("Listing not found"));
+
+        if (!listing.getOwnerUserId().equals(ownerUserId)) {
+            throw new SecurityException("User does not own this listing");
+        }
+
+        for (int i = 0; i < photoIds.size(); i++) {
+            UUID photoId = photoIds.get(i);
+            RentalListingPhoto photo = rentalListingPhotoRepository.findById(photoId).orElse(null);
+            if (photo != null && photo.getListing().getId().equals(listingId)) {
+                photo.setDisplayOrder(i);
+                rentalListingPhotoRepository.save(photo);
+                if (i == 0) {
+                    listing.setPrimaryImageUrl(photo.getMediaUrl());
+                }
+            }
+        }
+        rentalListingRepository.save(listing);
+    }
+
+    // ─── Helpers ──────────────────────────────────────────────────────────────────
+
+    private String deriveBikeTitle(RentalListingDto dto) {
+        if (dto.getBikeTitle() != null && !dto.getBikeTitle().isBlank()) {
+            return dto.getBikeTitle().trim();
+        }
+        StringBuilder sb = new StringBuilder();
+        if (dto.getMake() != null) sb.append(dto.getMake().trim()).append(" ");
+        if (dto.getModel() != null) sb.append(dto.getModel().trim()).append(" ");
+        if (dto.getYear() != null) sb.append("(").append(dto.getYear()).append(")");
+        String derived = sb.toString().trim();
+        return derived.isEmpty() ? "Motorcycle Listing" : derived;
+    }
+
+    private void saveOutboxEvent(String aggregateType, String aggregateId, String eventType, String payload) {
+        OutboxEvent event = new OutboxEvent();
+        event.setAggregateType(aggregateType);
+        event.setAggregateId(aggregateId);
+        event.setEventType(eventType);
+        event.setPayload(payload);
+        outboxEventRepository.save(event);
+    }
+
+    public RentalListingDto toDto(RentalListing listing) {
         RentalListingDto dto = new RentalListingDto();
         dto.setId(listing.getId());
         dto.setMotorcycleId(listing.getMotorcycleId());
@@ -84,6 +309,22 @@ public class RentalListingService {
         dto.setHourlyPrice(listing.getHourlyPrice());
         dto.setDailyPrice(listing.getDailyPrice());
         dto.setMonthlyPrice(listing.getMonthlyPrice());
+
+        // Snapshot fields
+        dto.setMake(listing.getMake());
+        dto.setModel(listing.getModel());
+        dto.setYear(listing.getYear());
+        dto.setDisplacementCc(listing.getDisplacementCc());
+        dto.setBikeTitle(listing.getBikeTitle() != null ? listing.getBikeTitle() : "Motorcycle Listing");
+        dto.setPrimaryImageUrl(listing.getPrimaryImageUrl());
+        dto.setDescription(listing.getDescription());
+
+        // Attach photos
+        List<RentalListingPhotoDto> photos = rentalListingPhotoRepository.findByListingIdOrderByDisplayOrderAsc(listing.getId())
+                .stream().map(p -> new RentalListingPhotoDto(p.getId(), listing.getId(), p.getMediaUrl(), p.getDisplayOrder(), p.getCreatedAt()))
+                .collect(Collectors.toList());
+        dto.setPhotos(photos);
+
         return dto;
     }
 }

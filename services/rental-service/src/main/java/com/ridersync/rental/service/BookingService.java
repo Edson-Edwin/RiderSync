@@ -4,6 +4,7 @@ import com.ridersync.rental.domain.*;
 import com.ridersync.rental.dto.BookingRequest;
 import com.ridersync.rental.dto.BookingResponse;
 import com.ridersync.rental.repository.BookingRepository;
+import com.ridersync.rental.repository.OutboxEventRepository;
 import com.ridersync.rental.repository.RentalListingRepository;
 import io.hypersistence.utils.hibernate.type.range.Range;
 import org.springframework.stereotype.Service;
@@ -19,10 +20,15 @@ public class BookingService {
 
     private final BookingRepository bookingRepository;
     private final RentalListingRepository rentalListingRepository;
+    private final OutboxEventRepository outboxEventRepository;
 
-    public BookingService(BookingRepository bookingRepository, RentalListingRepository rentalListingRepository) {
+    public BookingService(
+            BookingRepository bookingRepository,
+            RentalListingRepository rentalListingRepository,
+            OutboxEventRepository outboxEventRepository) {
         this.bookingRepository = bookingRepository;
         this.rentalListingRepository = rentalListingRepository;
+        this.outboxEventRepository = outboxEventRepository;
     }
 
     @Transactional
@@ -76,6 +82,9 @@ public class BookingService {
 
         booking = bookingRepository.saveAndFlush(booking);
 
+        saveOutboxEvent("booking", booking.getId().toString(), "BOOKING_CREATED",
+                "{\"bookingId\":\"" + booking.getId() + "\",\"listingId\":\"" + listing.getId() + "\",\"renterUserId\":\"" + renterUserId + "\"}");
+
         return toResponse(booking);
     }
     
@@ -95,37 +104,43 @@ public class BookingService {
     }
 
     @Transactional
-    public void updateBookingStatus(UUID bookingId, UUID ownerUserId, BookingStatus newStatus) {
+    public void updateBookingStatus(UUID bookingId, UUID callerUserId, BookingStatus newStatus) {
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new IllegalArgumentException("Booking not found"));
         
-        if (!booking.getListing().getOwnerUserId().equals(ownerUserId)) {
-            throw new SecurityException("Only owner can update status");
+        boolean isOwner = booking.getListing() != null && booking.getListing().getOwnerUserId() != null && booking.getListing().getOwnerUserId().equals(callerUserId);
+        boolean isRenter = booking.getRenterUserId() != null && booking.getRenterUserId().equals(callerUserId);
+
+        if (!isOwner && (!isRenter || newStatus != BookingStatus.CANCELLED)) {
+            throw new SecurityException("Only the bike owner (or renter for cancellation) can update booking status");
         }
 
         // Validate state machine transitions
         switch (newStatus) {
             case CONFIRMED:
             case EXPIRED:
-                if (booking.getStatus() != BookingStatus.PENDING) throw new IllegalStateException("Invalid transition");
+                if (booking.getStatus() != BookingStatus.PENDING) throw new IllegalStateException("Invalid transition to " + newStatus);
                 break;
             case ACTIVE:
-                if (booking.getStatus() != BookingStatus.CONFIRMED) throw new IllegalStateException("Invalid transition");
+                if (booking.getStatus() != BookingStatus.CONFIRMED) throw new IllegalStateException("Invalid transition to ACTIVE");
                 break;
             case COMPLETED:
-                if (booking.getStatus() != BookingStatus.ACTIVE) throw new IllegalStateException("Invalid transition");
+                if (booking.getStatus() != BookingStatus.ACTIVE) throw new IllegalStateException("Invalid transition to COMPLETED");
                 break;
             case CANCELLED:
                 if (booking.getStatus() != BookingStatus.PENDING && booking.getStatus() != BookingStatus.CONFIRMED) {
-                    throw new IllegalStateException("Invalid transition");
+                    throw new IllegalStateException("Invalid transition to CANCELLED");
                 }
                 break;
             default:
-                throw new IllegalArgumentException("Unknown status");
+                throw new IllegalArgumentException("Unknown status: " + newStatus);
         }
 
         booking.setStatus(newStatus);
         bookingRepository.save(booking);
+
+        saveOutboxEvent("booking", bookingId.toString(), "BOOKING_STATUS_CHANGED",
+                "{\"bookingId\":\"" + bookingId + "\",\"newStatus\":\"" + newStatus + "\"}");
     }
 
     @Transactional(readOnly = true)
@@ -133,5 +148,14 @@ public class BookingService {
         return bookingRepository.findByRenterUserId(renterUserId).stream()
                 .map(this::toResponse)
                 .collect(java.util.stream.Collectors.toList());
+    }
+
+    private void saveOutboxEvent(String aggregateType, String aggregateId, String eventType, String payload) {
+        OutboxEvent event = new OutboxEvent();
+        event.setAggregateType(aggregateType);
+        event.setAggregateId(aggregateId);
+        event.setEventType(eventType);
+        event.setPayload(payload);
+        outboxEventRepository.save(event);
     }
 }

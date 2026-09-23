@@ -88,7 +88,12 @@ export default function BikeCard({
   compact = false,
 }) {
   const navigate = useNavigate();
+  const [imgError, setImgError] = useState(false);
   const primary = getPrimaryPrice(listing);
+
+  const title =
+    listing.bikeTitle ||
+    (listing.make ? `${listing.year ? listing.year + ' ' : ''}${listing.make} ${listing.model || ''}` : 'Motorcycle Rental');
 
   const handleClick = () => {
     if (onSelect) onSelect(listing.id);
@@ -102,7 +107,7 @@ export default function BikeCard({
       role="button"
       tabIndex={0}
       onKeyDown={(e) => e.key === 'Enter' && handleClick()}
-      aria-label={`View bike listing${primary ? ` from ${primary.price}${primary.unit}` : ''}`}
+      aria-label={`View bike listing ${title}${primary ? ` from ${primary.price}${primary.unit}` : ''}`}
       style={{
         cursor: 'pointer',
         outline: selected ? '2px solid var(--accent-teal)' : 'none',
@@ -110,22 +115,36 @@ export default function BikeCard({
         transition: 'all 0.25s cubic-bezier(0.16,1,0.3,1)',
       }}
     >
-      {/* Image placeholder — real bike image would come from rental_listing_photos */}
-      <div className="ecommerce-image-wrap" style={{ aspectRatio: '16/9', minHeight: compact ? '140px' : '180px' }}>
-        <div
-          style={{
-            width: '100%',
-            height: '100%',
-            background: 'linear-gradient(135deg, #1e293b 0%, #334155 50%, #1e293b 100%)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: compact ? '2.5rem' : '3.5rem',
-          }}
-          aria-hidden="true"
-        >
-          🏍️
-        </div>
+      {/* Bike image or stylized placeholder */}
+      <div className="ecommerce-image-wrap" style={{ aspectRatio: '16/9', minHeight: compact ? '140px' : '180px', position: 'relative', overflow: 'hidden' }}>
+        {listing.primaryImageUrl && !imgError ? (
+          <img
+            src={listing.primaryImageUrl}
+            alt={title}
+            onError={() => setImgError(true)}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              transition: 'transform 0.3s ease',
+            }}
+          />
+        ) : (
+          <div
+            style={{
+              width: '100%',
+              height: '100%',
+              background: 'linear-gradient(135deg, #1e293b 0%, #334155 50%, #1e293b 100%)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: compact ? '2.5rem' : '3.5rem',
+            }}
+            aria-hidden="true"
+          >
+            🏍️
+          </div>
+        )}
         {/* Distance badge */}
         {distanceMeters != null && (
           <div
@@ -143,6 +162,7 @@ export default function BikeCard({
               alignItems: 'center',
               gap: '4px',
               backdropFilter: 'blur(4px)',
+              zIndex: 2,
             }}
           >
             <MapPin size={10} />
@@ -162,6 +182,7 @@ export default function BikeCard({
             fontSize: '10px',
             fontWeight: 700,
             letterSpacing: '0.04em',
+            zIndex: 2,
           }}
         >
           {listing.status === 'ACTIVE' ? '● Available' : listing.status}
@@ -169,10 +190,31 @@ export default function BikeCard({
       </div>
 
       <div className="ecommerce-card-content" style={{ padding: compact ? '12px' : '16px' }}>
-        {/* Source badge */}
-        <div style={{ marginBottom: '8px' }}>
+        {/* Source badge & Specs */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '4px' }}>
           <ListingTypeBadge type={listing.listingType} />
+          {(listing.displacementCc || listing.year) && (
+            <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)' }}>
+              {[listing.year, listing.displacementCc ? `${listing.displacementCc}cc` : null].filter(Boolean).join(' • ')}
+            </span>
+          )}
         </div>
+
+        {/* Bike Title */}
+        <h3
+          style={{
+            fontSize: compact ? '14px' : '16px',
+            fontWeight: 700,
+            color: 'var(--text-main)',
+            marginBottom: '6px',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+          title={title}
+        >
+          {title}
+        </h3>
 
         {/* Main price */}
         {primary ? (

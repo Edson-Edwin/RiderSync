@@ -125,10 +125,7 @@ export default function AgenciesNearMe() {
               <p style={{ fontWeight: 600, color: 'var(--text-sub)', marginBottom: '8px' }}>
                 Failed to load nearby agencies
               </p>
-              <p style={{ fontSize: '13px', marginBottom: '4px' }}>{error?.message}</p>
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '16px' }}>
-                The agencies endpoint may not be available yet.
-              </p>
+              <p style={{ fontSize: '13px', marginBottom: '16px' }}>{error?.message || 'Unable to connect to the rental service.'}</p>
               <button onClick={() => refetch()} style={{ padding: '10px 20px', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                 <RefreshCw size={14} /> Retry
               </button>
