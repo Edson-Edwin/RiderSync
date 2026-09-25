@@ -99,17 +99,7 @@ func main() {
 	r := gin.New()
 	r.Use(gin.Recovery())
 
-	// CORS middleware for frontend
-	r.Use(func(c *gin.Context) {
-		c.Header("Access-Control-Allow-Origin", "*")
-		c.Header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key")
-		if c.Request.Method == "OPTIONS" {
-			c.AbortWithStatus(204)
-			return
-		}
-		c.Next()
-	})
+	// CORS is now handled centrally by the NGINX API Gateway
 
 	// Health endpoints
 	r.GET("/health/live", func(c *gin.Context) {

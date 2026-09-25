@@ -16,7 +16,13 @@ import (
 
 var (
 	upgrader = websocket.Upgrader{
-		CheckOrigin: func(r *http.Request) bool { return true },
+		CheckOrigin: func(r *http.Request) bool {
+			origin := r.Header.Get("Origin")
+			if origin == "" { return true } // Allow non-browser clients (like mobile app)
+			allowedOrigin := os.Getenv("ALLOWED_ORIGIN")
+			if allowedOrigin == "" { allowedOrigin = "https://ridersync.edsonedwinninan.online" }
+			return origin == allowedOrigin || origin == "http://localhost:3000" || origin == "http://localhost:3001"
+		},
 	}
 	kafkaWriter *kafka.Writer
 )

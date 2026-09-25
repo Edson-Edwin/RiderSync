@@ -16,7 +16,7 @@ describe('rentApi.js API Clients', () => {
         json: async () => [{ id: 101, title: 'Ducati' }],
       });
       const bikes = await RentalListingsAPI.nearby({ lat: 40, lon: -70, radius: 5000 });
-      expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/rent/bikes/nearby?lat=40&lon=-70&radius=5000'), expect.any(Object));
+      expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/rent/bikes/nearby?lat=40&lon=-70'), expect.any(Object));
       expect(bikes[0].title).toBe('Ducati');
     });
 

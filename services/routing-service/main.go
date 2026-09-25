@@ -106,7 +106,14 @@ func main() {
 	http.HandleFunc("/api/v1/metrics", handleMetrics)
 
 	log.Printf("[INFO] Starting routing-service on port %s", port)
-	if err := http.ListenAndServe(":"+port, nil); err != nil {
+	srv := &http.Server{
+		Addr:         ":" + port,
+		Handler:      nil,
+		ReadTimeout:  10 * time.Second,
+		WriteTimeout: 10 * time.Second,
+		IdleTimeout:  120 * time.Second,
+	}
+	if err := srv.ListenAndServe(); err != nil {
 		log.Fatalf("[FATAL] Server failed to start: %v", err)
 	}
 }

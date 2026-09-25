@@ -32,7 +32,14 @@ func main() {
 			json.NewEncoder(w).Encode(map[string]string{"status": "UP", "service": "notification-service"})
 		})
 		log.Printf("Starting notification-service HTTP server on port %s...", port)
-		if err := http.ListenAndServe(":"+port, nil); err != nil {
+		srv := &http.Server{
+		Addr:         ":" + port,
+		Handler:      nil,
+		ReadTimeout:  10 * time.Second,
+		WriteTimeout: 10 * time.Second,
+		IdleTimeout:  120 * time.Second,
+	}
+	if err := srv.ListenAndServe(); err != nil {
 			log.Fatalf("Server failed to start: %v", err)
 		}
 	}()
