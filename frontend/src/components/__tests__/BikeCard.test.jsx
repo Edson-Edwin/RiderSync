@@ -95,7 +95,7 @@ describe('BikeCard', () => {
   it('shows selected outline when selected=true', () => {
     const { container } = renderCard({ selected: true });
     const card = container.firstChild;
-    expect(card.style.outline).toContain('solid');
+    expect(card.style.outline).toContain('var(--accent-teal)');
   });
 
   it('renders without crashing when no prices are set', () => {
