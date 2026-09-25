@@ -1,0 +1,13 @@
+graphhopper:
+  datareader.file: /data/data.pbf
+  graph.location: /data/graph-cache
+
+  profiles:
+    - name: car
+      vehicle: car
+      weighting: fastest
+
+  profiles_ch:
+    - profile: car
+
+  profiles_lm: []

@@ -280,19 +280,20 @@ services:
     networks:
     - roadsync_network
   graphhopper:
-    image: graphhopper/graphhopper:7.0
+    image: israelhikingmap/graphhopper:latest
     container_name: roadsync_graphhopper
     volumes:
     - ./data/osm:/data
+    - ./graphhopper-config.yml:/data/config.yml:ro
     environment:
       JAVA_OPTS: -Xmx1g -Xms1g
     command:
-    - --file
+    - --input
     - /data/data.pbf
+    - --config
+    - /data/config.yml
     - --host
     - 0.0.0.0
-    - --profile
-    - car
     networks:
     - roadsync_network
     healthcheck:
