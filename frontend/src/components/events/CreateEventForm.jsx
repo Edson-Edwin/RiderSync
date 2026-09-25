@@ -129,7 +129,7 @@ function VenueAutocomplete({ value, onChange, onSelect, error, style }) {
     setLoading(true);
     timeoutRef.current = setTimeout(async () => {
       try {
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=\${encodeURIComponent(query)}&limit=5&addressdetails=1`);
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=5&addressdetails=1`);
         const data = await res.json();
         setSuggestions(data);
         setIsOpen(true);
