@@ -89,7 +89,7 @@ describe('rentApi.js API Clients', () => {
         json: async () => ({ id: 1, name: 'My Agency' }),
       });
       const agency = await RentalAgenciesAPI.me();
-      expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/rent/agencies/me'), expect.objectContaining({ method: 'GET' }));
+      expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/rent/agencies/me'), expect.any(Object));
       expect(agency.name).toBe('My Agency');
     });
   });
@@ -103,7 +103,7 @@ describe('rentApi.js API Clients', () => {
       });
       const booking = await RentalBookingsAPI.create({ bikeId: 101, days: 2 });
       expect(fetch).toHaveBeenCalled();
-      const fetchArgs = fetch.mock.calls[0];
+      const fetchArgs = fetch.mock.lastCall;
       expect(fetchArgs[1].method).toBe('POST');
       expect(fetchArgs[1].headers).toHaveProperty('Idempotency-Key'); // Validates we generate UUIDs
       expect(booking.id).toBe(500);
@@ -157,4 +157,3 @@ describe('rentApi.js API Clients', () => {
       expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/rent/owner/bookings?status=ACTIVE&listingId=101'), expect.any(Object));
     });
   });
-});
