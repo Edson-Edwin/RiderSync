@@ -78,7 +78,19 @@ export default function EventDetail() {
     }
     setRsvpLoading(true);
     try {
-      if (event.is_joined) {
+      if (event.is_paid && !event.is_joined) {
+        // Mock checkout process
+        const res = await fetch(`/api/v1/events/${id}/tickets/checkout`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${localStorage.getItem('token')}`
+          }
+        });
+        if (!res.ok) throw new Error('Failed to create ticket. You might have already purchased it.');
+        showNotification('Ticket purchased successfully! 🎉 Check My Tickets.');
+        setTimeout(() => navigate('/my-tickets'), 2000);
+      } else if (event.is_joined) {
         await eventsApi.cancelRsvp(id);
         showNotification('You have left this event.');
       } else {
@@ -384,14 +396,16 @@ export default function EventDetail() {
                 {rsvpLoading ? (
                   <>
                     <div style={{ width: '14px', height: '14px', border: '2px solid currentColor', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
-                    Updating...
+                    Processing...
                   </>
                 ) : event.is_joined ? (
-                  <>✓ Joined · Leave Event</>
+                  <>✓ {event.is_paid ? 'Ticket Purchased' : 'Joined'} · {event.is_paid ? 'Refund' : 'Leave'}</>
                 ) : isFull ? (
                   'Event is Full'
+                ) : event.is_paid ? (
+                  `Buy Ticket - $${event.ticket_price}`
                 ) : (
-                  'Join Event'
+                  'Join Event (Free)'
                 )}
               </button>
 
@@ -435,6 +449,22 @@ export default function EventDetail() {
                   <span style={{ color: '#a1a1aa', minWidth: '60px' }}>Type</span>
                   <span style={{ color: catColor, fontWeight: '700', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em' }}>
                     {CATEGORY_LABELS[event.event_type] || event.event_type}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: '10px', fontSize: '12px' }}>
+                  <span style={{ color: '#a1a1aa', minWidth: '60px' }}>Entry</span>
+                  <span style={{ color: '#09090b', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    {event.is_paid ? (
+                      <>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2.5"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+                        Paid Ticket (${event.ticket_price})
+                      </>
+                    ) : (
+                      <>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                        Free Entry
+                      </>
+                    )}
                   </span>
                 </div>
                 {event.capacity && (

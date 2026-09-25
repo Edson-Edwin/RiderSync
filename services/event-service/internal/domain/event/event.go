@@ -49,6 +49,8 @@ type Event struct {
 	CoverImageID  *uuid.UUID `json:"cover_image_id,omitempty"`
 	CoverImageURL *string    `json:"cover_image_url,omitempty"`
 	Capacity      *int       `json:"capacity,omitempty"`
+	IsPaid        bool       `json:"is_paid"`
+	TicketPrice   float64    `json:"ticket_price"`
 	AttendeeCount int        `json:"attendee_count"`
 	Version       int64      `json:"version"`
 	CreatedAt     time.Time  `json:"created_at"`
@@ -83,6 +85,9 @@ func (e *Event) Validate() error {
 	}
 	if e.Capacity != nil && *e.Capacity <= 0 {
 		return errors.New("capacity must be positive")
+	}
+	if e.IsPaid && e.TicketPrice <= 0 {
+		return errors.New("ticket_price must be positive for paid events")
 	}
 	if e.Location.Latitude < -90 || e.Location.Latitude > 90 {
 		return errors.New("invalid latitude")

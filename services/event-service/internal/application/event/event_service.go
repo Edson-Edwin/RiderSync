@@ -2,6 +2,8 @@ package event
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	domain "github.com/ridersync/event-service/internal/domain/event"
@@ -39,6 +41,14 @@ func (s *eventService) CreateEvent(ctx context.Context, e *domain.Event) error {
 
 	if err := e.Validate(); err != nil {
 		return err
+	}
+
+	now := time.Now()
+	if e.StartAt.Before(now) {
+		return errors.New("start_at must be a future date and time")
+	}
+	if e.EndAt != nil && e.EndAt.Before(now) {
+		return errors.New("end_at must be a future date and time")
 	}
 
 	return s.repo.Create(ctx, e)

@@ -23,6 +23,7 @@ const ProfileStepper = lazy(() => import('./components/ProfileStepper'));
 const EventsFeed = lazy(() => import('./components/events/EventsFeed'));
 const EventDetail = lazy(() => import('./components/events/EventDetail'));
 const CreateEventForm = lazy(() => import('./components/events/CreateEventForm'));
+const MyTickets = lazy(() => import('./components/events/MyTickets'));
 
 // Rent — lazy loaded
 const RentLanding = lazy(() => import('./components/rent/RentLanding'));
@@ -83,9 +84,23 @@ function MapRouteWrapper(props) {
   const { rideToLoad, setRideToLoad, ...rest } = props;
 
   useEffect(() => {
-    if (rideId && (!rideToLoad || rideToLoad.id !== rideId)) {
+    // If we already have the ride loaded but it's missing waypoints (empty array or undefined), patch it.
+    if (rideToLoad && String(rideToLoad.id) === String(rideId)) {
+      if (!rideToLoad.waypoints || rideToLoad.waypoints.length === 0) {
+        setRideToLoad({
+          ...rideToLoad,
+          waypoints: [
+            { id: 1, name: rideToLoad.start_location_name || 'Start', latitude: rideToLoad.start_lat || 8.8932, longitude: rideToLoad.start_lon || 76.5864 },
+            { id: 2, name: rideToLoad.end_location_name || 'Destination', latitude: rideToLoad.end_lat || 11.6854, longitude: rideToLoad.end_lon || 76.1320 }
+          ]
+        });
+      }
+      return;
+    }
+
+    if (rideId && (!rideToLoad || String(rideToLoad.id) !== String(rideId))) {
       RidesAPI.get(rideId).then(ride => {
-        if (!ride.waypoints) {
+        if (!ride.waypoints || ride.waypoints.length === 0) {
           ride.waypoints = [
             { id: 1, name: ride.start_location_name || 'Start', latitude: ride.start_lat || 8.8932, longitude: ride.start_lon || 76.5864 },
             { id: 2, name: ride.end_location_name || 'Destination', latitude: ride.end_lat || 11.6854, longitude: ride.end_lon || 76.1320 }
@@ -100,6 +115,27 @@ function MapRouteWrapper(props) {
   }, [rideId, rideToLoad, setRideToLoad]);
 
   return <GeospatialExplorer {...rest} rideToLoad={rideToLoad} />;
+}
+
+class MapErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{ padding: '50px', background: '#fff', color: 'red', zIndex: 9999, position: 'relative' }}>
+          <h2>Map crashed!</h2>
+          <pre>{this.state.error?.toString()}</pre>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 // Inner App handles the actual routing context
@@ -166,18 +202,20 @@ function InnerApp() {
           <Route path="/maps/:rideId?" element={
             <ProtectedRoute>
               <div style={{ height: '100%' }}>
-                <MapRouteWrapper
-                  onBackToHome={() => navigate('/')}
-                  rideToLoad={selectedRideForMap}
-                  setRideToLoad={setSelectedRideForMap}
-                  rideDraft={rideDraft}
-                  onCancelRideDraft={() => setRideDraft(null)}
-                  onRideCreatedSuccess={(createdRide) => {
-                    setRideDraft(null);
-                    setSelectedRideForMap(createdRide);
-                    navigate(`/rides/${createdRide.id}`);
-                  }}
-                />
+                <MapErrorBoundary>
+                  <MapRouteWrapper
+                    onBackToHome={() => navigate('/')}
+                    rideToLoad={selectedRideForMap}
+                    setRideToLoad={setSelectedRideForMap}
+                    rideDraft={rideDraft}
+                    onCancelRideDraft={() => setRideDraft(null)}
+                    onRideCreatedSuccess={(createdRide) => {
+                      setRideDraft(null);
+                      setSelectedRideForMap(createdRide);
+                      navigate(`/rides/${createdRide.id}`);
+                    }}
+                  />
+                </MapErrorBoundary>
               </div>
             </ProtectedRoute>
           } />
@@ -225,6 +263,11 @@ function InnerApp() {
           <Route path="/events/:id" element={
             <ProtectedRoute>
               <EventDetail />
+            </ProtectedRoute>
+          } />
+          <Route path="/my-tickets" element={
+            <ProtectedRoute>
+              <MyTickets />
             </ProtectedRoute>
           } />
 

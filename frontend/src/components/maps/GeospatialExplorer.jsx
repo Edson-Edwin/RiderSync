@@ -12,18 +12,18 @@ import useLiveRiders from '../../hooks/useLiveRiders';
 import useLocationAutocomplete from '../../hooks/useLocationAutocomplete';
 import { useLiveTracking } from '../../context/LiveTrackingContext';
 
-export default function GeospatialExplorer({ 
-  onBackToHome, 
-  rideToLoad = null, 
-  rideDraft = null, 
-  onCancelRideDraft = null, 
-  onRideCreatedSuccess = null 
+export default function GeospatialExplorer({
+  onBackToHome,
+  rideToLoad = null,
+  rideDraft = null,
+  onCancelRideDraft = null,
+  onRideCreatedSuccess = null
 }) {
   const [publishingRide, setPublishingRide] = useState(false);
   const [publishError, setPublishError] = useState('');
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [mapLoaded, setMapLoaded] = useState(false);
-  
+
   const mapRef = useRef(null);
   const waypointMarkersRef = useRef([]);
   const overpassMarkersRef = useRef([]);
@@ -50,7 +50,7 @@ export default function GeospatialExplorer({
 
   const { calculating, routeResult, error, handleCalculateRoute, renderRouteOnMap } = useMapRouting();
   const { renderGoogleMapsTorchMarker } = useLiveRiders(rideToLoad, mapRef, mapLoaded);
-  
+
   const {
     activeQuery, setActiveQuery, searchResults, setSearchResults,
     searching, activeInputIndex, setActiveInputIndex
@@ -61,18 +61,32 @@ export default function GeospatialExplorer({
       const loadedWps = rideToLoad.waypoints.map((wp, idx) => {
         let parsedLat = wp.latitude !== undefined ? parseFloat(wp.latitude) : (wp.lat !== undefined ? parseFloat(wp.lat) : null);
         let parsedLon = wp.longitude !== undefined ? parseFloat(wp.longitude) : (wp.lng !== undefined ? parseFloat(wp.lng) : (wp.lon !== undefined ? parseFloat(wp.lon) : null));
+
+        // Only provide a fallback if it's the very first or last waypoint and they are completely missing,
+        // otherwise leave as null so the map doesn't stack markers incorrectly.
+        if (isNaN(parsedLat) || !parsedLat) {
+          if (idx === 0) parsedLat = 8.8932;
+          else if (idx === rideToLoad.waypoints.length - 1) parsedLat = 11.6854;
+          else parsedLat = null;
+        }
+        if (isNaN(parsedLon) || !parsedLon) {
+          if (idx === 0) parsedLon = 76.5864;
+          else if (idx === rideToLoad.waypoints.length - 1) parsedLon = 76.1320;
+          else parsedLon = null;
+        }
+
         return {
           id: String(idx + 1),
-          name: wp.name || `Stop ${idx + 1}`,
-          lat: isNaN(parsedLat) ? null : parsedLat,
-          lon: isNaN(parsedLon) ? null : parsedLon
+          name: wp.name || wp.locationName || wp.location_name || `Stop ${idx + 1}`,
+          lat: parsedLat,
+          lon: parsedLon
         };
       });
       setWaypoints(loadedWps);
 
       if (mapRef.current) {
         updateWaypointMarkers(mapRef.current, loadedWps);
-        
+
         const savedGeometry = rideToLoad.route_geometry || rideToLoad.polyline || rideToLoad.encoded_polyline;
         if (savedGeometry) {
           try {
@@ -91,7 +105,7 @@ export default function GeospatialExplorer({
         } else {
           handleCalculateRoute(mapRef.current, loadedWps, isNavigating);
         }
-        
+
         const bounds = new maplibregl.LngLatBounds();
         loadedWps.forEach((w) => bounds.extend([w.lon, w.lat]));
         mapRef.current.fitBounds(bounds, { padding: 80, maxZoom: 14 });
@@ -112,7 +126,7 @@ export default function GeospatialExplorer({
           // Also set myLatestLocation so the torch marker appears
           renderGoogleMapsTorchMarker(mapRef.current, myTelemetryRef.current);
         },
-        () => {},
+        () => { },
         { timeout: 5000, maximumAge: 60000, enableHighAccuracy: true }
       );
     }
@@ -157,7 +171,7 @@ export default function GeospatialExplorer({
         try {
           const rev = await apiFetch(`/geocoding/reverse?lat=${newLat}&lon=${newLon}`);
           if (rev && rev.name) newName = rev.name;
-        } catch (_) {}
+        } catch (_) { }
 
         setWaypoints((prev) => {
           const updated = [...prev];
@@ -180,13 +194,13 @@ export default function GeospatialExplorer({
     myTelemetryRef.current = myLatestLocation;
     if (myLatestLocation && mapRef.current) {
       renderGoogleMapsTorchMarker(mapRef.current, myLatestLocation);
-      
+
       // Auto center if navigating
       if (isNavigating) {
-        mapRef.current.easeTo({ 
-          center: [myLatestLocation.lon, myLatestLocation.lat], 
-          zoom: 17, 
-          bearing: myLatestLocation.heading || 0 
+        mapRef.current.easeTo({
+          center: [myLatestLocation.lon, myLatestLocation.lat],
+          zoom: 17,
+          bearing: myLatestLocation.heading || 0
         });
       }
     }
@@ -215,7 +229,7 @@ export default function GeospatialExplorer({
         const text = routeResult?.instructions?.[0]?.text || 'Navigation started.';
         const utterance = new SpeechSynthesisUtterance(text);
         window.speechSynthesis.speak(utterance);
-      } catch (_) {}
+      } catch (_) { }
     }
 
     if (mapRef.current) {
@@ -241,7 +255,7 @@ export default function GeospatialExplorer({
 
   const fetchNearbyOsmPois = React.useCallback(async (categoryKey) => {
     if (!mapRef.current) return;
-    
+
     if (activePoiCategory === categoryKey) {
       setActivePoiCategory(null);
       clearOverpassMarkers();
@@ -358,7 +372,7 @@ export default function GeospatialExplorer({
         try {
           const rev = await apiFetch(`/geocoding/reverse?lat=${lat}&lon=${lon}`);
           if (rev && rev.name) placeName = rev.name;
-        } catch (_) {}
+        } catch (_) { }
 
         const updated = [...waypoints];
         updated[0] = { id: '1', name: placeName, lat, lon };
@@ -382,7 +396,7 @@ export default function GeospatialExplorer({
     try {
       // Filter out any waypoints that haven't been assigned coordinates
       const validWaypoints = waypoints.filter(w => w.lat != null && w.lon != null);
-      
+
       if (validWaypoints.length < 2) {
         throw new Error('Please set at least a Start and Destination location on the map.');
       }
@@ -400,7 +414,7 @@ export default function GeospatialExplorer({
           is_stopover: idx !== 0 && idx !== validWaypoints.length - 1
         }))
       };
-      
+
       const created = await RidesAPI.create(payload);
       if (onRideCreatedSuccess) onRideCreatedSuccess(created);
     } catch (err) {
@@ -412,7 +426,11 @@ export default function GeospatialExplorer({
 
   const handleMapInit = React.useCallback((map) => {
     mapRef.current = map;
-    setMapLoaded(true);
+    if (map.loaded()) {
+      setMapLoaded(true);
+    } else {
+      map.on('load', () => setMapLoaded(true));
+    }
   }, []);
 
   const handleMapCanvasCalculateRoute = React.useCallback((map, wps) => {
@@ -470,7 +488,7 @@ export default function GeospatialExplorer({
 
   return (
     <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh', zIndex: 1000, overflow: 'hidden', background: '#0f172a' }}>
-      
+
       <MapCanvas
         mapStyle={mapStyle}
         is3D={is3D}
@@ -603,7 +621,7 @@ export default function GeospatialExplorer({
               <div>
                 <span style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', color: '#6b7280', letterSpacing: '0.05em' }}>ROUTE DISTANCE & TIME</span>
                 <div style={{ fontSize: '13px', fontWeight: 700, color: '#111827', marginTop: '2px' }}>
-                  {routeResult ? `${routeResult.distanceKm} km • ${routeResult.durationFormatted}` : `${waypoints.filter(w=>w.lat).length} Waypoints`}
+                  {routeResult ? `${routeResult.distanceKm} km • ${routeResult.durationFormatted}` : `${waypoints.filter(w => w.lat).length} Waypoints`}
                 </div>
               </div>
             </div>

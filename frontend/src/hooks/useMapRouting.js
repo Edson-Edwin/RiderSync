@@ -14,45 +14,50 @@ export default function useMapRouting() {
     }
 
     const applyLayers = () => {
-      const geojsonFeature = {
-        type: 'Feature',
-        geometry: routeData.geometry,
-        properties: {}
-      };
+      if (!map) return;
+      try {
+        const geojsonFeature = {
+          type: 'Feature',
+          geometry: routeData.geometry,
+          properties: {}
+        };
 
-      if (map.getSource('route')) {
-        map.getSource('route').setData(geojsonFeature);
-      } else {
-        map.addSource('route', { type: 'geojson', data: geojsonFeature });
+        if (map.getSource('route')) {
+          map.getSource('route').setData(geojsonFeature);
+        } else {
+          map.addSource('route', { type: 'geojson', data: geojsonFeature });
 
-        map.addLayer({
-          id: 'route-line-bg',
-          type: 'line',
-          source: 'route',
-          layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#0284c7', 'line-width': 10, 'line-opacity': 0.35 }
-        });
+          map.addLayer({
+            id: 'route-line-bg',
+            type: 'line',
+            source: 'route',
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: { 'line-color': '#0284c7', 'line-width': 10, 'line-opacity': 0.35 }
+          });
 
-        map.addLayer({
-          id: 'route-line',
-          type: 'line',
-          source: 'route',
-          layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#0a5c53', 'line-width': 5 }
-        });
-      }
+          map.addLayer({
+            id: 'route-line',
+            type: 'line',
+            source: 'route',
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: { 'line-color': '#0a5c53', 'line-width': 5 }
+          });
+        }
 
-      if (!isNavigating) {
-        const bounds = new maplibregl.LngLatBounds();
-        routeData.geometry.coordinates.forEach((coord) => bounds.extend(coord));
-        map.fitBounds(bounds, { padding: 100, maxZoom: 14 });
+        if (!isNavigating) {
+          const bounds = new maplibregl.LngLatBounds();
+          routeData.geometry.coordinates.forEach((coord) => bounds.extend(coord));
+          map.fitBounds(bounds, { padding: 100, maxZoom: 14 });
+        }
+      } catch (e) {
+        console.warn("Route rendering skipped because map is not ready:", e);
       }
     };
 
-    if (map.isStyleLoaded()) {
+    if (map.isStyleLoaded() && map.loaded()) {
       applyLayers();
     } else {
-      map.once('style.load', applyLayers);
+      map.once('idle', applyLayers);
     }
   };
 

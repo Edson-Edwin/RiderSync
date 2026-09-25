@@ -27,6 +27,8 @@ type CreateEventRequest struct {
 	CoverImageURL *string       `json:"cover_image_url"`
 	Capacity      *int          `json:"capacity"`
 	Visibility    string        `json:"visibility"`
+	IsPaid        bool          `json:"is_paid"`
+	TicketPrice   float64       `json:"ticket_price"`
 }
 
 // UpdateEventRequest for partial updates
@@ -42,6 +44,8 @@ type UpdateEventRequest struct {
 	Capacity      *int     `json:"capacity"`
 	Status        *string  `json:"status"`
 	Visibility    *string  `json:"visibility"`
+	IsPaid        *bool    `json:"is_paid"`
+	TicketPrice   *float64 `json:"ticket_price"`
 }
 
 type EventHandler struct {
@@ -105,8 +109,10 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 			State:        req.State,
 			Country:      req.Country,
 		},
-		Capacity:  req.Capacity,
-		Version:   1,
+		Capacity:    req.Capacity,
+		IsPaid:      req.IsPaid,
+		TicketPrice: req.TicketPrice,
+		Version:     1,
 	}
 
 	if req.CoverImageURL != nil {
@@ -215,6 +221,12 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 	}
 	if req.Status != nil {
 		existing.Status = domain.Status(*req.Status)
+	}
+	if req.IsPaid != nil {
+		existing.IsPaid = *req.IsPaid
+	}
+	if req.TicketPrice != nil {
+		existing.TicketPrice = *req.TicketPrice
 	}
 
 	if err := h.service.UpdateEvent(c.Request.Context(), existing); err != nil {

@@ -110,7 +110,13 @@ export default function RideDetailsPane({
 
         <button
           type="button"
-          onClick={() => onOpenMapWithRide && onOpenMapWithRide(selectedRide)}
+          onClick={() => {
+            if (selectedRide && selectedRide.id) {
+              window.location.href = `/maps/${selectedRide.id}`;
+            } else {
+              alert("Error: Ride ID is missing.");
+            }
+          }}
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -233,7 +239,7 @@ export default function RideDetailsPane({
 
                 <div>
                   <strong style={{ display: 'block', fontSize: '13.5px', fontWeight: 700, color: '#111827', lineHeight: 1.3 }}>
-                    {wp.name || wp.location_name || `Stopover ${idx + 1}`}
+                    {wp.name || wp.locationName || wp.location_name || `Stopover ${idx + 1}`}
                   </strong>
                   <span style={{ fontSize: '11.5px', color: '#9ca3af', display: 'block', marginTop: '2px' }}>
                     {isFirst ? 'Start Location' : isLast ? 'Destination' : `Stopover #${idx}`}
@@ -262,46 +268,71 @@ export default function RideDetailsPane({
           )}
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-          {(() => {
-            const allParticipants = selectedRide.participants || [];
-            const creatorId = selectedRide.creator_id || selectedRide.creatorId;
+        <details style={{ background: '#f9fafb', borderRadius: '12px', border: '1px solid #e5e7eb', overflow: 'hidden' }}>
+          <summary style={{ 
+            padding: '12px 16px', fontWeight: 600, fontSize: '13px', color: '#111827', 
+            cursor: 'pointer', listStyle: 'none', display: 'flex', justifyContent: 'space-between', 
+            alignItems: 'center', userSelect: 'none' 
+          }}>
+            <span>View All Riders ({selectedRide.participants?.length || 1})</span>
+            <span style={{ fontSize: '10px', color: '#6b7280' }}>▼</span>
+          </summary>
+          <div style={{ padding: '0 16px 16px 16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {(() => {
+              const allParticipants = selectedRide.participants || [];
+              const creatorId = selectedRide.creator_id || selectedRide.creatorId;
 
-            // Helper to get normalized user id from a participant
-            const getUid = (p) => p.user_id || p.userId || p.id;
+              // Helper to get normalized user id from a participant
+              const getUid = (p) => p.user_id || p.userId || p.id;
 
-            // Find actual creator in participants list
-            const creatorEntry = allParticipants.find(p => getUid(p) === creatorId);
+              // Find actual creator in participants list
+              const creatorEntry = allParticipants.find(p => getUid(p) === creatorId);
 
-            // Others = everyone except creator (deduplicated)
-            const seen = new Set();
-            if (creatorEntry) seen.add(getUid(creatorEntry));
-            const others = allParticipants.filter(p => {
-              const uid = getUid(p);
-              if (seen.has(uid)) return false;
-              seen.add(uid);
-              return uid !== creatorId;
-            });
+              // Others = everyone except creator (deduplicated)
+              const seen = new Set();
+              if (creatorEntry) seen.add(getUid(creatorEntry));
+              const others = allParticipants.filter(p => {
+                const uid = getUid(p);
+                if (seen.has(uid)) return false;
+                seen.add(uid);
+                return uid !== creatorId;
+              });
 
-            // Creator display name — from participant data or ride-level fallback
-            const creatorName = creatorEntry
-              ? (creatorEntry.full_name || creatorEntry.fullName || creatorEntry.email || 'Leader')
-              : (selectedRide.creator_name || 'Leader');
+              // Creator display name — from participant data or ride-level fallback
+              const creatorName = creatorEntry
+                ? (creatorEntry.full_name || creatorEntry.fullName || creatorEntry.email || 'Leader')
+                : (selectedRide.creator_name || 'Leader');
 
-            return (
-              <>
-                <div key={creatorId || 'creator'} style={{ background: '#d1fae5', border: '1px solid #10b981', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, color: '#065f46', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  {creatorName} (Leader)
-                </div>
-                {others.map(p => (
-                  <div key={getUid(p)} style={{ background: '#f9fafb', border: '1px solid #e5e7eb', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600, color: '#111827' }}>
-                    {p.full_name || p.fullName || p.email || 'Unknown Rider'}
+              return (
+                <>
+                  <div key={creatorId || 'creator'} style={{ display: 'flex', alignItems: 'center', padding: '10px', background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
+                    <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#d1fae5', color: '#065f46', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', fontSize: '14px', marginRight: '12px' }}>
+                      {creatorName.charAt(0).toUpperCase()}
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: '13px', fontWeight: 600, color: '#111827' }}>{creatorName}</div>
+                      <div style={{ fontSize: '11px', color: '#059669', fontWeight: 600 }}>Ride Leader</div>
+                    </div>
                   </div>
-                ))}
-              </>
-            );
-          })()}
-        </div>
+                  {others.map(p => {
+                    const name = p.full_name || p.fullName || p.email || 'Unknown Rider';
+                    return (
+                      <div key={getUid(p)} style={{ display: 'flex', alignItems: 'center', padding: '10px', background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
+                        <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#f3f4f6', color: '#4b5563', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', fontSize: '14px', marginRight: '12px' }}>
+                          {name.charAt(0).toUpperCase()}
+                        </div>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ fontSize: '13px', fontWeight: 600, color: '#111827' }}>{name}</div>
+                          <div style={{ fontSize: '11px', color: '#6b7280' }}>Rider</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </>
+              );
+            })()}
+          </div>
+        </details>
       </div>
 
       {/* Telemetry Live Controls */}

@@ -32,7 +32,7 @@ export default function CreateRideForm({
   const [description, setDescription] = useState('');
   const [privacy, setPrivacy] = useState('PUBLIC');
   const [vehicleProfile, setVehicleProfile] = useState('motorcycle');
-  
+
   // Default to tomorrow's date at 08:30 AM so it is strictly in the future
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
@@ -55,10 +55,10 @@ export default function CreateRideForm({
     if (onError) onError('');
     return true;
   };
-  
+
   const [imageUrl, setImageUrl] = useState('');
   const [sendInvitesOnCreation, setSendInvitesOnCreation] = useState(true);
-  
+
   const [waypoints, setWaypoints] = useState([
     { order: 0, name: 'Kollam, Kerala, India', latitude: 8.8932, longitude: 76.5864 },
     { order: 1, name: 'Vagamon Heights, Kerala, India', latitude: 9.6865, longitude: 76.9060 }
@@ -94,7 +94,7 @@ export default function CreateRideForm({
       return;
     }
     setCreating(true);
-    
+
     try {
       const processedWaypoints = await Promise.all(waypoints.map(async (wp) => {
         let lat = wp.latitude;
@@ -132,9 +132,9 @@ export default function CreateRideForm({
         scheduled_at: scheduledAt,
         waypoints: processedWaypoints
       };
-      
+
       const created = await RidesAPI.create(payload);
-      
+
       if (onRideCreated) onRideCreated(created);
     } catch (err) {
       if (onError) onError(err.message || 'Failed to create ride');
@@ -145,7 +145,7 @@ export default function CreateRideForm({
 
   return (
     <div style={{ padding: '24px 28px', background: '#ffffff', borderRadius: '16px' }}>
-      
+
       {/* Header bar matching mockup */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', paddingBottom: '16px', marginBottom: '20px', borderBottom: '1px solid #f0f1f3', flexWrap: 'wrap', gap: '12px' }}>
         <div>
@@ -281,6 +281,7 @@ export default function CreateRideForm({
                     id="rideDate"
                     aria-label="Ride Date & Time"
                     type="date"
+                    min={todayStr}
                     value={rideDate}
                     onChange={(e) => setRideDate(e.target.value)}
                     style={{
@@ -514,7 +515,7 @@ export default function CreateRideForm({
               >
                 Cancel
               </button>
-              
+
               <button
                 type="button"
                 onClick={() => {
@@ -644,7 +645,7 @@ export default function CreateRideForm({
               >
                 Back
               </button>
-              
+
               <button
                 type="button"
                 onClick={() => setCreateStep(3)}
@@ -725,7 +726,7 @@ export default function CreateRideForm({
               >
                 Back
               </button>
-              
+
               <button
                 type="button"
                 onClick={handleCreateRide}

@@ -37,11 +37,11 @@ func (r *eventRepository) Create(ctx context.Context, e *event.Event) error {
 		INSERT INTO events (
 			id, creator_id, title, description, category_id, status, visibility,
 			event_type, start_at, end_at, location, location_name, address, city, state, country,
-			cover_image_url, cover_image_id, capacity, attendee_count, version
+			cover_image_url, cover_image_id, capacity, is_paid, ticket_price, attendee_count, version
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
 			ST_SetSRID(ST_MakePoint($11, $12), 4326)::geography,
-			$13, $14, $15, $16, $17, $18, $19, $20, $21, $22
+			$13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24
 		) RETURNING created_at, updated_at, published_at
 	`
 
@@ -49,7 +49,7 @@ func (r *eventRepository) Create(ctx context.Context, e *event.Event) error {
 		e.ID, e.CreatorID, e.Title, e.Description, e.CategoryID, e.Status, e.Visibility,
 		e.EventType, e.StartAt, e.EndAt, e.Location.Longitude, e.Location.Latitude,
 		e.Location.LocationName, e.Location.Address, e.Location.City, e.Location.State, e.Location.Country,
-		e.CoverImageURL, e.CoverImageID, e.Capacity, e.AttendeeCount, e.Version,
+		e.CoverImageURL, e.CoverImageID, e.Capacity, e.IsPaid, e.TicketPrice, e.AttendeeCount, e.Version,
 	).Scan(&e.CreatedAt, &e.UpdatedAt, &e.PublishedAt)
 
 	return err
@@ -61,7 +61,7 @@ func (r *eventRepository) FindByID(ctx context.Context, id uuid.UUID, userID uui
 			e.id, e.creator_id, e.title, e.description, e.category_id, e.status, e.visibility,
 			e.event_type, e.start_at, e.end_at, ST_X(e.location::geometry), ST_Y(e.location::geometry),
 			e.location_name, e.address, e.city, e.state, e.country,
-			e.cover_image_url, e.cover_image_id, e.capacity, e.attendee_count, e.version, e.created_at, e.updated_at, e.published_at, e.cancelled_at,
+			e.cover_image_url, e.cover_image_id, e.capacity, e.is_paid, e.ticket_price, e.attendee_count, e.version, e.created_at, e.updated_at, e.published_at, e.cancelled_at,
 			EXISTS(SELECT 1 FROM event_attendees ea WHERE ea.event_id = e.id AND ea.user_id = $2 AND ea.status = 'GOING') AS is_joined,
 			EXISTS(SELECT 1 FROM event_bookmarks eb WHERE eb.event_id = e.id AND eb.user_id = $2) AS is_bookmarked
 		FROM events e WHERE e.id = $1 AND e.status != 'DELETED'
@@ -71,7 +71,7 @@ func (r *eventRepository) FindByID(ctx context.Context, id uuid.UUID, userID uui
 		&e.ID, &e.CreatorID, &e.Title, &e.Description, &e.CategoryID, &e.Status, &e.Visibility,
 		&e.EventType, &e.StartAt, &e.EndAt, &e.Location.Longitude, &e.Location.Latitude,
 		&e.Location.LocationName, &e.Location.Address, &e.Location.City, &e.Location.State, &e.Location.Country,
-		&e.CoverImageURL, &e.CoverImageID, &e.Capacity, &e.AttendeeCount, &e.Version, &e.CreatedAt, &e.UpdatedAt, &e.PublishedAt, &e.CancelledAt,
+		&e.CoverImageURL, &e.CoverImageID, &e.Capacity, &e.IsPaid, &e.TicketPrice, &e.AttendeeCount, &e.Version, &e.CreatedAt, &e.UpdatedAt, &e.PublishedAt, &e.CancelledAt,
 		&e.IsJoined, &e.IsBookmarked,
 	)
 
@@ -90,9 +90,9 @@ func (r *eventRepository) Update(ctx context.Context, e *event.Event) error {
 			title = $1, description = $2, status = $3, visibility = $4,
 			start_at = $5, end_at = $6, location = ST_SetSRID(ST_MakePoint($7, $8), 4326)::geography,
 			location_name = $9, address = $10, city = $11, state = $12, country = $13,
-			cover_image_url = $14, cover_image_id = $15, capacity = $16, 
+			cover_image_url = $14, cover_image_id = $15, capacity = $16, is_paid = $17, ticket_price = $18,
 			version = version + 1, updated_at = NOW()
-		WHERE id = $17 AND version = $18 AND status != 'DELETED'
+		WHERE id = $19 AND version = $20 AND status != 'DELETED'
 		RETURNING version, updated_at
 	`
 
@@ -100,7 +100,7 @@ func (r *eventRepository) Update(ctx context.Context, e *event.Event) error {
 		e.Title, e.Description, e.Status, e.Visibility,
 		e.StartAt, e.EndAt, e.Location.Longitude, e.Location.Latitude,
 		e.Location.LocationName, e.Location.Address, e.Location.City, e.Location.State, e.Location.Country,
-		e.CoverImageURL, e.CoverImageID, e.Capacity, e.ID, e.Version,
+		e.CoverImageURL, e.CoverImageID, e.Capacity, e.IsPaid, e.TicketPrice, e.ID, e.Version,
 	).Scan(&e.Version, &e.UpdatedAt)
 
 	if err != nil {

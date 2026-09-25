@@ -113,6 +113,15 @@ export default function ProfileStepper({ user, onComplete }) {
         return;
       }
     }
+
+    if (step === 2) {
+      const yearVal = parseInt(formData.year, 10);
+      const currentYear = new Date().getFullYear();
+      if (yearVal > currentYear) {
+        setError(`Manufacturing year cannot exceed the current year (${currentYear}).`);
+        return;
+      }
+    }
     
     setStep(prev => prev + 1);
   };
@@ -409,6 +418,12 @@ export default function ProfileStepper({ user, onComplete }) {
                   </div>
 
                 </div>
+
+                {error && step === 2 && (
+                  <div style={{ marginTop: '1rem', padding: '1rem', background: '#fee2e2', color: '#991b1b', borderRadius: '8px', fontSize: '0.875rem' }}>
+                    {error}
+                  </div>
+                )}
 
                 <div style={{ marginTop: '2.5rem', display: 'flex', justifyContent: 'space-between' }}>
                   <button type="button" onClick={() => setStep(1)} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'transparent', color: '#4b5563', border: '1px solid #d1d5db', padding: '0.85rem 2rem', borderRadius: '8px', fontWeight: '600', cursor: 'pointer', fontSize: '1rem', transition: 'background 0.2s' }} onMouseOver={(e) => e.currentTarget.style.background = '#f3f4f6'} onMouseOut={(e) => e.currentTarget.style.background = 'transparent'}>

@@ -120,7 +120,7 @@ const MapCanvas = React.memo(({
           try {
             const rev = await apiFetch(`/geocoding/reverse?lat=${lat}&lon=${lng}`);
             if (rev && rev.name) placeName = rev.name;
-          } catch (_) {}
+          } catch (_) { }
 
           if (clickPopupRef.current) clickPopupRef.current.remove();
 
@@ -199,17 +199,18 @@ const MapCanvas = React.memo(({
           }, 80);
         });
       }
-
-      if (handleCalculateRoute) handleCalculateRoute(map, waypoints);
     });
 
     return () => {
       map.remove();
     };
   }, []);
-
+  const prevMapStyleRef = useRef(mapStyle);
   useEffect(() => {
     if (!mapRef.current) return;
+    if (prevMapStyleRef.current === mapStyle) return;
+    prevMapStyleRef.current = mapStyle;
+    
     mapRef.current.setStyle(getStyleDefinition(mapStyle));
     mapRef.current.once('style.load', () => {
       // The parent component handles updating markers and calculating route on style load if needed

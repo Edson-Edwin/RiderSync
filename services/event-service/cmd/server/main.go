@@ -17,6 +17,7 @@ import (
 	"github.com/ridersync/event-service/internal/application/attendee"
 	"github.com/ridersync/event-service/internal/application/discovery"
 	"github.com/ridersync/event-service/internal/application/event"
+	"github.com/ridersync/event-service/internal/application/ticket"
 	"github.com/ridersync/event-service/internal/infrastructure/kafka"
 	"github.com/ridersync/event-service/internal/infrastructure/postgres"
 	"github.com/ridersync/event-service/internal/interfaces/http/handlers"
@@ -89,6 +90,10 @@ func main() {
 	bookmarkRepo := postgres.NewBookmarkRepository(pool)
 	bookmarkHandler := handlers.NewBookmarkHandler(bookmarkRepo)
 
+	ticketRepo := postgres.NewTicketRepository(pool)
+	ticketService := ticket.NewTicketService(ticketRepo, eventRepo)
+	ticketHandler := handlers.NewTicketHandler(ticketService)
+
 	// Setup Gin Router
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
@@ -150,6 +155,16 @@ func main() {
 		// Bookmarks
 		protected.POST("/:id/bookmark", bookmarkHandler.AddBookmark)
 		protected.DELETE("/:id/bookmark", bookmarkHandler.RemoveBookmark)
+
+		// Tickets
+		protected.POST("/:id/tickets/checkout", ticketHandler.CheckoutTicket)
+	}
+
+	// User Routes (require valid JWT)
+	users := r.Group("/api/v1/users/me")
+	users.Use(middleware.AuthRequired())
+	{
+		users.GET("/tickets", ticketHandler.GetMyTickets)
 	}
 
 	// Server startup

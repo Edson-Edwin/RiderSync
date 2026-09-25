@@ -1,0 +1,9 @@
+BEGIN;
+
+DROP TABLE IF EXISTS event_tickets;
+
+ALTER TABLE events 
+DROP COLUMN IF EXISTS is_paid,
+DROP COLUMN IF EXISTS ticket_price;
+
+COMMIT;
