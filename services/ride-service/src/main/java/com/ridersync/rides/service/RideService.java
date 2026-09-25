@@ -584,7 +584,7 @@ public class RideService {
                 .vehicleProfile(ride.getVehicleProfile())
                 .imageUrl(ride.getImageUrl())
                 .scheduledAt(ride.getScheduledAt())
-                .participantCount(participantCount)
+                .participantCount((int) participantCount)
                 .waypoints(waypointResponses)
                 .createdAt(ride.getCreatedAt())
                 .updatedAt(ride.getUpdatedAt())

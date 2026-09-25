@@ -137,7 +137,8 @@ class RideServiceTest {
                 .status("ACCEPTED")
                 .build();
 
-        when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        org.mockito.Mockito.lenient().when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        org.mockito.Mockito.lenient().when(rideRepository.findByIdWithWaypoints(rideId)).thenReturn(Optional.of(ride));
         when(participantRepository.findByRideIdAndUserId(rideId, riderId)).thenReturn(Optional.of(participant));
         when(locationSnapshotRepository.findByRideIdAndUserId(rideId, riderId)).thenReturn(Optional.empty());
         when(locationSnapshotRepository.save(any(RideLocationSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -172,7 +173,8 @@ class RideServiceTest {
                 .status("REJECTED")
                 .build();
 
-        when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        org.mockito.Mockito.lenient().when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        org.mockito.Mockito.lenient().when(rideRepository.findByIdWithWaypoints(rideId)).thenReturn(Optional.of(ride));
         when(participantRepository.findByRideIdAndUserId(rideId, riderId)).thenReturn(Optional.of(participant));
 
         ResponseStatusException exception = assertThrows(ResponseStatusException.class,
@@ -232,7 +234,8 @@ class RideServiceTest {
         when(rideRepository.save(any(Ride.class))).thenReturn(ride);
         when(participantRepository.saveAndFlush(any(RideParticipant.class))).thenReturn(creatorParticipant);
         when(participantRepository.save(any(RideParticipant.class))).thenReturn(riderParticipant);
-        when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        org.mockito.Mockito.lenient().when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        org.mockito.Mockito.lenient().when(rideRepository.findByIdWithWaypoints(rideId)).thenReturn(Optional.of(ride));
         
         // Mock findByRideIdAndUserId to return empty when joining, and then return the participant after joining
         when(participantRepository.findByRideIdAndUserId(rideId, riderId))
@@ -241,6 +244,9 @@ class RideServiceTest {
             
         when(locationSnapshotRepository.findByRideIdAndUserId(rideId, riderId)).thenReturn(Optional.empty());
         when(locationSnapshotRepository.save(any(RideLocationSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        org.mockito.Mockito.lenient().when(rideRepository.updateStatusConditional(eq(rideId), eq("ACTIVE"), anyList())).thenReturn(1);
+        org.mockito.Mockito.lenient().when(rideRepository.updateStatusConditional(eq(rideId), eq("COMPLETED"), anyList())).thenReturn(1);
 
         RideDto.RideResponse created = rideService.createRide(creatorId, request);
         RideDto.ParticipantResponse joined = rideService.joinRide(rideId, riderId);
@@ -268,7 +274,8 @@ class RideServiceTest {
                 .privacy("PRIVATE")
                 .build();
 
-        when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        org.mockito.Mockito.lenient().when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        org.mockito.Mockito.lenient().when(rideRepository.findByIdWithWaypoints(rideId)).thenReturn(Optional.of(ride));
         when(participantRepository.findByRideIdAndUserId(rideId, requesterId)).thenReturn(Optional.empty());
 
         ResponseStatusException exception = assertThrows(ResponseStatusException.class,
@@ -297,7 +304,8 @@ class RideServiceTest {
                 .status("ACCEPTED")
                 .build();
 
-        when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        org.mockito.Mockito.lenient().when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        org.mockito.Mockito.lenient().when(rideRepository.findByIdWithWaypoints(rideId)).thenReturn(Optional.of(ride));
         when(participantRepository.findByRideIdAndUserId(rideId, requesterId)).thenReturn(Optional.of(participant));
 
         RideDto.RideResponse response = rideService.getRideById(rideId, requesterId);
@@ -319,7 +327,8 @@ class RideServiceTest {
                 .joinCode("SECRET58")
                 .build();
 
-        when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        org.mockito.Mockito.lenient().when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        org.mockito.Mockito.lenient().when(rideRepository.findByIdWithWaypoints(rideId)).thenReturn(Optional.of(ride));
 
         RideDto.RideResponse response = rideService.getRideById(rideId, creatorId);
 
