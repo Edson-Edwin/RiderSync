@@ -111,6 +111,12 @@ public class RentalListingService {
     }
 
     @Transactional(readOnly = true)
+    public List<RentalListingDto> findAllActiveSortedByDistance(double lon, double lat) {
+        return rentalListingRepository.findAllActiveSortedByDistance(lon, lat)
+                .stream().map(this::toDto).collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
     public List<RentalListingDto> getMyListings(UUID ownerUserId) {
         return rentalListingRepository.findByOwnerUserId(ownerUserId)
                 .stream().map(this::toDto).collect(Collectors.toList());

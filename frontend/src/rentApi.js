@@ -31,9 +31,10 @@ export const rentalQueryKeys = {
 // ─── Raw APIs ─────────────────────────────────────────────────────────────────
 
 export const RentalListingsAPI = {
-  nearby: async ({ lat, lon, radius = 10000 }) => {
+  nearby: async ({ lat, lon }) => {
+    // Fetch ALL active listings sorted by distance — client does km filtering
     return await apiFetch(
-      `/rent/bikes/nearby?lat=${lat}&lon=${lon}&radius=${radius}`
+      `/rent/bikes/nearby?lat=${lat}&lon=${lon}`
     );
   },
 
@@ -113,6 +114,12 @@ export const RentalAgenciesAPI = {
     });
   },
 
+  deleteMe: async () => {
+    return await apiFetch('/rent/agencies/me', {
+      method: 'DELETE',
+    });
+  },
+
   nearby: async ({ lat, lon, radius = 10000 }) => {
     return await apiFetch(
       `/rent/agencies/nearby?lat=${lat}&lon=${lon}&radius=${radius}`
@@ -121,6 +128,14 @@ export const RentalAgenciesAPI = {
 
   get: async (id) => {
     return await apiFetch(`/rent/agencies/${id}`);
+  },
+
+  // alias
+  register: async (agencyData) => {
+    return await apiFetch('/rent/agencies', {
+      method: 'POST',
+      body: JSON.stringify(agencyData),
+    });
   },
 };
 
@@ -180,10 +195,11 @@ export const RentalOwnerAPI = {
 
 // ─── TanStack Query Hooks ─────────────────────────────────────────────────────
 
-export function useNearbyBikesQuery({ lat, lon, radius = 10000 }, options = {}) {
+export function useNearbyBikesQuery({ lat, lon }, options = {}) {
   return useQuery({
-    queryKey: rentalQueryKeys.nearbyBikes(lat, lon, radius),
-    queryFn: () => RentalListingsAPI.nearby({ lat, lon, radius }),
+    // key only on lat/lon — radius filtering is client-side
+    queryKey: rentalQueryKeys.nearbyBikes(lat, lon, 'all'),
+    queryFn: () => RentalListingsAPI.nearby({ lat, lon }),
     enabled: lat != null && lon != null,
     staleTime: 2 * 60 * 1000,
     ...options,
@@ -432,6 +448,17 @@ export function useRegisterAgencyMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data) => RentalAgenciesAPI.register(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myAgency() });
+      queryClient.invalidateQueries({ queryKey: ['rent', 'agencies'] });
+    },
+  });
+}
+
+export function useDeleteAgencyMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => rentApi.agencies.deleteMe(),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myAgency() });
       queryClient.invalidateQueries({ queryKey: ['rent', 'agencies'] });

@@ -19,6 +19,7 @@ import { useCreateListingMutation } from '../../rentApi';
 import { useQuery } from '@tanstack/react-query';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { MapPin, CheckCircle, AlertTriangle, ChevronRight } from 'lucide-react';
+import LocationSearchAutocomplete from '../LocationSearchAutocomplete';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 function FormSection({ title, subtitle, children }) {
@@ -102,22 +103,6 @@ export default function ListBikeForm() {
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
   const activeLocation = pickedLocation || geoLocation;
-
-  const searchLocation = useCallback(async () => {
-    if (!locationQuery.trim()) return;
-    setLocationSearching(true);
-    try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(locationQuery)}&format=json&limit=1`,
-        { headers: { 'Accept-Language': 'en' } }
-      );
-      const data = await res.json();
-      if (data.length > 0) {
-        setPickedLocation({ latitude: parseFloat(data[0].lat), longitude: parseFloat(data[0].lon) });
-      }
-    } catch { /* ignore */ }
-    setLocationSearching(false);
-  }, [locationQuery]);
 
   const useCurrentLocation = () => {
     if (geoLocation) {
@@ -253,17 +238,12 @@ export default function ListBikeForm() {
         {/* Location */}
         <FormSection title="Location" subtitle="Set the primary pickup location. Exact address is not shown publicly.">
           <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
-            <input
-              type="text"
-              value={locationQuery}
-              onChange={(e) => setLocationQuery(e.target.value)}
-              placeholder="Search city or area..."
-              style={{ flex: 1, padding: '10px 12px', border: '1px solid var(--border-color)', borderRadius: '10px', fontSize: '13px', outline: 'none' }}
-              onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), searchLocation())}
-            />
-            <button type="button" onClick={searchLocation} disabled={locationSearching} style={{ padding: '10px 16px', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '10px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
-              {locationSearching ? '...' : 'Search'}
-            </button>
+            <div style={{ flex: 1 }}>
+              <LocationSearchAutocomplete
+                onSelect={(loc) => setPickedLocation(loc)}
+                onCancel={() => {}}
+              />
+            </div>
             <button type="button" onClick={useCurrentLocation} style={{ padding: '10px 14px', border: '1px solid var(--border-color)', borderRadius: '10px', background: 'var(--bg-card)', fontSize: '13px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--text-sub)' }}>
               <MapPin size={14} /> Current
             </button>

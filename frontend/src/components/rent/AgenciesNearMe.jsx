@@ -15,6 +15,7 @@ import { useNearbyAgenciesQuery } from '../../rentApi';
 import AgencyCard from './AgencyCard';
 import { AgencyCardSkeleton, MapSkeleton } from './RentalSkeletons';
 import { MapPin, RefreshCw, Map as MapIcon } from 'lucide-react';
+import LocationSearchAutocomplete from '../LocationSearchAutocomplete';
 
 const RentalMap = lazy(() => import('./RentalMap'));
 
@@ -48,10 +49,12 @@ export default function AgenciesNearMe() {
   const { location, placeName, status: geoStatus, error: geoError, retry } = useGeolocation();
   const [manualQuery, setManualQuery] = useState('');
   const [manualLocation, setManualLocation] = useState(null);
+  const [isSearchingLocation, setIsSearchingLocation] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [showMap, setShowMap] = useState(true);
 
   const activeLocation = manualLocation || location;
+  const activePlaceName = manualLocation ? manualLocation.name : placeName;
   const locationDenied = geoStatus === 'denied' || geoStatus === 'error';
   const locationLoading = geoStatus === 'idle' || geoStatus === 'requesting';
 
@@ -91,11 +94,29 @@ export default function AgenciesNearMe() {
           <h2 style={{ fontSize: '1.5rem', fontWeight: 800, fontFamily: 'var(--font-display)', color: 'var(--text-main)', margin: 0 }}>
             Agencies Near You
           </h2>
-          {activeLocation && (
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
-              <MapPin size={12} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '4px' }} />
-              {placeName || `${activeLocation.latitude.toFixed(3)}, ${activeLocation.longitude.toFixed(3)}`}
-            </p>
+          {isSearchingLocation ? (
+            <div style={{ marginTop: '8px' }}>
+              <LocationSearchAutocomplete 
+                onSelect={(loc) => {
+                  setManualLocation(loc);
+                  setIsSearchingLocation(false);
+                }}
+                onCancel={() => setIsSearchingLocation(false)}
+              />
+            </div>
+          ) : (
+            activeLocation && (
+              <p 
+                style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px', cursor: 'pointer', display: 'inline-block' }}
+                onClick={() => setIsSearchingLocation(true)}
+                title="Click to change location"
+              >
+                <MapPin size={12} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '4px', color: manualLocation ? 'var(--accent-teal)' : 'inherit' }} />
+                <span style={{ textDecoration: 'underline', textDecorationStyle: 'dotted' }}>
+                  {activePlaceName || `${activeLocation.latitude.toFixed(3)}, ${activeLocation.longitude.toFixed(3)}`}
+                </span>
+              </p>
+            )
           )}
         </div>
         <button

@@ -3,6 +3,7 @@ package com.ridersync.rental.service;
 import com.ridersync.rental.domain.Agency;
 import com.ridersync.rental.dto.AgencyDto;
 import com.ridersync.rental.repository.AgencyRepository;
+import com.ridersync.rental.repository.RentalListingRepository;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.springframework.stereotype.Service;
@@ -15,10 +16,12 @@ import java.util.stream.Collectors;
 @Service
 public class AgencyService {
     private final AgencyRepository agencyRepository;
+    private final RentalListingRepository rentalListingRepository;
     private final GeometryFactory geometryFactory = new GeometryFactory();
 
-    public AgencyService(AgencyRepository agencyRepository) {
+    public AgencyService(AgencyRepository agencyRepository, RentalListingRepository rentalListingRepository) {
         this.agencyRepository = agencyRepository;
+        this.rentalListingRepository = rentalListingRepository;
     }
 
     @Transactional
@@ -65,6 +68,19 @@ public class AgencyService {
 
         agency = agencyRepository.save(agency);
         return toDto(agency);
+    }
+
+    @Transactional
+    public void deleteMyAgency(UUID ownerUserId) {
+        Agency agency = agencyRepository.findByOwnerUserId(ownerUserId)
+                .orElseThrow(() -> new IllegalArgumentException("No agency found for user"));
+
+        long listingCount = rentalListingRepository.countByOwnerUserId(ownerUserId);
+        if (listingCount > 0) {
+            throw new IllegalStateException("Cannot delete agency with active listings. Please delete your listings first.");
+        }
+
+        agencyRepository.delete(agency);
     }
 
     @Transactional(readOnly = true)

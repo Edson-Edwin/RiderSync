@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import {
   useMyAgencyQuery,
   useUpdateAgencyMutation,
-  useRegisterAgencyMutation
+  useRegisterAgencyMutation,
+  useDeleteAgencyMutation
 } from '../../../rentApi';
 import {
   Building2,
@@ -14,13 +15,17 @@ import {
   AlertCircle,
   Navigation,
   Info,
-  ShieldCheck
+  ShieldCheck,
+  Search,
+  Trash2
 } from 'lucide-react';
+import LocationSearchAutocomplete from '../../LocationSearchAutocomplete';
 
 export default function OwnerAgencyView() {
   const { data: agency, isLoading, isError, refetch } = useMyAgencyQuery();
   const updateAgencyMutation = useUpdateAgencyMutation();
   const registerAgencyMutation = useRegisterAgencyMutation();
+  const deleteAgencyMutation = useDeleteAgencyMutation();
 
   const [formData, setFormData] = useState({
     name: '',
@@ -101,7 +106,21 @@ export default function OwnerAgencyView() {
     }
   };
 
-  const isSaving = updateAgencyMutation.isPending || registerAgencyMutation.isPending;
+  const handleDelete = async () => {
+    if (!window.confirm("Are you sure you want to delete your agency profile? Make sure to delete any active listings first.")) return;
+    
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      await deleteAgencyMutation.mutateAsync();
+      setSuccessMsg('Agency profile deleted successfully.');
+      setFormData({ name: '', contactInfo: '', latitude: '', longitude: '' });
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to delete agency profile.');
+    }
+  };
+
+  const isSaving = updateAgencyMutation.isPending || registerAgencyMutation.isPending || deleteAgencyMutation.isPending;
 
   if (isLoading) {
     return (
@@ -304,6 +323,25 @@ export default function OwnerAgencyView() {
                 </button>
               </div>
 
+              <div style={{ marginBottom: '14px', background: '#fff', padding: '10px', borderRadius: '10px', border: '1px solid #d4d4d8' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#71717a', marginBottom: '6px' }}>Search Location (Auto-fills coordinates)</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Search size={16} color="#71717a" />
+                  <div style={{ flex: 1 }}>
+                    <LocationSearchAutocomplete
+                      onSelect={(loc) => {
+                        setFormData({
+                          ...formData,
+                          latitude: loc.latitude,
+                          longitude: loc.longitude
+                        });
+                      }}
+                      onCancel={() => {}}
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', color: '#71717a', marginBottom: '6px' }}>Latitude</label>
@@ -370,12 +408,42 @@ export default function OwnerAgencyView() {
                 opacity: isSaving ? 0.7 : 1,
                 marginTop: '8px',
                 boxShadow: '0 4px 16px rgba(0, 0, 0, 0.4)',
-                transition: 'background 0.2s ease'
+                transition: 'background 0.2s ease',
+                width: '100%'
               }}
             >
               <Save size={18} />
-              {isSaving ? 'Saving...' : agency ? 'Update Agency Details' : 'Register Agency Depot'}
+              {isSaving ? 'Processing...' : agency ? 'Update Agency Details' : 'Register Agency Depot'}
             </button>
+
+            {agency && (
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={isSaving}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  background: 'transparent',
+                  color: '#ef4444',
+                  padding: '14px',
+                  borderRadius: '10px',
+                  border: '1px solid #ef4444',
+                  fontWeight: 800,
+                  fontSize: '15px',
+                  cursor: isSaving ? 'not-allowed' : 'pointer',
+                  opacity: isSaving ? 0.7 : 1,
+                  marginTop: '12px',
+                  transition: 'background 0.2s ease',
+                  width: '100%'
+                }}
+              >
+                <Trash2 size={18} />
+                Delete Agency Profile
+              </button>
+            )}
           </div>
         </form>
       </div>

@@ -31,8 +31,14 @@ public class RentalListingController {
     public ResponseEntity<List<RentalListingDto>> getNearbyListings(
             @RequestParam double lat,
             @RequestParam double lon,
-            @RequestParam double radius) {
-        return ResponseEntity.ok(rentalListingService.findNearbyActiveListings(lon, lat, radius));
+            @RequestParam(required = false) Double radius) {
+        List<RentalListingDto> listings;
+        if (radius != null && radius > 0) {
+            listings = rentalListingService.findNearbyActiveListings(lon, lat, radius);
+        } else {
+            listings = rentalListingService.findAllActiveSortedByDistance(lon, lat);
+        }
+        return ResponseEntity.ok(listings);
     }
 
     @GetMapping("/bikes/{id}")

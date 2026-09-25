@@ -29,6 +29,7 @@ public class RentalListingDto {
     private String primaryImageUrl;
     private String description;
     private List<RentalListingPhotoDto> photos = new ArrayList<>();
+    private Double distanceMeters; // populated by nearby query
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
@@ -86,4 +87,7 @@ public class RentalListingDto {
 
     public List<RentalListingPhotoDto> getPhotos() { return photos; }
     public void setPhotos(List<RentalListingPhotoDto> photos) { this.photos = photos; }
+
+    public Double getDistanceMeters() { return distanceMeters; }
+    public void setDistanceMeters(Double distanceMeters) { this.distanceMeters = distanceMeters; }
 }

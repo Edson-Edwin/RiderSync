@@ -37,6 +37,13 @@ public class AgencyController {
         return ResponseEntity.ok(agencyService.updateAgency(request, userId));
     }
 
+    @DeleteMapping("/me")
+    public ResponseEntity<Void> deleteMyAgency(Authentication authentication) {
+        UUID userId = UUID.fromString(authentication.getName());
+        agencyService.deleteMyAgency(userId);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/nearby")
     public ResponseEntity<List<AgencyDto>> getNearbyAgencies(
             @RequestParam double lat,

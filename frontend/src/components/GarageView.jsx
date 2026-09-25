@@ -119,13 +119,13 @@ export default function GarageView() {
           </h2>
           <p style={{ color: 'var(--text-sub)', fontSize: '0.95rem' }}>Manage your fleet, technical specifications, and primary riding vehicle.</p>
         </div>
-        <button onClick={openAddModal} className="btn-crimson">
+        <button onClick={openAddModal} className="btn-epic-pill" style={{ padding: '0.6rem 1.2rem', display: 'flex', gap: '8px', fontSize: '14px', background: 'var(--text-main)', color: '#fff' }}>
           <Plus size={18} /> Add New Motorcycle
         </button>
       </div>
 
       {error && (
-        <div style={{ background: 'rgba(255,0,60,0.15)', border: '1px solid var(--accent-crimson)', color: '#ff4d6d', padding: '0.9rem 1.2rem', borderRadius: '12px', marginBottom: '1.5rem' }}>
+        <div style={{ background: '#fef2f2', border: '1px solid #f87171', color: '#ef4444', padding: '0.9rem 1.2rem', borderRadius: '12px', marginBottom: '1.5rem' }}>
           ⚠️ {error}
         </div>
       )}
@@ -144,7 +144,7 @@ export default function GarageView() {
           <p style={{ color: 'var(--text-sub)', fontSize: '0.95rem', marginBottom: '1.8rem', maxWidth: '480px', margin: '0 auto 1.8rem auto' }}>
             Add your first motorcycle to configure your telemetry profile and participate in group rides.
           </p>
-          <button onClick={openAddModal} className="btn-crimson">
+          <button onClick={openAddModal} className="btn-epic-pill" style={{ padding: '0.6rem 1.2rem', display: 'inline-flex', gap: '8px', fontSize: '14px', background: 'var(--text-main)', color: '#fff' }}>
             <Plus size={18} /> Add First Motorcycle
           </button>
         </motion.div>
@@ -156,49 +156,49 @@ export default function GarageView() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: index * 0.1 }}
-              className={bike.is_primary ? 'glass-panel-red' : 'glass-panel'}
-              style={{ padding: '1.8rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', position: 'relative' }}
+              className="glass-panel"
+              style={{ padding: '1.8rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', position: 'relative', border: bike.is_primary ? '2px solid var(--accent-teal)' : '1px solid var(--border-color)' }}
             >
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.2rem' }}>
                   <div>
-                    <h4 style={{ fontSize: '1.5rem', fontWeight: '900', color: '#fff', textTransform: 'uppercase' }}>{bike.make} {bike.model}</h4>
+                    <h4 style={{ fontSize: '1.5rem', fontWeight: '900', color: 'var(--text-main)', textTransform: 'uppercase' }}>{bike.make} {bike.model}</h4>
                     <span style={{ fontSize: '0.85rem', color: 'var(--text-sub)' }}>{bike.year ? `${bike.year} Model` : 'Year N/A'}</span>
                   </div>
                   {bike.is_primary && (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', background: 'var(--grad-crimson)', color: '#fff', padding: '0.3rem 0.8rem', borderRadius: '20px', fontSize: '0.75rem', fontWeight: '800', textTransform: 'uppercase', boxShadow: '0 0 12px rgba(255,0,60,0.4)' }}>
-                      <Star size={12} fill="#fff" /> PRIMARY
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', background: 'var(--accent-teal-light)', color: 'var(--accent-teal-hover)', padding: '0.3rem 0.8rem', borderRadius: '20px', fontSize: '0.75rem', fontWeight: '800', textTransform: 'uppercase' }}>
+                      <Star size={12} fill="var(--accent-teal-hover)" /> PRIMARY
                     </span>
                   )}
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem', background: 'rgba(10, 14, 23, 0.6)', padding: '1rem', borderRadius: '12px', fontSize: '0.9rem', marginBottom: '1.5rem', border: '1px solid var(--border-color)' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem', background: 'var(--bg-card-subtle)', padding: '1rem', borderRadius: '12px', fontSize: '0.9rem', marginBottom: '1.5rem', border: '1px solid var(--border-color)' }}>
                   <div>
                     <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', fontWeight: '700' }}>ENGINE</span>
-                    <strong style={{ color: 'var(--accent-cyan)', fontSize: '1rem' }}>{bike.displacement_cc ? `${bike.displacement_cc} cc` : 'N/A'}</strong>
+                    <strong style={{ color: 'var(--accent-teal)', fontSize: '1rem' }}>{bike.displacement_cc ? `${bike.displacement_cc} cc` : 'N/A'}</strong>
                   </div>
                   <div>
                     <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', fontWeight: '700' }}>COLOR</span>
-                    <strong>{bike.color || 'N/A'}</strong>
+                    <strong style={{ color: 'var(--text-main)' }}>{bike.color || 'N/A'}</strong>
                   </div>
                   <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between' }}>
                     <div>
                       <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', fontWeight: '700' }}>LICENSE PLATE</span>
-                      <strong style={{ letterSpacing: '0.08em', color: '#fff' }}>{bike.license_plate || 'Unregistered'}</strong>
+                      <strong style={{ letterSpacing: '0.08em', color: 'var(--text-main)' }}>{bike.license_plate || 'Unregistered'}</strong>
                     </div>
                     <div>
                       <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', fontWeight: '700', textAlign: 'right' }}>OWNER NAME</span>
-                      <strong style={{ color: '#fff', textAlign: 'right', display: 'block' }}>{bike.owner_name || 'N/A'}</strong>
+                      <strong style={{ color: 'var(--text-main)', textAlign: 'right', display: 'block' }}>{bike.owner_name || 'N/A'}</strong>
                     </div>
                   </div>
                 </div>
               </div>
 
               <div style={{ display: 'flex', gap: '0.8rem', justifyContent: 'flex-end' }}>
-                <button onClick={() => openEditModal(bike)} className="btn-glass" style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem' }}>
+                <button onClick={() => openEditModal(bike)} style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem', background: 'var(--bg-main)', border: '1px solid var(--border-color)', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--text-main)', fontWeight: '600' }}>
                   <Edit3 size={14} /> Edit
                 </button>
-                <button onClick={() => handleDelete(bike.id)} className="btn-glass" style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem', color: '#fb7185', borderColor: 'rgba(244,63,94,0.3)' }}>
+                <button onClick={() => handleDelete(bike.id)} style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem', color: '#ef4444', background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '600' }}>
                   <Trash2 size={14} /> Delete
                 </button>
               </div>
@@ -312,16 +312,16 @@ export default function GarageView() {
                   id="primaryBike"
                   checked={isPrimary}
                   onChange={(e) => setIsPrimary(e.target.checked)}
-                  style={{ width: '18px', height: '18px', accentColor: 'var(--accent-crimson)', cursor: 'pointer' }}
+                  style={{ width: '18px', height: '18px', accentColor: 'var(--accent-teal)', cursor: 'pointer' }}
                 />
-                <label htmlFor="primaryBike" style={{ fontSize: '0.9rem', cursor: 'pointer', fontWeight: '600' }}>
+                <label htmlFor="primaryBike" style={{ fontSize: '0.9rem', cursor: 'pointer', fontWeight: '600', color: 'var(--text-main)' }}>
                   Set as Primary Riding Vehicle
                 </label>
               </div>
 
               <div style={{ display: 'flex', gap: '0.8rem', justifyContent: 'flex-end', marginTop: '1rem' }}>
-                <button type="button" className="btn-glass" onClick={() => setShowModal(false)}>Cancel</button>
-                <button type="submit" className="btn-crimson">{editingBike ? 'Save Spec 💾' : 'Add to Garage 🚀'}</button>
+                <button type="button" className="btn-epic-outline" onClick={() => setShowModal(false)} style={{ padding: '0.6rem 1.2rem', color: 'var(--text-main)', border: '1px solid var(--border-color)', borderRadius: '30px' }}>Cancel</button>
+                <button type="submit" className="btn-epic-pill" style={{ padding: '0.6rem 1.2rem', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '30px' }}>{editingBike ? 'Save Spec 💾' : 'Add to Garage 🚀'}</button>
               </div>
             </form>
           </motion.div>

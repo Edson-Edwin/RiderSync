@@ -23,6 +23,9 @@ public interface RentalListingRepository extends JpaRepository<RentalListing, UU
 
     List<RentalListing> findByAgencyId(UUID agencyId);
     
-    @Query(value = "SELECT * FROM rental_schema.rental_listings r WHERE r.status = 'ACTIVE' AND ST_DWithin(r.location, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326), :radiusMeters)", nativeQuery = true)
+    @Query(value = "SELECT r.* FROM rental_schema.rental_listings r WHERE r.status = 'ACTIVE' AND r.location IS NOT NULL AND ST_DWithin(r.location, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326), :radiusMeters) ORDER BY ST_Distance(r.location, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)) ASC", nativeQuery = true)
     List<RentalListing> findNearbyActiveListings(@Param("lon") double lon, @Param("lat") double lat, @Param("radiusMeters") double radiusMeters);
+
+    @Query(value = "SELECT r.* FROM rental_schema.rental_listings r WHERE r.status = 'ACTIVE' AND r.location IS NOT NULL ORDER BY ST_Distance(r.location, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)) ASC", nativeQuery = true)
+    List<RentalListing> findAllActiveSortedByDistance(@Param("lon") double lon, @Param("lat") double lat);
 }

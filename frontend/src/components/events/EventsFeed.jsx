@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 
 import { Link, useNavigate } from 'react-router-dom';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { eventsApi, useEventsQuery, useEventStatsQuery, usePopularLocationsQuery } from '../../api';
+import LocationSearchAutocomplete from '../LocationSearchAutocomplete';
 
 // Lazy load the map to avoid bundle bloat
 const EventMap = lazy(() => import('./EventMap'));
@@ -348,6 +349,13 @@ export default function EventsFeed() {
   const navigate = useNavigate();
   const { location, placeName, status: geoStatus, retry: retryGeo, isDenied } = useGeolocation();
 
+  // Custom location override
+  const [customLocation, setCustomLocation] = useState(null);
+  const [isSearchingLocation, setIsSearchingLocation] = useState(false);
+
+  const activeLocation = customLocation || location;
+  const activePlaceName = customLocation ? customLocation.name : placeName;
+
   // Filter state
   const [activeCategory, setActiveCategory] = useState('');
   const [searchInput, setSearchInput] = useState('');
@@ -370,7 +378,7 @@ export default function EventsFeed() {
 
   // Build query params
   const queryParams = {
-    ...(location ? { lat: location.latitude, lon: location.longitude } : {}),
+    ...(activeLocation ? { lat: activeLocation.latitude, lon: activeLocation.longitude } : {}),
     radius_km: radiusKm,
     sort: sortBy,
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
@@ -383,7 +391,7 @@ export default function EventsFeed() {
   };
 
   // Stats and popular locations
-  const statsParams = location ? { lat: location.latitude, lon: location.longitude, radius_km: radiusKm } : {};
+  const statsParams = activeLocation ? { lat: activeLocation.latitude, lon: activeLocation.longitude, radius_km: radiusKm } : {};
   const [stats, setStats] = useState(null);
   const [statsLoading, setStatsLoading] = useState(false);
   const [popularLocations, setPopularLocations] = useState([]);
@@ -423,13 +431,13 @@ export default function EventsFeed() {
       setLoadingMore(false);
     }
   }, [
-    location?.latitude, location?.longitude, radiusKm, sortBy,
+    activeLocation?.latitude, activeLocation?.longitude, radiusKm, sortBy,
     debouncedSearch, activeCategory, dateFilter, quickFilter,
   ]);
 
   // Load stats
   const loadStats = useCallback(async () => {
-    if (!location) return;
+    if (!activeLocation) return;
     setStatsLoading(true);
     try {
       const res = await eventsApi.getStats(statsParams);
@@ -439,11 +447,11 @@ export default function EventsFeed() {
     } finally {
       setStatsLoading(false);
     }
-  }, [location?.latitude, location?.longitude, radiusKm]);
+  }, [activeLocation?.latitude, activeLocation?.longitude, radiusKm]);
 
   // Load popular locations
   const loadPopular = useCallback(async () => {
-    if (!location) return;
+    if (!activeLocation) return;
     setPopularLoading(true);
     try {
       const res = await eventsApi.getPopularLocations({ ...statsParams, limit: 6 });
@@ -453,7 +461,7 @@ export default function EventsFeed() {
     } finally {
       setPopularLoading(false);
     }
-  }, [location?.latitude, location?.longitude, radiusKm]);
+  }, [activeLocation?.latitude, activeLocation?.longitude, radiusKm]);
 
   // Reload when filters change
   useEffect(() => {
@@ -462,11 +470,11 @@ export default function EventsFeed() {
 
   // Load stats & popular when location available
   useEffect(() => {
-    if (location) {
+    if (activeLocation) {
       loadStats();
       loadPopular();
     }
-  }, [location, radiusKm]);
+  }, [activeLocation, radiusKm]);
 
   // Bookmark toggle
   const handleBookmark = async (eventId, isCurrentlyBookmarked) => {
@@ -656,23 +664,42 @@ export default function EventsFeed() {
 
           <div style={{ width: '1px', height: '28px', background: 'rgba(0,0,0,0.1)', flexShrink: 0 }} />
 
-          {/* Near Me */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-            <div>
-              <div style={{ fontSize: '11px', fontWeight: '600', color: '#09090b', lineHeight: 1.2 }}>
-                {geoStatus === 'requesting' || geoStatus === 'idle' ? 'Detecting...' :
-                 isDenied ? 'Location unavailable' : 'Near me'}
-              </div>
-              <div style={{ fontSize: '10px', color: '#71717a', lineHeight: 1.2 }}>
-                {isDenied ? (
-                  <button onClick={retryGeo} style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#10b981', fontSize: '10px', padding: 0, textDecoration: 'underline' }}>
-                    Retry
-                  </button>
-                ) : placeName || (location ? `${location.latitude.toFixed(2)}, ${location.longitude.toFixed(2)}` : '—')}
+          {/* Location Area */}
+          {isSearchingLocation ? (
+            <div style={{ flexShrink: 0, paddingLeft: '4px' }}>
+              <LocationSearchAutocomplete 
+                onSelect={(loc) => {
+                  setCustomLocation(loc);
+                  setIsSearchingLocation(false);
+                }}
+                onCancel={() => setIsSearchingLocation(false)}
+              />
+            </div>
+          ) : (
+            <div 
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0, cursor: 'pointer', padding: '4px 8px', borderRadius: '8px', transition: 'background 0.2s', margin: '0 -8px' }}
+              onClick={() => setIsSearchingLocation(true)}
+              onMouseEnter={e => e.currentTarget.style.background = '#f4f5f8'}
+              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+              title="Click to change location"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={customLocation ? "var(--accent-teal)" : "#10b981"} strokeWidth="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+              <div>
+                <div style={{ fontSize: '11px', fontWeight: '600', color: '#09090b', lineHeight: 1.2 }}>
+                  {customLocation ? 'Search Area' :
+                   geoStatus === 'requesting' || geoStatus === 'idle' ? 'Detecting...' :
+                   isDenied ? 'Location unavailable' : 'Near me'}
+                </div>
+                <div style={{ fontSize: '10px', color: '#71717a', lineHeight: 1.2, maxWidth: '160px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {isDenied && !customLocation ? (
+                    <button onClick={(e) => { e.stopPropagation(); retryGeo(); }} style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#10b981', fontSize: '10px', padding: 0, textDecoration: 'underline' }}>
+                      Retry
+                    </button>
+                  ) : activePlaceName || (activeLocation ? `${activeLocation.latitude.toFixed(2)}, ${activeLocation.longitude.toFixed(2)}` : '—')}
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           <div style={{ width: '1px', height: '28px', background: 'rgba(0,0,0,0.1)', flexShrink: 0 }} />
 
@@ -889,7 +916,7 @@ export default function EventsFeed() {
                 }>
                   <EventMap
                     events={events}
-                    userLocation={location}
+                    userLocation={activeLocation}
                     onEventClick={id => navigate(`/events/${id}`)}
                   />
                 </Suspense>

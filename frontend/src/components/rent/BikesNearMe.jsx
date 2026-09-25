@@ -19,6 +19,7 @@ import { useNearbyBikesQuery } from '../../rentApi';
 import BikeCard from './BikeCard';
 import { BikeCardSkeleton, GridSkeleton, MapSkeleton } from './RentalSkeletons';
 import { MapPin, Search, SlidersHorizontal, LayoutGrid, List, RefreshCw, X, Map as MapIcon } from 'lucide-react';
+import LocationSearchAutocomplete from '../LocationSearchAutocomplete';
 
 const RentalMap = lazy(() => import('./RentalMap'));
 
@@ -37,13 +38,17 @@ const PRICE_TIER_OPTIONS = [
 ];
 
 const RADIUS_OPTIONS = [
-  { value: 5000, label: '5 km' },
+  { value: null,  label: 'Any distance' },
+  { value: 5000,  label: '5 km' },
   { value: 10000, label: '10 km' },
   { value: 25000, label: '25 km' },
   { value: 50000, label: '50 km' },
+  { value: 100000,label: '100 km' },
+  { value: 200000,label: '200 km' },
 ];
 
 const SORT_OPTIONS = [
+  { value: 'distance', label: 'Nearest first' },
   { value: 'price_asc', label: 'Price: Low to High' },
   { value: 'price_desc', label: 'Price: High to Low' },
   { value: 'type_agency', label: 'Agency first' },
@@ -186,12 +191,13 @@ export default function BikesNearMe() {
   // Manual location override state
   const [manualQuery, setManualQuery] = useState('');
   const [manualLocation, setManualLocation] = useState(null);
+  const [isSearchingLocation, setIsSearchingLocation] = useState(false);
 
   // Filters
   const [source, setSource] = useState('ALL');
   const [priceTier, setPriceTier] = useState('ALL');
-  const [radius, setRadius] = useState(10000);
-  const [sortBy, setSortBy] = useState('price_asc');
+  const [radius, setRadius] = useState(null); // null = all
+  const [sortBy, setSortBy] = useState('distance');
 
   // UI state
   const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list'
@@ -199,16 +205,41 @@ export default function BikesNearMe() {
   const [selectedId, setSelectedId] = useState(null);
 
   const activeLocation = manualLocation || location;
+  const activePlaceName = manualLocation ? manualLocation.name : placeName;
 
-  // Data fetching — only when we have a location
+  // Stable lat/lon (rounded to 4 decimals) to prevent re-fetching on tiny GPS jitter
+  const stableLat = activeLocation ? parseFloat(activeLocation.latitude.toFixed(4)) : null;
+  const stableLon = activeLocation ? parseFloat(activeLocation.longitude.toFixed(4)) : null;
+
+  // Haversine distance in metres between two lat/lon points
+  const haversineMeters = useCallback((lat1, lon1, lat2, lon2) => {
+    const R = 6371000;
+    const toRad = (d) => (d * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }, []);
+
+  // Data fetching — fetch ALL active bikes sorted by distance server-side
   const { data: rawListings = [], isLoading, isError, error, refetch } = useNearbyBikesQuery(
-    {
-      lat: activeLocation?.latitude,
-      lon: activeLocation?.longitude,
-      radius,
-    },
-    { enabled: activeLocation != null }
+    { lat: stableLat, lon: stableLon },
+    { enabled: stableLat != null && stableLon != null }
   );
+
+  // Enrich each listing with computed distance from user
+  const listingsWithDistance = useMemo(() => {
+    if (!stableLat || !stableLon) return rawListings;
+    return rawListings.map((l) => ({
+      ...l,
+      distanceMeters:
+        l.latitude != null && l.longitude != null
+          ? haversineMeters(stableLat, stableLon, l.latitude, l.longitude)
+          : null,
+    }));
+  }, [rawListings, stableLat, stableLon, haversineMeters]);
 
   // Geocode manual location using Nominatim (same pattern as useGeolocation)
   const handleManualSearch = useCallback(async () => {
@@ -229,7 +260,15 @@ export default function BikesNearMe() {
 
   // Client-side filter + sort
   const filteredListings = useMemo(() => {
-    let list = [...rawListings];
+    let list = [...listingsWithDistance];
+
+    // Distance (km) filter — client-side against haversine distanceMeters
+    if (radius != null) {
+      list = list.filter((l) => {
+        if (l.distanceMeters == null) return true; // no location, show anyway
+        return l.distanceMeters <= radius;
+      });
+    }
 
     if (source !== 'ALL') {
       list = list.filter((l) => l.listingType === source);
@@ -245,6 +284,9 @@ export default function BikesNearMe() {
 
     // Sort
     list.sort((a, b) => {
+      if (sortBy === 'distance') {
+        return (a.distanceMeters ?? Infinity) - (b.distanceMeters ?? Infinity);
+      }
       const pa = a.dailyPrice ?? a.hourlyPrice ?? a.monthlyPrice ?? Infinity;
       const pb = b.dailyPrice ?? b.hourlyPrice ?? b.monthlyPrice ?? Infinity;
       if (sortBy === 'price_asc') return pa - pb;
@@ -258,7 +300,7 @@ export default function BikesNearMe() {
     });
 
     return list;
-  }, [rawListings, source, priceTier, sortBy]);
+  }, [listingsWithDistance, radius, source, priceTier, sortBy]);
 
   const isFiltered = source !== 'ALL' || priceTier !== 'ALL';
   const locationDenied = geoStatus === 'denied' || geoStatus === 'error';
@@ -298,13 +340,31 @@ export default function BikesNearMe() {
           >
             Bikes Near You
           </h2>
-          {activeLocation && (
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
-              <MapPin size={12} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '4px' }} />
-              {placeName || `${activeLocation.latitude.toFixed(3)}, ${activeLocation.longitude.toFixed(3)}`}
-              {' · '}
-              {RADIUS_OPTIONS.find((r) => r.value === radius)?.label}
-            </p>
+          {isSearchingLocation ? (
+            <div style={{ marginTop: '8px' }}>
+              <LocationSearchAutocomplete 
+                onSelect={(loc) => {
+                  setManualLocation(loc);
+                  setIsSearchingLocation(false);
+                }}
+                onCancel={() => setIsSearchingLocation(false)}
+              />
+            </div>
+          ) : (
+            activeLocation && (
+              <p 
+                style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px', cursor: 'pointer', display: 'inline-block' }}
+                onClick={() => setIsSearchingLocation(true)}
+                title="Click to change location"
+              >
+                <MapPin size={12} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '4px', color: manualLocation ? 'var(--accent-teal)' : 'inherit' }} />
+                <span style={{ textDecoration: 'underline', textDecorationStyle: 'dotted' }}>
+                  {activePlaceName || `${activeLocation.latitude.toFixed(3)}, ${activeLocation.longitude.toFixed(3)}`}
+                </span>
+                {' · '}
+                {RADIUS_OPTIONS.find((r) => r.value === radius)?.label}
+              </p>
+            )
           )}
         </div>
 
@@ -312,8 +372,11 @@ export default function BikesNearMe() {
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
           {/* Radius picker */}
           <select
-            value={radius}
-            onChange={(e) => setRadius(Number(e.target.value))}
+            value={radius ?? ''}
+            onChange={(e) => {
+              const v = e.target.value;
+              setRadius(v === '' ? null : Number(v));
+            }}
             style={{
               padding: '8px 12px',
               border: '1px solid var(--border-color)',
@@ -327,7 +390,7 @@ export default function BikesNearMe() {
             aria-label="Search radius"
           >
             {RADIUS_OPTIONS.map((r) => (
-              <option key={r.value} value={r.value}>{r.label}</option>
+              <option key={r.value ?? 'all'} value={r.value ?? ''}>{r.label}</option>
             ))}
           </select>
 
@@ -511,6 +574,7 @@ export default function BikesNearMe() {
                     selected={selectedId === listing.id}
                     onSelect={setSelectedId}
                     compact={viewMode === 'list'}
+                    distanceMeters={listing.distanceMeters}
                   />
                 ))}
               </div>
