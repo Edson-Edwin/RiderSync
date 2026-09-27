@@ -1,0 +1,321 @@
+package handlers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+
+	domain "github.com/ridersync/event-service/internal/domain/event"
+	"github.com/ridersync/event-service/internal/interfaces/http/middleware"
+)
+
+// MockEventService mocks application.EventService
+type MockEventService struct {
+	CreateEventFunc func(ctx context.Context, e *domain.Event) error
+	GetEventFunc    func(ctx context.Context, id, userID uuid.UUID) (*domain.Event, error)
+	UpdateEventFunc func(ctx context.Context, e *domain.Event) error
+	DeleteEventFunc func(ctx context.Context, id uuid.UUID) error
+}
+
+func (m *MockEventService) CreateEvent(ctx context.Context, e *domain.Event) error {
+	if m.CreateEventFunc != nil {
+		return m.CreateEventFunc(ctx, e)
+	}
+	return nil
+}
+
+func (m *MockEventService) GetEvent(ctx context.Context, id, userID uuid.UUID) (*domain.Event, error) {
+	if m.GetEventFunc != nil {
+		return m.GetEventFunc(ctx, id, userID)
+	}
+	return nil, errors.New("not found")
+}
+
+func (m *MockEventService) UpdateEvent(ctx context.Context, e *domain.Event) error {
+	if m.UpdateEventFunc != nil {
+		return m.UpdateEventFunc(ctx, e)
+	}
+	return nil
+}
+
+func (m *MockEventService) DeleteEvent(ctx context.Context, id uuid.UUID) error {
+	if m.DeleteEventFunc != nil {
+		return m.DeleteEventFunc(ctx, id)
+	}
+	return nil
+}
+
+func setupEventRouter(svc *MockEventService, userID uuid.UUID) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+
+	// Mock auth middleware
+	r.Use(func(c *gin.Context) {
+		if userID != uuid.Nil {
+			c.Set(middleware.UserIDKey, userID)
+		}
+		c.Next()
+	})
+
+	handler := NewEventHandler(svc)
+	r.POST("/events", handler.CreateEvent)
+	r.GET("/events/:id", handler.GetEvent)
+	r.PATCH("/events/:id", handler.UpdateEvent)
+	r.DELETE("/events/:id", handler.DeleteEvent)
+	return r
+}
+
+func TestCreateEvent(t *testing.T) {
+	userID := uuid.New()
+
+	testCases := []struct {
+		name           string
+		userID         uuid.UUID
+		reqBody        interface{}
+		mockCreate     func(ctx context.Context, e *domain.Event) error
+		expectedStatus int
+	}{
+		{
+			name:   "Success",
+			userID: userID,
+			reqBody: CreateEventRequest{
+				Title:        "Awesome Concert",
+				Description:  "Best concert ever seen in the city",
+				EventType:    "CONCERT",
+				StartAt:      time.Now().Add(24 * time.Hour).Format(time.RFC3339),
+				LocationName: "Stadium",
+				Latitude:     40.7128,
+				Longitude:    -74.0060,
+			},
+			mockCreate: func(ctx context.Context, e *domain.Event) error {
+				e.ID = uuid.New()
+				return nil
+			},
+			expectedStatus: http.StatusCreated,
+		},
+		{
+			name:           "Unauthorized",
+			userID:         uuid.Nil,
+			reqBody:        CreateEventRequest{},
+			expectedStatus: http.StatusUnauthorized,
+		},
+		{
+			name:   "Invalid EventType",
+			userID: userID,
+			reqBody: CreateEventRequest{
+				Title:        "Awesome Concert",
+				Description:  "Best concert ever seen in the city",
+				EventType:    "INVALID",
+				StartAt:      time.Now().Add(24 * time.Hour).Format(time.RFC3339),
+				LocationName: "Stadium",
+				Latitude:     40.7128,
+				Longitude:    -74.0060,
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:   "Service Error",
+			userID: userID,
+			reqBody: CreateEventRequest{
+				Title:        "Awesome Concert",
+				Description:  "Best concert ever seen in the city",
+				EventType:    "CONCERT",
+				StartAt:      time.Now().Add(24 * time.Hour).Format(time.RFC3339),
+				LocationName: "Stadium",
+				Latitude:     40.7128,
+				Longitude:    -74.0060,
+			},
+			mockCreate: func(ctx context.Context, e *domain.Event) error {
+				return errors.New("service error")
+			},
+			expectedStatus: http.StatusUnprocessableEntity,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &MockEventService{CreateEventFunc: tc.mockCreate}
+			r := setupEventRouter(svc, tc.userID)
+
+			body, _ := json.Marshal(tc.reqBody)
+			req, _ := http.NewRequest(http.MethodPost, "/events", bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+
+			r.ServeHTTP(w, req)
+
+			assert.Equal(t, tc.expectedStatus, w.Code)
+		})
+	}
+}
+
+func TestGetEvent(t *testing.T) {
+	userID := uuid.New()
+	eventID := uuid.New()
+
+	testCases := []struct {
+		name           string
+		eventID        string
+		mockGet        func(ctx context.Context, id, uID uuid.UUID) (*domain.Event, error)
+		expectedStatus int
+	}{
+		{
+			name:    "Success",
+			eventID: eventID.String(),
+			mockGet: func(ctx context.Context, id, uID uuid.UUID) (*domain.Event, error) {
+				return &domain.Event{ID: id, Title: "Test Event"}, nil
+			},
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name:           "Invalid ID format",
+			eventID:        "not-a-uuid",
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:    "Not Found",
+			eventID: eventID.String(),
+			mockGet: func(ctx context.Context, id, uID uuid.UUID) (*domain.Event, error) {
+				return nil, errors.New("not found")
+			},
+			expectedStatus: http.StatusNotFound,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &MockEventService{GetEventFunc: tc.mockGet}
+			r := setupEventRouter(svc, userID)
+
+			req, _ := http.NewRequest(http.MethodGet, "/events/"+tc.eventID, nil)
+			w := httptest.NewRecorder()
+
+			r.ServeHTTP(w, req)
+
+			assert.Equal(t, tc.expectedStatus, w.Code)
+		})
+	}
+}
+
+func TestUpdateEvent(t *testing.T) {
+	creatorID := uuid.New()
+	otherUserID := uuid.New()
+	eventID := uuid.New()
+
+	testCases := []struct {
+		name           string
+		userID         uuid.UUID
+		eventID        string
+		reqBody        interface{}
+		mockGet        func(ctx context.Context, id, uID uuid.UUID) (*domain.Event, error)
+		mockUpdate     func(ctx context.Context, e *domain.Event) error
+		expectedStatus int
+	}{
+		{
+			name:    "Success",
+			userID:  creatorID,
+			eventID: eventID.String(),
+			reqBody: UpdateEventRequest{
+				Title: func(s string) *string { return &s }("Updated Title"),
+			},
+			mockGet: func(ctx context.Context, id, uID uuid.UUID) (*domain.Event, error) {
+				return &domain.Event{ID: id, CreatorID: creatorID, Title: "Old Title"}, nil
+			},
+			mockUpdate: func(ctx context.Context, e *domain.Event) error {
+				return nil
+			},
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name:           "Unauthorized",
+			userID:         uuid.Nil,
+			eventID:        eventID.String(),
+			expectedStatus: http.StatusUnauthorized,
+		},
+		{
+			name:    "Forbidden - Not Creator",
+			userID:  otherUserID,
+			eventID: eventID.String(),
+			mockGet: func(ctx context.Context, id, uID uuid.UUID) (*domain.Event, error) {
+				return &domain.Event{ID: id, CreatorID: creatorID}, nil
+			},
+			expectedStatus: http.StatusForbidden,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &MockEventService{GetEventFunc: tc.mockGet, UpdateEventFunc: tc.mockUpdate}
+			r := setupEventRouter(svc, tc.userID)
+
+			body, _ := json.Marshal(tc.reqBody)
+			req, _ := http.NewRequest(http.MethodPatch, "/events/"+tc.eventID, bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+
+			r.ServeHTTP(w, req)
+
+			assert.Equal(t, tc.expectedStatus, w.Code)
+		})
+	}
+}
+
+func TestDeleteEvent(t *testing.T) {
+	creatorID := uuid.New()
+	otherUserID := uuid.New()
+	eventID := uuid.New()
+
+	testCases := []struct {
+		name           string
+		userID         uuid.UUID
+		eventID        string
+		mockGet        func(ctx context.Context, id, uID uuid.UUID) (*domain.Event, error)
+		mockDelete     func(ctx context.Context, id uuid.UUID) error
+		expectedStatus int
+	}{
+		{
+			name:    "Success",
+			userID:  creatorID,
+			eventID: eventID.String(),
+			mockGet: func(ctx context.Context, id, uID uuid.UUID) (*domain.Event, error) {
+				return &domain.Event{ID: id, CreatorID: creatorID}, nil
+			},
+			mockDelete: func(ctx context.Context, id uuid.UUID) error {
+				return nil
+			},
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name:    "Forbidden",
+			userID:  otherUserID,
+			eventID: eventID.String(),
+			mockGet: func(ctx context.Context, id, uID uuid.UUID) (*domain.Event, error) {
+				return &domain.Event{ID: id, CreatorID: creatorID}, nil
+			},
+			expectedStatus: http.StatusForbidden,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &MockEventService{GetEventFunc: tc.mockGet, DeleteEventFunc: tc.mockDelete}
+			r := setupEventRouter(svc, tc.userID)
+
+			req, _ := http.NewRequest(http.MethodDelete, "/events/"+tc.eventID, nil)
+			w := httptest.NewRecorder()
+
+			r.ServeHTTP(w, req)
+
+			assert.Equal(t, tc.expectedStatus, w.Code)
+		})
+	}
+}
