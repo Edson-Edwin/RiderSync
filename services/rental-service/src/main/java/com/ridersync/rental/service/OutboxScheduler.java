@@ -35,7 +35,7 @@ public class OutboxScheduler {
      */
     @Scheduled(fixedDelay = 5000)
     public void processOutboxEvents() {
-        List<OutboxEvent> events = outboxEventRepository.findAll(PageRequest.of(0, BATCH_SIZE));
+        List<OutboxEvent> events = outboxEventRepository.findAll(PageRequest.of(0, BATCH_SIZE)).getContent();
         for (OutboxEvent event : events) {
             String topic = "rental." + event.getAggregateType() + ".events";
             kafkaTemplate.send(topic, event.getAggregateId(), event.getPayload());
