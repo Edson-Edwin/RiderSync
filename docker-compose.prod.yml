@@ -519,25 +519,23 @@ services:
     container_name: roadsync_graphhopper
     volumes:
       - ./data/osm:/data
-      - ./graphhopper-config.yml:/data/config.yml:ro
+      - ./graphhopper-config.yml:/config.yml:ro
     environment:
       # MMAP_STORE (set in config.yml) means the OSM graph is memory-mapped from disk,
       # not loaded into JVM heap. JVM heap only needs to hold graph metadata, CH
       # landmark data, and request-time working memory. 256MB is sufficient.
       # Was: -Xmx1g -Xms1g = 1GB heap with ~1.7GB India OSM graph in RAM.
-      JAVA_OPTS: "-Xmx256m -Xms128m -XX:MaxMetaspaceSize=64m -XX:+ExitOnOutOfMemoryError"
+      JAVA_OPTS: "-Xmx3072m -Xms1024m -XX:MaxMetaspaceSize=64m -XX:+ExitOnOutOfMemoryError"
     command:
       - --input
       - /data/data.pbf
       - --config
-      - /data/config.yml
-      - --host
-      - 0.0.0.0
+      - /config.yml
     deploy:
       resources:
         limits:
-          memory: 512m   # 256MB JVM heap + 64MB metaspace + OS MMAP overhead
-          cpus: '1.5'    # More CPU during OSM import; idle afterwards
+          memory: 4096m   # 3GB JVM heap + 64MB metaspace + OS MMAP overhead
+          cpus: '2.0'    # More CPU during OSM import; idle afterwards
         reservations:
           memory: 256m
     networks:
@@ -548,7 +546,7 @@ services:
         - wget -qO- http://localhost:8989/health | grep '"status":"healthy"'
       interval: 30s
       timeout: 10s
-      retries: 3
+      retries: 20
     logging:
       driver: json-file
       options:

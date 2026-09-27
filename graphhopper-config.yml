@@ -1,6 +1,8 @@
 graphhopper:
   datareader.file: /data/data.pbf
   graph.location: /data/graph-cache
+  import.osm.ignored_highways: ''
+  graph.encoded_values: car_access, road_environment, ferry_speed, car_average_speed, max_speed
 
   # Use memory-mapped files (MMAP) instead of loading the entire OSM graph
   # into JVM heap (RAM_STORE default). MMAP_STORE lets the OS page cache
@@ -9,10 +11,18 @@ graphhopper:
 
   profiles:
     - name: car
-      vehicle: car
-      weighting: fastest
+      custom_model_files: [car.json]
 
   profiles_ch:
     - profile: car
 
   profiles_lm: []
+
+server:
+  application_connectors:
+  - type: http
+    port: 8989
+    bind_host: 0.0.0.0
+    max_request_header_size: 50k
+  request_log:
+    appenders: []

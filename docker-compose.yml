@@ -1,7 +1,7 @@
 services:
   postgres:
     image: postgis/postgis:15-3.3
-    container_name: roadsync_postgres
+    container_name: ${COMPOSE_PROJECT_NAME}-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-roadsync}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-roadsync_password}
@@ -21,9 +21,9 @@ services:
 
   gateway:
     image: nginx:alpine
-    container_name: roadsync_gateway
+    container_name: ${COMPOSE_PROJECT_NAME}-gateway
     ports:
-      - "8000:80"
+      - "8001:80"
     volumes:
       - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
@@ -42,7 +42,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: roadsync_redis
+    container_name: ${COMPOSE_PROJECT_NAME}-redis
     command: redis-server --maxmemory 256mb --maxmemory-policy volatile-lru
     ports:
       - "127.0.0.1:6379:6379"
@@ -58,7 +58,7 @@ services:
 
   zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
-    container_name: roadsync_zookeeper
+    container_name: ${COMPOSE_PROJECT_NAME}-zookeeper
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
@@ -67,7 +67,7 @@ services:
 
   kafka:
     image: confluentinc/cp-kafka:7.5.0
-    container_name: roadsync_kafka
+    container_name: ${COMPOSE_PROJECT_NAME}-kafka
     depends_on:
       - zookeeper
     ports:
@@ -85,7 +85,7 @@ services:
   auth-service:
     build:
       context: ./services/auth-service
-    container_name: roadsync_auth_service
+    container_name: ${COMPOSE_PROJECT_NAME}-auth_service
     ports:
       - "127.0.0.1:8081:8081"
     environment:
@@ -109,7 +109,7 @@ services:
   ride-service:
     build:
       context: ./services/ride-service
-    container_name: roadsync_ride_service
+    container_name: ${COMPOSE_PROJECT_NAME}-ride_service
     ports:
       - "127.0.0.1:8082:8082"
     environment:
@@ -136,7 +136,7 @@ services:
   rental-service:
     build:
       context: ./services/rental-service
-    container_name: roadsync_rental_service
+    container_name: ${COMPOSE_PROJECT_NAME}-rental_service
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/rental_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
@@ -162,7 +162,7 @@ services:
   routing-service:
     build:
       context: ./services/routing-service
-    container_name: roadsync_routing_service
+    container_name: ${COMPOSE_PROJECT_NAME}-routing_service
     ports:
       - "127.0.0.1:8087:8087"
     environment:
@@ -180,7 +180,7 @@ services:
   media-service:
     build:
       context: ./services/media-service
-    container_name: roadsync_media_service
+    container_name: ${COMPOSE_PROJECT_NAME}-media_service
     ports:
       - "127.0.0.1:8088:8088"
     environment:
@@ -191,7 +191,7 @@ services:
   notification-service:
     build:
       context: ./services/notification-service
-    container_name: roadsync_notification_service
+    container_name: ${COMPOSE_PROJECT_NAME}-notification_service
     ports:
       - "127.0.0.1:8089:8089"
     environment:
@@ -215,7 +215,7 @@ services:
   gps-service:
     build:
       context: ./services/gps-service
-    container_name: roadsync_gps_service
+    container_name: ${COMPOSE_PROJECT_NAME}-gps_service
     ports:
       - "127.0.0.1:8083:8083"
     environment:
@@ -239,7 +239,7 @@ services:
   websocket-service:
     build:
       context: ./services/websocket-service
-    container_name: roadsync_websocket_service
+    container_name: ${COMPOSE_PROJECT_NAME}-websocket_service
     ports:
       - "8084:8084"
     environment:
@@ -264,7 +264,7 @@ services:
   chat-service:
     build:
       context: ./services/chat-service
-    container_name: roadsync_chat_service
+    container_name: ${COMPOSE_PROJECT_NAME}-chat_service
     ports:
       - "127.0.0.1:8085:8085"
     environment:
@@ -275,7 +275,7 @@ services:
   ai-service:
     build:
       context: ./services/ai-service
-    container_name: roadsync_ai_service
+    container_name: ${COMPOSE_PROJECT_NAME}-ai_service
     ports:
       - "127.0.0.1:8086:8086"
     environment:
@@ -287,7 +287,7 @@ services:
   event-service:
     build:
       context: ./services/event-service
-    container_name: roadsync_event_service
+    container_name: ${COMPOSE_PROJECT_NAME}-event_service
     ports:
       - "127.0.0.1:8090:8090"
     environment:
@@ -314,7 +314,7 @@ services:
   frontend:
     build:
       context: ./frontend
-    container_name: roadsync_frontend
+    container_name: ${COMPOSE_PROJECT_NAME}-frontend
     ports:
       - "3001:80"
     depends_on:
