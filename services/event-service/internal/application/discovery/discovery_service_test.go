@@ -1,0 +1,135 @@
+package discovery
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"net/http"
+	"net/http/httptest"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/ridersync/event-service/internal/domain/event"
+)
+
+type mockDiscoveryRepo struct {
+	SearchNearbyFunc        func(ctx context.Context, p event.DiscoveryParams) ([]event.DiscoveredEvent, error)
+	GetStatsFunc            func(ctx context.Context, lat, lon float64, radiusKm int) (event.StatsResult, error)
+	GetPopularLocationsFunc func(ctx context.Context, lat, lon float64, radiusKm, limit int) ([]event.PopularLocation, error)
+}
+
+func (m *mockDiscoveryRepo) SearchNearby(ctx context.Context, p event.DiscoveryParams) ([]event.DiscoveredEvent, error) {
+	if m.SearchNearbyFunc != nil {
+		return m.SearchNearbyFunc(ctx, p)
+	}
+	return nil, nil
+}
+
+func (m *mockDiscoveryRepo) GetStats(ctx context.Context, lat, lon float64, radiusKm int) (event.StatsResult, error) {
+	if m.GetStatsFunc != nil {
+		return m.GetStatsFunc(ctx, lat, lon, radiusKm)
+	}
+	return event.StatsResult{}, nil
+}
+
+func (m *mockDiscoveryRepo) GetPopularLocations(ctx context.Context, lat, lon float64, radiusKm, limit int) ([]event.PopularLocation, error) {
+	if m.GetPopularLocationsFunc != nil {
+		return m.GetPopularLocationsFunc(ctx, lat, lon, radiusKm, limit)
+	}
+	return nil, nil
+}
+
+func TestDiscoveryService_DiscoverEvents(t *testing.T) {
+	ctx := context.Background()
+
+	tests := []struct {
+		name    string
+		mock    *mockDiscoveryRepo
+		params  event.DiscoveryParams
+		wantErr bool
+	}{
+		{
+			name: "success without redis cache hit (bypassed with user id)",
+			mock: &mockDiscoveryRepo{
+				SearchNearbyFunc: func(ctx context.Context, p event.DiscoveryParams) ([]event.DiscoveredEvent, error) {
+					return []event.DiscoveredEvent{
+						{DistanceMeters: 100},
+					}, nil
+				},
+			},
+			params: event.DiscoveryParams{
+				HasLocation: false, // Bypass redis cache key generation completely
+				UserID:      uuid.New(),
+				Limit:       10,
+			},
+			wantErr: false,
+		},
+		{
+			name: "repo error",
+			mock: &mockDiscoveryRepo{
+				SearchNearbyFunc: func(ctx context.Context, p event.DiscoveryParams) ([]event.DiscoveredEvent, error) {
+					return nil, errors.New("db error")
+				},
+			},
+			params: event.DiscoveryParams{
+				HasLocation: false,
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Redis client is nil here, but we pass params to bypass redis interactions
+			svc := NewDiscoveryService(tt.mock, nil)
+			_, err := svc.DiscoverEvents(ctx, tt.params)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("expected error %v, got %v", tt.wantErr, err)
+			}
+		})
+	}
+}
+
+func TestDiscoveryService_GetStats(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request, _ = http.NewRequest("GET", "/", nil)
+
+	mock := &mockDiscoveryRepo{
+		GetStatsFunc: func(ctx context.Context, lat, lon float64, radiusKm int) (event.StatsResult, error) {
+			return event.StatsResult{EventsNearby: 10}, nil
+		},
+	}
+	svc := NewDiscoveryService(mock, nil)
+	
+	res, err := svc.GetStats(1.0, 1.0, 10, c)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.EventsNearby != 10 {
+		t.Errorf("expected 10, got %d", res.EventsNearby)
+	}
+}
+
+func TestDiscoveryService_GetPopularLocations(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request, _ = http.NewRequest("GET", "/", nil)
+
+	mock := &mockDiscoveryRepo{
+		GetPopularLocationsFunc: func(ctx context.Context, lat, lon float64, radiusKm, limit int) ([]event.PopularLocation, error) {
+			return []event.PopularLocation{{City: "Park"}}, nil
+		},
+	}
+	svc := NewDiscoveryService(mock, nil)
+	
+	res, err := svc.GetPopularLocations(1.0, 1.0, 10, 5, c)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(res) != 1 {
+		t.Errorf("expected 1, got %d", len(res))
+	}
+}
