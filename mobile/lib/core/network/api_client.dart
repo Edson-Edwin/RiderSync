@@ -6,10 +6,16 @@ import '../storage/secure_storage.dart';
 import '../errors/exceptions.dart';
 
 class ApiClient {
-  static String get baseUrl => const String.fromEnvironment(
-        'API_BASE_URL',
-        defaultValue: 'http://192.168.1.8:8000/api/v1',
-      );
+  static String get baseUrl {
+    String url = const String.fromEnvironment(
+      'API_BASE_URL',
+      defaultValue: 'http://192.168.1.8:8000/api/v1',
+    );
+    if (!url.endsWith('/api/v1')) {
+      url = url.endsWith('/') ? '${url}api/v1' : '$url/api/v1';
+    }
+    return url;
+  }
 
   static final http.Client _client = http.Client();
 

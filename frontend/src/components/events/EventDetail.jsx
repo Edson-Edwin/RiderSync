@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { eventsApi } from '../../api';
+import { eventsApi, apiFetch } from '../../api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 const CATEGORY_COLORS = {
@@ -80,14 +80,9 @@ export default function EventDetail() {
     try {
       if (event.is_paid && !event.is_joined) {
         // Mock checkout process
-        const res = await fetch(`/api/v1/events/${id}/tickets/checkout`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${localStorage.getItem('token')}`
-          }
+        await apiFetch(`/events/${id}/tickets/checkout`, {
+          method: 'POST'
         });
-        if (!res.ok) throw new Error('Failed to create ticket. You might have already purchased it.');
         showNotification('Ticket purchased successfully! 🎉 Check My Tickets.');
         setTimeout(() => navigate('/my-tickets'), 2000);
       } else if (event.is_joined) {

@@ -1,6 +1,12 @@
-const API_BASE = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_URL 
+let rawApiUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_URL 
   ? import.meta.env.VITE_API_URL 
   : '/api/v1').replace(/\/+$/, '');
+
+if (!rawApiUrl.endsWith('/api/v1')) {
+  rawApiUrl = `${rawApiUrl}/api/v1`;
+}
+
+const API_BASE = rawApiUrl;
 
 let inMemoryToken = null;
 let inMemoryRefreshToken = null;

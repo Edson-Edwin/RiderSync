@@ -2,18 +2,13 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
+import { apiFetch } from '../../api';
 
 export default function MyTickets() {
   const { data: tickets, isLoading, error } = useQuery({
     queryKey: ['my-tickets'],
     queryFn: async () => {
-      const res = await fetch('/api/v1/users/me/tickets', {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
-        }
-      });
-      if (!res.ok) throw new Error('Failed to fetch tickets');
-      return res.json();
+      return await apiFetch('/users/me/tickets');
     }
   });
 
