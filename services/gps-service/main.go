@@ -69,6 +69,10 @@ func newGPSStore(redisAddr string) *GPSStore {
 		rdb := redis.NewClient(&redis.Options{
 			Addr:        redisAddr,
 			DialTimeout: 2 * time.Second,
+			// Cap the connection pool. The default is 10 × runtime.NumCPU() = 180
+			// on this 18-core server. gps-service only needs a few concurrent
+			// pipeline sends — 4 connections is more than enough.
+			PoolSize: 4,
 		})
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
@@ -80,7 +84,39 @@ func newGPSStore(redisAddr string) *GPSStore {
 			s.redisClient = rdb
 		}
 	}
+	// Start a background goroutine that evicts stale riders from in-memory
+	// structures every 60 seconds. Without this, every rider that ever sent
+	// a GPS update stays in s.users and s.grid forever — a memory leak.
+	go s.startCleanupTicker()
 	return s
+}
+
+// startCleanupTicker runs every 60 seconds and removes riders whose last known
+// location update is older than 10 minutes from both the sync.Map and SpatialGrid.
+func (s *GPSStore) startCleanupTicker() {
+	ticker := time.NewTicker(60 * time.Second)
+	defer ticker.Stop()
+	for range ticker.C {
+		staleThreshold := 10 * time.Minute
+		var staleUsers []string
+		s.users.Range(func(key, value interface{}) bool {
+			loc := value.(LocationUpdate)
+			if time.Since(loc.Timestamp) > staleThreshold {
+				staleUsers = append(staleUsers, key.(string))
+			}
+			return true
+		})
+		for _, userID := range staleUsers {
+			if val, ok := s.users.Load(userID); ok {
+				loc := val.(LocationUpdate)
+				s.grid.Remove(userID, loc.Latitude, loc.Longitude)
+			}
+			s.users.Delete(userID)
+		}
+		if len(staleUsers) > 0 {
+			log.Printf("[INFO] GPS cleanup: evicted %d stale riders from in-memory store", len(staleUsers))
+		}
+	}
 }
 
 var store = newGPSStore(os.Getenv("REDIS_ADDR"))

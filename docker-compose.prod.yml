@@ -7,67 +7,129 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-roadsync_password}
       POSTGRES_DB: ${POSTGRES_DB:-roadsync_db}
     volumes:
-    - postgres_data:/var/lib/postgresql/data
-    - ./DB/init-schemas.sql:/docker-entrypoint-initdb.d/init-schemas.sql
+      - postgres_data:/var/lib/postgresql/data
+      - ./DB/init-schemas.sql:/docker-entrypoint-initdb.d/init-schemas.sql
+      # Mount our tuned postgresql.conf — overrides ALL PostgreSQL defaults.
+      # Key changes: shared_buffers=192MB, work_mem=4MB, max_connections=40
+      - ./DB/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    command: postgres -c config_file=/etc/postgresql/postgresql.conf
+    deploy:
+      resources:
+        limits:
+          memory: 400m   # 192MB shared_buffers + OS page cache overhead + connections
+          cpus: '1.0'
+        reservations:
+          memory: 256m
     networks:
-    - roadsync_network
+      - roadsync_network
     healthcheck:
       test:
-      - CMD-SHELL
-      - pg_isready -U roadsync -d roadsync_db
+        - CMD-SHELL
+        - pg_isready -U roadsync -d roadsync_db
       interval: 10s
       timeout: 5s
       retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   gateway:
     image: nginx:alpine
     container_name: roadsync_gateway
     ports:
-    - 127.0.0.1:8000:80
+      - 127.0.0.1:8000:80
     volumes:
-    - ./gateway/nginx.prod.conf:/etc/nginx/nginx.conf:ro
+      - ./gateway/nginx.prod.conf:/etc/nginx/nginx.conf:ro
     depends_on:
-    - postgres
-    - redis
-    - auth-service
-    - ride-service
-    - gps-service
-    - websocket-service
-    - chat-service
-    - ai-service
-    - event-service
-    - rental-service
-    - graphhopper
+      - postgres
+      - redis
+      - auth-service
+      - ride-service
+      - gps-service
+      - websocket-service
+      - chat-service
+      - ai-service
+      - event-service
+      - rental-service
+      - graphhopper
+    deploy:
+      resources:
+        limits:
+          memory: 32m    # 1 worker × low connection count = minimal memory
+          cpus: '0.5'
+        reservations:
+          memory: 16m
     networks:
-    - roadsync_network
+      - roadsync_network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   redis:
     image: redis:7-alpine
     container_name: roadsync_redis
-    command: redis-server --maxmemory 256mb --maxmemory-policy volatile-lru
+    # Fix: changed volatile-lru → allkeys-lru so the GEOADD riders:geo sorted set
+    # (which has no TTL) is also eligible for eviction under memory pressure.
+    # With volatile-lru, keys without TTL are NEVER evicted, causing a crash.
+    command: redis-server --maxmemory 80mb --maxmemory-policy allkeys-lru --save "" --appendonly no
     volumes:
-    - redis_data:/data
+      - redis_data:/data
+    deploy:
+      resources:
+        limits:
+          memory: 96m    # 80MB maxmemory + ~16MB Redis process overhead
+          cpus: '0.5'
+        reservations:
+          memory: 64m
     networks:
-    - roadsync_network
+      - roadsync_network
     healthcheck:
       test:
-      - CMD
-      - redis-cli
-      - ping
+        - CMD
+        - redis-cli
+        - ping
       interval: 10s
       timeout: 5s
       retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
     container_name: roadsync_zookeeper
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
+      # Right-size ZooKeeper JVM. Default is 512MB heap! For a single-broker
+      # dev/production environment, ZooKeeper needs only ~128MB.
+      KAFKA_HEAP_OPTS: "-Xmx128m -Xms128m"
+    deploy:
+      resources:
+        limits:
+          memory: 256m   # 128MB JVM heap + metaspace + native overhead
+          cpus: '0.5'
+        reservations:
+          memory: 192m
     networks:
-    - roadsync_network
+      - roadsync_network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   kafka:
     image: confluentinc/cp-kafka:7.5.0
     container_name: roadsync_kafka
     depends_on:
-    - zookeeper
+      - zookeeper
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
@@ -75,8 +137,27 @@ services:
       KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      # Right-size Kafka JVM. Default heap is 1GB! For a single-broker setup
+      # with low message volume, 256MB is sufficient for all metadata + log indexes.
+      KAFKA_HEAP_OPTS: "-Xmx256m -Xms256m"
+      # Reduce log retention to prevent disk/memory waste from old topic segments.
+      KAFKA_LOG_RETENTION_HOURS: 24
+      KAFKA_LOG_SEGMENT_BYTES: "52428800"  # 50MB max segment size
+    deploy:
+      resources:
+        limits:
+          memory: 384m   # 256MB JVM heap + metaspace + Kafka page cache
+          cpus: '1.0'
+        reservations:
+          memory: 320m
     networks:
-    - roadsync_network
+      - roadsync_network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   auth-service:
     build:
       context: ./services/auth-service
@@ -89,16 +170,38 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       JWT_SECRET: ${JWT_SECRET}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      # JVM tuning for a resource-constrained Spring Boot auth service.
+      # -Xms64m: don't pre-allocate the full heap — let it grow as needed.
+      # -Xmx192m: hard cap. auth-service has small payloads (JWT, user objects).
+      # -XX:+UseSerialGC: best for small heaps (<256MB); avoids GC thread overhead.
+      # -XX:+UseStringDeduplication: saves memory when many identical strings are cached.
+      # -Djava.security.egd: faster startup for token generation.
+      JAVA_OPTS: >-
+        -Xms64m
+        -Xmx192m
+        -XX:+UseSerialGC
+        -XX:MaxMetaspaceSize=96m
+        -XX:+UseStringDeduplication
+        -Djava.security.egd=file:/dev/./urandom
+        -XX:+ExitOnOutOfMemoryError
     deploy:
       resources:
         limits:
-          memory: 512m
-          cpus: '1.0'
+          memory: 320m   # 192MB heap + 96MB metaspace + ~32MB native overhead
+          cpus: '0.75'
+        reservations:
+          memory: 192m
     depends_on:
       postgres:
         condition: service_healthy
     networks:
-    - roadsync_network
+      - roadsync_network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   ride-service:
     build:
       context: ./services/ride-service
@@ -112,11 +215,24 @@ services:
       GRAPHHOPPER_URL: http://graphhopper:8989
       JWT_SECRET: ${JWT_SECRET}
       AUTH_SERVICE_URL: http://auth-service:8081
+      # ride-service hosts the Jsprit optimizer — slightly larger heap for solver objects.
+      # -Xmx256m: Jsprit route optimization keeps the problem graph in heap. 256MB
+      #   is safe for up to ~20 waypoints per ride.
+      JAVA_OPTS: >-
+        -Xms64m
+        -Xmx256m
+        -XX:+UseSerialGC
+        -XX:MaxMetaspaceSize=96m
+        -XX:+UseStringDeduplication
+        -Djava.security.egd=file:/dev/./urandom
+        -XX:+ExitOnOutOfMemoryError
     deploy:
       resources:
         limits:
-          memory: 512m
+          memory: 384m   # 256MB heap + 96MB metaspace + 32MB native overhead
           cpus: '1.0'
+        reservations:
+          memory: 256m
     depends_on:
       postgres:
         condition: service_healthy
@@ -125,7 +241,13 @@ services:
       graphhopper:
         condition: service_healthy
     networks:
-    - roadsync_network
+      - roadsync_network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   rental-service:
     build:
       context: ./services/rental-service
@@ -138,11 +260,21 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       JWT_SECRET: ${JWT_SECRET}
+      JAVA_OPTS: >-
+        -Xms64m
+        -Xmx192m
+        -XX:+UseSerialGC
+        -XX:MaxMetaspaceSize=96m
+        -XX:+UseStringDeduplication
+        -Djava.security.egd=file:/dev/./urandom
+        -XX:+ExitOnOutOfMemoryError
     deploy:
       resources:
         limits:
-          memory: 512m
-          cpus: '1.0'
+          memory: 320m
+          cpus: '0.75'
+        reservations:
+          memory: 192m
     depends_on:
       postgres:
         condition: service_healthy
@@ -151,7 +283,13 @@ services:
       redis:
         condition: service_healthy
     networks:
-    - roadsync_network
+      - roadsync_network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   routing-service:
     build:
       context: ./services/routing-service
@@ -160,21 +298,50 @@ services:
       PORT: 8087
       GRAPHHOPPER_URL: http://graphhopper:8989
       JWT_SECRET: ${JWT_SECRET}
+      # Go memory limit: hard cap via GOMEMLIMIT (Go 1.19+).
+      # The Go runtime will run GC more aggressively before exceeding this limit.
+      # GOGC=60 triggers GC at 60% heap growth (vs default 100%) — keeps
+      # memory usage lower at the cost of slightly more frequent GC pauses.
+      GOMEMLIMIT: "96MiB"
+      GOGC: "60"
     deploy:
       resources:
         limits:
-          memory: 128m
+          memory: 112m
           cpus: '0.5'
+        reservations:
+          memory: 32m
     networks:
-    - roadsync_network
+      - roadsync_network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   media-service:
     build:
       context: ./services/media-service
     container_name: roadsync_media_service
     environment:
       PORT: 8088
+      GOMEMLIMIT: "32MiB"
+      GOGC: "60"
+    deploy:
+      resources:
+        limits:
+          memory: 48m
+          cpus: '0.25'
+        reservations:
+          memory: 16m
     networks:
-    - roadsync_network
+      - roadsync_network
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
   notification-service:
     build:
       context: ./services/notification-service
@@ -187,15 +354,25 @@ services:
       SMTP_USER: ${SMTP_USER}
       SMTP_PASS: ${SMTP_PASS}
       FROM_EMAIL: ${SMTP_FROM_EMAIL:-noreply@ridersync.app}
+      GOMEMLIMIT: "48MiB"
+      GOGC: "60"
     deploy:
       resources:
         limits:
-          memory: 128m
+          memory: 64m
           cpus: '0.5'
+        reservations:
+          memory: 32m
     depends_on:
-    - kafka
+      - kafka
     networks:
-    - roadsync_network
+      - roadsync_network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   gps-service:
     build:
       context: ./services/gps-service
@@ -205,18 +382,28 @@ services:
       REDIS_ADDR: redis:6379
       KAFKA_BROKER: kafka:29092
       JWT_SECRET: ${JWT_SECRET}
+      GOMEMLIMIT: "64MiB"
+      GOGC: "60"
     deploy:
       resources:
         limits:
-          memory: 128m
+          memory: 80m    # SpatialGrid + sync.Map + Redis pool (now capped at 4)
           cpus: '0.5'
+        reservations:
+          memory: 32m
     depends_on:
       redis:
         condition: service_healthy
       kafka:
         condition: service_started
     networks:
-    - roadsync_network
+      - roadsync_network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   websocket-service:
     build:
       context: ./services/websocket-service
@@ -227,34 +414,72 @@ services:
       KAFKA_BROKER: kafka:29092
       JWT_SECRET: ${JWT_SECRET}
       RIDE_SERVICE_URL: http://ride-service:8082
+      GOMEMLIMIT: "64MiB"
+      GOGC: "60"
     deploy:
       resources:
         limits:
-          memory: 128m
+          memory: 80m    # SSE Hub + Redis Pub/Sub + Kafka writer
           cpus: '0.5'
+        reservations:
+          memory: 32m
     depends_on:
       redis:
         condition: service_healthy
       kafka:
         condition: service_started
     networks:
-    - roadsync_network
+      - roadsync_network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   chat-service:
     build:
       context: ./services/chat-service
     container_name: roadsync_chat_service
     environment:
       PORT: 8085
+      GOMEMLIMIT: "32MiB"
+      GOGC: "60"
+    deploy:
+      resources:
+        limits:
+          memory: 48m    # In-memory chat store now bounded at 50 messages per room
+          cpus: '0.25'
+        reservations:
+          memory: 16m
     networks:
-    - roadsync_network
+      - roadsync_network
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
   ai-service:
     build:
       context: ./services/ai-service
     container_name: roadsync_ai_service
     environment:
       PORT: 8086
+    deploy:
+      resources:
+        limits:
+          memory: 64m    # 1 uvicorn worker (was 4 workers = 4× memory)
+          cpus: '0.5'
+        reservations:
+          memory: 32m
     networks:
-    - roadsync_network
+      - roadsync_network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   event-service:
     build:
       context: ./services/event-service
@@ -265,11 +490,15 @@ services:
       REDIS_ADDR: redis:6379
       KAFKA_BROKER: kafka:29092
       JWT_SECRET: ${JWT_SECRET}
+      GOMEMLIMIT: "64MiB"
+      GOGC: "60"
     deploy:
       resources:
         limits:
-          memory: 128m
+          memory: 80m    # pgxpool MaxConns=3 + CGO librdkafka overhead
           cpus: '0.5'
+        reservations:
+          memory: 32m
     depends_on:
       postgres:
         condition: service_healthy
@@ -278,35 +507,59 @@ services:
       kafka:
         condition: service_started
     networks:
-    - roadsync_network
+      - roadsync_network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   graphhopper:
     image: israelhikingmap/graphhopper:latest
     container_name: roadsync_graphhopper
     volumes:
-    - ./data/osm:/data
-    - ./graphhopper-config.yml:/data/config.yml:ro
+      - ./data/osm:/data
+      - ./graphhopper-config.yml:/data/config.yml:ro
     environment:
-      JAVA_OPTS: -Xmx1g -Xms1g
+      # MMAP_STORE (set in config.yml) means the OSM graph is memory-mapped from disk,
+      # not loaded into JVM heap. JVM heap only needs to hold graph metadata, CH
+      # landmark data, and request-time working memory. 256MB is sufficient.
+      # Was: -Xmx1g -Xms1g = 1GB heap with ~1.7GB India OSM graph in RAM.
+      JAVA_OPTS: "-Xmx256m -Xms128m -XX:MaxMetaspaceSize=64m -XX:+ExitOnOutOfMemoryError"
     command:
-    - --input
-    - /data/data.pbf
-    - --config
-    - /data/config.yml
-    - --host
-    - 0.0.0.0
+      - --input
+      - /data/data.pbf
+      - --config
+      - /data/config.yml
+      - --host
+      - 0.0.0.0
+    deploy:
+      resources:
+        limits:
+          memory: 512m   # 256MB JVM heap + 64MB metaspace + OS MMAP overhead
+          cpus: '1.5'    # More CPU during OSM import; idle afterwards
+        reservations:
+          memory: 256m
     networks:
-    - roadsync_network
+      - roadsync_network
     healthcheck:
       test:
-      - CMD-SHELL
-      - wget -qO- http://localhost:8989/health | grep '"status":"healthy"'
+        - CMD-SHELL
+        - wget -qO- http://localhost:8989/health | grep '"status":"healthy"'
       interval: 30s
       timeout: 10s
       retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+
 volumes:
   postgres_data: null
   redis_data: null
   kafka_data: null
+
 networks:
   roadsync_network:
     driver: bridge

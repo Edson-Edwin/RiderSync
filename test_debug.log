@@ -1,132 +1,9 @@
-
-> roadsync-frontend@1.0.0 test
-> vitest run
-
-(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
-  - `__dirname` (vite.config.js:9:25). Use `import.meta.dirname` instead
-Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
-11:49:08 AM [vite] warning: `esbuild` option was specified by "vite:react-babel" plugin. This option is deprecated, please use `oxc` instead.
-11:49:08 AM [vite] warning: `optimizeDeps.esbuildOptions` option was specified by "vite:react-babel" plugin. This option is deprecated, please use `optimizeDeps.rolldownOptions` instead.
-Both esbuild and oxc options were set. oxc options will be used and esbuild options will be ignored. The following esbuild options were set: `{ jsx: 'automatic', jsxImportSource: undefined }`
-
-[1m[30m[46m RUN [49m[39m[22m [36mv4.1.10 [39m[90m/home/edson/Edson/ridersync/frontend[39m
-
- [32m✓[39m src/__tests__/api.mock.test.js [2m([22m[2m5 tests[22m[2m)[22m[32m 15[2mms[22m[39m
- [32m✓[39m src/__tests__/TrackingAPI.test.js [2m([22m[2m2 tests[22m[2m)[22m[32m 19[2mms[22m[39m
- [32m✓[39m src/__tests__/api.test.js [2m([22m[2m4 tests[22m[2m)[22m[32m 49[2mms[22m[39m
- [32m✓[39m src/__tests__/rentApi.test.js [2m([22m[2m24 tests[22m[2m)[22m[32m 46[2mms[22m[39m
- [32m✓[39m src/__tests__/rentApi.mock.test.js [2m([22m[2m4 tests[22m[2m)[22m[32m 26[2mms[22m[39m
- [32m✓[39m src/hooks/__tests__/useLiveRiders.test.jsx [2m([22m[2m2 tests[22m[2m)[22m[32m 169[2mms[22m[39m
-[90mstderr[2m | src/components/__tests__/AuthModal.test.jsx[2m > [22m[2mAuthModal Component[2m > [22m[2mrenders modal with hidden style when isOpen is false
-[22m[39mWarning: Received `false` for a non-boolean attribute `initial`.
-
-If you want to write it to the DOM, pass a string instead: initial="false" or initial={value.toString()}.
-
-If you used to conditionally omit it with initial={condition && value}, pass initial={condition ? value : undefined} instead.
-    at div
-    at div (/home/edson/Edson/ridersync/frontend/src/components/__tests__/AuthModal.test.jsx:24:12)
-    at div
-    at AuthModal (/home/edson/Edson/ridersync/frontend/src/components/AuthModal.jsx:23:22)
-
- [32m✓[39m src/components/__tests__/AuthModal.test.jsx [2m([22m[2m5 tests[22m[2m)[22m[33m 567[2mms[22m[39m
- [32m✓[39m src/components/__tests__/BikeCard.test.jsx [2m([22m[2m12 tests[22m[2m)[22m[33m 643[2mms[22m[39m
- [32m✓[39m src/components/__tests__/OwnerViews.test.jsx [2m([22m[2m8 tests[22m[2m)[22m[33m 694[2mms[22m[39m
- [32m✓[39m src/components/rides/__tests__/CreateRideForm.test.jsx [2m([22m[2m6 tests[22m[2m)[22m[33m 903[2mms[22m[39m
-     [33m[2m✓[22m[39m renders the details step with the form hierarchy [33m 333[2mms[22m[39m
-
-[2m Test Files [22m [1m[32m10 passed[39m[22m[90m (10)[39m
-[2m      Tests [22m [1m[32m72 passed[39m[22m[90m (72)[39m
-[2m   Start at [22m 11:49:08
-[2m   Duration [22m 3.29s[2m (transform 1.53s, setup 1.67s, import 3.59s, tests 3.13s, environment 11.84s)[22m
-
-ok  	github.com/ridersync/chat-service	(cached)
-?   	github.com/ridersync/event-service	[no test files]
-?   	github.com/ridersync/event-service/cmd/server	[no test files]
-?   	github.com/ridersync/event-service/internal/application/attendee	[no test files]
-?   	github.com/ridersync/event-service/internal/application/discovery	[no test files]
-?   	github.com/ridersync/event-service/internal/application/event	[no test files]
-?   	github.com/ridersync/event-service/internal/domain/attendee	[no test files]
-?   	github.com/ridersync/event-service/internal/domain/event	[no test files]
-?   	github.com/ridersync/event-service/internal/infrastructure/kafka	[no test files]
-?   	github.com/ridersync/event-service/internal/infrastructure/postgres	[no test files]
-?   	github.com/ridersync/event-service/internal/interfaces/http/handlers	[no test files]
-?   	github.com/ridersync/event-service/internal/interfaces/http/middleware	[no test files]
-?   	github.com/ridersync/event-service/observability	[no test files]
-ok  	github.com/ridersync/event-service/tests	(cached)
-ok  	github.com/ridersync/gps-service	(cached)
-ok  	github.com/ridersync/media-service	(cached)
-ok  	github.com/ridersync/notification-service	(cached)
-ok  	github.com/ridersync/routing-service	(cached)
-ok  	github.com/ridersync/websocket-service	(cached)
-?   	github.com/ridersync/websocket-service/proto	[no test files]
-============================= test session starts ==============================
-platform linux -- Python 3.14.7, pytest-8.2.0, pluggy-1.6.0
-rootdir: /home/edson/Edson/ridersync/services/ai-service
-plugins: locust-2.45.0, anyio-4.13.0
-collected 5 items
-
-test_ai_service.py .....                                                 [100%]
-
-=============================== warnings summary ===============================
-../../../../.local/lib/python3.14/site-packages/starlette/formparsers.py:12
-  /home/edson/.local/lib/python3.14/site-packages/starlette/formparsers.py:12: PendingDeprecationWarning: Please use `import python_multipart` instead.
-    import multipart
-
-../../../../.local/lib/python3.14/site-packages/fastapi/routing.py:211
-../../../../.local/lib/python3.14/site-packages/fastapi/routing.py:211
-../../../../.local/lib/python3.14/site-packages/fastapi/routing.py:211
-  /home/edson/.local/lib/python3.14/site-packages/fastapi/routing.py:211: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
-    is_coroutine = asyncio.iscoroutinefunction(dependant.call)
-
-../../../../.local/lib/python3.14/site-packages/starlette/_utils.py:42
-test_ai_service.py::test_health_check
-test_ai_service.py::test_route_optimization_valid
-test_ai_service.py::test_route_optimization_insufficient_waypoints
-test_ai_service.py::test_route_optimization_insufficient_waypoints
-test_ai_service.py::test_safety_score_low_risk
-test_ai_service.py::test_safety_score_high_risk_speeding
-  /home/edson/.local/lib/python3.14/site-packages/starlette/_utils.py:42: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
-    return asyncio.iscoroutinefunction(obj) or (
-
-../../../../.local/lib/python3.14/site-packages/starlette/_utils.py:43
-  /home/edson/.local/lib/python3.14/site-packages/starlette/_utils.py:43: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
-    callable(obj) and asyncio.iscoroutinefunction(obj.__call__)
-
--- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-======================== 5 passed, 12 warnings in 0.32s ========================
 WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
 WARNING: sun.misc.Unsafe::staticFieldBase has been called by com.google.inject.internal.aop.HiddenClassDefiner (file:/usr/share/maven/lib/guice-5.1.0-classes.jar)
 WARNING: Please consider reporting this to the maintainers of class com.google.inject.internal.aop.HiddenClassDefiner
 WARNING: sun.misc.Unsafe::staticFieldBase will be removed in a future release
-OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
-11:49:17.679 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [com.ridersync.auth.AuthServiceE2ETest]: AuthServiceE2ETest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
-11:49:17.761 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration com.ridersync.auth.AuthServiceApplication for test class com.ridersync.auth.AuthServiceE2ETest
-11:49:17.878 [main] INFO org.testcontainers.images.PullPolicy -- Image pull policy will be performed by: DefaultPullPolicy()
-11:49:17.881 [main] INFO org.testcontainers.utility.ImageNameSubstitutor -- Image name substitution will be performed by: DefaultImageNameSubstitutor (composite of 'ConfigurationFileImageNameSubstitutor' and 'PrefixingImageNameSubstitutor')
-11:49:18.094 [main] INFO org.testcontainers.dockerclient.DockerClientProviderStrategy -- Loaded org.testcontainers.dockerclient.UnixSocketClientProviderStrategy from ~/.testcontainers.properties, will try it first
-11:49:18.288 [main] INFO org.testcontainers.dockerclient.DockerClientProviderStrategy -- Found Docker environment with local Unix socket (unix:///var/run/docker.sock)
-11:49:18.290 [main] INFO org.testcontainers.DockerClientFactory -- Docker host IP address is localhost
-11:49:18.312 [main] INFO org.testcontainers.DockerClientFactory -- Connected to docker: 
-  Server Version: 29.8.1
-  API Version: 1.56
-  Operating System: Fedora Linux 44 (KDE Plasma Desktop Edition)
-  Total Memory: 15581 MB
-11:49:18.430 [main] INFO tc.testcontainers/ryuk:0.6.0 -- Creating container for image: testcontainers/ryuk:0.6.0
-11:49:18.592 [main] INFO tc.testcontainers/ryuk:0.6.0 -- Container testcontainers/ryuk:0.6.0 is starting: ef603f66be09025997ffd1e294eb8683b047b16dfc1288420d4c1a0b1810e64b
-11:49:18.899 [main] INFO tc.testcontainers/ryuk:0.6.0 -- Container testcontainers/ryuk:0.6.0 started in PT0.468912418S
-11:49:18.907 [main] INFO org.testcontainers.utility.RyukResourceReaper -- Ryuk started - will monitor and terminate Testcontainers containers on JVM exit
-11:49:18.908 [main] INFO org.testcontainers.DockerClientFactory -- Checking the system...
-11:49:18.908 [main] INFO org.testcontainers.DockerClientFactory -- ✔︎ Docker server version should be at least 1.6.0
-11:49:18.909 [main] INFO tc.postgres:15-alpine -- Creating container for image: postgres:15-alpine
-11:49:19.023 [main] INFO tc.postgres:15-alpine -- Container postgres:15-alpine is starting: 8991d7eb5a1dda763d53fad0babfff424479ad738acfd5ec997a106aa6ab8b0d
-11:49:20.504 [main] INFO tc.postgres:15-alpine -- Container postgres:15-alpine started in PT1.59456305S
-11:49:20.506 [main] INFO tc.postgres:15-alpine -- Container is started (JDBC URL: jdbc:postgresql://localhost:32799/roadsync_db?loggerLevel=OFF)
-11:49:20.507 [main] INFO tc.redis:7-alpine -- Creating container for image: redis:7-alpine
-11:49:20.687 [main] INFO tc.redis:7-alpine -- Container redis:7-alpine is starting: 2d80d0c0cb2d3d51e9f6d7d19cd4ea3dda9763627955367e567f843f980a8ef2
-11:49:20.939 [main] INFO tc.redis:7-alpine -- Container redis:7-alpine started in PT0.43186772S
-11:49:20.940 [main] INFO tc.confluentinc/cp-kafka:7.4.0 -- Creating container for image: confluentinc/cp-kafka:7.4.0
-11:49:21.038 [main] INFO tc.confluentinc/cp-kafka:7.4.0 -- Container confluentinc/cp-kafka:7.4.0 is starting: 33cdc118725f826e9912f31ea3a12786628624e349ca1ecb86c213adfef48b56
-11:49:26.257 [main] INFO tc.confluentinc/cp-kafka:7.4.0 -- Container confluentinc/cp-kafka:7.4.0 started in PT5.316670442S
+12:05:40.198 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [com.ridersync.rides.controller.RideControllerTest]: RideControllerTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+12:05:40.364 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration com.ridersync.rides.RideServiceApplication for test class com.ridersync.rides.controller.RideControllerTest
 
   .   ____          _            __ _ _
  /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
@@ -136,108 +13,17 @@ OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader clas
  =========|_|==============|___/=/_/_/_/
  :: Spring Boot ::                (v3.2.5)
 
-2026-09-25T11:49:26.556+05:30  INFO 99010 --- [auth-service] [           main] com.ridersync.auth.AuthServiceE2ETest    : Starting AuthServiceE2ETest using Java 25.0.4.1 with PID 99010 (started by edson in /home/edson/Edson/ridersync/services/auth-service)
-2026-09-25T11:49:26.558+05:30  INFO 99010 --- [auth-service] [           main] com.ridersync.auth.AuthServiceE2ETest    : No active profile set, falling back to 1 default profile: "default"
-2026-09-25T11:49:27.126+05:30  INFO 99010 --- [auth-service] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Multiple Spring Data modules found, entering strict repository configuration mode
-2026-09-25T11:49:27.128+05:30  INFO 99010 --- [auth-service] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
-2026-09-25T11:49:27.273+05:30  INFO 99010 --- [auth-service] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 133 ms. Found 7 JPA repository interfaces.
-2026-09-25T11:49:27.293+05:30  INFO 99010 --- [auth-service] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Multiple Spring Data modules found, entering strict repository configuration mode
-2026-09-25T11:49:27.294+05:30  INFO 99010 --- [auth-service] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data Redis repositories in DEFAULT mode.
-2026-09-25T11:49:27.305+05:30  INFO 99010 --- [auth-service] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface com.ridersync.auth.repository.EmergencyContactRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
-2026-09-25T11:49:27.306+05:30  INFO 99010 --- [auth-service] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface com.ridersync.auth.repository.MotorcycleRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
-2026-09-25T11:49:27.306+05:30  INFO 99010 --- [auth-service] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface com.ridersync.auth.repository.OtpTokenRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
-2026-09-25T11:49:27.306+05:30  INFO 99010 --- [auth-service] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface com.ridersync.auth.repository.OutboxEventRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
-2026-09-25T11:49:27.306+05:30  INFO 99010 --- [auth-service] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface com.ridersync.auth.repository.PasswordResetTokenRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
-2026-09-25T11:49:27.306+05:30  INFO 99010 --- [auth-service] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface com.ridersync.auth.repository.RefreshTokenRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
-2026-09-25T11:49:27.307+05:30  INFO 99010 --- [auth-service] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface com.ridersync.auth.repository.UserRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
-2026-09-25T11:49:27.307+05:30  INFO 99010 --- [auth-service] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 6 ms. Found 0 Redis repository interfaces.
-WARNING: A restricted method in java.lang.System has been called
-WARNING: java.lang.System::load has been called by org.apache.tomcat.jni.Library in an unnamed module (file:/home/edson/.m2/repository/org/apache/tomcat/embed/tomcat-embed-core/10.1.20/tomcat-embed-core-10.1.20.jar)
-WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
-WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+2026-09-26T12:05:40.709+05:30  INFO 15061 --- [ride-service] [           main] c.r.rides.controller.RideControllerTest  : Starting RideControllerTest using Java 25.0.4.1 with PID 15061 (started by edson in /home/edson/Edson/ridersync/services/ride-service)
+2026-09-26T12:05:40.710+05:30  INFO 15061 --- [ride-service] [           main] c.r.rides.controller.RideControllerTest  : No active profile set, falling back to 1 default profile: "default"
+Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build what is described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org/mockito/Mockito.html#0.3
+2026-09-26T12:05:42.408+05:30  WARN 15061 --- [ride-service] [           main] .s.s.UserDetailsServiceAutoConfiguration : 
 
-2026-09-25T11:49:27.931+05:30  INFO 99010 --- [auth-service] [           main] o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat initialized with port 0 (http)
-2026-09-25T11:49:27.944+05:30  INFO 99010 --- [auth-service] [           main] o.apache.catalina.core.StandardService   : Starting service [Tomcat]
-2026-09-25T11:49:27.945+05:30  INFO 99010 --- [auth-service] [           main] o.apache.catalina.core.StandardEngine    : Starting Servlet engine: [Apache Tomcat/10.1.20]
-2026-09-25T11:49:27.993+05:30  INFO 99010 --- [auth-service] [           main] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring embedded WebApplicationContext
-2026-09-25T11:49:27.994+05:30  INFO 99010 --- [auth-service] [           main] w.s.c.ServletWebServerApplicationContext : Root WebApplicationContext: initialization completed in 1420 ms
-WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
-WARNING: sun.misc.Unsafe::objectFieldOffset has been called by io.netty.util.internal.PlatformDependent0$4 (file:/home/edson/.m2/repository/io/netty/netty-common/4.1.109.Final/netty-common-4.1.109.Final.jar)
-WARNING: Please consider reporting this to the maintainers of class io.netty.util.internal.PlatformDependent0$4
-WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
-2026-09-25T11:49:28.635+05:30  INFO 99010 --- [auth-service] [           main] o.f.c.internal.license.VersionPrinter    : Flyway Community Edition 9.22.3 by Redgate
-2026-09-25T11:49:28.635+05:30  INFO 99010 --- [auth-service] [           main] o.f.c.internal.license.VersionPrinter    : See release notes here: https://rd.gt/416ObMi
-2026-09-25T11:49:28.636+05:30  INFO 99010 --- [auth-service] [           main] o.f.c.internal.license.VersionPrinter    : 
-2026-09-25T11:49:28.683+05:30  INFO 99010 --- [auth-service] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:32799/roadsync_db (PostgreSQL 15.19)
-2026-09-25T11:49:28.734+05:30  INFO 99010 --- [auth-service] [           main] o.f.core.internal.database.base.Schema   : Creating schema "auth_schema" ...
-2026-09-25T11:49:28.752+05:30  INFO 99010 --- [auth-service] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Creating Schema History table "auth_schema"."flyway_schema_history" ...
-2026-09-25T11:49:28.852+05:30  INFO 99010 --- [auth-service] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "auth_schema": null
-2026-09-25T11:49:28.866+05:30  INFO 99010 --- [auth-service] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "auth_schema" to version "1 - init auth schema"
-2026-09-25T11:49:28.873+05:30  WARN 99010 --- [auth-service] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : DB: schema "auth_schema" already exists, skipping (SQL State: 42P06 - Error Code: 0)
-2026-09-25T11:49:28.911+05:30  INFO 99010 --- [auth-service] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "auth_schema" to version "2 - add outbox and refresh tokens"
-2026-09-25T11:49:28.943+05:30  INFO 99010 --- [auth-service] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "auth_schema" to version "3 - add dlq fingerprint blacklist"
-2026-09-25T11:49:28.953+05:30  INFO 99010 --- [auth-service] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "auth_schema" to version "4 - add otp tokens"
-2026-09-25T11:49:28.965+05:30  INFO 99010 --- [auth-service] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "auth_schema" to version "5 - add role to users"
-2026-09-25T11:49:28.976+05:30  INFO 99010 --- [auth-service] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "auth_schema" to version "6 - add missing profile fields"
-2026-09-25T11:49:28.992+05:30  INFO 99010 --- [auth-service] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 6 migrations to schema "auth_schema", now at version v6 (execution time 00:00.074s)
-2026-09-25T11:49:29.095+05:30  INFO 99010 --- [auth-service] [           main] o.hibernate.jpa.internal.util.LogHelper  : HHH000204: Processing PersistenceUnitInfo [name: default]
-2026-09-25T11:49:29.151+05:30  INFO 99010 --- [auth-service] [           main] org.hibernate.Version                    : HHH000412: Hibernate ORM core version 6.4.4.Final
-2026-09-25T11:49:29.191+05:30  INFO 99010 --- [auth-service] [           main] o.h.c.internal.RegionFactoryInitiator    : HHH000026: Second-level cache disabled
-2026-09-25T11:49:29.265+05:30  INFO 99010 --- [auth-service] [           main] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
-2026-09-25T11:49:29.287+05:30  INFO 99010 --- [auth-service] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Starting...
-2026-09-25T11:49:29.313+05:30  INFO 99010 --- [auth-service] [           main] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@7127f04b
-2026-09-25T11:49:29.316+05:30  INFO 99010 --- [auth-service] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
-2026-09-25T11:49:29.348+05:30  WARN 99010 --- [auth-service] [           main] org.hibernate.orm.deprecation            : HHH90000025: PostgreSQLDialect does not need to be specified explicitly using 'hibernate.dialect' (remove the property setting and it will be selected by default)
-2026-09-25T11:49:30.029+05:30  INFO 99010 --- [auth-service] [           main] o.h.e.t.j.p.i.JtaPlatformInitiator       : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
-2026-09-25T11:49:30.084+05:30  INFO 99010 --- [auth-service] [           main] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
-2026-09-25T11:49:30.373+05:30  INFO 99010 --- [auth-service] [           main] o.s.d.j.r.query.QueryEnhancerFactory     : Hibernate is in classpath; If applicable, HQL parser will be used.
-2026-09-25T11:49:30.733+05:30  WARN 99010 --- [auth-service] [           main] JpaBaseConfiguration$JpaWebConfiguration : spring.jpa.open-in-view is enabled by default. Therefore, database queries may be performed during view rendering. Explicitly configure spring.jpa.open-in-view to disable this warning
-2026-09-25T11:49:30.749+05:30  WARN 99010 --- [auth-service] [           main] .s.s.UserDetailsServiceAutoConfiguration : 
-
-Using generated security password: ee29e29b-103e-433e-b577-c55dab518381
+Using generated security password: e88e5dac-e960-4286-8b96-6328e6c138d0
 
 This generated password is for development use only. Your security configuration must be updated before running your application in production.
 
-2026-09-25T11:49:31.009+05:30  INFO 99010 --- [auth-service] [           main] o.s.s.web.DefaultSecurityFilterChain     : Will secure any request with [org.springframework.security.web.session.DisableEncodeUrlFilter@162807e5, org.springframework.security.web.context.request.async.WebAsyncManagerIntegrationFilter@66b8f244, org.springframework.security.web.context.SecurityContextHolderFilter@2caf282e, org.springframework.security.web.header.HeaderWriterFilter@383e8d4f, org.springframework.web.filter.CorsFilter@1161786f, org.springframework.security.web.authentication.logout.LogoutFilter@12cb9eda, com.ridersync.auth.security.JwtAuthenticationFilter@395c21ee, org.springframework.security.web.savedrequest.RequestCacheAwareFilter@5b5b9038, org.springframework.security.web.servletapi.SecurityContextHolderAwareRequestFilter@56912047, org.springframework.security.web.authentication.AnonymousAuthenticationFilter@101d4a4e, org.springframework.security.web.session.SessionManagementFilter@57fefa97, org.springframework.security.web.access.ExceptionTranslationFilter@537dc661, org.springframework.security.web.access.intercept.AuthorizationFilter@c9f9fe3]
-2026-09-25T11:49:31.361+05:30  INFO 99010 --- [auth-service] [           main] o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat started on port 40913 (http) with context path ''
-2026-09-25T11:49:31.376+05:30  INFO 99010 --- [auth-service] [           main] com.ridersync.auth.AuthServiceE2ETest    : Started AuthServiceE2ETest in 5.086 seconds (process running for 15.572)
-2026-09-25T11:49:31.557+05:30  INFO 99010 --- [auth-service] [o-auto-1-exec-1] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring DispatcherServlet 'dispatcherServlet'
-2026-09-25T11:49:31.558+05:30  INFO 99010 --- [auth-service] [o-auto-1-exec-1] o.s.web.servlet.DispatcherServlet        : Initializing Servlet 'dispatcherServlet'
-2026-09-25T11:49:31.559+05:30  INFO 99010 --- [auth-service] [o-auto-1-exec-1] o.s.web.servlet.DispatcherServlet        : Completed initialization in 1 ms
-2026-09-25T11:49:32.688+05:30  INFO 99010 --- [auth-service] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.ridersync.auth.PasswordResetIntegrationTest]: PasswordResetIntegrationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
-2026-09-25T11:49:32.690+05:30  INFO 99010 --- [auth-service] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.ridersync.auth.AuthServiceApplication for test class com.ridersync.auth.PasswordResetIntegrationTest
-WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
-WARNING: sun.misc.Unsafe::staticFieldBase has been called by com.google.inject.internal.aop.HiddenClassDefiner (file:/usr/share/maven/lib/guice-5.1.0-classes.jar)
-WARNING: Please consider reporting this to the maintainers of class com.google.inject.internal.aop.HiddenClassDefiner
-WARNING: sun.misc.Unsafe::staticFieldBase will be removed in a future release
-Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build what is described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org/mockito/Mockito.html#0.3
-OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
-WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
-WARNING: sun.misc.Unsafe::staticFieldBase has been called by com.google.inject.internal.aop.HiddenClassDefiner (file:/usr/share/maven/lib/guice-5.1.0-classes.jar)
-WARNING: Please consider reporting this to the maintainers of class com.google.inject.internal.aop.HiddenClassDefiner
-WARNING: sun.misc.Unsafe::staticFieldBase will be removed in a future release
-11:49:40.258 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [com.ridersync.rides.controller.RideControllerTest]: RideControllerTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
-11:49:40.413 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration com.ridersync.rides.RideServiceApplication for test class com.ridersync.rides.controller.RideControllerTest
-
-  .   ____          _            __ _ _
- /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
-( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
- \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
-  '  |____| .__|_| |_|_| |_\__, | / / / /
- =========|_|==============|___/=/_/_/_/
- :: Spring Boot ::                (v3.2.5)
-
-2026-09-25T11:49:40.774+05:30  INFO 101721 --- [ride-service] [           main] c.r.rides.controller.RideControllerTest  : Starting RideControllerTest using Java 25.0.4.1 with PID 101721 (started by edson in /home/edson/Edson/ridersync/services/ride-service)
-2026-09-25T11:49:40.775+05:30  INFO 101721 --- [ride-service] [           main] c.r.rides.controller.RideControllerTest  : No active profile set, falling back to 1 default profile: "default"
-Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build what is described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org/mockito/Mockito.html#0.3
-2026-09-25T11:49:42.556+05:30  WARN 101721 --- [ride-service] [           main] .s.s.UserDetailsServiceAutoConfiguration : 
-
-Using generated security password: 04ea14c8-9ef6-4323-9272-805f13462559
-
-This generated password is for development use only. Your security configuration must be updated before running your application in production.
-
-2026-09-25T11:49:42.660+05:30  INFO 101721 --- [ride-service] [           main] o.s.s.web.DefaultSecurityFilterChain     : Will secure any request with [org.springframework.security.web.session.DisableEncodeUrlFilter@1179fc8c, org.springframework.security.web.context.request.async.WebAsyncManagerIntegrationFilter@a03529c, org.springframework.security.web.context.SecurityContextHolderFilter@65db548, org.springframework.security.web.header.HeaderWriterFilter@59a94d0f, org.springframework.web.filter.CorsFilter@1760e594, org.springframework.security.web.csrf.CsrfFilter@782e6b40, org.springframework.security.web.authentication.logout.LogoutFilter@305e95a4, org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter@55061418, org.springframework.security.web.authentication.ui.DefaultLoginPageGeneratingFilter@11bdab37, org.springframework.security.web.authentication.ui.DefaultLogoutPageGeneratingFilter@4af70b83, org.springframework.security.web.authentication.www.BasicAuthenticationFilter@498a4d62, org.springframework.security.web.savedrequest.RequestCacheAwareFilter@6e364f1f, org.springframework.security.web.servletapi.SecurityContextHolderAwareRequestFilter@429e7914, org.springframework.security.web.authentication.AnonymousAuthenticationFilter@143413cd, org.springframework.security.web.access.ExceptionTranslationFilter@769b0752, org.springframework.security.web.access.intercept.AuthorizationFilter@73b0ed03]
-2026-09-25T11:49:42.689+05:30  INFO 101721 --- [ride-service] [           main] o.s.b.t.m.w.SpringBootMockServletContext : Initializing Spring TestDispatcherServlet ''
-2026-09-25T11:49:42.689+05:30  INFO 101721 --- [ride-service] [           main] o.s.t.web.servlet.TestDispatcherServlet  : Initializing Servlet ''
-2026-09-25T11:49:42.690+05:30  INFO 101721 --- [ride-service] [           main] o.s.t.web.servlet.TestDispatcherServlet  : Completed initialization in 0 ms
-2026-09-25T11:49:42.714+05:30  INFO 101721 --- [ride-service] [           main] c.r.rides.controller.RideControllerTest  : Started RideControllerTest in 2.248 seconds (process running for 3.098)
+2026-09-26T12:05:42.485+05:30  INFO 15061 --- [ride-service] [           main] o.s.s.web.DefaultSecurityFilterChain     : Will secure any request with [org.springframework.security.web.session.DisableEncodeUrlFilter@3c9e19de, org.springframework.security.web.context.request.async.WebAsyncManagerIntegrationFilter@12aa381f, org.springframework.security.web.context.SecurityContextHolderFilter@5c0e2ec, org.springframework.security.web.header.HeaderWriterFilter@59127611, org.springframework.web.filter.CorsFilter@6115846e, org.springframework.security.web.csrf.CsrfFilter@343db2f6, org.springframework.security.web.authentication.logout.LogoutFilter@55061418, org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter@1760e594, org.springframework.security.web.authentication.ui.DefaultLoginPageGeneratingFilter@a4df251, org.springframework.security.web.authentication.ui.DefaultLogoutPageGeneratingFilter@1bec1589, org.springframework.security.web.authentication.www.BasicAuthenticationFilter@60f9dc7e, org.springframework.security.web.savedrequest.RequestCacheAwareFilter@7d3c22a5, org.springframework.security.web.servletapi.SecurityContextHolderAwareRequestFilter@369ad7da, org.springframework.security.web.authentication.AnonymousAuthenticationFilter@57f0bfc3, org.springframework.security.web.access.ExceptionTranslationFilter@5a6f6cac, org.springframework.security.web.access.intercept.AuthorizationFilter@a03529c]
+2026-09-26T12:05:42.514+05:30  INFO 15061 --- [ride-service] [           main] o.s.b.t.m.w.SpringBootMockServletContext : Initializing Spring TestDispatcherServlet ''
+2026-09-26T12:05:42.514+05:30  INFO 15061 --- [ride-service] [           main] o.s.t.web.servlet.TestDispatcherServlet  : Initializing Servlet ''
+2026-09-26T12:05:42.515+05:30  INFO 15061 --- [ride-service] [           main] o.s.t.web.servlet.TestDispatcherServlet  : Completed initialization in 1 ms
+2026-09-26T12:05:42.535+05:30  INFO 15061 --- [ride-service] [           main] c.r.rides.controller.RideControllerTest  : Started RideControllerTest in 2.102 seconds (process running for 2.982)

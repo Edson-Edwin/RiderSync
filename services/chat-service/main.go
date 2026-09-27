@@ -139,7 +139,16 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 		}
 
 		store.Lock()
-		store.messages[msg.RideID] = append(store.messages[msg.RideID], msg)
+		msgs := store.messages[msg.RideID]
+		msgs = append(msgs, msg)
+		// Ring buffer: keep only the most recent 50 messages per ride room.
+		// This prevents the slice from growing without bound in long-running rides.
+		// A mobile chat UI never needs more than the last 50 messages in memory.
+		const maxMessages = 50
+		if len(msgs) > maxMessages {
+			msgs = msgs[len(msgs)-maxMessages:]
+		}
+		store.messages[msg.RideID] = msgs
 		store.Unlock()
 
 		w.WriteHeader(http.StatusCreated)

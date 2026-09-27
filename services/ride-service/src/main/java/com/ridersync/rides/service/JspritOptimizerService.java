@@ -92,13 +92,15 @@ public class JspritOptimizerService {
 
         VehicleRoutingProblem problem = vrpBuilder.build();
 
-        // 3. Configure Jsprit multi-threaded solver
-        int availableProcessors = Runtime.getRuntime().availableProcessors();
+        // 3. Configure Jsprit solver — single-threaded is correct for the small
+        // waypoint sets in a ride-sharing app (<20 stops per ride).
+        // Multi-threading Jsprit only helps for 100s+ of nodes and it creates
+        // CPU/memory spikes that compete with all other services on this server.
         VehicleRoutingAlgorithm algorithm = Jsprit.Builder.newInstance(problem)
-                .setProperty(Jsprit.Parameter.THREADS, String.valueOf(availableProcessors))
+                .setProperty(Jsprit.Parameter.THREADS, "1")
                 .buildAlgorithm();
 
-        log.info("Starting Jsprit optimization for {} waypoints using {} threads", waypoints.size(), availableProcessors);
+        log.info("Starting Jsprit optimization for {} waypoints using 1 thread", waypoints.size());
         
         // 4. Solve the problem
         java.util.Collection<VehicleRoutingProblemSolution> solutions = algorithm.searchSolutions();

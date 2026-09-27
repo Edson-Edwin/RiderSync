@@ -2,6 +2,11 @@ graphhopper:
   datareader.file: /data/data.pbf
   graph.location: /data/graph-cache
 
+  # Use memory-mapped files (MMAP) instead of loading the entire OSM graph
+  # into JVM heap (RAM_STORE default). MMAP_STORE lets the OS page cache
+  # manage graph memory, reducing JVM heap usage from ~1.5GB to ~256MB.
+  graph.dataaccess: MMAP_STORE
+
   profiles:
     - name: car
       vehicle: car

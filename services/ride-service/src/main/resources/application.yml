@@ -1,5 +1,13 @@
 server:
   port: 8082
+  # Limit Tomcat threads. ride-service is I/O-bound (DB + GraphHopper HTTP + Redis).
+  # Default 200 threads × ~512KB stack = 100MB of thread stacks alone.
+  # 20 threads is sufficient; the real bottleneck is GraphHopper response time.
+  tomcat:
+    threads:
+      max: 20
+      min-spare: 4
+    accept-count: 50
 
 spring:
   application:
@@ -11,10 +19,21 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME:roadsync}
     password: ${SPRING_DATASOURCE_PASSWORD:roadsync_password}
     driver-class-name: org.postgresql.Driver
+    # HikariCP: 5 connections is the right-size for 20 Tomcat threads
+    # when queries are fast (<100ms). Pool math: 5 × (1000ms / 100ms) = 50 TPS.
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 2
+      idle-timeout: 300000
+      connection-timeout: 20000
+      max-lifetime: 1200000
   jpa:
     hibernate:
       ddl-auto: update
     show-sql: false
+    # Disable Open-Session-In-View: holds a DB connection open for the full
+    # HTTP request lifecycle. In a REST API this wastes connections.
+    open-in-view: false
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect

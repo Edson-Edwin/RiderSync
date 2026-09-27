@@ -25,8 +25,11 @@ public class GraphHopperMatrixService {
     public GraphHopperMatrixService(GraphHopperClient graphHopperClient, StringRedisTemplate redisTemplate) {
         this.graphHopperClient = graphHopperClient;
         this.redisTemplate = redisTemplate;
-        // Thread pool for highly concurrent matrix building (FAANG level optimization)
-        this.executorService = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors() * 4);
+        // Thread pool for matrix distance calculations to GraphHopper.
+        // We use 2 threads: one for active route optimization, one for background
+        // cache-miss calls. GraphHopper is single-threaded per request, so spawning
+        // more caller threads than this just wastes stack memory (~512KB each).
+        this.executorService = Executors.newFixedThreadPool(2);
     }
 
     /**

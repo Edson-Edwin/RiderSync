@@ -2,6 +2,14 @@ server:
   port: 8081
   error:
     include-message: always
+  # Limit Tomcat threads. auth-service is I/O-bound (DB + Redis + Kafka).
+  # Default 200 threads × ~512KB stack = 100MB of thread stacks alone.
+  # 20 threads is sufficient for all concurrent auth requests on this server.
+  tomcat:
+    threads:
+      max: 20
+      min-spare: 4
+    accept-count: 50
 
 spring:
   application:
@@ -13,10 +21,22 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME:roadsync}
     password: ${SPRING_DATASOURCE_PASSWORD:roadsync_password}
     driver-class-name: org.postgresql.Driver
+    # HikariCP connection pool: right-sized for this service's actual concurrency.
+    # 5 connections × (30ms avg query) = 150ms max wait; sufficient at 20 threads.
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 2
+      idle-timeout: 300000       # 5 minutes
+      connection-timeout: 20000  # 20 seconds
+      max-lifetime: 1200000      # 20 minutes
   jpa:
     hibernate:
       ddl-auto: validate
     show-sql: false
+    # Disable Open-Session-In-View: holds a DB connection open for the full
+    # HTTP request lifecycle. In a REST API this is wasteful and dangerous
+    # under load — it exhausts the connection pool for no benefit.
+    open-in-view: false
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect

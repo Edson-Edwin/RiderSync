@@ -39,7 +39,18 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	pool, err := pgxpool.New(ctx, dbURL)
+	// Configure pgxpool with explicit connection limits.
+	// pgxpool.New() defaults to max(4, runtime.NumCPU()) = 18 connections on this
+	// 18-core server. event-service handles low-frequency requests (event browsing,
+	// ticketing) — 3 connections is sufficient and reduces PostgreSQL overhead.
+	poolConfig, err := pgxpool.ParseConfig(dbURL)
+	if err != nil {
+		zap.L().Fatal("Failed to parse database URL", zap.Error(err))
+	}
+	poolConfig.MaxConns = 3
+	poolConfig.MinConns = 1
+
+	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		zap.L().Fatal("Unable to connect to database", zap.Error(err))
 	}

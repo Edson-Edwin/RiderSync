@@ -73,6 +73,10 @@ func newHub(redisAddr string) *Hub {
 		rdb := redis.NewClient(&redis.Options{
 			Addr:        redisAddr,
 			DialTimeout: 2 * time.Second,
+			// Cap the Redis connection pool. Default is 10 × NumCPU() = 180 on
+			// this server. websocket-service only needs a handful of concurrent
+			// Pub/Sub subscriptions — 4 connections covers all active ride rooms.
+			PoolSize: 4,
 		})
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
@@ -542,7 +546,10 @@ func handleSSETrackingStream(w http.ResponseWriter, r *http.Request) {
 		id:   strconv.FormatInt(time.Now().UnixNano(), 10),
 		ride: rideID,
 		user: claims.UserID,
-		ch:   make(chan LocationBroadcast, 100),
+		// Channel buffer of 20: GPS updates arrive at most every 2-3s per client.
+		// 20 slots = 40-60s of backlog before a slow client is dropped.
+		// Original 100-buffer was 5× oversized, wasting ~6KB per active SSE client.
+		ch: make(chan LocationBroadcast, 20),
 	}
 
 	log.Printf("[INFO] Client %s connected to SSE for ride %s", claims.UserID, rideID)

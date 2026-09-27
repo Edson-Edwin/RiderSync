@@ -19,8 +19,9 @@ func startKafkaConsumer() {
 		Brokers:  []string{broker},
 		Topic:    "ride-telemetry",
 		GroupID:  "gps-service-geo-engine",
-		MinBytes: 10e3, // 10KB
-		MaxBytes: 10e6, // 10MB
+		MinBytes: 1e3,  // 1KB — GPS location payloads are ~200 bytes each; 1KB is plenty
+		MaxBytes: 64e3, // 64KB — was 10MB; prevents allocating 10MB buffers for tiny messages
+		MaxWait:  500 * time.Millisecond, // Avoid busy-polling when topic is quiet
 	})
 
 	log.Printf("[INFO] Starting Kafka Consumer on %s for topic ride-telemetry", broker)
