@@ -2,6 +2,7 @@ services:
   postgres:
     image: postgis/postgis:15-3.3
     container_name: roadsync_postgres
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-roadsync}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-roadsync_password}
@@ -38,6 +39,7 @@ services:
   gateway:
     image: nginx:alpine
     container_name: roadsync_gateway
+    restart: unless-stopped
     ports:
       - 127.0.0.1:8000:80
     volumes:
@@ -72,6 +74,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: roadsync_redis
+    restart: unless-stopped
     # Fix: changed volatile-lru → allkeys-lru so the GEOADD riders:geo sorted set
     # (which has no TTL) is also eligible for eviction under memory pressure.
     # With volatile-lru, keys without TTL are NEVER evicted, causing a crash.
@@ -104,6 +107,7 @@ services:
   zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
     container_name: roadsync_zookeeper
+    restart: unless-stopped
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
@@ -128,6 +132,7 @@ services:
   kafka:
     image: confluentinc/cp-kafka:7.5.0
     container_name: roadsync_kafka
+    restart: unless-stopped
     depends_on:
       - zookeeper
     environment:
@@ -162,6 +167,7 @@ services:
     build:
       context: ./services/auth-service
     container_name: roadsync_auth_service
+    restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
@@ -174,14 +180,12 @@ services:
       # -Xms64m: don't pre-allocate the full heap — let it grow as needed.
       # -Xmx192m: hard cap. auth-service has small payloads (JWT, user objects).
       # -XX:+UseSerialGC: best for small heaps (<256MB); avoids GC thread overhead.
-      # -XX:+UseStringDeduplication: saves memory when many identical strings are cached.
       # -Djava.security.egd: faster startup for token generation.
       JAVA_OPTS: >-
         -Xms64m
         -Xmx192m
         -XX:+UseSerialGC
         -XX:MaxMetaspaceSize=96m
-        -XX:+UseStringDeduplication
         -Djava.security.egd=file:/dev/./urandom
         -XX:+ExitOnOutOfMemoryError
     deploy:
@@ -206,6 +210,7 @@ services:
     build:
       context: ./services/ride-service
     container_name: roadsync_ride_service
+    restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ride_db
@@ -223,7 +228,6 @@ services:
         -Xmx256m
         -XX:+UseSerialGC
         -XX:MaxMetaspaceSize=96m
-        -XX:+UseStringDeduplication
         -Djava.security.egd=file:/dev/./urandom
         -XX:+ExitOnOutOfMemoryError
     deploy:
@@ -252,6 +256,7 @@ services:
     build:
       context: ./services/rental-service
     container_name: roadsync_rental_service
+    restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/rental_db
@@ -265,7 +270,6 @@ services:
         -Xmx192m
         -XX:+UseSerialGC
         -XX:MaxMetaspaceSize=96m
-        -XX:+UseStringDeduplication
         -Djava.security.egd=file:/dev/./urandom
         -XX:+ExitOnOutOfMemoryError
     deploy:
@@ -294,6 +298,7 @@ services:
     build:
       context: ./services/routing-service
     container_name: roadsync_routing_service
+    restart: unless-stopped
     environment:
       PORT: 8087
       GRAPHHOPPER_URL: http://graphhopper:8989
@@ -323,6 +328,7 @@ services:
     build:
       context: ./services/media-service
     container_name: roadsync_media_service
+    restart: unless-stopped
     environment:
       PORT: 8088
       GOMEMLIMIT: "32MiB"
@@ -346,6 +352,7 @@ services:
     build:
       context: ./services/notification-service
     container_name: roadsync_notification_service
+    restart: unless-stopped
     environment:
       PORT: 8089
       KAFKA_BROKER: kafka:29092
@@ -377,6 +384,7 @@ services:
     build:
       context: ./services/gps-service
     container_name: roadsync_gps_service
+    restart: unless-stopped
     environment:
       PORT: 8083
       REDIS_ADDR: redis:6379
@@ -408,6 +416,7 @@ services:
     build:
       context: ./services/websocket-service
     container_name: roadsync_websocket_service
+    restart: unless-stopped
     environment:
       PORT: 8084
       REDIS_ADDR: redis:6379
@@ -440,6 +449,7 @@ services:
     build:
       context: ./services/chat-service
     container_name: roadsync_chat_service
+    restart: unless-stopped
     environment:
       PORT: 8085
       GOMEMLIMIT: "32MiB"
@@ -463,6 +473,7 @@ services:
     build:
       context: ./services/ai-service
     container_name: roadsync_ai_service
+    restart: unless-stopped
     environment:
       PORT: 8086
     deploy:
@@ -484,6 +495,7 @@ services:
     build:
       context: ./services/event-service
     container_name: roadsync_event_service
+    restart: unless-stopped
     environment:
       PORT: 8090
       DB_URL: postgres://${POSTGRES_USER:-roadsync}@postgres:5432/event_db?sslmode=disable
@@ -518,6 +530,7 @@ services:
   graphhopper:
     image: israelhikingmap/graphhopper:latest
     container_name: roadsync_graphhopper
+    restart: unless-stopped
     volumes:
       - ./data/osm:/data
       - ./graphhopper-config.yml:/config.yml:ro

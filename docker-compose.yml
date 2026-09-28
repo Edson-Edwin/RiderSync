@@ -2,6 +2,7 @@ services:
   postgres:
     image: postgis/postgis:15-3.3
     container_name: ${COMPOSE_PROJECT_NAME}-postgres
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-roadsync}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-roadsync_password}
@@ -22,6 +23,7 @@ services:
   gateway:
     image: nginx:alpine
     container_name: ${COMPOSE_PROJECT_NAME}-gateway
+    restart: unless-stopped
     ports:
       - "8001:80"
     volumes:
@@ -43,6 +45,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: ${COMPOSE_PROJECT_NAME}-redis
+    restart: unless-stopped
     command: redis-server --maxmemory 256mb --maxmemory-policy volatile-lru
     ports:
       - "127.0.0.1:6379:6379"
@@ -59,6 +62,7 @@ services:
   zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
     container_name: ${COMPOSE_PROJECT_NAME}-zookeeper
+    restart: unless-stopped
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
@@ -68,6 +72,7 @@ services:
   kafka:
     image: confluentinc/cp-kafka:7.5.0
     container_name: ${COMPOSE_PROJECT_NAME}-kafka
+    restart: unless-stopped
     depends_on:
       - zookeeper
     ports:
@@ -86,6 +91,7 @@ services:
     build:
       context: ./services/auth-service
     container_name: ${COMPOSE_PROJECT_NAME}-auth_service
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8081:8081"
     environment:
@@ -110,6 +116,7 @@ services:
     build:
       context: ./services/ride-service
     container_name: ${COMPOSE_PROJECT_NAME}-ride_service
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8082:8082"
     environment:
@@ -137,6 +144,7 @@ services:
     build:
       context: ./services/rental-service
     container_name: ${COMPOSE_PROJECT_NAME}-rental_service
+    restart: unless-stopped
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/rental_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
@@ -163,6 +171,7 @@ services:
     build:
       context: ./services/routing-service
     container_name: ${COMPOSE_PROJECT_NAME}-routing_service
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8087:8087"
     environment:
@@ -181,6 +190,7 @@ services:
     build:
       context: ./services/media-service
     container_name: ${COMPOSE_PROJECT_NAME}-media_service
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8088:8088"
     environment:
@@ -192,6 +202,7 @@ services:
     build:
       context: ./services/notification-service
     container_name: ${COMPOSE_PROJECT_NAME}-notification_service
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8089:8089"
     environment:
@@ -216,6 +227,7 @@ services:
     build:
       context: ./services/gps-service
     container_name: ${COMPOSE_PROJECT_NAME}-gps_service
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8083:8083"
     environment:
@@ -240,6 +252,7 @@ services:
     build:
       context: ./services/websocket-service
     container_name: ${COMPOSE_PROJECT_NAME}-websocket_service
+    restart: unless-stopped
     ports:
       - "8084:8084"
     environment:
@@ -265,6 +278,7 @@ services:
     build:
       context: ./services/chat-service
     container_name: ${COMPOSE_PROJECT_NAME}-chat_service
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8085:8085"
     environment:
@@ -276,6 +290,7 @@ services:
     build:
       context: ./services/ai-service
     container_name: ${COMPOSE_PROJECT_NAME}-ai_service
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8086:8086"
     environment:
@@ -288,6 +303,7 @@ services:
     build:
       context: ./services/event-service
     container_name: ${COMPOSE_PROJECT_NAME}-event_service
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8090:8090"
     environment:
@@ -316,6 +332,7 @@ services:
     build:
       context: ./frontend
     container_name: ${COMPOSE_PROJECT_NAME}-frontend
+    restart: unless-stopped
     ports:
       - "3001:80"
     depends_on:
