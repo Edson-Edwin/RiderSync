@@ -84,6 +84,7 @@ jobs:
           REDIS_URL: redis://localhost:6379
           POSTGRES_USER: roadsync
           POSTGRES_PASSWORD: roadsync_password
+          TESTCONTAINERS_RYUK_DISABLED: "true"
 
   docker-build:
     name: Docker Compose Build Check
