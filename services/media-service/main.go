@@ -14,10 +14,7 @@ func main() {
 		port = "8088"
 	}
 
-	http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{"status": "UP", "service": "media-service"})
-	})
+	http.HandleFunc("/health", healthHandler)
 
 	http.HandleFunc("/api/v1/media/upload", handleUpload)
 
@@ -42,4 +39,9 @@ func handleUpload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	w.Write([]byte(`{"status": "uploaded", "url": "https://cdn.ridersync.com/assets/mock_image.png"}`))
+}
+
+func healthHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"status": "UP", "service": "media-service"})
 }

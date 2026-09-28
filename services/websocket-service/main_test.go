@@ -237,3 +237,183 @@ func TestDistributedMultiPodBroadcast(t *testing.T) {
 	}
 }
 
+
+func TestGetConfig_And_Env(t *testing.T) {
+	oldPort := os.Getenv("PORT")
+	os.Setenv("PORT", "9999")
+	defer os.Setenv("PORT", oldPort)
+	
+	cfg := getConfig()
+	if cfg.Port != "9999" {
+		t.Errorf("Expected port 9999, got %s", cfg.Port)
+	}
+}
+
+func TestExtractBearerToken(t *testing.T) {
+	tests := []struct{
+		name string
+		authHeader string
+		queryToken string
+		want string
+	}{
+		{"valid header", "Bearer abc123def", "", "abc123def"},
+		{"missing prefix", "abc123def", "", ""},
+		{"empty header but query", "", "queryToken123", "queryToken123"},
+		{"empty both", "", "", ""},
+	}
+	
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/?token="+tc.queryToken, nil)
+			if tc.authHeader != "" {
+				req.Header.Set("Authorization", tc.authHeader)
+			}
+			got := extractBearerToken(req)
+			if got != tc.want {
+				t.Errorf("want %q, got %q", tc.want, got)
+			}
+		})
+	}
+}
+
+func TestParseAuthToken(t *testing.T) {
+	os.Setenv("JWT_SECRET", "test-secret-key-at-least-32-characters")
+	validToken := makeTestToken(t, "user1")
+	
+	tests := []struct{
+		name string
+		token string
+		wantErr bool
+		wantUserID string
+	}{
+		{"valid token", validToken, false, "user1"},
+		{"empty token", "", true, ""},
+		{"invalid token", "invalid.token.here", true, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			claims, err := parseAuthToken(tc.token)
+			if (err != nil) != tc.wantErr {
+				t.Errorf("want error %v, got %v", tc.wantErr, err)
+			}
+			if !tc.wantErr && claims.UserID != tc.wantUserID {
+				t.Errorf("want userID %v, got %v", tc.wantUserID, claims.UserID)
+			}
+		})
+	}
+}
+
+func TestValidateLocationBroadcast(t *testing.T) {
+	tests := []struct{
+		name string
+		msg LocationBroadcast
+		authUserID string
+		wantErr bool
+	}{
+		{
+			name: "valid",
+			msg: LocationBroadcast{RideID: "r1", UserID: "u1", Latitude: 10, Longitude: 20, Timestamp: time.Now()},
+			authUserID: "u1",
+			wantErr: false,
+		},
+		{
+			name: "missing ride",
+			msg: LocationBroadcast{UserID: "u1", Latitude: 10, Longitude: 20, Timestamp: time.Now()},
+			authUserID: "u1",
+			wantErr: true,
+		},
+		{
+			name: "missing user",
+			msg: LocationBroadcast{RideID: "r1", Latitude: 10, Longitude: 20, Timestamp: time.Now()},
+			authUserID: "u1",
+			wantErr: true,
+		},
+		{
+			name: "mismatched user",
+			msg: LocationBroadcast{RideID: "r1", UserID: "u1", Latitude: 10, Longitude: 20, Timestamp: time.Now()},
+			authUserID: "u2",
+			wantErr: true,
+		},
+		{
+			name: "invalid latitude",
+			msg: LocationBroadcast{RideID: "r1", UserID: "u1", Latitude: 95, Longitude: 20, Timestamp: time.Now()},
+			authUserID: "u1",
+			wantErr: true,
+		},
+		{
+			name: "invalid longitude",
+			msg: LocationBroadcast{RideID: "r1", UserID: "u1", Latitude: 10, Longitude: 190, Timestamp: time.Now()},
+			authUserID: "u1",
+			wantErr: true,
+		},
+		{
+			name: "stale timestamp",
+			msg: LocationBroadcast{RideID: "r1", UserID: "u1", Latitude: 10, Longitude: 20, Timestamp: time.Now().Add(-5 * time.Minute)},
+			authUserID: "u1",
+			wantErr: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateLocationBroadcast(tc.msg, tc.authUserID)
+			if (err != nil) != tc.wantErr {
+				t.Errorf("want error %v, got %v", tc.wantErr, err)
+			}
+		})
+	}
+}
+
+func TestVerifyRideMembership(t *testing.T) {
+	rideID := "ride-mock"
+	userID := "user-mock"
+
+	memberServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/rides/"+rideID+"/participants" {
+			http.Error(w, "unexpected path", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode([]map[string]string{{"userId": userID}})
+	}))
+	defer memberServer.Close()
+
+	os.Setenv("RIDE_SERVICE_URL", memberServer.URL)
+
+	ctx := context.Background()
+	err := verifyRideMembership(ctx, userID, rideID)
+	if err != nil {
+		t.Errorf("expected no error, got %v", err)
+	}
+
+	// Should be cached now
+	err = verifyRideMembership(ctx, userID, rideID)
+	if err != nil {
+		t.Errorf("expected no error from cache, got %v", err)
+	}
+
+	err = verifyRideMembership(ctx, "other-user", rideID)
+	if err == nil {
+		t.Errorf("expected error for non-member")
+	}
+}
+
+func TestHubRegisterUnregister(t *testing.T) {
+	h := newHub("")
+	client := &SSEClient{ride: "ride1", user: "user1", ch: make(chan LocationBroadcast, 10)}
+	
+	h.Register(client)
+	h.RLock()
+	_, exists := h.rooms["ride1"][client]
+	h.RUnlock()
+	if !exists {
+		t.Errorf("client not registered")
+	}
+
+	h.Unregister(client)
+	h.RLock()
+	_, exists = h.rooms["ride1"]
+	h.RUnlock()
+	if exists {
+		t.Errorf("room should be deleted")
+	}
+}

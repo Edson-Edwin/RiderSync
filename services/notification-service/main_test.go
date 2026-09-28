@@ -1,42 +1,182 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/smtp"
+	"os"
 	"testing"
+	"time"
+
 	"github.com/segmentio/kafka-go"
 )
 
-func TestHandleMessage_ValidOTP(t *testing.T) {
-	msg := kafka.Message{
-		Topic: "otp.requested",
-		Value: []byte(`{"email": "test@example.com", "otp": "123456"}`),
+// Mocks
+
+type MockReader struct {
+	FetchMessageFunc   func(ctx context.Context) (kafka.Message, error)
+	CommitMessagesFunc func(ctx context.Context, msgs ...kafka.Message) error
+}
+
+func (m *MockReader) FetchMessage(ctx context.Context) (kafka.Message, error) {
+	return m.FetchMessageFunc(ctx)
+}
+
+func (m *MockReader) CommitMessages(ctx context.Context, msgs ...kafka.Message) error {
+	return m.CommitMessagesFunc(ctx, msgs...)
+}
+
+type MockWriter struct {
+	WriteMessagesFunc func(ctx context.Context, msgs ...kafka.Message) error
+}
+
+func (m *MockWriter) WriteMessages(ctx context.Context, msgs ...kafka.Message) error {
+	return m.WriteMessagesFunc(ctx, msgs...)
+}
+
+// Tests
+
+func TestStartHTTPServer(t *testing.T) {
+	srv := startHTTPServer("8090")
+	defer srv.Close()
+
+	time.Sleep(100 * time.Millisecond) // let server start
+
+	resp, err := http.Get("http://localhost:8090/health")
+	if err != nil {
+		t.Fatalf("Failed to GET /health: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("Expected status 200, got %d", resp.StatusCode)
 	}
 
+	var body map[string]string
+	json.NewDecoder(resp.Body).Decode(&body)
+	if body["status"] != "UP" {
+		t.Errorf("Expected status UP, got %v", body["status"])
+	}
+}
+
+func TestProcessMessages(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	
+	msgCount := 0
+	mockReader := &MockReader{
+		FetchMessageFunc: func(ctx context.Context) (kafka.Message, error) {
+			if msgCount == 0 {
+				msgCount++
+				return kafka.Message{
+					Topic: "test.topic",
+					Value: []byte(`{"email":"test@example.com","otp":"123"}`),
+				}, nil
+			}
+			if msgCount == 1 {
+				msgCount++
+				return kafka.Message{
+					Topic: "test.topic",
+					Value: []byte(`{"email":"fail@example.com","otp":"123"}`), // this will fail and go to DLQ
+				}, nil
+			}
+			if msgCount == 2 {
+				msgCount++
+				return kafka.Message{}, errors.New("fetch error")
+			}
+			cancel() // cancel context to stop loop
+			return kafka.Message{}, errors.New("stop")
+		},
+		CommitMessagesFunc: func(ctx context.Context, msgs ...kafka.Message) error {
+			if string(msgs[0].Value) == `{"email":"test@example.com","otp":"123"}` {
+				return errors.New("commit error")
+			}
+			return nil
+		},
+	}
+
+	dlqCount := 0
+	mockWriter := &MockWriter{
+		WriteMessagesFunc: func(ctx context.Context, msgs ...kafka.Message) error {
+			dlqCount++
+			if dlqCount == 2 {
+				return errors.New("dlq write error")
+			}
+			return nil
+		},
+	}
+
+	processMessages(ctx, mockReader, mockWriter)
+}
+
+func TestHandleMessage(t *testing.T) {
+	os.Setenv("SMTP_HOST", "") // ensure mock mode initially
+
+	tests := []struct {
+		name    string
+		msg     kafka.Message
+		wantErr bool
+	}{
+		{"invalid json", kafka.Message{Value: []byte(`{`)}, true},
+		{"missing email", kafka.Message{Value: []byte(`{"otp":"123"}`)}, true},
+		{"mock success otp", kafka.Message{Value: []byte(`{"email":"test@example.com","otp":"123"}`)}, false},
+		{"mock success reset", kafka.Message{Value: []byte(`{"email":"test@example.com","resetToken":"123"}`)}, false},
+		{"mock success unknown", kafka.Message{Value: []byte(`{"email":"test@example.com","foo":"bar"}`)}, false},
+		{"mock failure", kafka.Message{Value: []byte(`{"email":"fail@example.com","otp":"123"}`)}, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := handleMessage(tt.msg)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("handleMessage() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestHandleMessageRealSMTP(t *testing.T) {
+	os.Setenv("SMTP_HOST", "smtp.example.com")
+	defer os.Unsetenv("SMTP_HOST")
+
+	// override sendMail
+	originalSendMail := sendMail
+	defer func() { sendMail = originalSendMail }()
+
+	sendMail = func(addr string, a smtp.Auth, from string, to []string, msg []byte) error {
+		return nil
+	}
+
+	msg := kafka.Message{Value: []byte(`{"email":"test@example.com","otp":"123"}`)}
 	err := handleMessage(msg)
 	if err != nil {
-		t.Errorf("handleMessage failed: %v", err)
+		t.Errorf("Expected success, got %v", err)
+	}
+
+	// test SMTP failure
+	sendMail = func(addr string, a smtp.Auth, from string, to []string, msg []byte) error {
+		return errors.New("smtp error")
+	}
+	err = handleMessage(msg)
+	if err == nil {
+		t.Errorf("Expected error, got nil")
 	}
 }
 
-func TestHandleMessage_MissingEmail(t *testing.T) {
-	msg := kafka.Message{
-		Topic: "otp.requested",
-		Value: []byte(`{"otp": "123456"}`),
+func TestProcessWithRetries(t *testing.T) {
+	os.Setenv("SMTP_HOST", "")
+	ctx := context.Background()
+
+	// success first try
+	msg := kafka.Message{Value: []byte(`{"email":"test@example.com","otp":"123"}`)}
+	if err := processWithRetries(ctx, msg); err != nil {
+		t.Errorf("Expected success, got %v", err)
 	}
 
-	err := handleMessage(msg)
-	if err == nil {
-		t.Errorf("Expected handleMessage to fail without email")
-	}
-}
-
-func TestHandleMessage_SimulatedFailure(t *testing.T) {
-	msg := kafka.Message{
-		Topic: "otp.requested",
-		Value: []byte(`{"email": "fail@example.com", "otp": "123456"}`),
-	}
-
-	err := handleMessage(msg)
-	if err == nil {
-		t.Errorf("Expected handleMessage to fail with simulated fail email")
+	// failure
+	msgFail := kafka.Message{Value: []byte(`{"email":"fail@example.com","otp":"123"}`)}
+	if err := processWithRetries(ctx, msgFail); err == nil {
+		t.Errorf("Expected failure, got nil")
 	}
 }

@@ -543,10 +543,11 @@ services:
     healthcheck:
       test:
         - CMD-SHELL
-        - wget -qO- http://localhost:8989/health | grep '"status":"healthy"'
-      interval: 30s
-      timeout: 10s
-      retries: 20
+        - wget -qO- http://localhost:8989/health | grep 'OK'
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30m
     logging:
       driver: json-file
       options:

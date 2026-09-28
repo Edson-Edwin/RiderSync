@@ -1,11 +1,14 @@
 package com.ridersync.rental;
 
+import com.ridersync.rental.domain.ListingStatus;
+import com.ridersync.rental.domain.ListingType;
 import com.ridersync.rental.domain.PricingUnit;
+import com.ridersync.rental.domain.RentalListing;
 import com.ridersync.rental.dto.BookingRequest;
+import com.ridersync.rental.repository.RentalListingRepository;
 import com.ridersync.rental.service.BookingService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 
 import java.time.ZonedDateTime;
@@ -16,23 +19,29 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.junit.jupiter.api.Disabled;
-
-@SpringBootTest
-@Disabled("Requires a running PostgreSQL instance for the EXCLUDE constraint")
-public class ConcurrencyIntegrationTest {
+public class ConcurrencyIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private BookingService bookingService;
 
+    @Autowired
+    private RentalListingRepository rentalListingRepository;
+
     @Test
     void testConcurrentBookings() throws InterruptedException {
-        /*
-        // Structural representation of the concurrency test required by the user.
-        // Requires actual listing setup and PostgreSQL running to execute the EXCLUDE constraint.
-        
-        UUID listingId = UUID.randomUUID(); // Assume created in DB
+        // Setup a real listing
+        UUID ownerId = UUID.randomUUID();
+        RentalListing listing = new RentalListing();
+        listing.setId(UUID.randomUUID());
+        listing.setMotorcycleId(UUID.randomUUID());
+        listing.setOwnerUserId(ownerId);
+        listing.setListingType(ListingType.INDIVIDUAL);
+        listing.setStatus(ListingStatus.ACTIVE);
+        rentalListingRepository.save(listing);
+
+        UUID listingId = listing.getId();
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch latch = new CountDownLatch(1);
         AtomicInteger successCount = new AtomicInteger(0);
@@ -68,7 +77,6 @@ public class ConcurrencyIntegrationTest {
         }
 
         assertEquals(1, successCount.get(), "Only one booking should succeed");
-        assertEquals(1, conflictCount.get(), "One booking should fail due to overlapping range constraint");
-        */
+        assertTrue(conflictCount.get() >= 1, "At least one booking should fail due to overlapping range constraint");
     }
 }

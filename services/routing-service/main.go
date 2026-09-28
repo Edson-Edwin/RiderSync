@@ -27,6 +27,9 @@ var (
 
 	// Memory-leaking map removed: rate limiting now backed by Redis
 
+	osrmBaseURL   = "http://router.project-osrm.org"
+	photonBaseURL = "https://photon.komoot.io"
+
 	// Metrics
 	routeRequestsTotal int64
 	routeSuccessTotal  int64
@@ -158,7 +161,7 @@ func monitorUpstreamHealth() {
 
 	for range ticker.C {
 		client := http.Client{Timeout: 3 * time.Second}
-		resp, err := client.Get("https://router.project-osrm.org/route/v1/driving/13.388860,52.517037;13.397634,52.529407?overview=false")
+		resp, err := client.Get(fmt.Sprintf("%s/route/v1/driving/13.388860,52.517037;13.397634,52.529407?overview=false", osrmBaseURL))
 
 		upstreamHealthyMu.Lock()
 		if err != nil || resp.StatusCode != http.StatusOK {
@@ -420,8 +423,8 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Calculate route via OSRM
-	osrmURL := fmt.Sprintf("http://router.project-osrm.org/route/v1/%s/%s?overview=full&geometries=geojson&steps=true",
-		osrmProfile, coordStr)
+	osrmURL := fmt.Sprintf("%s/route/v1/%s/%s?overview=full&geometries=geojson&steps=true",
+		osrmBaseURL, osrmProfile, coordStr)
 
 	client := http.Client{Timeout: 8 * time.Second}
 	resp, err := client.Get(osrmURL)
@@ -627,7 +630,7 @@ func handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	photonURL := fmt.Sprintf("https://photon.komoot.io/api/?q=%s&limit=5", url.QueryEscape(query))
+	photonURL := fmt.Sprintf("%s/api/?q=%s&limit=5", photonBaseURL, url.QueryEscape(query))
 	if lat != "" && lon != "" {
 		photonURL += fmt.Sprintf("&lat=%s&lon=%s", lat, lon)
 	}
@@ -738,7 +741,7 @@ func handleReverse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	photonURL := fmt.Sprintf("https://photon.komoot.io/reverse?lat=%s&lon=%s", lat, lon)
+	photonURL := fmt.Sprintf("%s/reverse?lat=%s&lon=%s", photonBaseURL, lat, lon)
 
 	client := http.Client{Timeout: 5 * time.Second}
 	resp, err := client.Get(photonURL)

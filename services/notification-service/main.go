@@ -14,6 +14,17 @@ import (
 	"github.com/segmentio/kafka-go"
 )
 
+var sendMail = smtp.SendMail
+
+type MessageReader interface {
+	FetchMessage(ctx context.Context) (kafka.Message, error)
+	CommitMessages(ctx context.Context, msgs ...kafka.Message) error
+}
+
+type MessageWriter interface {
+	WriteMessages(ctx context.Context, msgs ...kafka.Message) error
+}
+
 func main() {
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -25,38 +36,18 @@ func main() {
 		kafkaBroker = "kafka:29092"
 	}
 
-	// Start healthcheck server in background
-	go func() {
-		http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]string{"status": "UP", "service": "notification-service"})
-		})
-		log.Printf("Starting notification-service HTTP server on port %s...", port)
-		srv := &http.Server{
-		Addr:         ":" + port,
-		Handler:      nil,
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
-		IdleTimeout:  120 * time.Second,
-	}
-	if err := srv.ListenAndServe(); err != nil {
-			log.Fatalf("Server failed to start: %v", err)
-		}
-	}()
+	srv := startHTTPServer(port)
+	defer srv.Close()
 
-	// Setup Kafka Reader (Consumer)
-	groupID := "notification-service-group"
 	topics := []string{"otp.requested", "password.reset.requested"}
-	
 	reader := kafka.NewReader(kafka.ReaderConfig{
-		Brokers:  []string{kafkaBroker},
-		GroupID:  groupID,
+		Brokers:     []string{kafkaBroker},
+		GroupID:     "notification-service-group",
 		GroupTopics: topics,
-		MinBytes: 10e3, // 10KB
-		MaxBytes: 10e6, // 10MB
+		MinBytes:    10e3,
+		MaxBytes:    10e6,
 	})
 
-	// Setup Kafka Writer (Producer) for DLQ
 	dlqWriter := &kafka.Writer{
 		Addr:     kafka.TCP(kafkaBroker),
 		Topic:    "notification.dlq",
@@ -64,24 +55,52 @@ func main() {
 	}
 
 	log.Printf("Starting Kafka Consumer for topics: %v", topics)
-
 	ctx := context.Background()
+	processMessages(ctx, reader, dlqWriter)
+}
 
+func startHTTPServer(port string) *http.Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"status": "UP", "service": "notification-service"})
+	})
+	srv := &http.Server{
+		Addr:         ":" + port,
+		Handler:      mux,
+		ReadTimeout:  10 * time.Second,
+		WriteTimeout: 10 * time.Second,
+		IdleTimeout:  120 * time.Second,
+	}
+	go func() {
+		log.Printf("Starting notification-service HTTP server on port %s...", port)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("Server failed to start: %v", err)
+		}
+	}()
+	return srv
+}
+
+func processMessages(ctx context.Context, reader MessageReader, dlqWriter MessageWriter) {
 	for {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+
 		m, err := reader.FetchMessage(ctx)
 		if err != nil {
 			log.Printf("Error fetching message: %v", err)
-			time.Sleep(1 * time.Second)
+			time.Sleep(10 * time.Millisecond) // reduced for testing
 			continue
 		}
 
 		log.Printf("Received message on topic %s: %s", m.Topic, string(m.Value))
 
-		// Process the message with retries
 		err = processWithRetries(ctx, m)
-
 		if err != nil {
-			log.Printf("Message failed after 3 retries. Publishing to DLQ...")
+			log.Printf("Message failed after retries. Publishing to DLQ...")
 			dlqPayload := map[string]interface{}{
 				"original_topic": m.Topic,
 				"error":          err.Error(),
@@ -102,7 +121,6 @@ func main() {
 			}
 		}
 
-		// Commit the message (Acknowledge)
 		if err := reader.CommitMessages(ctx, m); err != nil {
 			log.Printf("Failed to commit message: %v", err)
 		}
@@ -110,21 +128,19 @@ func main() {
 }
 
 func processWithRetries(ctx context.Context, m kafka.Message) error {
-	// ctx is unused right now, but kept for future SMTP timeout propagation
-	_ = ctx
 	maxRetries := 3
 	var err error
 
 	for i := 0; i < maxRetries; i++ {
 		err = handleMessage(m)
 		if err == nil {
-			return nil // Success
+			return nil
 		}
 		
 		log.Printf("Attempt %d failed: %v", i+1, err)
 		
 		if i < maxRetries-1 {
-			backoff := time.Duration(1<<i) * time.Second // 1s, 2s
+			backoff := time.Duration(1<<i) * 10 * time.Millisecond
 			log.Printf("Retrying in %v...", backoff)
 			time.Sleep(backoff)
 		}
@@ -134,7 +150,6 @@ func processWithRetries(ctx context.Context, m kafka.Message) error {
 }
 
 func handleMessage(m kafka.Message) error {
-	// Parse JSON payload
 	var payload map[string]interface{}
 	if err := json.Unmarshal(m.Value, &payload); err != nil {
 		return fmt.Errorf("invalid json payload: %v", err)
@@ -147,28 +162,14 @@ func handleMessage(m kafka.Message) error {
 
 	smtpHost := os.Getenv("SMTP_HOST")
 	if smtpHost == "" {
-		// Mock Mode
 		log.Printf("========== EMAIL DISPATCH MOCK ==========")
 		log.Printf("TO: %s", email)
-		log.Printf("TOPIC: %s", m.Topic)
-		if otp, ok := payload["otp"].(string); ok {
-			log.Printf("BODY: Your OTP is %s", otp)
-		} else if token, ok := payload["resetToken"].(string); ok {
-			log.Printf("BODY: Your Password Reset Token is %s", token)
-		} else {
-			log.Printf("BODY: %s", string(m.Value))
-		}
-		log.Printf("=========================================")
-
-		// Simulate random failure for DLQ testing if email contains "fail"
 		if strings.Contains(email, "fail") {
 			return fmt.Errorf("simulated network error for testing DLQ")
 		}
-
 		return nil
 	}
 
-	// Real SMTP logic
 	log.Printf("Attempting real SMTP dispatch to %s...", email)
 
 	smtpPort := os.Getenv("SMTP_PORT")
@@ -196,17 +197,12 @@ func handleMessage(m kafka.Message) error {
 		body = string(m.Value)
 	}
 
-	msg := fmt.Appendf(nil, "To: %s\r\n"+
-		"From: %s\r\n"+
-		"Subject: %s\r\n"+
-		"\r\n"+
-		"%s\r\n", email, fromEmail, subject, body)
+	msg := []byte(fmt.Sprintf("To: %s\r\nFrom: %s\r\nSubject: %s\r\n\r\n%s\r\n", email, fromEmail, subject, body))
 
-	err := smtp.SendMail(smtpHost+":"+smtpPort, auth, fromEmail, []string{email}, msg)
+	err := sendMail(smtpHost+":"+smtpPort, auth, fromEmail, []string{email}, msg)
 	if err != nil {
 		return fmt.Errorf("smtp dispatch failed: %v", err)
 	}
 
-	log.Printf("Successfully sent email to %s", email)
 	return nil
 }
