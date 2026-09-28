@@ -28,9 +28,8 @@ jobs:
         run: |
           echo "Deploying backend to /opt/ridersync..."
           
-          # 1. Sync the newly checked-out code to the production directory
-          # Using rsync ensures we only copy changed files without deleting important persistent data
-          rsync -av --exclude='.git' --exclude='node_modules' ./ /opt/ridersync/
+          # 1. Sync ONLY the required directories and files to the production directory
+          rsync -av DB data gateway services scripts docker-compose.prod.yml docker-compose.yml graphhopper-config.yml go.work go.work.sum pom.xml protoc3 protoc-24.4-linux-x86_64.zip /opt/ridersync/
           
           # 2. Go to the production directory
           cd /opt/ridersync
