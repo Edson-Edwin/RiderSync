@@ -1,7 +1,6 @@
 package main
 
 import (
-	"math"
 	"testing"
 )
 
@@ -59,8 +58,6 @@ func TestSpatialGrid(t *testing.T) {
 
 func TestGetGridCell(t *testing.T) {
 	cell := getGridCell(10.0, 20.0)
-	expectedLat := int(math.Floor(10.0 / gridCellSize))
-	expectedLon := int(math.Floor(20.0 / gridCellSize))
 	expectedCell := "200:400"
 	if cell != expectedCell {
 		t.Errorf("expected cell %s, got %s", expectedCell, cell)
