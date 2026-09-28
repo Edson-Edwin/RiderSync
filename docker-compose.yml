@@ -292,7 +292,8 @@ services:
       - "127.0.0.1:8090:8090"
     environment:
       PORT: 8090
-      DB_URL: postgres://${POSTGRES_USER:-roadsync}:${POSTGRES_PASSWORD}@postgres:5432/event_db?sslmode=disable
+      DB_URL: postgres://${POSTGRES_USER:-roadsync}@postgres:5432/event_db?sslmode=disable
+      PGPASSWORD: ${POSTGRES_PASSWORD}
       REDIS_ADDR: redis:6379
       KAFKA_BROKER: kafka:29092
       JWT_SECRET: ${JWT_SECRET}
