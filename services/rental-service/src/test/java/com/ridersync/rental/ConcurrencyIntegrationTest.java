@@ -39,7 +39,8 @@ public class ConcurrencyIntegrationTest extends AbstractIntegrationTest {
         listing.setOwnerUserId(ownerId);
         listing.setListingType(ListingType.INDIVIDUAL);
         listing.setStatus(ListingStatus.ACTIVE);
-        rentalListingRepository.save(listing);
+        listing.setDailyPrice(java.math.BigDecimal.valueOf(100.0));
+        listing = rentalListingRepository.save(listing);
 
         UUID listingId = listing.getId();
         ExecutorService executor = Executors.newFixedThreadPool(2);

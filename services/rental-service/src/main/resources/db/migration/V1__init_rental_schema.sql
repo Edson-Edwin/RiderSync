@@ -1,5 +1,5 @@
 CREATE SCHEMA IF NOT EXISTS rental_schema;
-
+CREATE EXTENSION IF NOT EXISTS btree_gist;
 CREATE TABLE rental_schema.agencies (
     id UUID PRIMARY KEY,
     owner_user_id UUID NOT NULL,
@@ -41,7 +41,7 @@ CREATE TABLE rental_schema.bookings (
     id UUID PRIMARY KEY,
     listing_id UUID NOT NULL REFERENCES rental_schema.rental_listings(id),
     renter_user_id UUID NOT NULL,
-    rental_period TSRANGE NOT NULL,
+    rental_period TSTZRANGE NOT NULL,
     status VARCHAR(50) NOT NULL,
     payment_status VARCHAR(50) NOT NULL,
     pricing_unit VARCHAR(50) NOT NULL,
