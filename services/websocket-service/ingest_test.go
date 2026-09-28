@@ -115,14 +115,20 @@ func TestHandleWebSocketIngest_Unauthorized(t *testing.T) {
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/v1/ws/ingest"
 	
 	// No token
-	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
-	if err == nil {
-		conn.Close()
-		t.Fatalf("Expected error when dialling without token")
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("Failed to dial: %v", err)
 	}
-	if resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusBadRequest {
-		// Gorilla websocket will close with normal closure or error on upgrade. Wait, ingest.go handles upgrade, then writes close msg.
-		// If it upgrades and then writes close msg, err == nil here. Let's see:
+	defer conn.Close()
+
+	// The server upgrades the connection, then realizes there's no token,
+	// and sends a ClosePolicyViolation message.
+	_, _, err = conn.ReadMessage()
+	if err == nil {
+		t.Fatal("Expected connection to be closed")
+	}
+	if !websocket.IsCloseError(err, websocket.ClosePolicyViolation) {
+		t.Errorf("Expected policy violation close error, got: %v", err)
 	}
 }
 
