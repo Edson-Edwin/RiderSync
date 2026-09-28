@@ -1,0 +1,42 @@
+name: RiderSync Backend CD
+
+on:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  deploy-local:
+    name: Deploy Backend to Local Laptop
+    
+    # ⚠️ IMPORTANT: To make this work, you must install a "self-hosted runner" on your laptop!
+    # Go to your GitHub Repository -> Settings -> Actions -> Runners -> New self-hosted runner
+    runs-on: self-hosted
+    
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      # ---------------------------------------------------------
+      # FRONTEND DEPLOYMENT (VERCEL)
+      # ---------------------------------------------------------
+      # The frontend is hosted on Vercel. 
+      # Vercel automatically listens to GitHub pushes on the main branch
+      # and deploys itself. No GitHub Actions CD steps are needed for it!
+      
+      - name: Deploy Backend Services in /opt/ridersync
+        # We navigate to your production folder and deploy from there.
+        run: |
+          echo "Deploying backend to /opt/ridersync..."
+          
+          # 1. Sync the newly checked-out code to the production directory
+          # Using rsync ensures we only copy changed files without deleting important persistent data
+          rsync -av --exclude='.git' --exclude='node_modules' ./ /opt/ridersync/
+          
+          # 2. Go to the production directory
+          cd /opt/ridersync
+          
+          # 3. Build and start production containers
+          docker compose -f docker-compose.prod.yml up -d --build
+          
+          # 4. Clean up old unused images
+          docker image prune -f
