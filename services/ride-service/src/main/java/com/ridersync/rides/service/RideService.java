@@ -291,7 +291,25 @@ public class RideService {
 
     @Transactional(readOnly = true)
     public List<RideDto.ParticipantResponse> getRideParticipants(UUID rideId) {
-        List<RideParticipant> participants = participantRepository.findByRideId(rideId);
+        Ride ride = rideRepository.findById(rideId).orElse(null);
+        List<RideParticipant> participants = new java.util.ArrayList<>(participantRepository.findByRideId(rideId));
+        
+        if (ride != null) {
+            boolean creatorExists = participants.stream()
+                .anyMatch(p -> p.getUserId().equals(ride.getCreatorId()));
+            if (!creatorExists) {
+                RideParticipant creator = RideParticipant.builder()
+                    .rideId(rideId)
+                    .userId(ride.getCreatorId())
+                    .role("LEADER")
+                    .status("ACCEPTED")
+                    .joinedAt(ride.getCreatedAt())
+                    .build();
+                creator.setId(UUID.randomUUID()); // Give it a dummy ID for response mapping
+                participants.add(creator);
+            }
+        }
+
         List<UUID> userIds = participants.stream().map(RideParticipant::getUserId).collect(Collectors.toList());
         List<Map<String, Object>> users = authServiceClient.getUsersBatch(userIds);
         
@@ -364,7 +382,12 @@ public class RideService {
 
         return participantRepository.findByRideIdAndUserId(rideId, userId)
                 .map(p -> new RideDto.RideMembershipResponse(ride.getId(), p.getUserId(), p.getRole(), p.getStatus(), true))
-                .orElseGet(() -> new RideDto.RideMembershipResponse(ride.getId(), userId, "GUEST", "NOT_MEMBER", false));
+                .orElseGet(() -> {
+                    if (ride.getCreatorId().equals(userId)) {
+                        return new RideDto.RideMembershipResponse(ride.getId(), userId, "CREATOR", "ACCEPTED", true);
+                    }
+                    return new RideDto.RideMembershipResponse(ride.getId(), userId, "GUEST", "NOT_MEMBER", false);
+                });
     }
 
     @Transactional(readOnly = true)
