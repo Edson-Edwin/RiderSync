@@ -138,6 +138,8 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       if (el) el.innerHTML = getMarkerHtml(heading, userId);
       marker.getPopup().setHTML(popupHtml);
     }
+    
+    lastUpdatedRef.current[userId] = Date.now();
   }, [getRiderInfo, getRiderColor, getMarkerHtml]);
   
   const rideId = rideToLoad?.id;

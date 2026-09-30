@@ -206,12 +206,25 @@ export default function GeospatialExplorer({
     }
   }, [myLatestLocation, isNavigating, renderGoogleMapsTorchMarker]);
 
+  const autoStartedTracking = useRef(false);
+
+  useEffect(() => {
+    if (mapLoaded && rideToLoad?.id && !autoStartedTracking.current) {
+      if (!isTracking || trackingRideId !== rideToLoad.id) {
+        startTracking(rideToLoad.id);
+      }
+      autoStartedTracking.current = true;
+    }
+  }, [mapLoaded, rideToLoad, isTracking, trackingRideId, startTracking]);
+
   const toggleLiveGpsTracking = React.useCallback(() => {
     if (isTracking && trackingRideId === rideToLoad?.id) {
       stopTracking();
+      autoStartedTracking.current = false; // Reset if user explicitly stops
     } else {
       if (rideToLoad?.id) {
         startTracking(rideToLoad.id);
+        autoStartedTracking.current = true;
       } else {
         startTracking("solo");
       }
