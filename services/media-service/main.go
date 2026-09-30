@@ -44,8 +44,10 @@ func handleUpload(w http.ResponseWriter, r *http.Request) {
 	_ = import_io
 	
 	// Actually read the body
-	_, _ = io.Copy(io.Discard, r.Body)
-	r.Body.Close()
+	if r.Body != nil {
+		_, _ = io.Copy(io.Discard, r.Body)
+		r.Body.Close()
+	}
 	
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
