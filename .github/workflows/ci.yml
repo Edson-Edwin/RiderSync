@@ -160,5 +160,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Test Docker Compose Build
-        run: docker compose build --parallel
+      - name: Test Docker Compose Build (Smart)
+        run: |
+          SERVICES=""
+          # If docker configs changed, build everything
+          if [ "${{ needs.changes.outputs.docker }}" == "true" ]; then
+            echo "Docker configs changed, building all services."
+            docker compose build --parallel
+            exit 0
+          fi
+          
+          # Otherwise, only build what changed
+          if [ "${{ needs.changes.outputs.frontend }}" == "true" ]; then SERVICES="$SERVICES frontend"; fi
+          if [ "${{ needs.changes.outputs.go }}" == "true" ]; then SERVICES="$SERVICES chat-service event-service gps-service media-service notification-service routing-service websocket-service"; fi
+          if [ "${{ needs.changes.outputs.java }}" == "true" ]; then SERVICES="$SERVICES auth-service rental-service ride-service"; fi
+          if [ "${{ needs.changes.outputs.python }}" == "true" ]; then SERVICES="$SERVICES ai-service"; fi
+          
+          echo "Building specific services: $SERVICES"
+          docker compose build --parallel $SERVICES
