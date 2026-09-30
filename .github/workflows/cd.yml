@@ -37,5 +37,8 @@ jobs:
           # 3. Build and start production containers
           docker compose -f docker-compose.prod.yml up -d --build
           
+          # Force Nginx to reload its upstream IPs (fixes 502 Bad Gateway)
+          docker compose -f docker-compose.prod.yml restart gateway
+          
           # 4. Clean up old unused images
           docker image prune -f
