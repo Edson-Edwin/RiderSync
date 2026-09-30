@@ -123,6 +123,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ride_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_DATA_REDIS_HOST: redis
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       GRAPHHOPPER_URL: http://graphhopper:8989
       JWT_SECRET: ${JWT_SECRET}

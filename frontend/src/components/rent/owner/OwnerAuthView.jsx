@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AuthAPI } from '../../../api';
 import { useOnboardOwnerMutation, useOwnerStatusQuery } from '../../../rentApi';
-import { ShieldCheck, ArrowRight, Building2, CheckCircle2, AlertCircle } from 'lucide-react';
+import { ShieldCheck, ArrowRight, Building2, CheckCircle2, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 
 export default function OwnerAuthView() {
@@ -34,6 +34,44 @@ export default function OwnerAuthView() {
   const [fullName, setFullName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
 
+  const [showPassword, setShowPassword] = useState(false);
+  const [nameError, setNameError] = useState('');
+
+  const handleNameChange = (e) => {
+    const val = e.target.value;
+    setFullName(val);
+    if (val && /[^a-zA-Z\s]/.test(val)) {
+      setNameError('Name must not contain symbols or numbers');
+    } else {
+      setNameError('');
+    }
+  };
+
+  const getPasswordStrength = (pwd) => {
+    if (!pwd) return '';
+    if (pwd.length < 6) return 'weak';
+    let strength = 0;
+    if (/[a-zA-Z]/.test(pwd)) strength += 1;
+    if (/\d/.test(pwd)) strength += 1;
+    if (/[^a-zA-Z\d]/.test(pwd)) strength += 1;
+    if (pwd.length >= 8) strength += 1;
+    
+    if (strength <= 1) return 'weak';
+    if (strength === 2) return 'ok';
+    return 'strong';
+  };
+
+  const passwordStrength = !isLogin ? getPasswordStrength(password) : '';
+
+  const getStrengthColor = (strength) => {
+    switch (strength) {
+      case 'weak': return '#ef4444';
+      case 'ok': return '#eab308';
+      case 'strong': return '#22c55e';
+      default: return '#e5e7eb';
+    }
+  };
+
   // Step 2: OTP
   const [otpCode, setOtpCode] = useState('');
   const [otpMsg, setOtpMsg] = useState('');
@@ -46,6 +84,10 @@ export default function OwnerAuthView() {
 
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
+    if (!isLogin && nameError) {
+      setErrorMsg('Please fix the errors before submitting.');
+      return;
+    }
     setErrorMsg(null);
     setLoading(true);
     try {
@@ -185,12 +227,29 @@ export default function OwnerAuthView() {
                 <form onSubmit={handleAuthSubmit}>
                   {!isLogin && (
                     <>
-                      <input type="text" placeholder="Agency Name" required value={fullName} onChange={e => setFullName(e.target.value)} style={inputStyle} />
+                      <div style={{ marginBottom: nameError ? '4px' : '16px' }}>
+                        <input type="text" placeholder="Agency Name" required value={fullName} onChange={handleNameChange} style={{...inputStyle, marginBottom: 0, borderColor: nameError ? '#ef4444' : '#d4d4d8'}} />
+                        {nameError && <div style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px' }}>{nameError}</div>}
+                      </div>
                       <input type="tel" placeholder="Mobile Number" required value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} style={inputStyle} />
                     </>
                   )}
                   <input type="email" placeholder="Work Email" required value={email} onChange={e => setEmail(e.target.value)} style={inputStyle} />
-                  <input type="password" placeholder="Password" required value={password} onChange={e => setPassword(e.target.value)} style={inputStyle} />
+                  
+                  <div style={{ position: 'relative', marginBottom: !isLogin && password ? '4px' : '16px' }}>
+                    <input type={showPassword ? "text" : "password"} placeholder="Password" required value={password} onChange={e => setPassword(e.target.value)} style={{...inputStyle, paddingRight: '40px', marginBottom: 0}} />
+                    <button type="button" onClick={() => setShowPassword(!showPassword)} style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#71717a', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+                  {!isLogin && password && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', marginBottom: '16px' }}>
+                      <div style={{ flex: 1, height: '4px', background: '#e5e7eb', borderRadius: '2px', overflow: 'hidden' }}>
+                        <div style={{ height: '100%', width: passwordStrength === 'weak' ? '33%' : passwordStrength === 'ok' ? '66%' : '100%', background: getStrengthColor(passwordStrength), transition: 'all 0.3s ease' }}></div>
+                      </div>
+                      <span style={{ color: getStrengthColor(passwordStrength), fontWeight: 500, width: '40px', textTransform: 'capitalize' }}>{passwordStrength}</span>
+                    </div>
+                  )}
 
                   <button type="submit" disabled={loading} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: '#09090b', color: '#f4f4f5', fontWeight: 700, fontSize: '15px', border: 'none', cursor: loading ? 'wait' : 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', marginTop: '8px' }}>
                     {loading ? 'Processing...' : (isLogin ? 'Sign In' : 'Continue')} <ArrowRight size={18} />

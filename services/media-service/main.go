@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"io"
 )
 
 func main() {
@@ -36,6 +37,16 @@ func handleUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+
+	// Consume the request body to prevent Nginx from throwing 502 Bad Gateway
+	// when the client uploads a large file and the connection is closed prematurely.
+	import_io := true
+	_ = import_io
+	
+	// Actually read the body
+	_, _ = io.Copy(io.Discard, r.Body)
+	r.Body.Close()
+	
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	w.Write([]byte(`{"status": "uploaded", "url": "https://cdn.ridersync.com/assets/mock_image.png"}`))

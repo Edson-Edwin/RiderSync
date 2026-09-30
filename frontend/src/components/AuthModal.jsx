@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { X } from 'lucide-react';
+import { X, Eye, EyeOff } from 'lucide-react';
 import { AuthAPI } from '../api';
 import Globe from './ui/Globe';
 import { TextLoop } from './core/text-loop';
@@ -56,11 +56,54 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   const [newPassword, setNewPassword] = useState('');
   const [resetMsg, setResetMsg] = useState('');
 
+  const [showPassword, setShowPassword] = useState(false);
+  const [nameError, setNameError] = useState('');
+
+  const handleNameChange = (e) => {
+    const val = e.target.value;
+    setFullName(val);
+    if (val && /[^a-zA-Z\s]/.test(val)) {
+      setNameError('Name must not contain symbols or numbers');
+    } else {
+      setNameError('');
+    }
+  };
+
+  const getPasswordStrength = (pwd) => {
+    if (!pwd) return '';
+    if (pwd.length < 6) return 'weak';
+    let strength = 0;
+    if (/[a-zA-Z]/.test(pwd)) strength += 1;
+    if (/\d/.test(pwd)) strength += 1;
+    if (/[^a-zA-Z\d]/.test(pwd)) strength += 1;
+    if (pwd.length >= 8) strength += 1;
+    
+    if (strength <= 1) return 'weak';
+    if (strength === 2) return 'ok';
+    return 'strong';
+  };
+
+  const passwordStrength = mode === 'register' ? getPasswordStrength(password) : '';
+
+  const getStrengthColor = (strength) => {
+    switch (strength) {
+      case 'weak': return '#ef4444';
+      case 'ok': return '#eab308';
+      case 'strong': return '#22c55e';
+      default: return '#e5e7eb';
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
     try {
+      if (mode === 'register' && nameError) {
+        setError('Please fix the errors before submitting.');
+        setLoading(false);
+        return;
+      }
       if (mode === 'login') {
         const res = await AuthAPI.login(email, password);
         onAuthSuccess(res.user);
@@ -421,12 +464,12 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                             type="text"
                             placeholder="Enter your full name"
                             value={fullName}
-                            onChange={(e) => setFullName(e.target.value)}
+                            onChange={handleNameChange}
                             required
                             style={{
                               width: '100%',
                               background: '#f4f4f5',
-                              border: '1px solid rgba(0, 0, 0, 0.1)',
+                              border: nameError ? '1px solid #ef4444' : '1px solid rgba(0, 0, 0, 0.1)',
                               borderRadius: '30px',
                               padding: '0.75rem 1.2rem',
                               color: '#000000',
@@ -434,6 +477,11 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                               outline: 'none',
                             }}
                           />
+                          {nameError && (
+                            <div style={{ color: '#ef4444', fontSize: '0.75rem', marginTop: '0.25rem', paddingLeft: '0.5rem' }}>
+                              {nameError}
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -464,24 +512,61 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                         <label style={{ display: 'block', fontSize: '0.85rem', color: '#52525b', marginBottom: '0.4rem' }}>
                           Password
                         </label>
-                        <input
-                          type="password"
-                          placeholder="Enter your password"
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          required
-                          minLength={mode === 'register' ? 6 : undefined}
-                          style={{
-                            width: '100%',
-                            background: '#f4f4f5',
-                            border: '1px solid rgba(0, 0, 0, 0.1)',
-                            borderRadius: '30px',
-                            padding: '0.75rem 1.2rem',
-                            color: '#000000',
-                            fontSize: '0.9rem',
-                            outline: 'none',
-                          }}
-                        />
+                        <div style={{ position: 'relative' }}>
+                          <input
+                            type={showPassword ? "text" : "password"}
+                            placeholder="Enter your password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            required
+                            minLength={mode === 'register' ? 6 : undefined}
+                            style={{
+                              width: '100%',
+                              background: '#f4f4f5',
+                              border: '1px solid rgba(0, 0, 0, 0.1)',
+                              borderRadius: '30px',
+                              padding: '0.75rem 1.2rem',
+                              paddingRight: '3rem',
+                              color: '#000000',
+                              fontSize: '0.9rem',
+                              outline: 'none',
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword(!showPassword)}
+                            style={{
+                              position: 'absolute',
+                              right: '1rem',
+                              top: '50%',
+                              transform: 'translateY(-50%)',
+                              background: 'none',
+                              border: 'none',
+                              color: '#71717a',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center'
+                            }}
+                          >
+                            {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                          </button>
+                        </div>
+                        {mode === 'register' && password && (
+                          <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.75rem' }}>
+                            <div style={{ flex: 1, height: '4px', background: '#e5e7eb', borderRadius: '2px', overflow: 'hidden' }}>
+                              <div style={{ 
+                                height: '100%', 
+                                width: passwordStrength === 'weak' ? '33%' : passwordStrength === 'ok' ? '66%' : '100%',
+                                background: getStrengthColor(passwordStrength),
+                                transition: 'all 0.3s ease'
+                              }}></div>
+                            </div>
+                            <span style={{ color: getStrengthColor(passwordStrength), fontWeight: '500', width: '40px', textTransform: 'capitalize' }}>
+                              {passwordStrength}
+                            </span>
+                          </div>
+                        )}
                         {mode === 'login' && (
                           <div style={{ textAlign: 'right', marginTop: '0.35rem' }}>
                             <button
