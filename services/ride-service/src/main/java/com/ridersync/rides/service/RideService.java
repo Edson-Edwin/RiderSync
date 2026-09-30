@@ -372,6 +372,10 @@ public class RideService {
         if (userId == null) {
             return false;
         }
+        Ride ride = rideRepository.findById(rideId).orElse(null);
+        if (ride != null && ride.getCreatorId().equals(userId)) {
+            return true;
+        }
         return participantRepository.findByRideIdAndUserId(rideId, userId)
                 .filter(p -> "ACCEPTED".equalsIgnoreCase(p.getStatus()))
                 .isPresent();
