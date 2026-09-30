@@ -185,13 +185,13 @@ services:
         -Xms64m
         -Xmx192m
         -XX:+UseSerialGC
-        -XX:MaxMetaspaceSize=96m
+        -XX:MaxMetaspaceSize=128m
         -Djava.security.egd=file:/dev/./urandom
         -XX:+ExitOnOutOfMemoryError
     deploy:
       resources:
         limits:
-          memory: 320m   # 192MB heap + 96MB metaspace + ~32MB native overhead
+          memory: 400m
           cpus: '0.75'
         reservations:
           memory: 192m
@@ -227,13 +227,13 @@ services:
         -Xms64m
         -Xmx256m
         -XX:+UseSerialGC
-        -XX:MaxMetaspaceSize=96m
+        -XX:MaxMetaspaceSize=128m
         -Djava.security.egd=file:/dev/./urandom
         -XX:+ExitOnOutOfMemoryError
     deploy:
       resources:
         limits:
-          memory: 384m   # 256MB heap + 96MB metaspace + 32MB native overhead
+          memory: 512m
           cpus: '1.0'
         reservations:
           memory: 256m
@@ -269,13 +269,13 @@ services:
         -Xms64m
         -Xmx192m
         -XX:+UseSerialGC
-        -XX:MaxMetaspaceSize=96m
+        -XX:MaxMetaspaceSize=128m
         -Djava.security.egd=file:/dev/./urandom
         -XX:+ExitOnOutOfMemoryError
     deploy:
       resources:
         limits:
-          memory: 320m
+          memory: 400m
           cpus: '0.75'
         reservations:
           memory: 192m
