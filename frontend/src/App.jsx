@@ -36,7 +36,7 @@ const ListBikeForm = lazy(() => import('./components/rent/ListBikeForm'));
 const OwnerLayout = lazy(() => import('./components/rent/owner/OwnerLayout'));
 const OwnerGuard = lazy(() => import('./components/rent/owner/OwnerGuard'));
 const OwnerLoginView = lazy(() => import('./components/rent/owner/OwnerLoginView'));
-const OwnerAuthView = lazy(() => import('./components/rent/owner/OwnerAuthView'));
+const AgencyLogin = lazy(() => import('./components/rent/owner/OwnerAuthView'));
 const OwnerDashboard = lazy(() => import('./components/rent/owner/OwnerDashboard'));
 const OwnerBikesView = lazy(() => import('./components/rent/owner/OwnerBikesView'));
 const OwnerAddBikeView = lazy(() => import('./components/rent/owner/OwnerAddBikeView'));
@@ -304,10 +304,11 @@ function InnerApp() {
             </ProtectedRoute>
           } />
 
-          {/* ── Rental Owner Portal routes ── */}
-          <Route path="/rental-owner/login" element={<OwnerLoginView />} />
-          <Route path="/rental-owner/auth" element={<OwnerAuthView />} />
-          <Route path="/rental-owner/register" element={<Navigate to="/rental-owner/auth" replace />} />
+          {/* ── Agency Portal routes ── */}
+          <Route path="/agency/login" element={<AgencyLogin />} />
+          <Route path="/rental-owner/login" element={<Navigate to="/agency/login" replace />} />
+          <Route path="/rental-owner/auth" element={<Navigate to="/agency/login" replace />} />
+          <Route path="/rental-owner/register" element={<Navigate to="/agency/login" replace />} />
           <Route path="/rental-owner" element={
             <ProtectedRoute>
               <OwnerGuard>
@@ -321,7 +322,7 @@ function InnerApp() {
             <Route path="bikes/new" element={<OwnerAddBikeView />} />
             <Route path="bookings" element={<OwnerBookingsView />} />
             <Route path="calendar" element={<OwnerCalendarView />} />
-            <Route path="agency" element={<OwnerAgencyView />} />
+
             <Route path="analytics" element={<OwnerAnalyticsView />} />
           </Route>
 
@@ -419,10 +420,10 @@ function InnerApp() {
                   onMouseLeave={(e) => { e.currentTarget.style.background = '#09090b'; }}
                 >
                   <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    🏍️ Rent My Bike
+                    🏢 Agency Login
                   </span>
                   <span style={{ fontSize: '11px', fontWeight: 600, color: '#a1a1aa' }}>
-                    {ownerStatus?.isOwner || ownerStatus?.owner ? 'Dashboard →' : 'Create Dashboard →'}
+                    {ownerStatus?.isOwner || ownerStatus?.owner ? 'Dashboard →' : 'Activate Account →'}
                   </span>
                 </Link>
               </div>
@@ -439,8 +440,7 @@ function InnerApp() {
                   </>
                 ) : (
                   <>
-                    <li><Link to="/rental-owner/auth" style={{ color: '#09090b', textDecoration: 'none', fontWeight: 600 }}>Register Agency</Link></li>
-                    <li><Link to="/rental-owner/login" style={{ color: '#52525b', textDecoration: 'none' }}>Agency Portal Sign In</Link></li>
+                    <li><Link to="/agency/login" style={{ color: '#09090b', textDecoration: 'none', fontWeight: 600 }}>Partner with us / Agency Login</Link></li>
                     <li><Link to="/rent" style={{ color: '#52525b', textDecoration: 'none' }}>Browse Marketplace</Link></li>
                   </>
                 )}

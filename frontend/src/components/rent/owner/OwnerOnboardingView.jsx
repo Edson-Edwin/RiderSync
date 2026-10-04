@@ -1,14 +1,35 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
-import { useOnboardOwnerMutation, useOwnerStatusQuery } from '../../../rentApi';
-import { ShieldCheck, CheckCircle2, AlertCircle, Pencil, ArrowRight, LayoutDashboard } from 'lucide-react';
+import {
+  useOnboardOwnerMutation,
+  useOwnerStatusQuery,
+  useMyAgencyQuery,
+  useRegisterAgencyMutation,
+  useUpdateAgencyMutation
+} from '../../../rentApi';
+import {
+  ShieldCheck,
+  CheckCircle2,
+  AlertCircle,
+  Pencil,
+  ArrowRight,
+  LayoutDashboard,
+  MapPin,
+  Navigation,
+  Search
+} from 'lucide-react';
+import LocationSearchAutocomplete from '../../LocationSearchAutocomplete';
 
 export default function OwnerOnboardingView() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const onboardMutation = useOnboardOwnerMutation();
   const { data: ownerStatus } = useOwnerStatusQuery({ enabled: Boolean(user) });
+  const { data: agency } = useMyAgencyQuery({ enabled: Boolean(user) });
+
+  const registerAgencyMutation = useRegisterAgencyMutation();
+  const updateAgencyMutation = useUpdateAgencyMutation();
 
   const isAlreadyOwner = Boolean(ownerStatus?.isOwner ?? ownerStatus?.owner);
 
@@ -16,8 +37,15 @@ export default function OwnerOnboardingView() {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [bio, setBio] = useState('');
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
+  const [licenseNumber, setLicenseNumber] = useState('');
+  const [licenseValidity, setLicenseValidity] = useState('');
+  const [licensingAuthority, setLicensingAuthority] = useState('');
+  const [address, setAddress] = useState('');
   const [agreed, setAgreed] = useState(true);
   const [errorMsg, setErrorMsg] = useState(null);
+  const [geoLocating, setGeoLocating] = useState(false);
 
   useEffect(() => {
     if (ownerStatus) {
@@ -32,6 +60,38 @@ export default function OwnerOnboardingView() {
       if (!bio) setBio('Premium maintained motorcycles available for touring, city weekend rides, and hill exploration.');
     }
   }, [ownerStatus, user]);
+
+  useEffect(() => {
+    if (agency) {
+      if (agency.latitude != null) setLatitude(String(agency.latitude));
+      if (agency.longitude != null) setLongitude(String(agency.longitude));
+      if (agency.licenseNumber) setLicenseNumber(agency.licenseNumber);
+      if (agency.licenseValidity) setLicenseValidity(agency.licenseValidity);
+      if (agency.licensingAuthority) setLicensingAuthority(agency.licensingAuthority);
+      if (agency.address) setAddress(agency.address);
+    }
+  }, [agency]);
+
+  const handleGetCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      setErrorMsg('Geolocation is not supported by your browser.');
+      return;
+    }
+    setGeoLocating(true);
+    setErrorMsg('');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLatitude(pos.coords.latitude.toFixed(6));
+        setLongitude(pos.coords.longitude.toFixed(6));
+        setGeoLocating(false);
+      },
+      (err) => {
+        setErrorMsg(`Failed to acquire GPS location: ${err.message}`);
+        setGeoLocating(false);
+      },
+      { timeout: 10000 }
+    );
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -52,12 +112,32 @@ export default function OwnerOnboardingView() {
         email: email.trim(),
         bio: bio.trim(),
       });
+      
+      const agencyPayload = {
+        name: businessName.trim(),
+        contactInfo: `Phone: ${phone.trim()}\nEmail: ${email.trim()}`,
+        latitude: latitude !== '' ? parseFloat(latitude) : null,
+        longitude: longitude !== '' ? parseFloat(longitude) : null,
+        licenseNumber: licenseNumber.trim(),
+        licenseValidity: licenseValidity.trim() !== '' ? licenseValidity.trim() : null,
+        licensingAuthority: licensingAuthority.trim(),
+        address: address.trim(),
+      };
+
+      if (agency && agency.id) {
+        await updateAgencyMutation.mutateAsync(agencyPayload);
+      } else {
+        await registerAgencyMutation.mutateAsync(agencyPayload);
+      }
+
       // Navigate straight to the owner dashboard
       navigate('/rental-owner/dashboard', { replace: true });
     } catch (err) {
       setErrorMsg(err.message || 'Onboarding failed. Please try again.');
     }
   };
+
+  const isSaving = onboardMutation.isPending || registerAgencyMutation.isPending || updateAgencyMutation.isPending;
 
   const inputStyle = {
     width: '100%',
@@ -297,6 +377,139 @@ export default function OwnerOnboardingView() {
             </span>
           </div>
 
+          {/* Compliance & Registration */}
+          <div style={{ background: 'rgba(9, 9, 11, 0.05)', padding: '16px', borderRadius: '12px', border: '1px solid #d4d4d8' }}>
+            <h3 style={{ fontSize: '14px', fontWeight: 800, color: '#09090b', marginBottom: '14px', textTransform: 'uppercase' }}>Agency Registration & Compliance</h3>
+            
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px', marginBottom: '14px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#09090b', marginBottom: '6px' }}>License Number *</label>
+                <input
+                  type="text"
+                  required
+                  value={licenseNumber}
+                  onChange={(e) => setLicenseNumber(e.target.value)}
+                  onFocus={handleFocus}
+                  onBlur={handleBlur}
+                  placeholder="e.g. DL-123456"
+                  style={{ ...inputStyle, background: '#fff' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#09090b', marginBottom: '6px' }}>License Validity *</label>
+                <input
+                  type="date"
+                  required
+                  value={licenseValidity}
+                  onChange={(e) => setLicenseValidity(e.target.value)}
+                  onFocus={handleFocus}
+                  onBlur={handleBlur}
+                  style={{ ...inputStyle, background: '#fff' }}
+                />
+              </div>
+            </div>
+
+            <div style={{ marginBottom: '14px' }}>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#09090b', marginBottom: '6px' }}>Licensing Authority *</label>
+              <input
+                type="text"
+                required
+                value={licensingAuthority}
+                onChange={(e) => setLicensingAuthority(e.target.value)}
+                onFocus={handleFocus}
+                onBlur={handleBlur}
+                placeholder="e.g. RTO Delhi"
+                style={{ ...inputStyle, background: '#fff' }}
+              />
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#09090b', marginBottom: '6px' }}>Full Registered Address *</label>
+              <textarea
+                required
+                rows={2}
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                onFocus={handleFocus}
+                onBlur={handleBlur}
+                placeholder="Agency full postal address"
+                style={{ ...inputStyle, background: '#fff', resize: 'vertical' }}
+              />
+            </div>
+          </div>
+
+          {/* Location Fields (For Agencies Near Me) */}
+          <div style={{ background: 'rgba(9, 9, 11, 0.2)', padding: '16px', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.1)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
+              <span style={{ fontSize: '13px', fontWeight: 700, color: '#f4f4f5', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <MapPin size={16} color="#09090b" style={{ background: '#e4e4e7', borderRadius: '4px' }} />
+                Depot GPS Coordinates (For "Agencies Near Me")
+              </span>
+              <button
+                type="button"
+                onClick={handleGetCurrentLocation}
+                disabled={geoLocating}
+                style={{
+                  background: '#09090b',
+                  color: '#f4f4f5',
+                  border: '1px solid #3f3f46',
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+              >
+                <Navigation size={14} />
+                {geoLocating ? 'Detecting...' : 'Detect Device Location'}
+              </button>
+            </div>
+
+            <div style={{ marginBottom: '14px' }}>
+              <label style={{ display: 'block', fontSize: '12px', color: '#a1a1aa', marginBottom: '6px' }}>Search Location</label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#e4e4e7', borderRadius: '10px', padding: '0 10px' }}>
+                <Search size={16} color="#71717a" />
+                <div style={{ flex: 1 }}>
+                  <LocationSearchAutocomplete
+                    onSelect={(loc) => {
+                      setLatitude(loc.latitude);
+                      setLongitude(loc.longitude);
+                    }}
+                    onCancel={() => {}}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', color: '#a1a1aa', marginBottom: '6px' }}>Latitude</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={latitude}
+                  onChange={(e) => setLatitude(e.target.value)}
+                  placeholder="e.g. 32.2396"
+                  style={inputStyle}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', color: '#a1a1aa', marginBottom: '6px' }}>Longitude</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={longitude}
+                  onChange={(e) => setLongitude(e.target.value)}
+                  placeholder="e.g. 77.1887"
+                  style={inputStyle}
+                />
+              </div>
+            </div>
+          </div>
+
           {/* Terms Checkbox */}
           <label
             style={{
@@ -323,7 +536,7 @@ export default function OwnerOnboardingView() {
           {/* Submit CTA */}
           <button
             type="submit"
-            disabled={onboardMutation.isPending}
+            disabled={isSaving}
             style={{
               marginTop: '10px',
               padding: '14px',
@@ -343,7 +556,7 @@ export default function OwnerOnboardingView() {
               transition: 'all 0.2s',
             }}
           >
-            {onboardMutation.isPending ? (
+            {isSaving ? (
               'Saving Profile...'
             ) : isAlreadyOwner ? (
               <>Update Owner Profile & Open Dashboard <ArrowRight size={18} /></>

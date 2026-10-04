@@ -40,20 +40,28 @@ public class RentalListingService {
         RentalListing listing = new RentalListing();
         listing.setMotorcycleId(dto.getMotorcycleId());
         listing.setOwnerUserId(ownerUserId);
-        listing.setListingType(dto.getListingType());
+        listing.setListingType(ListingType.AGENCY);
         listing.setStatus(dto.getStatus() != null ? dto.getStatus() : ListingStatus.ACTIVE);
 
-        if (dto.getListingType() == ListingType.AGENCY) {
-            if (dto.getAgencyId() == null) {
-                throw new IllegalArgumentException("Agency ID must be provided for AGENCY listings");
-            }
-            Agency agency = agencyRepository.findById(dto.getAgencyId())
-                    .orElseThrow(() -> new IllegalArgumentException("Agency not found"));
-            if (!agency.getOwnerUserId().equals(ownerUserId)) {
-                throw new SecurityException("User does not own this agency");
-            }
-            listing.setAgency(agency);
+        if (!dto.isHasRentalPermission()) {
+            throw new IllegalArgumentException("Motorcycle must have explicit rental permission");
         }
+        listing.setHasRentalPermission(true);
+
+        if (dto.getAgencyId() == null) {
+            throw new IllegalArgumentException("Agency ID must be provided");
+        }
+        Agency agency = agencyRepository.findById(dto.getAgencyId())
+                .orElseThrow(() -> new IllegalArgumentException("Agency not found"));
+        if (!agency.getOwnerUserId().equals(ownerUserId)) {
+            throw new SecurityException("User does not own this agency");
+        }
+        listing.setAgency(agency);
+        listing.setHasRentalPermission(dto.isHasRentalPermission());
+        listing.setHasRc(dto.isHasRc());
+        listing.setHasPermit(dto.isHasPermit());
+        listing.setHasInsurance(dto.isHasInsurance());
+        listing.setHasPuc(dto.isHasPuc());
 
         if (dto.getLongitude() != null && dto.getLatitude() != null) {
             org.locationtech.jts.geom.Point point = geometryFactory.createPoint(new Coordinate(dto.getLongitude(), dto.getLatitude()));
@@ -141,6 +149,10 @@ public class RentalListingService {
         if (dto.getDisplacementCc() != null) listing.setDisplacementCc(dto.getDisplacementCc());
         if (dto.getBikeTitle() != null) listing.setBikeTitle(dto.getBikeTitle());
         if (dto.getPrimaryImageUrl() != null) listing.setPrimaryImageUrl(dto.getPrimaryImageUrl());
+        listing.setHasRc(dto.isHasRc());
+        listing.setHasPermit(dto.isHasPermit());
+        listing.setHasInsurance(dto.isHasInsurance());
+        listing.setHasPuc(dto.isHasPuc());
 
         if (dto.getLongitude() != null && dto.getLatitude() != null) {
             org.locationtech.jts.geom.Point point = geometryFactory.createPoint(new Coordinate(dto.getLongitude(), dto.getLatitude()));
@@ -315,6 +327,11 @@ public class RentalListingService {
         dto.setHourlyPrice(listing.getHourlyPrice());
         dto.setDailyPrice(listing.getDailyPrice());
         dto.setMonthlyPrice(listing.getMonthlyPrice());
+        dto.setHasRentalPermission(listing.isHasRentalPermission());
+        dto.setHasRc(listing.isHasRc());
+        dto.setHasPermit(listing.isHasPermit());
+        dto.setHasInsurance(listing.isHasInsurance());
+        dto.setHasPuc(listing.isHasPuc());
 
         // Snapshot fields
         dto.setMake(listing.getMake());

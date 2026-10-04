@@ -23,8 +23,8 @@ public class RentalListing {
     @Column(name = "owner_user_id", nullable = false)
     private UUID ownerUserId;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "agency_id")
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "agency_id", nullable = false)
     private Agency agency;
 
     @Enumerated(EnumType.STRING)
@@ -67,6 +67,21 @@ public class RentalListing {
 
     @Column(columnDefinition = "TEXT")
     private String description;
+
+    @Column(name = "has_rental_permission", nullable = false)
+    private boolean hasRentalPermission = false;
+
+    @Column(name = "has_rc", nullable = false)
+    private boolean hasRc = false;
+
+    @Column(name = "has_permit", nullable = false)
+    private boolean hasPermit = false;
+
+    @Column(name = "has_insurance", nullable = false)
+    private boolean hasInsurance = false;
+
+    @Column(name = "has_puc", nullable = false)
+    private boolean hasPuc = false;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
@@ -132,6 +147,21 @@ public class RentalListing {
     public ZonedDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(ZonedDateTime createdAt) { this.createdAt = createdAt; }
 
+    public boolean isHasRentalPermission() { return hasRentalPermission; }
+    public void setHasRentalPermission(boolean hasRentalPermission) { this.hasRentalPermission = hasRentalPermission; }
+
     public ZonedDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(ZonedDateTime updatedAt) { this.updatedAt = updatedAt; }
+
+    public boolean isHasRc() { return hasRc; }
+    public void setHasRc(boolean hasRc) { this.hasRc = hasRc; }
+
+    public boolean isHasPermit() { return hasPermit; }
+    public void setHasPermit(boolean hasPermit) { this.hasPermit = hasPermit; }
+
+    public boolean isHasInsurance() { return hasInsurance; }
+    public void setHasInsurance(boolean hasInsurance) { this.hasInsurance = hasInsurance; }
+
+    public boolean isHasPuc() { return hasPuc; }
+    public void setHasPuc(boolean hasPuc) { this.hasPuc = hasPuc; }
 }

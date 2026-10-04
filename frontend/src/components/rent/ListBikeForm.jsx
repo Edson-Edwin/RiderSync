@@ -83,6 +83,11 @@ export default function ListBikeForm() {
   // Form state
   const [selectedMotoId, setSelectedMotoId] = useState('');
   const [listingType] = useState('AGENCY'); // Hardcoded to Agency for compliance
+  const [hasRentalPermission, setHasRentalPermission] = useState(false);
+  const [hasRc, setHasRc] = useState(false);
+  const [hasPermit, setHasPermit] = useState(false);
+  const [hasInsurance, setHasInsurance] = useState(false);
+  const [hasPuc, setHasPuc] = useState(false);
   const [status, setStatus] = useState('ACTIVE');
 
   // Pricing
@@ -115,6 +120,8 @@ export default function ListBikeForm() {
   const validate = () => {
     if (!selectedMotoId) return 'Please select a motorcycle from your garage.';
     if (!activeLocation) return 'Please set a location for your listing.';
+    if (!hasRentalPermission) return 'You must confirm the motorcycle has explicit rental permission and insurance.';
+    if (!hasRc || !hasPermit || !hasInsurance || !hasPuc) return 'You must verify all mandatory documents (RC, Permit, Insurance, PUC).';
     if (!hourlyEnabled && !dailyEnabled && !monthlyEnabled) return 'Please enable at least one pricing tier.';
     if (hourlyEnabled && (!hourlyPrice || Number(hourlyPrice) <= 0)) return 'Enter a valid hourly price.';
     if (dailyEnabled && (!dailyPrice || Number(dailyPrice) <= 0)) return 'Enter a valid daily price.';
@@ -135,6 +142,11 @@ export default function ListBikeForm() {
     const payload = {
       motorcycleId: selectedMotoId,
       listingType,
+      hasRentalPermission,
+      hasRc,
+      hasPermit,
+      hasInsurance,
+      hasPuc,
       status,
       latitude: activeLocation.latitude,
       longitude: activeLocation.longitude,
@@ -268,6 +280,40 @@ export default function ListBikeForm() {
               </span>
             </div>
           )}
+        </FormSection>
+
+        {/* Rental Permission Checkbox */}
+        <FormSection title="Legal & Permissions" subtitle="Confirm your authorization.">
+          <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={hasRentalPermission}
+              onChange={(e) => setHasRentalPermission(e.target.checked)}
+              style={{ width: '16px', height: '16px', accentColor: 'var(--text-main)', marginTop: '2px' }}
+            />
+            <span style={{ fontSize: '13px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+              I confirm that this motorcycle has explicit legal permission to be rented and carries the appropriate commercial insurance.
+            </span>
+          </label>
+          <div style={{ marginTop: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <p style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '4px' }}>Verify Mandatory Documents:</p>
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer' }}>
+              <input type="checkbox" checked={hasRc} onChange={(e) => setHasRc(e.target.checked)} style={{ width: '16px', height: '16px', accentColor: 'var(--text-main)', marginTop: '2px' }} />
+              <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Original Registration Certificate (RC)</span>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer' }}>
+              <input type="checkbox" checked={hasPermit} onChange={(e) => setHasPermit(e.target.checked)} style={{ width: '16px', height: '16px', accentColor: 'var(--text-main)', marginTop: '2px' }} />
+              <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Valid Rental/Transportation Permit</span>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer' }}>
+              <input type="checkbox" checked={hasInsurance} onChange={(e) => setHasInsurance(e.target.checked)} style={{ width: '16px', height: '16px', accentColor: 'var(--text-main)', marginTop: '2px' }} />
+              <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Commercial Motorcycle Insurance</span>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer' }}>
+              <input type="checkbox" checked={hasPuc} onChange={(e) => setHasPuc(e.target.checked)} style={{ width: '16px', height: '16px', accentColor: 'var(--text-main)', marginTop: '2px' }} />
+              <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Pollution Under Control (PUC) Certificate</span>
+            </label>
+          </div>
         </FormSection>
 
         {/* Status */}

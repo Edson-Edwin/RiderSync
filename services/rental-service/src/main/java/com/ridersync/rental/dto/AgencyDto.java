@@ -1,5 +1,6 @@
 package com.ridersync.rental.dto;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 public class AgencyDto {
@@ -9,6 +10,10 @@ public class AgencyDto {
     private String contactInfo;
     private Double latitude;
     private Double longitude;
+    private String licenseNumber;
+    private LocalDate licenseValidity;
+    private String licensingAuthority;
+    private String address;
 
     // Getters and Setters
     public UUID getId() { return id; }
@@ -23,4 +28,12 @@ public class AgencyDto {
     public void setLatitude(Double latitude) { this.latitude = latitude; }
     public Double getLongitude() { return longitude; }
     public void setLongitude(Double longitude) { this.longitude = longitude; }
+    public String getLicenseNumber() { return licenseNumber; }
+    public void setLicenseNumber(String licenseNumber) { this.licenseNumber = licenseNumber; }
+    public LocalDate getLicenseValidity() { return licenseValidity; }
+    public void setLicenseValidity(LocalDate licenseValidity) { this.licenseValidity = licenseValidity; }
+    public String getLicensingAuthority() { return licensingAuthority; }
+    public void setLicensingAuthority(String licensingAuthority) { this.licensingAuthority = licensingAuthority; }
+    public String getAddress() { return address; }
+    public void setAddress(String address) { this.address = address; }
 }

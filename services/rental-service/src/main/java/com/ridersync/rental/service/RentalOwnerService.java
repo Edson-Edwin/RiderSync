@@ -52,9 +52,9 @@ public class RentalOwnerService {
             dto.setStatus(owner.getStatus());
             dto.setIsVerified(owner.getIsVerified());
             dto.setCreatedAt(owner.getCreatedAt());
-            dto.setOwner(true);
-        } else if (listingCount > 0 || hasAgency) {
-            // User already has listings or an agency, treat them as owner
+            dto.setOwner(hasAgency);
+        } else if (hasAgency) {
+            // User already has an agency, treat them as owner
             dto.setStatus("ACTIVE");
             dto.setIsVerified(true);
             dto.setOwner(true);

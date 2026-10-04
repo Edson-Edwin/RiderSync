@@ -2,8 +2,11 @@ package com.ridersync.rental.service;
 
 import com.ridersync.rental.domain.Agency;
 import com.ridersync.rental.dto.AgencyDto;
+import com.ridersync.rental.domain.RentalListing;
 import com.ridersync.rental.repository.AgencyRepository;
 import com.ridersync.rental.repository.RentalListingRepository;
+import com.ridersync.rental.repository.RentalOwnerRepository;
+import org.springframework.context.annotation.Lazy;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.springframework.stereotype.Service;
@@ -17,11 +20,18 @@ import java.util.stream.Collectors;
 public class AgencyService {
     private final AgencyRepository agencyRepository;
     private final RentalListingRepository rentalListingRepository;
+    private final RentalListingService rentalListingService;
+    private final RentalOwnerRepository rentalOwnerRepository;
     private final GeometryFactory geometryFactory = new GeometryFactory();
 
-    public AgencyService(AgencyRepository agencyRepository, RentalListingRepository rentalListingRepository) {
+    public AgencyService(AgencyRepository agencyRepository, 
+                         RentalListingRepository rentalListingRepository,
+                         @Lazy RentalListingService rentalListingService,
+                         RentalOwnerRepository rentalOwnerRepository) {
         this.agencyRepository = agencyRepository;
         this.rentalListingRepository = rentalListingRepository;
+        this.rentalListingService = rentalListingService;
+        this.rentalOwnerRepository = rentalOwnerRepository;
     }
 
     @Transactional
@@ -34,6 +44,10 @@ public class AgencyService {
         agency.setOwnerUserId(ownerUserId);
         agency.setName(dto.getName());
         agency.setContactInfo(dto.getContactInfo());
+        agency.setLicenseNumber(dto.getLicenseNumber());
+        agency.setLicenseValidity(dto.getLicenseValidity());
+        agency.setLicensingAuthority(dto.getLicensingAuthority());
+        agency.setAddress(dto.getAddress());
         
         if (dto.getLongitude() != null && dto.getLatitude() != null) {
             org.locationtech.jts.geom.Point point = geometryFactory.createPoint(new Coordinate(dto.getLongitude(), dto.getLatitude()));
@@ -59,6 +73,10 @@ public class AgencyService {
 
         if (dto.getName() != null) agency.setName(dto.getName());
         if (dto.getContactInfo() != null) agency.setContactInfo(dto.getContactInfo());
+        if (dto.getLicenseNumber() != null) agency.setLicenseNumber(dto.getLicenseNumber());
+        if (dto.getLicenseValidity() != null) agency.setLicenseValidity(dto.getLicenseValidity());
+        if (dto.getLicensingAuthority() != null) agency.setLicensingAuthority(dto.getLicensingAuthority());
+        if (dto.getAddress() != null) agency.setAddress(dto.getAddress());
 
         if (dto.getLongitude() != null && dto.getLatitude() != null) {
             org.locationtech.jts.geom.Point point = geometryFactory.createPoint(new Coordinate(dto.getLongitude(), dto.getLatitude()));
@@ -72,15 +90,15 @@ public class AgencyService {
 
     @Transactional
     public void deleteMyAgency(UUID ownerUserId) {
-        Agency agency = agencyRepository.findByOwnerUserId(ownerUserId)
-                .orElseThrow(() -> new IllegalArgumentException("No agency found for user"));
-
-        long listingCount = rentalListingRepository.countByOwnerUserId(ownerUserId);
-        if (listingCount > 0) {
-            throw new IllegalStateException("Cannot delete agency with active listings. Please delete your listings first.");
-        }
-
-        agencyRepository.delete(agency);
+        agencyRepository.findByOwnerUserId(ownerUserId).ifPresent(agency -> {
+            List<RentalListing> listings = rentalListingRepository.findByOwnerUserId(ownerUserId);
+            for (RentalListing listing : listings) {
+                rentalListingService.deleteListing(listing.getId(), ownerUserId);
+            }
+            agencyRepository.delete(agency);
+        });
+        
+        rentalOwnerRepository.findById(ownerUserId).ifPresent(rentalOwnerRepository::delete);
     }
 
     @Transactional(readOnly = true)
@@ -106,6 +124,10 @@ public class AgencyService {
             dto.setLongitude(agency.getLocation().getX());
             dto.setLatitude(agency.getLocation().getY());
         }
+        dto.setLicenseNumber(agency.getLicenseNumber());
+        dto.setLicenseValidity(agency.getLicenseValidity());
+        dto.setLicensingAuthority(agency.getLicensingAuthority());
+        dto.setAddress(agency.getAddress());
         return dto;
     }
 }

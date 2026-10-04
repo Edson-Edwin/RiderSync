@@ -24,11 +24,7 @@ import LocationSearchAutocomplete from '../LocationSearchAutocomplete';
 const RentalMap = lazy(() => import('./RentalMap'));
 
 // ─── Filter constants ─────────────────────────────────────────────────────────
-const SOURCE_OPTIONS = [
-  { value: 'ALL', label: 'All Sources' },
-  { value: 'AGENCY', label: 'Agency' },
-  { value: 'INDIVIDUAL', label: 'Individual' },
-];
+// SOURCE_OPTIONS removed (now exclusively Agency B2B)
 
 const PRICE_TIER_OPTIONS = [
   { value: 'ALL', label: 'All Pricing' },
@@ -55,7 +51,7 @@ const SORT_OPTIONS = [
 ];
 
 // ─── Location permission denied banner ────────────────────────────────────────
-function LocationDeniedBanner({ onManualSearch, manualQuery, setManualQuery }) {
+function LocationDeniedBanner({ onManualSearch, manualQuery, setManualQuery, errorMsg }) {
   return (
     <div
       style={{
@@ -74,7 +70,7 @@ function LocationDeniedBanner({ onManualSearch, manualQuery, setManualQuery }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
         <MapPin size={18} color="#f59e0b" />
         <span style={{ fontSize: '14px', color: '#92400e', fontWeight: 500 }}>
-          Location access denied. Enter a location manually.
+          {errorMsg || 'Location access denied. Enter a location manually.'}
         </span>
       </div>
       <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -137,29 +133,9 @@ function EmptyState({ isFiltered }) {
 }
 
 // ─── Filter chips (mobile-friendly) ──────────────────────────────────────────
-function FilterChips({ source, setSource, priceTier, setPriceTier }) {
+function FilterChips({ priceTier, setPriceTier }) {
   return (
     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
-      {SOURCE_OPTIONS.map((opt) => (
-        <button
-          key={opt.value}
-          onClick={() => setSource(opt.value)}
-          style={{
-            padding: '6px 14px',
-            borderRadius: '20px',
-            fontSize: '13px',
-            fontWeight: 500,
-            border: source === opt.value ? '1.5px solid var(--text-main)' : '1px solid var(--border-color)',
-            background: source === opt.value ? 'var(--text-main)' : 'var(--bg-card)',
-            color: source === opt.value ? '#fff' : 'var(--text-sub)',
-            cursor: 'pointer',
-            transition: 'all 0.15s',
-          }}
-        >
-          {opt.label}
-        </button>
-      ))}
-      <div style={{ width: '1px', background: 'var(--border-color)', margin: '0 4px' }} />
       {PRICE_TIER_OPTIONS.map((opt) => (
         <button
           key={opt.value}
@@ -194,7 +170,6 @@ export default function BikesNearMe() {
   const [isSearchingLocation, setIsSearchingLocation] = useState(false);
 
   // Filters
-  const [source, setSource] = useState('ALL');
   const [priceTier, setPriceTier] = useState('ALL');
   const [radius, setRadius] = useState(null); // null = all
   const [sortBy, setSortBy] = useState('distance');
@@ -270,9 +245,7 @@ export default function BikesNearMe() {
       });
     }
 
-    if (source !== 'ALL') {
-      list = list.filter((l) => l.listingType === source);
-    }
+    // Source filter removed (Agency only)
     if (priceTier !== 'ALL') {
       list = list.filter((l) => {
         if (priceTier === 'HOURLY') return l.hourlyPrice != null;
@@ -300,9 +273,9 @@ export default function BikesNearMe() {
     });
 
     return list;
-  }, [listingsWithDistance, radius, source, priceTier, sortBy]);
+  }, [listingsWithDistance, radius, priceTier, sortBy]);
 
-  const isFiltered = source !== 'ALL' || priceTier !== 'ALL';
+  const isFiltered = priceTier !== 'ALL';
   const locationDenied = geoStatus === 'denied' || geoStatus === 'error';
   const locationLoading = geoStatus === 'idle' || geoStatus === 'requesting';
 
@@ -314,6 +287,7 @@ export default function BikesNearMe() {
           onManualSearch={handleManualSearch}
           manualQuery={manualQuery}
           setManualQuery={setManualQuery}
+          errorMsg={geoError}
         />
       )}
 
@@ -465,8 +439,6 @@ export default function BikesNearMe() {
 
       {/* Filter chips */}
       <FilterChips
-        source={source}
-        setSource={setSource}
         priceTier={priceTier}
         setPriceTier={setPriceTier}
       />

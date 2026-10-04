@@ -45,7 +45,8 @@ export default function OwnerAddBikeView() {
   const [monthlyEnabled, setMonthlyEnabled] = useState(false);
 
   // Type & Location
-  const [listingType, setListingType] = useState('INDIVIDUAL');
+  const [listingType] = useState('AGENCY');
+  const [hasRentalPermission, setHasRentalPermission] = useState(false);
   const [lat, setLat] = useState(geoLoc?.latitude || 12.9716);
   const [lon, setLon] = useState(geoLoc?.longitude || 77.5946);
 
@@ -74,13 +75,18 @@ export default function OwnerAddBikeView() {
       setErrorMsg('Please enable at least one pricing tier (Hourly, Daily, or Monthly).');
       return;
     }
+    if (!hasRentalPermission) {
+      setErrorMsg('You must confirm the motorcycle has explicit rental permission and insurance.');
+      return;
+    }
 
     try {
       setErrorMsg(null);
       const payload = {
         motorcycleId: selectedGarageId || '00000000-0000-0000-0000-000000000000',
-        listingType,
-        agencyId: listingType === 'AGENCY' && myAgency ? myAgency.id : null,
+        listingType: 'AGENCY',
+        agencyId: myAgency ? myAgency.id : null,
+        hasRentalPermission,
         status: 'ACTIVE',
         latitude: Number(lat),
         longitude: Number(lon),
@@ -389,50 +395,20 @@ export default function OwnerAddBikeView() {
               />
             </div>
 
-            {/* Listing Association */}
-            {myAgency && (
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'rgba(9, 9, 11, 0.6)', marginBottom: '6px' }}>
-                  Listing Association
-                </label>
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setListingType('INDIVIDUAL')}
-                    style={{
-                      flex: 1,
-                      padding: '10px',
-                      borderRadius: '8px',
-                      border: listingType === 'INDIVIDUAL' ? '1px solid #09090b' : '1px solid #d4d4d8',
-                      background: listingType === 'INDIVIDUAL' ? '#09090b' : '#e4e4e7',
-                      color: listingType === 'INDIVIDUAL' ? '#f4f4f5' : '#71717a',
-                      fontWeight: 700,
-                      fontSize: '13px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    👤 Individual Listing
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setListingType('AGENCY')}
-                    style={{
-                      flex: 1,
-                      padding: '10px',
-                      borderRadius: '8px',
-                      border: listingType === 'AGENCY' ? '1px solid #09090b' : '1px solid #d4d4d8',
-                      background: listingType === 'AGENCY' ? '#09090b' : '#e4e4e7',
-                      color: listingType === 'AGENCY' ? '#f4f4f5' : '#71717a',
-                      fontWeight: 700,
-                      fontSize: '13px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    🏢 {myAgency.name}
-                  </button>
-                </div>
-              </div>
-            )}
+            {/* Rental Permission Checkbox */}
+            <div>
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', marginTop: '12px' }}>
+                <input
+                  type="checkbox"
+                  checked={hasRentalPermission}
+                  onChange={(e) => setHasRentalPermission(e.target.checked)}
+                  style={{ width: '16px', height: '16px', accentColor: '#09090b', marginTop: '2px' }}
+                />
+                <span style={{ fontSize: '13px', color: 'rgba(255, 255, 255, 0.9)', lineHeight: 1.5 }}>
+                  I confirm that this motorcycle has explicit legal permission to be rented and carries the appropriate commercial insurance.
+                </span>
+              </label>
+            </div>
           </div>
         </div>
 

@@ -1,8 +1,12 @@
+
+
+
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   useOwnerDashboardQuery,
   useUpdateBookingStatusMutation,
+  useDeleteAgencyMutation,
   formatPrice
 } from '../../../rentApi';
 import {
@@ -16,15 +20,26 @@ import {
   Calendar,
   Building2,
   ArrowRight,
-  ExternalLink,
   ChevronRight,
-  Sparkles
+  Sparkles,
+  Trash2
 } from 'lucide-react';
 
 export default function OwnerDashboard() {
   const navigate = useNavigate();
   const { data: dashboard, isLoading, isError, refetch } = useOwnerDashboardQuery();
   const updateStatusMutation = useUpdateBookingStatusMutation();
+  const deleteAgencyMutation = useDeleteAgencyMutation();
+
+  const handleDeleteAgency = async () => {
+    if (!window.confirm("Are you sure you want to delete your agency profile? This action cannot be undone.")) return;
+    try {
+      await deleteAgencyMutation.mutateAsync();
+      navigate('/');
+    } catch (err) {
+      alert(err.message || 'Failed to delete agency profile.');
+    }
+  };
 
   if (isLoading) {
     return (
@@ -142,25 +157,28 @@ export default function OwnerDashboard() {
             <Calendar size={16} />
             <span>Calendar</span>
           </Link>
-          <Link
-            to="/rental-owner/agency"
+
+          <button
+            onClick={handleDeleteAgency}
+            disabled={deleteAgencyMutation.isPending}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: '8px',
               padding: '10px 16px',
               borderRadius: '10px',
-              background: 'rgba(9, 9, 11, 0.08)',
-              border: '1px solid rgba(9, 9, 11, 0.12)',
-              color: '#fff',
+              background: 'rgba(239, 68, 68, 0.15)',
+              border: '1px solid rgba(239, 68, 68, 0.3)',
+              color: '#f87171',
               fontWeight: 600,
               fontSize: '13px',
-              textDecoration: 'none',
+              cursor: deleteAgencyMutation.isPending ? 'not-allowed' : 'pointer',
+              opacity: deleteAgencyMutation.isPending ? 0.7 : 1,
             }}
           >
-            <Building2 size={16} />
-            <span>Agency</span>
-          </Link>
+            <Trash2 size={16} />
+            <span>{deleteAgencyMutation.isPending ? 'Deleting...' : 'Delete Agency'}</span>
+          </button>
         </div>
       </div>
 

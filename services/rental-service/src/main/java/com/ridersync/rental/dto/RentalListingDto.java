@@ -19,6 +19,11 @@ public class RentalListingDto {
     private BigDecimal hourlyPrice;
     private BigDecimal dailyPrice;
     private BigDecimal monthlyPrice;
+    private boolean hasRentalPermission;
+    private boolean hasRc;
+    private boolean hasPermit;
+    private boolean hasInsurance;
+    private boolean hasPuc;
 
     // Snapshot fields
     private String make;
@@ -90,4 +95,19 @@ public class RentalListingDto {
 
     public Double getDistanceMeters() { return distanceMeters; }
     public void setDistanceMeters(Double distanceMeters) { this.distanceMeters = distanceMeters; }
+
+    public boolean isHasRentalPermission() { return hasRentalPermission; }
+    public void setHasRentalPermission(boolean hasRentalPermission) { this.hasRentalPermission = hasRentalPermission; }
+
+    public boolean isHasRc() { return hasRc; }
+    public void setHasRc(boolean hasRc) { this.hasRc = hasRc; }
+
+    public boolean isHasPermit() { return hasPermit; }
+    public void setHasPermit(boolean hasPermit) { this.hasPermit = hasPermit; }
+
+    public boolean isHasInsurance() { return hasInsurance; }
+    public void setHasInsurance(boolean hasInsurance) { this.hasInsurance = hasInsurance; }
+
+    public boolean isHasPuc() { return hasPuc; }
+    public void setHasPuc(boolean hasPuc) { this.hasPuc = hasPuc; }
 }

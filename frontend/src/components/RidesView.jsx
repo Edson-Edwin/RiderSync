@@ -146,7 +146,10 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     mutationFn: (rideId) => RidesAPI.delete(rideId),
     onSuccess: (_, rideId) => {
       setSuccessMsg('Group ride deleted successfully.');
-      if (selectedRide?.id === rideId) setSelectedRide(null);
+      if (selectedRide?.id === rideId) {
+        setSelectedRide(null);
+        navigate('/rides', { replace: true });
+      }
       queryClient.invalidateQueries(['rides']);
       queryClient.invalidateQueries(['my_rides']);
     },
@@ -221,7 +224,14 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
         setLiveLocations([]);
       }
     } catch (err) {
-      setError(err.message || 'Failed to load ride details');
+      const msg = err.message || 'Failed to load ride details';
+      if (msg.includes('404')) {
+        setError('Ride not found. It may have been deleted.');
+      } else {
+        setError(msg);
+      }
+      setSelectedRide(null);
+      navigate('/rides', { replace: true });
     }
   };
 

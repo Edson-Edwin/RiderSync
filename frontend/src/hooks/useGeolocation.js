@@ -68,7 +68,7 @@ export function useGeolocation() {
       },
       {
         enableHighAccuracy: false, // conserve battery — we don't need GPS precision
-        timeout: 10000,
+        timeout: 30000,
         maximumAge: 5 * 60 * 1000, // use cached position if within 5 minutes
       }
     );

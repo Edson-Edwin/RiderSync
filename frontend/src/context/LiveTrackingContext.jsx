@@ -87,12 +87,14 @@ export const LiveTrackingProvider = ({ children }) => {
       },
       (err) => {
         console.warn('GPS Error:', err.message);
-        stopTracking();
-        if (err.code === 1) alert('⚠️ Location Access Denied by Browser!');
-        else if (err.code === 2) alert('⚠️ GPS Position Unavailable.');
-        else if (err.code === 3) alert('⚠️ GPS Request Timed Out.');
+        if (err.code === 1) {
+          stopTracking();
+          alert('⚠️ Location Access Denied by Browser. Please enable location permissions.');
+        }
+        else if (err.code === 2) console.warn('⚠️ GPS Position Unavailable. Retrying...');
+        else if (err.code === 3) console.warn('⚠️ GPS Request Timed Out. Retrying...');
       },
-      { enableHighAccuracy: true, maximumAge: 10000, timeout: 5000 }
+      { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 }
     );
   }, [isTracking, trackingRideId, stopTracking]);
 

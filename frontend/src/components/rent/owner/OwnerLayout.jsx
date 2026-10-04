@@ -20,7 +20,6 @@ const NAV_LINKS = [
   { to: '/rental-owner/bikes', label: 'Fleet & Listings', icon: Bike },
   { to: '/rental-owner/bookings', label: 'Bookings', icon: FileCheck2 },
   { to: '/rental-owner/calendar', label: 'Calendar', icon: CalendarDays },
-  { to: '/rental-owner/agency', label: 'Agency', icon: Building2 },
   { to: '/rental-owner/analytics', label: 'Analytics', icon: BarChart3 },
 ];
 

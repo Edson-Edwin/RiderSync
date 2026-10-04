@@ -23,9 +23,8 @@ function getPrimaryPrice(listing) {
   return null;
 }
 
-// Badge per listing type
-function ListingTypeBadge({ type }) {
-  const isAgency = type === 'AGENCY';
+// Badge for Verified Agency listings
+function ListingTypeBadge() {
   return (
     <span
       style={{
@@ -38,12 +37,12 @@ function ListingTypeBadge({ type }) {
         fontWeight: 700,
         letterSpacing: '0.05em',
         textTransform: 'uppercase',
-        background: isAgency ? '#eff6ff' : '#f0fdf4',
-        color: isAgency ? '#3b82f6' : '#10b981',
-        border: `1px solid ${isAgency ? '#bfdbfe' : '#bbf7d0'}`,
+        background: '#eff6ff',
+        color: '#3b82f6',
+        border: '1px solid #bfdbfe',
       }}
     >
-      {isAgency ? '🏢 Agency' : '👤 Individual'}
+      🏢 Verified Agency
     </span>
   );
 }
@@ -192,7 +191,7 @@ export default function BikeCard({
       <div className="ecommerce-card-content" style={{ padding: compact ? '12px' : '16px' }}>
         {/* Source badge & Specs */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '4px' }}>
-          <ListingTypeBadge type={listing.listingType} />
+          <ListingTypeBadge />
           {(listing.displacementCc || listing.year) && (
             <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)' }}>
               {[listing.year, listing.displacementCc ? `${listing.displacementCc}cc` : null].filter(Boolean).join(' • ')}

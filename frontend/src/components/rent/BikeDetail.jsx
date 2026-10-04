@@ -40,13 +40,20 @@ function BookingForm({ listing, onSuccess }) {
   const unitPrice = selectedUnitConfig ? listing[selectedUnitConfig.field] : null;
   const estimated = estimateTotal(unitPrice, pricingUnit, startTime, endTime);
 
-  const handleConfirm = async () => {
+  const handleNext = () => {
     if (!user) {
       setShowAuthModal(true);
       return;
     }
     if (!startTime || !endTime) return;
+    if (new Date(endTime) <= new Date(startTime)) {
+      alert("End time must be after start time");
+      return;
+    }
+    setStep(2);
+  };
 
+  const handleConfirm = async () => {
     try {
       const result = await createBooking.mutateAsync({
         listingId: listing.id,
@@ -59,7 +66,6 @@ function BookingForm({ listing, onSuccess }) {
       if (onSuccess) onSuccess(result);
     } catch (err) {
       const msg = err.message || '';
-      // Map backend errors to user-friendly messages
       let userMsg = 'Booking failed. Please try again.';
       if (msg.toLowerCase().includes('overlap') || msg.toLowerCase().includes('conflict') || msg.toLowerCase().includes('constraint')) {
         userMsg = 'Bike is no longer available for this time. Please choose a different slot.';
@@ -70,10 +76,9 @@ function BookingForm({ listing, onSuccess }) {
       } else if (msg) {
         userMsg = msg;
       }
-      setStep(2); // Stay on confirm step with error
+      setStep(1); // Go back to start if failed
       createBooking.reset();
-      // Show inline error
-      alert(userMsg); // Replace with inline error display in production
+      alert(userMsg); 
     }
   };
 
@@ -107,6 +112,60 @@ function BookingForm({ listing, onSuccess }) {
         >
           View My Rentals
         </button>
+      </div>
+    );
+  }
+
+  if (step === 2) {
+    const hours = (new Date(endTime) - new Date(startTime)) / (1000 * 60 * 60);
+    let units = 1;
+    if (pricingUnit === 'HOURLY') units = Math.ceil(hours);
+    if (pricingUnit === 'DAILY') units = Math.ceil(hours / 24);
+    if (pricingUnit === 'MONTHLY') units = Math.ceil(hours / (24 * 30));
+
+    return (
+      <div>
+        <h4 style={{ fontSize: '14px', fontWeight: 700, marginBottom: '16px' }}>Booking Invoice</h4>
+        <div style={{ background: 'var(--bg-card-subtle)', borderRadius: '10px', padding: '16px', marginBottom: '20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
+            <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Start</span>
+            <span style={{ fontSize: '13px', fontWeight: 600 }}>{new Date(startTime).toLocaleString()}</span>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
+            <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>End</span>
+            <span style={{ fontSize: '13px', fontWeight: 600 }}>{new Date(endTime).toLocaleString()}</span>
+          </div>
+          <hr style={{ border: 'none', borderTop: '1px solid var(--border-color)', margin: '12px 0' }} />
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
+            <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Rate ({pricingUnit.toLowerCase()})</span>
+            <span style={{ fontSize: '13px', fontWeight: 600 }}>₹{Number(unitPrice).toLocaleString('en-IN')}</span>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
+            <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Duration</span>
+            <span style={{ fontSize: '13px', fontWeight: 600 }}>{units} {pricingUnit === 'HOURLY' ? 'hours' : pricingUnit === 'DAILY' ? 'days' : 'months'}</span>
+          </div>
+          <hr style={{ border: 'none', borderTop: '1px solid var(--border-color)', margin: '12px 0' }} />
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '14px', fontWeight: 700 }}>Total</span>
+            <span style={{ fontSize: '18px', fontWeight: 900, color: 'var(--text-main)' }}>₹{estimated?.toLocaleString('en-IN')}</span>
+          </div>
+        </div>
+        
+        <div style={{ display: 'flex', gap: '10px' }}>
+          <button
+            onClick={() => setStep(1)}
+            style={{ flex: 1, padding: '12px', background: 'transparent', border: '1px solid var(--border-color)', borderRadius: '10px', fontWeight: 600, color: 'var(--text-sub)', cursor: 'pointer' }}
+          >
+            Back
+          </button>
+          <button
+            onClick={handleConfirm}
+            disabled={createBooking.isPending}
+            style={{ flex: 2, padding: '12px', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 700, cursor: createBooking.isPending ? 'wait' : 'pointer' }}
+          >
+            {createBooking.isPending ? 'Processing...' : 'Confirm & Pay'}
+          </button>
+        </div>
       </div>
     );
   }
@@ -195,7 +254,7 @@ function BookingForm({ listing, onSuccess }) {
 
       {/* CTA */}
       <button
-        onClick={handleConfirm}
+        onClick={handleNext}
         disabled={!startTime || !endTime || !unitPrice || createBooking.isPending}
         style={{
           width: '100%',
@@ -211,7 +270,7 @@ function BookingForm({ listing, onSuccess }) {
           transition: 'all 0.2s',
         }}
       >
-        {createBooking.isPending ? 'Booking...' : 'Book Now'}
+        {createBooking.isPending ? 'Processing...' : 'Book Now'}
       </button>
 
       {!user && (
@@ -328,8 +387,8 @@ export default function BikeDetail() {
 
             {/* Listing info */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
-              <span style={{ padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', background: listing.listingType === 'AGENCY' ? '#eff6ff' : '#f0fdf4', color: listing.listingType === 'AGENCY' ? '#3b82f6' : '#10b981', border: `1px solid ${listing.listingType === 'AGENCY' ? '#bfdbfe' : '#bbf7d0'}` }}>
-                {listing.listingType === 'AGENCY' ? '🏢 Agency' : '👤 Individual'}
+              <span style={{ padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', background: '#eff6ff', color: '#3b82f6', border: '1px solid #bfdbfe' }}>
+                🏢 Verified Agency
               </span>
               <span style={{ padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, background: listing.status === 'ACTIVE' ? '#d1fae5' : '#f4f5f8', color: listing.status === 'ACTIVE' ? '#065f46' : '#71717a' }}>
                 {listing.status === 'ACTIVE' ? '● Available' : listing.status}

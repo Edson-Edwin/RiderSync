@@ -458,7 +458,7 @@ export function useRegisterAgencyMutation() {
 export function useDeleteAgencyMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => rentApi.agencies.deleteMe(),
+    mutationFn: () => RentalAgenciesAPI.deleteMe(),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myAgency() });
       queryClient.invalidateQueries({ queryKey: ['rent', 'agencies'] });

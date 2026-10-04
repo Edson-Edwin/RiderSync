@@ -82,7 +82,7 @@ export default function RentLanding() {
                 maxWidth: '600px',
               }}
             >
-              Rent a Bike.<br />Give a Bike.
+              Premium Bikes.<br />Certified Agencies.
             </h1>
             <p
               style={{
@@ -93,7 +93,7 @@ export default function RentLanding() {
                 lineHeight: 1.6,
               }}
             >
-              Flexible rentals. Trusted riders. A bigger riding community.
+              Commercial rentals. Conflict-free booking. A premium riding experience.
             </p>
           </motion.div>
 
@@ -129,7 +129,7 @@ export default function RentLanding() {
           {/* ── Secondary nav pills ── */}
           <div style={{ display: 'flex', gap: '8px', marginTop: '16px', flexWrap: 'wrap' }}>
             {[
-              { path: '/rent/list-bike', label: 'Rent My Bike (Agency)', requireAuth: true },
+              { path: '/agency/login', label: 'Agency Portal', requireAuth: false },
               { path: '/rent/bookings', label: 'My Rentals', requireAuth: true },
               { path: '/rent/my-listings', label: 'My Rental Bikes', requireAuth: true },
             ].map(({ path, label, requireAuth }) => (

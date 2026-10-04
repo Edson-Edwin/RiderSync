@@ -378,9 +378,7 @@ export default function GeospatialExplorer({
       async (pos) => {
         let lat = pos.coords.latitude;
         let lon = pos.coords.longitude;
-        if (window.location.hostname === 'localhost' && pos.coords.accuracy > 2000) {
-          lat = 9.9312; lon = 76.2673;
-        }
+        
         let placeName = `My GPS Location (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
         try {
           const rev = await apiFetch(`/geocoding/reverse?lat=${lat}&lon=${lon}`);
