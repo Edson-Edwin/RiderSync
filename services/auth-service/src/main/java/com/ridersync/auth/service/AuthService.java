@@ -326,6 +326,7 @@ public class AuthService {
                 .isActive(user.getIsActive())
                 .isVerified(user.getIsVerified())
                 .role(user.getRole())
+                .createdAt(user.getCreatedAt() != null ? user.getCreatedAt().toInstant() : null)
                 .build();
     }
 

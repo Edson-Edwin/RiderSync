@@ -40,7 +40,7 @@ public class ConcurrencyIntegrationTest extends AbstractIntegrationTest {
         listing.setId(UUID.randomUUID());
         listing.setMotorcycleId(UUID.randomUUID());
         listing.setOwnerUserId(ownerId);
-        listing.setListingType(ListingType.INDIVIDUAL);
+        listing.setListingType(ListingType.AGENCY);
         listing.setStatus(ListingStatus.ACTIVE);
         listing.setDailyPrice(java.math.BigDecimal.valueOf(100.0));
         listing = rentalListingRepository.save(listing);

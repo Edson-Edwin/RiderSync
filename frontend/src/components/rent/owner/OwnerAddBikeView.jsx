@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { MotorcycleAPI } from '../../../api';
 import { useCreateListingMutation, useMyAgencyQuery } from '../../../rentApi';
+import LocationSearchAutocomplete from '../../LocationSearchAutocomplete';
 import { useGeolocation } from '../../../hooks/useGeolocation';
 import {
   Bike,
@@ -12,8 +13,96 @@ import {
   MapPin,
   Building2,
   DollarSign,
-  AlertCircle
+  AlertCircle,
+  Upload
 } from 'lucide-react';
+
+function ensureLeaflet() {
+  return new Promise((resolve) => {
+    if (window.L) return resolve(window.L);
+    if (!document.getElementById('leaflet-css')) {
+      const link = document.createElement('link');
+      link.id = 'leaflet-css'; link.rel = 'stylesheet';
+      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      document.head.appendChild(link);
+    }
+    if (!document.getElementById('leaflet-js')) {
+      const script = document.createElement('script');
+      script.id = 'leaflet-js'; script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      script.onload = () => resolve(window.L);
+      document.head.appendChild(script);
+    }
+  });
+}
+
+function LocationPickerMap({ lat, lng, onChange }) {
+  const mapRef = React.useRef(null);
+  const containerRef = React.useRef(null);
+  const markerRef = React.useRef(null);
+
+  React.useEffect(() => {
+    let mapInstance = null;
+    ensureLeaflet().then((L) => {
+      if (!containerRef.current) return;
+
+      const defaultLat = parseFloat(lat) || 9.13478;
+      const defaultLng = parseFloat(lng) || 76.5117;
+
+      mapInstance = L.map(containerRef.current, {
+        center: [defaultLat, defaultLng],
+        zoom: 13,
+        zoomControl: true,
+        scrollWheelZoom: false,
+      });
+      mapRef.current = mapInstance;
+
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(mapInstance);
+
+      const icon = L.divIcon({
+        html: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="32" viewBox="0 0 24 32">
+                 <path d="M12 0C5.373 0 0 5.373 0 12c0 9 12 20 12 20s12-11 12-20C24 5.373 18.627 0 12 0z" fill="#09090b" opacity="0.95"/>
+                 <circle cx="12" cy="12" r="5" fill="white"/>
+               </svg>`,
+        className: 'custom-marker',
+        iconSize: [24, 32],
+        iconAnchor: [12, 32]
+      });
+
+      const marker = L.marker([defaultLat, defaultLng], { draggable: true, icon }).addTo(mapInstance);
+      markerRef.current = marker;
+
+      marker.on('dragend', () => {
+        const pos = marker.getLatLng();
+        onChange(pos.lat, pos.lng);
+      });
+
+      mapInstance.on('click', (e) => {
+        marker.setLatLng(e.latlng);
+        onChange(e.latlng.lat, e.latlng.lng);
+      });
+    });
+
+    return () => {
+      if (mapInstance) {
+        mapInstance.remove();
+        mapRef.current = null;
+      }
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (mapRef.current && markerRef.current) {
+      const validLat = parseFloat(lat) || 9.13478;
+      const validLng = parseFloat(lng) || 76.5117;
+      markerRef.current.setLatLng([validLat, validLng]);
+      mapRef.current.setView([validLat, validLng]);
+    }
+  }, [lat, lng]);
+
+  return <div ref={containerRef} style={{ width: '100%', height: '300px', borderRadius: '12px', zIndex: 1 }} />;
+}
 
 export default function OwnerAddBikeView() {
   const navigate = useNavigate();
@@ -51,6 +140,13 @@ export default function OwnerAddBikeView() {
   const [lon, setLon] = useState(geoLoc?.longitude || 77.5946);
 
   const [errorMsg, setErrorMsg] = useState(null);
+
+  useEffect(() => {
+    if (myAgency && myAgency.latitude != null && myAgency.longitude != null) {
+      setLat(myAgency.latitude);
+      setLon(myAgency.longitude);
+    }
+  }, [myAgency]);
 
   // When garage bike is selected, auto-fill specs
   const handleSelectGarageBike = (motoId) => {
@@ -371,15 +467,43 @@ export default function OwnerAddBikeView() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'rgba(9, 9, 11, 0.6)', marginBottom: '6px' }}>
-                Primary Photo Image URL
+                Primary Bike Photo
               </label>
-              <input
-                type="url"
-                value={primaryImageUrl}
-                onChange={(e) => setPrimaryImageUrl(e.target.value)}
-                placeholder="https://images.unsplash.com/... or CDN link"
-                style={{ width: '100%', padding: '11px 14px', borderRadius: '10px', border: '1px solid rgba(9, 9, 11, 0.15)', background: 'rgba(0, 0, 0, 0.4)', color: '#fff', fontSize: '14px', outline: 'none' }}
-              />
+              
+              {primaryImageUrl && (
+                <div style={{ marginBottom: '12px', borderRadius: '12px', overflow: 'hidden', height: '160px', width: '240px', border: '1px solid rgba(9, 9, 11, 0.15)' }}>
+                  <img src={primaryImageUrl} alt="Preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                </div>
+              )}
+              
+              <label style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '11px 16px',
+                background: '#09090b',
+                color: '#fff',
+                borderRadius: '10px',
+                fontSize: '13px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                width: 'fit-content'
+              }}>
+                <Upload size={16} /> {primaryImageUrl ? 'Change Photo' : 'Upload Photo'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      const reader = new FileReader();
+                      reader.onload = () => setPrimaryImageUrl(reader.result);
+                      reader.readAsDataURL(file);
+                    }
+                  }}
+                />
+              </label>
             </div>
 
             <div>
@@ -393,6 +517,58 @@ export default function OwnerAddBikeView() {
                 placeholder="Mention helmet inclusion, crash guards, panniers, tank bag, or pickup instructions."
                 style={{ width: '100%', padding: '11px 14px', borderRadius: '10px', border: '1px solid rgba(9, 9, 11, 0.15)', background: 'rgba(0, 0, 0, 0.4)', color: '#fff', fontSize: '14px', outline: 'none', resize: 'none' }}
               />
+            </div>
+
+            {/* Location Inputs */}
+            <div>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'rgba(9, 9, 11, 0.6)', marginBottom: '6px' }}>
+                Pickup Location (Lat / Lon)
+              </label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <LocationSearchAutocomplete
+                  onSelect={(loc) => {
+                    setLat(loc.latitude);
+                    setLon(loc.longitude);
+                  }}
+                />
+                
+                <LocationPickerMap
+                  lat={lat}
+                  lng={lon}
+                  onChange={(newLat, newLng) => {
+                    setLat(newLat);
+                    setLon(newLng);
+                  }}
+                />
+
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <input
+                    type="number"
+                    step="any"
+                    value={lat}
+                    readOnly
+                    placeholder="Latitude"
+                    style={{ flex: 1, padding: '11px 14px', borderRadius: '10px', border: '1px solid rgba(9, 9, 11, 0.15)', background: 'rgba(0, 0, 0, 0.4)', color: '#fff', fontSize: '14px', outline: 'none' }}
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    value={lon}
+                    readOnly
+                    placeholder="Longitude"
+                    style={{ flex: 1, padding: '11px 14px', borderRadius: '10px', border: '1px solid rgba(9, 9, 11, 0.15)', background: 'rgba(0, 0, 0, 0.4)', color: '#fff', fontSize: '14px', outline: 'none' }}
+                  />
+                </div>
+              </div>
+              {myAgency?.latitude && myAgency?.longitude && (
+                <button
+                  type="button"
+                  onClick={() => { setLat(myAgency.latitude); setLon(myAgency.longitude); }}
+                  style={{ marginTop: '8px', fontSize: '12px', background: 'none', border: 'none', color: '#10b981', cursor: 'pointer', padding: 0 }}
+                >
+                  Reset to Agency Location
+                </button>
+              )}
             </div>
 
             {/* Rental Permission Checkbox */}

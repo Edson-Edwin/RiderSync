@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AuthAPI } from '../../../api';
-import { useOnboardOwnerMutation, useOwnerStatusQuery } from '../../../rentApi';
+import { useOnboardOwnerMutation, useOwnerStatusQuery, useRegisterAgencyMutation } from '../../../rentApi';
 import { ShieldCheck, ArrowRight, Building2, CheckCircle2, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 
@@ -10,6 +10,7 @@ export default function OwnerAuthView() {
   const navigate = useNavigate();
   const { setUser, user } = useAuth();
   const onboardMutation = useOnboardOwnerMutation();
+  const registerAgencyMutation = useRegisterAgencyMutation();
   const { data: ownerStatus } = useOwnerStatusQuery({ enabled: Boolean(user) });
 
   const [step, setStep] = useState(1);
@@ -144,6 +145,15 @@ export default function OwnerAuthView() {
         email: email,
         bio: `Government/Trade ID: ${governmentId.trim()}`, // Injecting into bio for now
       });
+
+      await registerAgencyMutation.mutateAsync({
+        name: businessName.trim(),
+        contactInfo: `Phone: ${agencyPhone.trim()}\nEmail: ${email}`,
+        licenseNumber: governmentId.trim(),
+        licensingAuthority: 'Pending Verification', // Or ask in form
+        address: 'To be provided', // Or ask in form
+      });
+
       navigate('/rental-owner/dashboard', { replace: true });
     } catch (err) {
       setErrorMsg(err.message || 'Agency onboarding failed.');

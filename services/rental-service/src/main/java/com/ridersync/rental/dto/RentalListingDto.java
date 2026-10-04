@@ -12,6 +12,7 @@ public class RentalListingDto {
     private UUID motorcycleId;
     private UUID ownerUserId;
     private UUID agencyId;
+    private String agencyName;
     private ListingType listingType;
     private ListingStatus status;
     private Double latitude;
@@ -47,6 +48,9 @@ public class RentalListingDto {
 
     public UUID getAgencyId() { return agencyId; }
     public void setAgencyId(UUID agencyId) { this.agencyId = agencyId; }
+
+    public String getAgencyName() { return agencyName; }
+    public void setAgencyName(String agencyName) { this.agencyName = agencyName; }
 
     public ListingType getListingType() { return listingType; }
     public void setListingType(ListingType listingType) { this.listingType = listingType; }

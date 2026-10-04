@@ -29,10 +29,56 @@ function BookingForm({ listing, onSuccess }) {
 
   const availableUnits = PRICING_UNITS.filter((u) => listing[u.field] != null);
   const [pricingUnit, setPricingUnit] = useState(availableUnits[0]?.value || 'DAILY');
-  const [startTime, setStartTime] = useState('');
-  const [endTime, setEndTime] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [startTimeStr, setStartTimeStr] = useState('10:00');
+  const [endDate, setEndDate] = useState('');
+  const [endTimeStr, setEndTimeStr] = useState('10:00');
   const [step, setStep] = useState(1); // 1=select, 2=confirm, 3=done
   const [bookingResult, setBookingResult] = useState(null);
+
+  let startObj = null;
+  let endObj = null;
+  if (startDate) {
+    startObj = new Date(`${startDate}T${pricingUnit === 'HOURLY' ? startTimeStr : '10:00'}:00`);
+  }
+  if (endDate) {
+    endObj = new Date(`${endDate}T${pricingUnit === 'HOURLY' ? endTimeStr : '10:00'}:00`);
+  }
+
+  const startTime = startObj ? startObj.toISOString() : '';
+  const endTime = endObj ? endObj.toISOString() : '';
+
+  React.useEffect(() => {
+    if (startObj && endObj && startObj < endObj) {
+      const ms = endObj - startObj;
+      const hours = ms / (1000 * 60 * 60);
+      let best = pricingUnit;
+      let minCost = Infinity;
+
+      if (listing?.hourlyPrice != null) {
+        const cost = Math.ceil(hours) * listing.hourlyPrice;
+        if (cost < minCost) { minCost = cost; best = 'HOURLY'; }
+      }
+      if (listing?.dailyPrice != null) {
+        const cost = Math.ceil(hours / 24) * listing.dailyPrice;
+        if (cost < minCost) { minCost = cost; best = 'DAILY'; }
+      }
+      if (listing?.monthlyPrice != null) {
+        const cost = Math.ceil(hours / (24 * 30)) * listing.monthlyPrice;
+        if (cost < minCost) { minCost = cost; best = 'MONTHLY'; }
+      }
+
+      if (best !== pricingUnit) {
+        setPricingUnit(best);
+      }
+    }
+  }, [startTime, endTime, listing]);
+
+  const minEndDate = startDate 
+    ? (pricingUnit === 'HOURLY' 
+        ? startDate 
+        : new Date(new Date(startDate).getTime() + 86400000).toISOString().slice(0, 10))
+    : new Date().toISOString().slice(0, 10);
 
   const createBooking = useCreateBookingMutation();
 
@@ -208,32 +254,65 @@ function BookingForm({ listing, onSuccess }) {
       </div>
 
       {/* Date/time pickers */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '16px' }}>
-        <div>
-          <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '6px' }}>
-            Start
-          </label>
-          <input
-            type="datetime-local"
-            value={startTime}
-            onChange={(e) => setStartTime(e.target.value)}
-            min={new Date().toISOString().slice(0, 16)}
-            style={{ width: '100%', padding: '9px 10px', border: '1px solid var(--border-color)', borderRadius: '8px', fontSize: '13px', background: 'var(--bg-card)', color: 'var(--text-main)', outline: 'none' }}
-            aria-label="Start date and time"
-          />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '16px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: pricingUnit === 'HOURLY' ? '1fr 1fr' : '1fr', gap: '10px' }}>
+          <div>
+            <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '6px' }}>
+              Start Date
+            </label>
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              min={new Date().toISOString().slice(0, 10)}
+              style={{ width: '100%', padding: '9px 10px', border: '1px solid var(--border-color)', borderRadius: '8px', fontSize: '13px', background: 'var(--bg-card)', color: 'var(--text-main)', outline: 'none' }}
+              aria-label="Start date"
+            />
+          </div>
+          {pricingUnit === 'HOURLY' && (
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '6px' }}>
+                Start Time
+              </label>
+              <input
+                type="time"
+                value={startTimeStr}
+                onChange={(e) => setStartTimeStr(e.target.value)}
+                style={{ width: '100%', padding: '9px 10px', border: '1px solid var(--border-color)', borderRadius: '8px', fontSize: '13px', background: 'var(--bg-card)', color: 'var(--text-main)', outline: 'none' }}
+                aria-label="Start time"
+              />
+            </div>
+          )}
         </div>
-        <div>
-          <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '6px' }}>
-            End
-          </label>
-          <input
-            type="datetime-local"
-            value={endTime}
-            onChange={(e) => setEndTime(e.target.value)}
-            min={startTime || new Date().toISOString().slice(0, 16)}
-            style={{ width: '100%', padding: '9px 10px', border: '1px solid var(--border-color)', borderRadius: '8px', fontSize: '13px', background: 'var(--bg-card)', color: 'var(--text-main)', outline: 'none' }}
-            aria-label="End date and time"
-          />
+
+        <div style={{ display: 'grid', gridTemplateColumns: pricingUnit === 'HOURLY' ? '1fr 1fr' : '1fr', gap: '10px' }}>
+          <div>
+            <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '6px' }}>
+              End Date
+            </label>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              min={minEndDate}
+              style={{ width: '100%', padding: '9px 10px', border: '1px solid var(--border-color)', borderRadius: '8px', fontSize: '13px', background: 'var(--bg-card)', color: 'var(--text-main)', outline: 'none' }}
+              aria-label="End date"
+            />
+          </div>
+          {pricingUnit === 'HOURLY' && (
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '6px' }}>
+                End Time
+              </label>
+              <input
+                type="time"
+                value={endTimeStr}
+                onChange={(e) => setEndTimeStr(e.target.value)}
+                style={{ width: '100%', padding: '9px 10px', border: '1px solid var(--border-color)', borderRadius: '8px', fontSize: '13px', background: 'var(--bg-card)', color: 'var(--text-main)', outline: 'none' }}
+                aria-label="End time"
+              />
+            </div>
+          )}
         </div>
       </div>
 
@@ -288,8 +367,26 @@ export default function BikeDetail() {
   const navigate = useNavigate();
   const [selectedPhoto, setSelectedPhoto] = useState(null);
   const [imgError, setImgError] = useState(false);
+  const [locationName, setLocationName] = useState(null);
 
   const { data: listing, isLoading, isError, error, refetch } = useBikeDetailQuery(id);
+
+  React.useEffect(() => {
+    if (listing?.latitude && listing?.longitude) {
+      fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${listing.latitude}&lon=${listing.longitude}&zoom=14`, {
+        headers: { 'Accept-Language': 'en' }
+      })
+        .then(res => res.json())
+        .then(data => {
+          if (data && data.address) {
+            const city = data.address.city || data.address.town || data.address.village || data.address.county || '';
+            const state = data.address.state || '';
+            setLocationName([city, state].filter(Boolean).join(', '));
+          }
+        })
+        .catch(() => {});
+    }
+  }, [listing?.latitude, listing?.longitude]);
 
   const handleBack = () => navigate(-1);
 
@@ -388,7 +485,7 @@ export default function BikeDetail() {
             {/* Listing info */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
               <span style={{ padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', background: '#eff6ff', color: '#3b82f6', border: '1px solid #bfdbfe' }}>
-                🏢 Verified Agency
+                🏢 {listing.agencyName || 'Verified Agency'}
               </span>
               <span style={{ padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, background: listing.status === 'ACTIVE' ? '#d1fae5' : '#f4f5f8', color: listing.status === 'ACTIVE' ? '#065f46' : '#71717a' }}>
                 {listing.status === 'ACTIVE' ? '● Available' : listing.status}
@@ -415,7 +512,7 @@ export default function BikeDetail() {
             {listing.latitude && listing.longitude && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '14px', color: 'var(--text-muted)', marginBottom: '20px' }}>
                 <MapPin size={14} />
-                <span>Approx. {listing.latitude.toFixed(3)}°N, {listing.longitude.toFixed(3)}°E</span>
+                <span>{locationName || `Approx. ${listing.latitude.toFixed(3)}°N, ${listing.longitude.toFixed(3)}°E`}</span>
               </div>
             )}
 

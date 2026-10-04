@@ -57,7 +57,7 @@ public class RentalOwnerAuthorizationTest {
         listing.setId(listingId);
         listing.setOwnerUserId(ownerId);
         listing.setStatus(ListingStatus.ACTIVE);
-        listing.setListingType(ListingType.INDIVIDUAL);
+        listing.setListingType(ListingType.AGENCY);
         listing.setDailyPrice(BigDecimal.valueOf(1500));
         listing.setBikeTitle("Royal Enfield Himalayan 450");
     }

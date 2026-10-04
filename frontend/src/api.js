@@ -524,6 +524,9 @@ export const TrackingAPI = {
 };
 
 export const AdminAPI = {
+  getSystemHealth: async () => {
+    return await apiFetch('/admin/health');
+  },
   listUsers: async () => {
     return await apiFetch('/admin/users');
   },
@@ -560,12 +563,27 @@ export const queryKeys = {
   garage: ['garage', 'motorcycles'],
   emergencyContacts: ['user', 'emergencyContacts'],
   adminUsers: ['admin', 'users'],
+  adminHealth: ['admin', 'health'],
 };
 
 export function useAdminUsersQuery(options = {}) {
   return useQuery({
     queryKey: queryKeys.adminUsers,
     queryFn: () => AdminAPI.listUsers(),
+    ...options,
+  });
+}
+
+export function useSystemHealthQuery(options = {}) {
+  return useQuery({
+    queryKey: queryKeys.adminHealth,
+    queryFn: async () => {
+      const start = performance.now();
+      const data = await AdminAPI.getSystemHealth();
+      const end = performance.now();
+      return { ...data, latency: Math.round(end - start) };
+    },
+    refetchInterval: 30000, // Refresh every 30 seconds
     ...options,
   });
 }

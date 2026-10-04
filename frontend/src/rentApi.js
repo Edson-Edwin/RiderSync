@@ -451,6 +451,7 @@ export function useRegisterAgencyMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myAgency() });
       queryClient.invalidateQueries({ queryKey: ['rent', 'agencies'] });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerStatus() });
     },
   });
 }

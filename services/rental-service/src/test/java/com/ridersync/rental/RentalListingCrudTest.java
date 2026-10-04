@@ -50,12 +50,21 @@ public class RentalListingCrudTest {
 
         RentalListingDto dto = new RentalListingDto();
         dto.setMotorcycleId(motoId);
-        dto.setListingType(ListingType.INDIVIDUAL);
+        dto.setListingType(ListingType.AGENCY);
         dto.setDailyPrice(BigDecimal.valueOf(1800));
         dto.setMake("Royal Enfield");
         dto.setModel("Himalayan 450");
         dto.setYear(2024);
         dto.setDisplacementCc(452);
+        
+        dto.setHasRentalPermission(true);
+        UUID agencyId = UUID.randomUUID();
+        dto.setAgencyId(agencyId);
+        com.ridersync.rental.domain.Agency mockAgency = new com.ridersync.rental.domain.Agency();
+        mockAgency.setId(agencyId);
+        mockAgency.setName("Test Agency");
+        mockAgency.setOwnerUserId(ownerId);
+        when(agencyRepository.findById(agencyId)).thenReturn(Optional.of(mockAgency));
 
         when(rentalListingRepository.save(any(RentalListing.class))).thenAnswer(invocation -> {
             RentalListing saved = invocation.getArgument(0);
@@ -88,7 +97,7 @@ public class RentalListingCrudTest {
         listing.setBikeTitle("KTM 390 Adventure (2023)");
         listing.setDailyPrice(BigDecimal.valueOf(2200));
         listing.setStatus(ListingStatus.ACTIVE);
-        listing.setListingType(ListingType.INDIVIDUAL);
+        listing.setListingType(ListingType.AGENCY);
 
         when(rentalListingRepository.findById(listingId)).thenReturn(Optional.of(listing));
         when(rentalListingPhotoRepository.findByListingIdOrderByDisplayOrderAsc(listingId)).thenReturn(Collections.emptyList());

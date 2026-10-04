@@ -317,6 +317,7 @@ public class RentalListingService {
         dto.setOwnerUserId(listing.getOwnerUserId());
         if (listing.getAgency() != null) {
             dto.setAgencyId(listing.getAgency().getId());
+            dto.setAgencyName(listing.getAgency().getName());
         }
         dto.setListingType(listing.getListingType());
         dto.setStatus(listing.getStatus());

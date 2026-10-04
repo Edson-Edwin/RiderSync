@@ -118,10 +118,12 @@ public class AuthDto {
         private Boolean isActive;
         private Boolean isVerified;
         private String role;
+        @JsonProperty("created_at")
+        private java.time.Instant createdAt;
 
         public UserResponse() {}
 
-        public UserResponse(UUID id, String email, String fullName, String phoneNumber, String avatarUrl, String nationality, String bloodGroup, String gender, java.time.LocalDate dateOfBirth, String address, Boolean isActive, Boolean isVerified, String role) {
+        public UserResponse(UUID id, String email, String fullName, String phoneNumber, String avatarUrl, String nationality, String bloodGroup, String gender, java.time.LocalDate dateOfBirth, String address, Boolean isActive, Boolean isVerified, String role, java.time.Instant createdAt) {
             this.id = id;
             this.email = email;
             this.fullName = fullName;
@@ -135,6 +137,7 @@ public class AuthDto {
             this.isActive = isActive;
             this.isVerified = isVerified;
             this.role = role;
+            this.createdAt = createdAt;
         }
 
         public static UserResponseBuilder builder() { return new UserResponseBuilder(); }
@@ -178,6 +181,9 @@ public class AuthDto {
         public String getRole() { return role; }
         public void setRole(String role) { this.role = role; }
 
+        public java.time.Instant getCreatedAt() { return createdAt; }
+        public void setCreatedAt(java.time.Instant createdAt) { this.createdAt = createdAt; }
+
         public static class UserResponseBuilder {
             private UUID id;
             private String email;
@@ -192,6 +198,7 @@ public class AuthDto {
             private Boolean isActive;
             private Boolean isVerified;
             private String role;
+            private java.time.Instant createdAt;
 
             public UserResponseBuilder id(UUID id) { this.id = id; return this; }
             public UserResponseBuilder email(String email) { this.email = email; return this; }
@@ -206,8 +213,9 @@ public class AuthDto {
             public UserResponseBuilder isActive(Boolean isActive) { this.isActive = isActive; return this; }
             public UserResponseBuilder isVerified(Boolean isVerified) { this.isVerified = isVerified; return this; }
             public UserResponseBuilder role(String role) { this.role = role; return this; }
+            public UserResponseBuilder createdAt(java.time.Instant createdAt) { this.createdAt = createdAt; return this; }
 
-            public UserResponse build() { return new UserResponse(id, email, fullName, phoneNumber, avatarUrl, nationality, bloodGroup, gender, dateOfBirth, address, isActive, isVerified, role); }
+            public UserResponse build() { return new UserResponse(id, email, fullName, phoneNumber, avatarUrl, nationality, bloodGroup, gender, dateOfBirth, address, isActive, isVerified, role, createdAt); }
         }
     }
 

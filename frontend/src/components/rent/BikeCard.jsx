@@ -24,7 +24,7 @@ function getPrimaryPrice(listing) {
 }
 
 // Badge for Verified Agency listings
-function ListingTypeBadge() {
+function ListingTypeBadge({ listing }) {
   return (
     <span
       style={{
@@ -42,7 +42,7 @@ function ListingTypeBadge() {
         border: '1px solid #bfdbfe',
       }}
     >
-      🏢 Verified Agency
+      🏢 {listing?.agencyName || 'Verified Agency'}
     </span>
   );
 }
@@ -191,7 +191,7 @@ export default function BikeCard({
       <div className="ecommerce-card-content" style={{ padding: compact ? '12px' : '16px' }}>
         {/* Source badge & Specs */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '4px' }}>
-          <ListingTypeBadge />
+          <ListingTypeBadge listing={listing} />
           {(listing.displacementCc || listing.year) && (
             <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)' }}>
               {[listing.year, listing.displacementCc ? `${listing.displacementCc}cc` : null].filter(Boolean).join(' • ')}
