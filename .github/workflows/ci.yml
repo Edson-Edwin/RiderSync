@@ -68,6 +68,17 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - chat-service
+          - event-service
+          - gps-service
+          - media-service
+          - notification-service
+          - routing-service
+          - websocket-service
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -75,12 +86,8 @@ jobs:
           go-version: '1.22'
           cache: true
       - name: Run Go Tests
-        run: |
-          for dir in chat-service event-service gps-service media-service notification-service routing-service websocket-service; do
-            if [ -d "services/$dir" ]; then
-              (cd "services/$dir" && go test ./...)
-            fi
-          done
+        working-directory: services/${{ matrix.service }}
+        run: go test ./...
 
   test-python:
     name: Test Python Services
@@ -103,6 +110,13 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.java == 'true' }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - auth-service
+          - rental-service
+          - ride-service
     services:
       postgres:
         image: postgis/postgis:15-3.3
@@ -140,16 +154,12 @@ jobs:
           POSTGRES_USER: roadsync
           POSTGRES_PASSWORD: roadsync_password
           TESTCONTAINERS_RYUK_DISABLED: "true"
-        run: |
-          for dir in services/auth-service services/rental-service services/ride-service; do
-            if [ -d "$dir" ]; then
-              (cd "$dir" && mvn test)
-            fi
-          done
+        working-directory: services/${{ matrix.service }}
+        run: mvn test
 
   docker-build:
-    name: Docker Compose Build Check
-    needs: [changes, test-frontend, test-go, test-python, test-java]
+    name: Build & Push Docker Images
+    needs: [changes]
     if: |
       always() && 
       (needs.changes.outputs.docker == 'true' || 
@@ -158,23 +168,40 @@ jobs:
        needs.changes.outputs.python == 'true' || 
        needs.changes.outputs.frontend == 'true')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
-      - name: Test Docker Compose Build (Smart)
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to GitHub Container Registry
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and Push Docker Images
         run: |
           SERVICES=""
           # If docker configs changed, build everything
           if [ "${{ needs.changes.outputs.docker }}" == "true" ]; then
             echo "Docker configs changed, building all services."
-            docker compose build --parallel
-            exit 0
+          else
+            # Otherwise, only build what changed
+            if [ "${{ needs.changes.outputs.frontend }}" == "true" ]; then SERVICES="$SERVICES frontend"; fi
+            if [ "${{ needs.changes.outputs.go }}" == "true" ]; then SERVICES="$SERVICES chat-service event-service gps-service media-service notification-service routing-service websocket-service"; fi
+            if [ "${{ needs.changes.outputs.java }}" == "true" ]; then SERVICES="$SERVICES auth-service rental-service ride-service"; fi
+            if [ "${{ needs.changes.outputs.python }}" == "true" ]; then SERVICES="$SERVICES ai-service"; fi
+            echo "Building specific services: $SERVICES"
           fi
           
-          # Otherwise, only build what changed
-          if [ "${{ needs.changes.outputs.frontend }}" == "true" ]; then SERVICES="$SERVICES frontend"; fi
-          if [ "${{ needs.changes.outputs.go }}" == "true" ]; then SERVICES="$SERVICES chat-service event-service gps-service media-service notification-service routing-service websocket-service"; fi
-          if [ "${{ needs.changes.outputs.java }}" == "true" ]; then SERVICES="$SERVICES auth-service rental-service ride-service"; fi
-          if [ "${{ needs.changes.outputs.python }}" == "true" ]; then SERVICES="$SERVICES ai-service"; fi
+          export GITHUB_REPOSITORY_OWNER=$(echo ${{ github.repository_owner }} | tr '[:upper:]' '[:lower:]')
+          docker compose -f docker-compose.prod.yml build --parallel $SERVICES
           
-          echo "Building specific services: $SERVICES"
-          docker compose build --parallel $SERVICES
+          # Only push if we are on the main branch
+          if [ "${{ github.ref }}" == "refs/heads/main" ]; then
+            echo "Pushing images to GHCR..."
+            docker compose -f docker-compose.prod.yml push $SERVICES
+          fi

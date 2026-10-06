@@ -166,6 +166,7 @@ services:
   auth-service:
     build:
       context: ./services/auth-service
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-edson}/ridersync-auth-service:latest
     container_name: roadsync_auth_service
     restart: unless-stopped
     environment:
@@ -209,6 +210,7 @@ services:
   ride-service:
     build:
       context: ./services/ride-service
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-edson}/ridersync-ride-service:latest
     container_name: roadsync_ride_service
     restart: unless-stopped
     environment:
@@ -256,6 +258,7 @@ services:
   rental-service:
     build:
       context: ./services/rental-service
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-edson}/ridersync-rental-service:latest
     container_name: roadsync_rental_service
     restart: unless-stopped
     environment:
@@ -298,6 +301,7 @@ services:
   routing-service:
     build:
       context: ./services/routing-service
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-edson}/ridersync-routing-service:latest
     container_name: roadsync_routing_service
     restart: unless-stopped
     environment:
@@ -328,6 +332,7 @@ services:
   media-service:
     build:
       context: ./services/media-service
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-edson}/ridersync-media-service:latest
     container_name: roadsync_media_service
     restart: unless-stopped
     environment:
@@ -352,6 +357,7 @@ services:
   notification-service:
     build:
       context: ./services/notification-service
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-edson}/ridersync-notification-service:latest
     container_name: roadsync_notification_service
     restart: unless-stopped
     environment:
@@ -384,6 +390,7 @@ services:
   gps-service:
     build:
       context: ./services/gps-service
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-edson}/ridersync-gps-service:latest
     container_name: roadsync_gps_service
     restart: unless-stopped
     environment:
@@ -416,6 +423,7 @@ services:
   websocket-service:
     build:
       context: ./services/websocket-service
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-edson}/ridersync-websocket-service:latest
     container_name: roadsync_websocket_service
     restart: unless-stopped
     environment:
@@ -449,6 +457,7 @@ services:
   chat-service:
     build:
       context: ./services/chat-service
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-edson}/ridersync-chat-service:latest
     container_name: roadsync_chat_service
     restart: unless-stopped
     environment:
@@ -473,6 +482,7 @@ services:
   ai-service:
     build:
       context: ./services/ai-service
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-edson}/ridersync-ai-service:latest
     container_name: roadsync_ai_service
     restart: unless-stopped
     environment:
@@ -495,6 +505,7 @@ services:
   event-service:
     build:
       context: ./services/event-service
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-edson}/ridersync-event-service:latest
     container_name: roadsync_event_service
     restart: unless-stopped
     environment:
