@@ -211,7 +211,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
       }}
     >
       <motion.div
-        initial={false}
+        initial="false"
         animate={{ opacity: isOpen ? 1 : 0, scale: isOpen ? 1 : 0.95, y: isOpen ? 0 : 15 }}
         onClick={(e) => e.stopPropagation()}
         style={{

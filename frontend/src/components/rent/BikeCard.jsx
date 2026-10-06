@@ -23,8 +23,8 @@ function getPrimaryPrice(listing) {
   return null;
 }
 
-// Badge for Verified Agency listings
 function ListingTypeBadge({ listing }) {
+  const isIndividual = listing?.listingType === 'INDIVIDUAL';
   return (
     <span
       style={{
@@ -37,12 +37,12 @@ function ListingTypeBadge({ listing }) {
         fontWeight: 700,
         letterSpacing: '0.05em',
         textTransform: 'uppercase',
-        background: '#eff6ff',
-        color: '#3b82f6',
-        border: '1px solid #bfdbfe',
+        background: isIndividual ? '#f3f4f6' : '#eff6ff',
+        color: isIndividual ? '#4b5563' : '#3b82f6',
+        border: `1px solid ${isIndividual ? '#e5e7eb' : '#bfdbfe'}`,
       }}
     >
-      🏢 {listing?.agencyName || 'Verified Agency'}
+      {isIndividual ? '👤 Individual' : `🏢 ${listing?.agencyName || 'Verified Agency'}`}
     </span>
   );
 }
