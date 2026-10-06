@@ -138,6 +138,25 @@ class MapErrorBoundary extends React.Component {
   }
 }
 
+// Protected Route Wrapper
+const ProtectedRoute = ({ children, requireAdmin = false }) => {
+  const { user, setShowAuthModal } = useAuth();
+
+  React.useEffect(() => {
+    if (!user) {
+      setShowAuthModal(true);
+    }
+  }, [user, setShowAuthModal]);
+
+  if (!user) {
+    return <Navigate to="/" replace />;
+  }
+  if (requireAdmin && user.role !== 'ROLE_ADMIN') {
+    return <Navigate to="/rides" replace />;
+  }
+  return children;
+};
+
 // Inner App handles the actual routing context
 function InnerApp() {
   const { user, loading, showAuthModal, setShowAuthModal, handleLogout, handleAuthSuccess } = useAuth();
@@ -158,18 +177,6 @@ function InnerApp() {
       </div>
     );
   }
-
-  // Protected Route Wrapper
-  const ProtectedRoute = ({ children, requireAdmin = false }) => {
-    if (!user) {
-      setShowAuthModal(true);
-      return <Navigate to="/" replace />;
-    }
-    if (requireAdmin && user.role !== 'ROLE_ADMIN') {
-      return <Navigate to="/rides" replace />;
-    }
-    return children;
-  };
 
   // Determine if we should hide footer (if current route is /maps)
   const isMapRoute = window.location.pathname.startsWith('/maps');
