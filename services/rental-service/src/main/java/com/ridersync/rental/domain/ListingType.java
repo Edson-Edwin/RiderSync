@@ -1,2 +1,2 @@
 package com.ridersync.rental.domain;
-public enum ListingType { AGENCY }
+public enum ListingType { AGENCY, INDIVIDUAL }

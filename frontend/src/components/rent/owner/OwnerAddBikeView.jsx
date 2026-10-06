@@ -320,6 +320,7 @@ export default function OwnerAddBikeView() {
               </label>
               <input
                 type="text"
+                name="make"
                 required
                 value={make}
                 onChange={(e) => setMake(e.target.value)}
@@ -333,6 +334,7 @@ export default function OwnerAddBikeView() {
               </label>
               <input
                 type="text"
+                name="model"
                 required
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
@@ -346,6 +348,7 @@ export default function OwnerAddBikeView() {
               </label>
               <input
                 type="number"
+                name="year"
                 min="1990"
                 max="2030"
                 value={year}
@@ -402,6 +405,7 @@ export default function OwnerAddBikeView() {
                 <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'rgba(9, 9, 11, 0.5)' }}>₹</span>
                 <input
                   type="number"
+                  name="dailyRate"
                   disabled={!dailyEnabled}
                   value={dailyPrice}
                   onChange={(e) => setDailyPrice(e.target.value)}
