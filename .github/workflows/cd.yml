@@ -1,12 +1,17 @@
 name: RiderSync Backend CD
 
 on:
-  push:
-    branches: [ "main" ]
+  workflow_run:
+    workflows: ["RiderSync CI"]
+    types:
+      - completed
+    branches:
+      - main
 
 jobs:
   deploy-local:
     name: Deploy Backend to Local Laptop
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
     
     # ⚠️ IMPORTANT: To make this work, you must install a "self-hosted runner" on your laptop!
     # Go to your GitHub Repository -> Settings -> Actions -> Runners -> New self-hosted runner
@@ -43,7 +48,7 @@ jobs:
           
           # 3. Pull latest pre-built production images from GHCR
           export GITHUB_REPOSITORY_OWNER=$(echo ${{ github.repository_owner }} | tr '[:upper:]' '[:lower:]')
-          docker compose -f docker-compose.prod.yml pull
+          docker compose -f docker-compose.prod.yml pull --ignore-pull-failures || true
           
           # 4. Start production containers
           docker compose -f docker-compose.prod.yml up -d
