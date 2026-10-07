@@ -1,6 +1,7 @@
 name: RiderSync Backend CD
 
 on:
+  workflow_dispatch:
   workflow_run:
     workflows: ["RiderSync CI"]
     types:
@@ -11,7 +12,7 @@ on:
 jobs:
   deploy-local:
     name: Deploy Backend to Local Laptop
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     
     # ⚠️ IMPORTANT: To make this work, you must install a "self-hosted runner" on your laptop!
     # Go to your GitHub Repository -> Settings -> Actions -> Runners -> New self-hosted runner
