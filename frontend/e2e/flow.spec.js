@@ -77,16 +77,53 @@ test.describe('Full E2E Flow', () => {
     await page.waitForTimeout(3000);
     await ss(page, '04_after_otp');
 
-    // ─── 4. Profile Setup (skip if prompted) ─────────────────────────────────
+    // ─── 4. Profile Setup ────────────────────────────────────────────────────
     console.log('Step 4: Profile setup...');
+    
+    // Wait for the URL to potentially become setup-profile
+    try { await page.waitForURL('**/setup-profile', { timeout: 5000 }); } catch (e) {}
+
     if (page.url().includes('setup-profile')) {
-      const skipBtn = page.locator('button:has-text("Skip"), a:has-text("Skip")').first();
-      if (await skipBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
-        await skipBtn.click();
-      } else {
-        await page.locator('button:has-text("Save"), button:has-text("Continue"), button:has-text("Next")').first().click().catch(() => {});
+      // Step 1: Personal Info
+      console.log('Profile Step 1: Personal Info');
+      const phoneInput = page.locator('input[name="phoneNumber"]');
+      if (await phoneInput.isVisible() && !(await phoneInput.inputValue())) {
+        await phoneInput.fill('9998887777');
       }
-      await page.waitForTimeout(2000);
+      
+      await page.locator('label:has-text("Nationality") + div').click();
+      await page.locator('input[placeholder="Search by country or region"]').fill('United States');
+      await page.locator('span', { hasText: 'United States' }).first().click();
+      
+      await page.locator('select[name="bloodGroup"]').selectOption('O+');
+      await page.locator('select[name="gender"]').selectOption('Male');
+      await page.locator('input[name="dateOfBirth"]').fill('1990-01-01');
+      await page.locator('textarea[name="address"]').fill('123 Main St, Test City');
+      
+      await page.locator('button:has-text("Next Step")').click();
+      await page.waitForTimeout(1000);
+
+      // Step 2: Vehicle
+      console.log('Profile Step 2: Vehicle');
+      await page.locator('input[name="ownerName"]').fill('Test User');
+      await page.locator('input[name="manufacturerName"]').fill('Yamaha');
+      await page.locator('input[name="model"]').fill('MT-09');
+      await page.locator('input[name="year"]').fill('2023');
+      await page.locator('input[name="klNumber"]').fill('KL-01-AB-1234');
+      
+      await page.locator('button:has-text("Next Step")').click();
+      await page.waitForTimeout(1000);
+
+      // Step 3: SOS
+      console.log('Profile Step 3: SOS');
+      await page.locator('input[placeholder="Full Name"]').first().fill('Emergency Contact');
+      await page.locator('label:has-text("Relationship") + select').selectOption('Friend');
+      await page.locator('input[name="emergencyNumber_0"]').fill('555-123-4567');
+      
+      await page.locator('button:has-text("Complete Setup")').click();
+      await page.waitForTimeout(3000);
+      
+      await ss(page, '04b_profile_completed');
     }
 
     // ─── 5. Logout ────────────────────────────────────────────────────────────
@@ -139,11 +176,33 @@ test.describe('Full E2E Flow', () => {
     await page.waitForTimeout(1500);
     const rideTitleInput = page.locator('input[placeholder*="Sunday"], input[placeholder*="Mountain"], input[name="title"], input[placeholder*="ride"]').first();
     await rideTitleInput.fill('E2E Test Ride', { timeout: 10000 });
-    for (const label of ['Next: Route Details', 'Next: Review Ride', 'Next', 'Continue']) {
-      const btn = page.locator(`button:has-text("${label}")`).first();
-      if (await btn.isVisible({ timeout: 2000 }).catch(() => false)) { await btn.click(); await page.waitForTimeout(1000); }
+    
+    // Explicitly navigate the 3-step Create Ride modal
+    const nextRouteBtn = page.locator('button:has-text("Next: Route Details")').first();
+    if (await nextRouteBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
+      await nextRouteBtn.click();
+      await page.waitForTimeout(1000);
+    } else {
+      console.log('⚠️ Could not find "Next: Route Details" button');
     }
-    await page.locator('button:has-text("Publish Ride"), button:has-text("Publish"), button:has-text("Create Ride")').first().click({ timeout: 10000 });
+
+    const nextReviewBtn = page.locator('button:has-text("Next: Review Ride")').first();
+    if (await nextReviewBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
+      await nextReviewBtn.click();
+      await page.waitForTimeout(1000);
+    } else {
+      console.log('⚠️ Could not find "Next: Review Ride" button');
+    }
+
+    const publishBtn = page.locator('button:has-text("Publish Ride")').first();
+    try {
+      await publishBtn.waitFor({ state: 'visible', timeout: 5000 });
+      await publishBtn.click({ timeout: 5000 });
+    } catch (e) {
+      console.error('❌ Failed to click Publish Ride. Taking screenshot.');
+      await ss(page, 'error_publish_ride');
+      throw e;
+    }
     await page.waitForTimeout(3000);
     await ss(page, '09_ride_created');
     console.log('✅ Ride created!');
@@ -155,6 +214,88 @@ test.describe('Full E2E Flow', () => {
     const mapVisible = await page.locator('canvas').first().isVisible({ timeout: 5000 }).catch(() => false);
     console.log(`Map canvas: ${mapVisible ? '✅ visible' : '❌ not visible'}`);
     await ss(page, '10_map');
+
+    // ─── 8.5. Join and Leave Ride as User B ───────────────────────────────────
+    console.log('Step 8.5: Testing Join and Leave Ride as User B...');
+    const contextB = await page.context().browser().newContext();
+    const pageB = await contextB.newPage();
+    
+    // Quick API Register for User B to save UI time, or just UI register
+    await pageB.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });
+    const userBEmail = `test-b-${Date.now()}@example.com`;
+    
+    for (const sel of ['button:has-text("Start riding")', 'button:has-text("Sign in")']) {
+      if (await pageB.locator(sel).first().isVisible({ timeout: 2000 }).catch(() => false)) {
+        await pageB.locator(sel).first().click(); break;
+      }
+    }
+    
+    const registerTabBtn = pageB.locator('button:has-text("Register Now"), button:has-text("Register")').first();
+    await registerTabBtn.waitFor({ state: 'visible', timeout: 5000 });
+    await registerTabBtn.click();
+    
+    // Playwright best practice: wait for the input to be fully attached and visible
+    const nameInputB = pageB.locator('input[placeholder*="full name"], input[placeholder*="name"]').first();
+    await nameInputB.waitFor({ state: 'visible', timeout: 5000 });
+    
+    await nameInputB.fill('User B');
+    await pageB.locator('input[placeholder*="email"]').first().fill(userBEmail);
+    await pageB.locator('input[type="password"]').first().fill(password);
+    
+    const submitBtnB = pageB.locator('button:has-text("Create Rider Account"), button:has-text("Create")').first();
+    await submitBtnB.waitFor({ state: 'visible', timeout: 5000 });
+    await submitBtnB.click();
+    
+    const otpB = pageB.locator('input[placeholder*="OTP"], input[placeholder="------"]').first();
+    await otpB.waitFor({ state: 'visible', timeout: 15000 });
+    await otpB.fill('123456');
+    await pageB.locator('button:has-text("Verify OTP"), button:has-text("Verify")').first().click();
+    
+    // Wait for authentication state to settle before checking profile setup
+    await pageB.waitForURL('**/setup-profile', { timeout: 10000 }).catch(() => {});
+    
+    // User B Profile setup (if prompted)
+    if (pageB.url().includes('setup-profile')) {
+      const skipBtn = pageB.locator('button:has-text("Skip")').first();
+      if (await skipBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
+        await skipBtn.click();
+        await pageB.waitForURL('**/rides', { timeout: 5000 }).catch(() => {});
+      } else {
+        await pageB.goto(`${BASE_URL}/rides`, { waitUntil: 'domcontentloaded' });
+      }
+    } else {
+      await pageB.goto(`${BASE_URL}/rides`, { waitUntil: 'domcontentloaded' });
+    }
+    
+    await pageB.waitForTimeout(2000);
+    const rideCardB = pageB.locator('text=E2E Test Ride').first();
+    if (await rideCardB.isVisible({ timeout: 5000 }).catch(() => false)) {
+      await rideCardB.click();
+      await pageB.waitForTimeout(1500);
+      
+      const joinBtn = pageB.locator('button:has-text("Join Ride")').first();
+      if (await joinBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
+        await joinBtn.click();
+        await pageB.waitForTimeout(2000);
+        console.log('✅ User B joined the ride!');
+        
+        const leaveBtn = pageB.locator('button:has-text("Leave Ride"), button:has-text("Exit Ride")').first();
+        if (await leaveBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
+          await leaveBtn.click();
+          await pageB.waitForTimeout(2000);
+          console.log('✅ User B left the ride!');
+        } else {
+          console.log('⚠️ Leave Ride button not found after joining.');
+        }
+      } else {
+        console.log('⚠️ Join Ride button not found.');
+      }
+    } else {
+      console.log('⚠️ Ride not visible to User B.');
+    }
+    
+    await pageB.close();
+    await contextB.close();
 
     // ─── 9. Delete Ride ───────────────────────────────────────────────────────
     console.log('Step 9: Delete ride...');
@@ -179,13 +320,35 @@ test.describe('Full E2E Flow', () => {
     if (await addEvtBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
       await addEvtBtn.click(); await page.waitForTimeout(1500);
       const evtTitle = page.locator('input[name="title"], input[placeholder*="event"]').first();
-      if (await evtTitle.isVisible({ timeout: 5000 }).catch(() => false)) await evtTitle.fill('E2E Test Event');
+      if (await evtTitle.isVisible({ timeout: 5000 }).catch(() => false)) {
+        await evtTitle.fill('E2E Test Event');
+        await page.locator('textarea[name="description"]').fill('This is a test description for the event that meets length requirements.');
+        await page.locator('button:has-text("Meetups")').first().click();
+        
+        const tmrw = new Date(); tmrw.setDate(tmrw.getDate() + 1);
+        const tmrwStr = tmrw.toISOString().split('T')[0];
+        
+        await page.locator('input[name="start_date"]').fill(tmrwStr);
+        await page.locator('input[name="start_time"]').fill('10:00');
+        await page.locator('input[name="end_date"]').fill(tmrwStr);
+        await page.locator('input[name="end_time"]').fill('14:00');
+      }
+      
       const locBtn = page.locator('button:has-text("Use current location"), text=Use current location').first();
       if (await locBtn.isVisible({ timeout: 3000 }).catch(() => false)) { await locBtn.click(); await page.waitForTimeout(2000); }
       await ss(page, '13_event_form');
-      await page.locator('button:has-text("Publish Event"), button:has-text("Create Event"), button:has-text("Publish")').first().click().catch(() => {});
+      await page.locator('button:has-text("Publish Event"), button:has-text("Create Event"), button:has-text("Publish")').first().click();
+      
+      // Wait for it to return to the events feed or show the new event
       await page.waitForTimeout(3000);
-      console.log('✅ Event created!');
+      
+      // Verify event was created by checking if it appears in the list
+      const createdEvent = page.locator('text=E2E Test Event').first();
+      if (await createdEvent.isVisible({ timeout: 5000 }).catch(() => false)) {
+        console.log('✅ Event created successfully and verified in list!');
+      } else {
+        console.log('⚠️ Event created but not immediately visible in list.');
+      }
     }
     await ss(page, '14_event_done');
 

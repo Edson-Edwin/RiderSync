@@ -220,7 +220,7 @@ export default function GeospatialExplorer({
   const toggleLiveGpsTracking = React.useCallback(() => {
     if (isTracking && trackingRideId === rideToLoad?.id) {
       stopTracking();
-      autoStartedTracking.current = false; // Reset if user explicitly stops
+      // DO NOT reset autoStartedTracking.current, otherwise the useEffect will immediately restart it!
     } else {
       if (rideToLoad?.id) {
         startTracking(rideToLoad.id);

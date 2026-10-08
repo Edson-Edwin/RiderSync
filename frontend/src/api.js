@@ -476,24 +476,10 @@ export const TrackingAPI = {
     if (token) queryParams.set('token', token);
     const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
     
-    // Resolve base origin for SSE tracking
-    let wsOrigin = '';
-    const envWs = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_WS_URL : null;
-    const envApi = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_API_URL : null;
-
-    if (envWs) {
-      wsOrigin = envWs.replace(/\/+$/, '');
-    } else if (envApi && envApi.startsWith('http')) {
-      try {
-        wsOrigin = new URL(envApi).origin;
-      } catch (e) {
-        wsOrigin = window.location.origin;
-      }
-    } else if (typeof window !== 'undefined' && window.location) {
-      wsOrigin = window.location.origin;
+    let wsOrigin = API_BASE.replace(/\/api\/v1\/?$/, '');
+    if (wsOrigin === '') {
+      return new EventSource(`/ws/tracking${queryString}`);
     }
-    
-    // The backend uses SSE (Server-Sent Events) via text/event-stream, not WebSocket
     return new EventSource(`${wsOrigin}/ws/tracking${queryString}`);
   },
 

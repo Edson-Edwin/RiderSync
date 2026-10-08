@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Trash2, MapPin, Navigation, UserPlus, Radio, Zap, AlertTriangle, X, Check, Copy } from 'lucide-react';
+import { Trash2, MapPin, Navigation, UserPlus, Radio, Zap, AlertTriangle, X, Check, Copy, Wifi, WifiOff } from 'lucide-react';
 import { useLiveTracking } from '../../context/LiveTrackingContext';
+import { TrackingAPI } from '../../api';
 
 export default function RideDetailsPane({
   selectedRide,
@@ -18,10 +19,73 @@ export default function RideDetailsPane({
   onLeaveRide
 }) {
   const { isTracking, trackingRideId, startTracking, stopTracking } = useLiveTracking();
+  const [activeTelemetryUsers, setActiveTelemetryUsers] = useState(new Set());
+
+  // Initialize from liveLocations prop
+  useEffect(() => {
+    if (liveLocations && Array.isArray(liveLocations)) {
+      const active = new Set();
+      liveLocations.forEach(loc => {
+         const uid = loc.user_id || loc.userId;
+         if (uid && loc.speed_kmh !== -1) active.add(String(uid));
+      });
+      setActiveTelemetryUsers(active);
+    }
+  }, [liveLocations]);
+
+  // Listen for real-time updates
+  useEffect(() => {
+    if (!selectedRide?.id) return;
+    
+    let eventSource = null;
+    try {
+      eventSource = TrackingAPI.createWebSocket(selectedRide.id);
+      eventSource.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          const uid = String(data.user_id || data.userId);
+          if (!uid || uid === 'undefined') return;
+          
+          setActiveTelemetryUsers(prev => {
+            const next = new Set(prev);
+            if (data.speed_kmh === -1) {
+              next.delete(uid);
+            } else {
+              next.add(uid);
+            }
+            return next;
+          });
+        } catch (e) {
+          // ignore parse errors
+        }
+      };
+    } catch (e) {
+      console.warn("Error creating websocket", e);
+    }
+
+    return () => {
+      if (eventSource) eventSource.close();
+    };
+  }, [selectedRide?.id]);
+
   if (!selectedRide) return null;
 
   const allParticipants = selectedRide.participants || [];
   const isMember = user && allParticipants.some(p => p.user_id === user.id || p.userId === user.id);
+
+  const autoStartedRef = React.useRef(null);
+
+  // Auto-start tracking if the user is a member of this ride
+  useEffect(() => {
+    if (isMember && selectedRide?.id) {
+      if (autoStartedRef.current !== selectedRide.id) {
+        if (!isTracking || trackingRideId !== selectedRide.id) {
+          startTracking(selectedRide.id);
+        }
+        autoStartedRef.current = selectedRide.id;
+      }
+    }
+  }, [isMember, selectedRide?.id, isTracking, trackingRideId, startTracking]);
 
   const waypoints = selectedRide.waypoints && selectedRide.waypoints.length > 0
     ? selectedRide.waypoints
@@ -313,6 +377,9 @@ export default function RideDetailsPane({
                       <div style={{ fontSize: '13px', fontWeight: 600, color: '#111827' }}>{creatorName}</div>
                       <div style={{ fontSize: '11px', color: '#059669', fontWeight: 600 }}>Ride Leader</div>
                     </div>
+                    <div>
+                      {activeTelemetryUsers.has(String(creatorId)) ? <Wifi size={16} color="#10b981" /> : <WifiOff size={16} color="#9ca3af" />}
+                    </div>
                   </div>
                   {others.map(p => {
                     const name = p.full_name || p.fullName || p.email || 'Unknown Rider';
@@ -324,6 +391,9 @@ export default function RideDetailsPane({
                         <div style={{ flex: 1 }}>
                           <div style={{ fontSize: '13px', fontWeight: 600, color: '#111827' }}>{name}</div>
                           <div style={{ fontSize: '11px', color: '#6b7280' }}>Rider</div>
+                        </div>
+                        <div>
+                          {activeTelemetryUsers.has(String(getUid(p))) ? <Wifi size={16} color="#10b981" /> : <WifiOff size={16} color="#9ca3af" />}
                         </div>
                       </div>
                     );
