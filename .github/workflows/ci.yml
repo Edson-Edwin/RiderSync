@@ -190,7 +190,7 @@ jobs:
             echo "Docker configs changed, building all services."
           else
             # Otherwise, only build what changed
-            if [ "${{ needs.changes.outputs.frontend }}" == "true" ]; then SERVICES="$SERVICES frontend"; fi
+            # Frontend is deployed to Vercel, so it is omitted from the backend Docker Compose production build
             if [ "${{ needs.changes.outputs.go }}" == "true" ]; then SERVICES="$SERVICES chat-service event-service gps-service media-service notification-service routing-service websocket-service"; fi
             if [ "${{ needs.changes.outputs.java }}" == "true" ]; then SERVICES="$SERVICES auth-service rental-service ride-service"; fi
             if [ "${{ needs.changes.outputs.python }}" == "true" ]; then SERVICES="$SERVICES ai-service"; fi
