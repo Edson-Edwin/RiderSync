@@ -436,7 +436,7 @@ func withBearerToken(ctx context.Context, token string) context.Context {
 	return context.WithValue(ctx, contextKey("bearer_token"), token)
 }
 
-func validateLocationBroadcast(msg LocationBroadcast, authUserID string) error {
+func validateLocationBroadcast(msg *LocationBroadcast, authUserID string) error {
 	if strings.TrimSpace(msg.RideID) == "" {
 		return errors.New("ride_id is required")
 	}
@@ -483,7 +483,7 @@ func handleBroadcastIngest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := validateLocationBroadcast(msg, claims.UserID); err != nil {
+	if err := validateLocationBroadcast(&msg, claims.UserID); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

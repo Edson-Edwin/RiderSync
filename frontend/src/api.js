@@ -448,7 +448,7 @@ export const TrackingAPI = {
       let userId = 'unknown';
       if (token) {
         const payload = JSON.parse(atob(token.split('.')[1]));
-        userId = payload.user_id || payload.sub;
+        userId = String(payload.user_id || payload.sub);
       }
       
       await apiFetch(`/ws/broadcast`, {
@@ -489,7 +489,7 @@ export const TrackingAPI = {
       let userId = 'unknown';
       if (token) {
         const payload = JSON.parse(atob(token.split('.')[1]));
-        userId = payload.user_id || payload.sub;
+        userId = String(payload.user_id || payload.sub);
       }
       
       await apiFetch(`/ws/broadcast`, {

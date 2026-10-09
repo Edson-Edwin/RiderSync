@@ -97,7 +97,7 @@ func handleWebSocketIngest(w http.ResponseWriter, r *http.Request) {
 			Timestamp: time.UnixMilli(loc.Timestamp),
 		}
 
-		if err := validateLocationBroadcast(msg, claims.UserID); err != nil {
+		if err := validateLocationBroadcast(&msg, claims.UserID); err != nil {
 			continue
 		}
 

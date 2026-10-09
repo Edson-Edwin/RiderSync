@@ -49,7 +49,7 @@ export default function GeospatialExplorer({
   const [showInstructionsList, setShowInstructionsList] = useState(false);
 
   const { calculating, routeResult, error, handleCalculateRoute, renderRouteOnMap } = useMapRouting();
-  const { renderGoogleMapsTorchMarker } = useLiveRiders(rideToLoad, mapRef, mapLoaded);
+  const { renderGoogleMapsTorchMarker, fitAllRiders } = useLiveRiders(rideToLoad, mapRef, mapLoaded);
 
   const {
     activeQuery, setActiveQuery, searchResults, setSearchResults,
@@ -527,6 +527,7 @@ export default function GeospatialExplorer({
         activePoiCategory={activePoiCategory}
         fetchNearbyOsmPois={fetchNearbyOsmPois}
         isLiveGpsTracking={isTracking}
+        fitAllRiders={fitAllRiders}
         toggleLiveGpsTracking={toggleLiveGpsTracking}
         is3D={is3D}
         toggle3D={handleToggle3D}

@@ -269,7 +269,22 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     }
   }, [getMarkerHtml, user]);
 
+
+  const fitAllRiders = useCallback(() => {
+    if (!mapRef.current) return;
+    const markers = Object.values(liveRiderMarkersRef.current);
+    if (markers.length === 0) return;
+    
+    const bounds = new maplibregl.LngLatBounds();
+    markers.forEach(marker => {
+      bounds.extend(marker.getLngLat());
+    });
+    
+    mapRef.current.fitBounds(bounds, { padding: 80, maxZoom: 15 });
+  }, [mapRef]);
+
   return {
+    fitAllRiders,
     renderGoogleMapsTorchMarker
   };
 }

@@ -8,12 +8,18 @@ export const LiveTrackingProvider = ({ children }) => {
   const [trackingRideId, setTrackingRideId] = useState(null);
   const [myLatestLocation, setMyLatestLocation] = useState(null);
   const watchIdRef = useRef(null);
+  const heartbeatIntervalRef = useRef(null);
   const lastCoordsRef = useRef(null);
 
   const stopTracking = useCallback(async () => {
-    if (watchIdRef.current) {
+    if (heartbeatIntervalRef.current) clearInterval(heartbeatIntervalRef.current);
+      if (watchIdRef.current) {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
+    }
+    if (heartbeatIntervalRef.current) {
+      clearInterval(heartbeatIntervalRef.current);
+      heartbeatIntervalRef.current = null;
     }
     
     setIsTracking(false);
@@ -48,6 +54,21 @@ export const LiveTrackingProvider = ({ children }) => {
 
     setIsTracking(true);
     setTrackingRideId(rideId);
+
+    heartbeatIntervalRef.current = setInterval(async () => {
+      if (lastCoordsRef.current) {
+        try {
+          await TrackingAPI.postLocation(rideId, {
+            latitude: lastCoordsRef.current.lat,
+            longitude: lastCoordsRef.current.lon,
+            speed_kmh: lastCoordsRef.current.speed,
+            heading: lastCoordsRef.current.heading
+          });
+        } catch (err) {
+          console.warn('Heartbeat failed', err.message);
+        }
+      }
+    }, 15000);
 
     watchIdRef.current = navigator.geolocation.watchPosition(
       async (pos) => {
