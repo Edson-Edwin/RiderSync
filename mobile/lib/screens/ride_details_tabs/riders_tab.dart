@@ -1,132 +1,147 @@
-import 'dart:async';
-import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../models/ride_model.dart';
+import '../../services/api_service.dart';
+import '../../core/network/api_client.dart';
+import '../../widgets/app_ui.dart';
 import '../../theme/app_theme.dart';
-
-class MockRider {
-  final String name;
-  final String bike;
-  final bool isOrganizer;
-  bool isSharingLocation;
-
-  MockRider({
-    required this.name,
-    required this.bike,
-    required this.isOrganizer,
-    this.isSharingLocation = true,
-  });
-}
 
 class RidersTab extends StatefulWidget {
   final RideModel ride;
-  const RidersTab({super.key, required this.ride});
-
+  final bool isMember, isOwner;
+  const RidersTab(
+      {super.key,
+      required this.ride,
+      this.isMember = false,
+      this.isOwner = false});
   @override
   State<RidersTab> createState() => _RidersTabState();
 }
 
 class _RidersTabState extends State<RidersTab> {
-  late List<MockRider> riders;
-  Timer? _timer;
-  final _random = Random();
+  late Future<List<dynamic>> _future = ApiService.participants(widget.ride.id);
+  void _reload() => setState(() {
+        _future = ApiService.participants(widget.ride.id);
+      });
+  Future<void> _invite() async {
+    final email = await showDialog<String>(
+        context: context, builder: (_) => const _InviteDialog());
+    if (email == null) return;
+    try {
+      await ApiClient.post('/rides/${widget.ride.id}/invite',
+          body: {'email': email});
+      if (mounted) {
+        showMessage(context, 'Invitation sent');
+        _reload();
+      }
+    } catch (e) {
+      if (mounted) showMessage(context, e);
+    }
+  }
 
   @override
-  void initState() {
-    super.initState();
-    _initRiders();
-    
-    // Simulate real-time location sharing toggles
-    _timer = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (riders.length > 1 && mounted) {
-        setState(() {
-          // Randomly pick a rider (including the organizer) to toggle their location sharing status
-          final indexToToggle = _random.nextInt(riders.length);
-          riders[indexToToggle].isSharingLocation = !riders[indexToToggle].isSharingLocation;
-        });
-      }
-    });
-  }
+  Widget build(BuildContext context) => Column(children: [
+        Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 16, 0),
+            child: Row(children: [
+              Expanded(
+                  child: Text('Your riding crew',
+                      style: Theme.of(context).textTheme.titleLarge)),
+              IconButton(
+                  tooltip: 'Refresh riders',
+                  onPressed: _reload,
+                  icon: const Icon(Icons.refresh))
+            ])),
+        if (widget.isOwner)
+          Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: OutlinedButton.icon(
+                  onPressed: _invite,
+                  icon: const Icon(Icons.person_add_outlined),
+                  label: const Text('Invite a rider'))),
+        Expanded(
+            child: FutureBuilder<List<dynamic>>(
+                future: _future,
+                builder: (context, snap) {
+                  if (snap.connectionState != ConnectionState.done) {
+                    return const LoadingPanel();
+                  }
+                  if (snap.hasError) {
+                    return SingleChildScrollView(
+                        child: StatePanel(
+                            title: 'Riders unavailable',
+                            message: friendlyError(snap.error!),
+                            onAction: _reload));
+                  }
+                  final people = snap.data ?? [];
+                  if (people.isEmpty) {
+                    return const StatePanel(
+                        title: 'The crew starts here',
+                        message: 'Riders appear here once they join.');
+                  }
+                  return ListView.separated(
+                      padding: const EdgeInsets.all(24),
+                      itemCount: people.length,
+                      separatorBuilder: (_, __) => const Divider(),
+                      itemBuilder: (_, i) {
+                        final p = people[i];
+                        final rawName =
+                            (p['full_name'] as String? ?? '').trim();
+                        final name = rawName.isEmpty ? 'Rider' : rawName;
+                        return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: CircleAvatar(
+                                backgroundColor: AppTheme.lightTeal,
+                                child:
+                                    Text(name.characters.first.toUpperCase())),
+                            title: Text(name),
+                            subtitle: Text(p['role'] == 'CREATOR' ||
+                                    p['role'] == 'ORGANIZER'
+                                ? 'Organizer'
+                                : 'Rider'),
+                            trailing: StatusPill(
+                                (p['status'] ?? '').toString().toLowerCase()));
+                      });
+                })),
+      ]);
+}
 
-  void _initRiders() {
-    final count = widget.ride.riderCount;
-    riders = List.generate(count, (index) {
-      final isOrganizer = index == 0;
-      final name = isOrganizer ? widget.ride.organizerName : 'Rider ${index + 1}';
-      final bike = isOrganizer ? 'KTM 390 Adventure' : (index % 2 == 0 ? 'Duke 250' : 'Himalayan 450');
-      // Initially set everyone to share location, or random
-      final isSharingLocation = _random.nextBool() || isOrganizer;
-      
-      return MockRider(
-        name: name,
-        bike: bike,
-        isOrganizer: isOrganizer,
-        isSharingLocation: isSharingLocation,
-      );
-    });
-  }
+class _InviteDialog extends StatefulWidget {
+  const _InviteDialog();
+  @override
+  State<_InviteDialog> createState() => _InviteDialogState();
+}
 
+class _InviteDialogState extends State<_InviteDialog> {
+  final _text = TextEditingController();
+  final _form = GlobalKey<FormState>();
   @override
   void dispose() {
-    _timer?.cancel();
+    _text.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: riders.length,
-      separatorBuilder: (_, __) => const Divider(color: Colors.white10),
-      itemBuilder: (context, index) {
-        final rider = riders[index];
-
-        return ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: CircleAvatar(
-            backgroundColor: Colors.grey.shade800,
-            child: const Icon(Icons.person, color: Colors.white),
-          ),
-          title: Text(rider.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          subtitle: Text(
-            rider.isOrganizer ? '${rider.bike} • Organizer' : rider.bike, 
-            style: TextStyle(color: rider.isOrganizer ? AppTheme.primaryTeal : Colors.grey.shade400)
-          ),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 300),
-                transitionBuilder: (Widget child, Animation<double> animation) {
-                  return FadeTransition(
-                    opacity: animation,
-                    child: ScaleTransition(scale: animation, child: child),
-                  );
+  Widget build(BuildContext context) => AlertDialog(
+          title: const Text('Invite a rider'),
+          content: Form(
+              key: _form,
+              child: TextFormField(
+                  controller: _text,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration:
+                      const InputDecoration(labelText: 'Their email address'),
+                  validator: (s) =>
+                      s?.contains('@') == true ? null : 'Enter a valid email')),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel')),
+            FilledButton(
+                onPressed: () {
+                  if (_form.currentState!.validate()) {
+                    Navigator.pop(context, _text.text.trim());
+                  }
                 },
-                child: Icon(
-                  rider.isSharingLocation ? Icons.wifi : Icons.wifi_off,
-                  key: ValueKey<bool>(rider.isSharingLocation),
-                  color: rider.isSharingLocation ? Colors.green : Colors.grey,
-                  size: 20,
-                ),
-              ),
-              if (!rider.isOrganizer) ...[
-                const SizedBox(width: 12),
-                OutlinedButton(
-                  onPressed: () {},
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: BorderSide(color: Colors.grey.shade600),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    minimumSize: const Size(0, 32),
-                  ),
-                  child: const Text('Follow', style: TextStyle(fontSize: 12)),
-                ),
-              ],
-            ],
-          ),
-        );
-      },
-    );
-  }
+                child: const Text('Invite'))
+          ]);
 }

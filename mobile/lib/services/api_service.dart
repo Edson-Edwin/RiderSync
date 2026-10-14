@@ -1,296 +1,106 @@
-import 'dart:async';
-import 'dart:convert';
-import 'package:http/http.dart' as http;
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../core/network/api_client.dart';
 import '../models/user_model.dart';
 import '../models/ride_model.dart';
 import '../models/motorcycle_model.dart';
 import '../models/emergency_contact_model.dart';
 
 class ApiService {
-  // Configurable backend URLs, injected via build-time args or runtime overrides.
-  static String _baseUrl = const String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'http://192.168.1.8:8000/api/v1',
-  );
-  static String _wsBaseUrl = const String.fromEnvironment(
-    'WS_BASE_URL',
-    defaultValue: 'http://192.168.1.8:8084',
-  );
-
-  static String get baseUrl => _baseUrl;
-  static String get wsBaseUrl => _wsBaseUrl;
-
-  static void setBaseUrl(String url) {
-    _baseUrl = url;
-  }
-
-  static String? _authToken;
-  static const _storage = FlutterSecureStorage();
-  static const _tokenKey = 'ridersync_auth_token';
-
-  static Future<void> initToken() async {
-    try {
-      _authToken = await _storage.read(key: _tokenKey);
-    } catch (_) {
-      _authToken = null;
-    }
-  }
-
-  static Future<void> setAuthToken(String? token) async {
-    _authToken = token;
-    if (token != null) {
-      await _storage.write(key: _tokenKey, value: token);
-    } else {
-      await _storage.delete(key: _tokenKey);
-    }
-  }
-
-  static Future<bool> validateToken() async {
-    if (_authToken == null || _authToken!.isEmpty) return false;
-    try {
-      await getProfile();
-      return true;
-    } catch (_) {
-      await setAuthToken(null);
-      return false;
-    }
-  }
-
-  static String? get authToken => _authToken;
-
-  static Map<String, String> get _headers => {
-        'Content-Type': 'application/json',
-        if (_authToken != null) 'Authorization': 'Bearer $_authToken',
-      };
-
-  static Future<UserModel> getProfile() async {
-    final response = await http.get(
-      Uri.parse('$baseUrl/users/me'),
-      headers: _headers,
-    );
-
-    if (response.statusCode == 200) {
-      return UserModel.fromJson(json.decode(response.body));
-    } else {
-      throw Exception('Failed to load profile');
-    }
-  }
-
-  // Rides Endpoints
+  static String get baseUrl => ApiClient.baseUrl;
+  static void setBaseUrl(String url) => ApiClient.setBaseUrl(url);
+  static String query(Map<String, String> params) =>
+      Uri(queryParameters: params).query;
+  static Future<UserModel> getProfile() async =>
+      UserModel.fromJson(await ApiClient.get('/users/me'));
+  static Future<void> updateProfile(Map<String, dynamic> data) async =>
+      ApiClient.patch('/users/me', body: data);
   static Future<List<RideModel>> listRides(
-      {int page = 0, int limit = 24, String search = ''}) async {
-    final response = await http.get(
-      Uri.parse('$baseUrl/rides').replace(queryParameters: {
-        'page': '$page',
-        'limit': '$limit',
-        'search': search
-      }),
-      headers: _headers,
-    );
-
-    if (response.statusCode == 200) {
-      final List data = json.decode(response.body);
-      return data.map((json) => RideModel.fromJson(json)).toList();
-    } else {
-      throw Exception('Failed to load rides');
-    }
+      {int page = 0,
+      int limit = 24,
+      String search = '',
+      String view = 'all'}) async {
+    final data = await ApiClient.get('/rides?${query({
+          'page': '$page',
+          'limit': '$limit',
+          'search': search,
+          'view': view == 'mine' ? 'all' : view,
+          'mineOnly': view == 'mine' || view == 'history' ? 'true' : 'false'
+        })}') as List;
+    return data.map((j) => RideModel.fromJson(j)).toList();
   }
 
-  static Future<Map<String, dynamic>> rideStats() async {
-    final response =
-        await http.get(Uri.parse('$baseUrl/rides/stats/me'), headers: _headers);
-    if (response.statusCode != 200) {
-      throw Exception('Failed to load ride statistics');
-    }
-    return json.decode(response.body) as Map<String, dynamic>;
+  static Future<Map<String, dynamic>> rideStats() async =>
+      Map<String, dynamic>.from(await ApiClient.get('/rides/stats/me'));
+  static Future<RideModel> getRide(String id) async =>
+      RideModel.fromJson(await ApiClient.get('/rides/$id'));
+  static Future<RideModel> createRide(Map<String, dynamic> payload) async =>
+      RideModel.fromJson(await ApiClient.post('/rides', body: payload));
+  static Future<Map<String, dynamic>> joinRide(String id) async =>
+      Map<String, dynamic>.from(await ApiClient.post('/rides/$id/join'));
+  static Future<RideModel> joinByCode(String code) async {
+    final result = await ApiClient.post(
+        '/rides/join-by-code/${Uri.encodeComponent(code.trim())}');
+    return getRide(result['ride_id']);
   }
 
-  static Future<RideModel> createRide(Map<String, dynamic> payload) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/rides'),
-      headers: _headers,
-      body: json.encode(payload),
-    );
-
-    if (response.statusCode == 201 || response.statusCode == 200) {
-      return RideModel.fromJson(json.decode(response.body));
-    } else {
-      throw Exception('Failed to create ride');
-    }
+  static Future<void> leaveRide(String id) async =>
+      ApiClient.post('/rides/$id/leave');
+  static Future<Map<String, dynamic>> membership(String id) async =>
+      Map<String, dynamic>.from(await ApiClient.get('/rides/$id/membership'));
+  static Future<List<dynamic>> participants(String id) async =>
+      (await ApiClient.get('/rides/$id/participants') as List);
+  static Future<List<dynamic>> invitations() async =>
+      (await ApiClient.get('/rides/invitations/me') as List);
+  static Future<List<dynamic>> messages(String id) async =>
+      ((await ApiClient.get(
+          '/chat/messages?${query({'ride_id': id})}'))['messages'] as List);
+  static Future<void> sendMessage(String id, String content) async =>
+      ApiClient.post('/chat/messages',
+          body: {'ride_id': id, 'content': content});
+  static Future<List<dynamic>> liveLocations(String id) async =>
+      (await ApiClient.get('/ws/locations?${query({'ride_id': id})}') as List);
+  static Future<void> sendLiveLocation(
+      {required String rideId,
+      required double latitude,
+      required double longitude,
+      double speedKmh = 0,
+      double heading = 0}) async {
+    await ApiClient.post('/ws/broadcast', body: {
+      'ride_id': rideId,
+      'latitude': latitude,
+      'longitude': longitude,
+      'speed_kmh': speedKmh,
+      'heading': heading,
+      'timestamp': DateTime.now().toUtc().toIso8601String()
+    });
   }
 
-  static Future<Map<String, dynamic>> joinRide(String rideId) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/rides/$rideId/join'),
-      headers: _headers,
-    );
-
-    if (response.statusCode == 200 || response.statusCode == 201) {
-      return json.decode(response.body);
-    }
-
-    throw Exception('Failed to join ride: ${response.body}');
-  }
-
-  static Future<void> sendLiveLocation({
-    required String rideId,
-    required String userId,
-    required double latitude,
-    required double longitude,
-    double speedKmh = 0,
-    double heading = 0,
-  }) async {
-    final response = await http.post(
-      Uri.parse('$wsBaseUrl/api/v1/ws/broadcast'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (_authToken != null) 'Authorization': 'Bearer $_authToken',
-        'X-User-Id': userId,
-        'X-Ride-Id': rideId,
-      },
-      body: json.encode({
-        'ride_id': rideId,
-        'user_id': userId,
-        'latitude': latitude,
-        'longitude': longitude,
-        'speed_kmh': speedKmh,
-        'heading': heading,
-        'timestamp': DateTime.now().toUtc().toIso8601String(),
-      }),
-    );
-
-    if (response.statusCode != 200 && response.statusCode != 201) {
-      throw Exception('Failed to send live location: ${response.body}');
-    }
-  }
-
-  static Stream<Map<String, dynamic>> streamRideLocations(String rideId) {
-    final controller = StreamController<Map<String, dynamic>>.broadcast();
-
-    http.Client()
-        .send(
-      http.Request('GET', Uri.parse('$wsBaseUrl/ws/tracking?ride_id=$rideId')),
-    )
-        .then((response) {
-      if (response.statusCode != 200) {
-        controller.addError(Exception(
-            'Failed to open tracking stream: ${response.statusCode}'));
-        controller.close();
-        return;
-      }
-
-      response.stream
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .listen((line) {
-        if (line.startsWith('data: ')) {
-          final payload = line.substring(6).trim();
-          if (payload.isEmpty) return;
-          try {
-            final decoded = json.decode(payload);
-            controller.add(decoded);
-          } catch (_) {}
-        }
-      },
-              onDone: () => controller.close(),
-              onError: (err) => controller.addError(err));
-    }).catchError((err) => controller.addError(err));
-
-    return controller.stream;
-  }
-
-  // Motorcycles Endpoints
-  static Future<List<MotorcycleModel>> listMotorcycles() async {
-    final response = await http.get(
-      Uri.parse('$baseUrl/motorcycles'),
-      headers: _headers,
-    );
-
-    if (response.statusCode == 200) {
-      final List data = json.decode(response.body);
-      return data.map((json) => MotorcycleModel.fromJson(json)).toList();
-    } else {
-      throw Exception('Failed to load motorcycles');
-    }
-  }
-
+  static Future<List<MotorcycleModel>> listMotorcycles() async =>
+      (await ApiClient.get('/users/me/motorcycles') as List)
+          .map((j) => MotorcycleModel.fromJson(j))
+          .toList();
   static Future<MotorcycleModel> createMotorcycle(
-      Map<String, dynamic> payload) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/motorcycles'),
-      headers: _headers,
-      body: json.encode(payload),
-    );
-
-    if (response.statusCode == 201 || response.statusCode == 200) {
-      return MotorcycleModel.fromJson(json.decode(response.body));
-    } else {
-      throw Exception('Failed to add motorcycle');
-    }
-  }
-
-  // Emergency Contacts Endpoints
-  static Future<List<EmergencyContactModel>> listEmergencyContacts() async {
-    final response = await http.get(
-      Uri.parse('$baseUrl/emergency-contacts'),
-      headers: _headers,
-    );
-
-    if (response.statusCode == 200) {
-      final List data = json.decode(response.body);
-      return data.map((json) => EmergencyContactModel.fromJson(json)).toList();
-    } else {
-      throw Exception('Failed to load emergency contacts');
-    }
-  }
-
+          Map<String, dynamic> data) async =>
+      MotorcycleModel.fromJson(
+          await ApiClient.post('/users/me/motorcycles', body: data));
+  static Future<void> deleteMotorcycle(String id) async =>
+      ApiClient.delete('/users/me/motorcycles/$id');
+  static Future<List<EmergencyContactModel>> listEmergencyContacts() async =>
+      (await ApiClient.get('/users/me/emergency-contacts') as List)
+          .map((j) => EmergencyContactModel.fromJson(j))
+          .toList();
   static Future<EmergencyContactModel> createEmergencyContact(
-      Map<String, dynamic> payload) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/emergency-contacts'),
-      headers: _headers,
-      body: json.encode(payload),
-    );
-
-    if (response.statusCode == 201 || response.statusCode == 200) {
-      return EmergencyContactModel.fromJson(json.decode(response.body));
-    } else {
-      throw Exception('Failed to add emergency contact');
-    }
-  }
-
-  // Geocoding Search Endpoint
-  static Future<List<dynamic>> searchGeocoding(String query) async {
-    final response = await http.get(
-      Uri.parse('$baseUrl/geocoding/search?q=${Uri.encodeComponent(query)}'),
-      headers: _headers,
-    );
-
-    if (response.statusCode == 200) {
-      final data = json.decode(response.body);
-      return data['results'] ?? [];
-    } else {
-      return [];
-    }
-  }
-
-  // Routing Calculation Endpoint
+          Map<String, dynamic> data) async =>
+      EmergencyContactModel.fromJson(
+          await ApiClient.post('/users/me/emergency-contacts', body: data));
+  static Future<void> deleteEmergencyContact(String id) async =>
+      ApiClient.delete('/users/me/emergency-contacts/$id');
+  static Future<List<dynamic>> searchGeocoding(String q) async =>
+      ((await ApiClient.get('/geocoding/search?${query({'q': q})}'))['results']
+              as List? ??
+          []);
   static Future<Map<String, dynamic>> calculateRoute(
-      List<Map<String, double>> waypoints) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/routing/calculate-route'),
-      headers: _headers,
-      body: json.encode({
-        'waypoints': waypoints,
-        'vehicle_profile': 'motorcycle',
-      }),
-    );
-
-    if (response.statusCode == 200) {
-      return json.decode(response.body);
-    } else {
-      throw Exception('Failed to calculate route');
-    }
-  }
+          List<Map<String, double>> waypoints,
+          {String vehicleProfile = 'motorcycle'}) async =>
+      Map<String, dynamic>.from(await ApiClient.post('/routing/calculate-route',
+          body: {'waypoints': waypoints, 'vehicle_profile': vehicleProfile}));
 }

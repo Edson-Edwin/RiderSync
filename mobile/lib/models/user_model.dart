@@ -37,7 +37,7 @@ class UserModel {
       gender: json['gender'],
       dateOfBirth: json['date_of_birth'],
       address: json['address'],
-      profilePhotoUrl: json['profile_photo_url'],
+      profilePhotoUrl: json['avatar_url'] ?? json['profile_photo_url'],
     );
   }
 

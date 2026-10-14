@@ -1,155 +1,128 @@
-import 'dart:convert';
 import 'dart:async';
-import 'dart:io';
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../storage/secure_storage.dart';
 import '../errors/exceptions.dart';
 
+/// One transport and credential store for every mobile feature.
 class ApiClient {
+  static String? _overrideUrl;
   static String get baseUrl {
-    String url = const String.fromEnvironment(
-      'API_BASE_URL',
-      defaultValue: 'http://192.168.1.8:8000/api/v1',
-    );
-    if (!url.endsWith('/api/v1')) {
-      url = url.endsWith('/') ? '${url}api/v1' : '$url/api/v1';
-    }
-    return url;
+    final configured =
+        _overrideUrl ?? const String.fromEnvironment('API_BASE_URL');
+    final fallback =
+        kIsWeb ? '${Uri.base.origin}/api/v1' : 'http://10.0.2.2:8001/api/v1';
+    final url = (configured.isEmpty ? fallback : configured)
+        .replaceAll(RegExp(r'/+$'), '');
+    return url.endsWith('/api/v1') ? url : '$url/api/v1';
   }
 
-  static final http.Client _client = http.Client();
+  static void setBaseUrl(String url) => _overrideUrl = url;
+  static http.Client client = http.Client();
+  static Future<bool>? _refreshing;
+  static VoidCallback? onSessionExpired;
 
-  static Future<Map<String, String>> _getHeaders({bool requiresAuth = true}) async {
-    final headers = {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-    };
+  static Future<bool> refreshSession() =>
+      _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
+  static Future<bool> _refresh() async {
+    final token = await SecureStorage.getRefreshToken();
+    if (token == null) return false;
+    final response = await client
+        .post(Uri.parse('$baseUrl/auth/refresh'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'refresh_token': token}))
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode == 401 ||
+        response.statusCode == 403 ||
+        response.statusCode == 400) {
+      return false;
+    }
+    final data = processResponseDirect(response);
+    if (await SecureStorage.getRefreshToken() != token) return false;
+    await SecureStorage.saveTokens(
+        accessToken: data['access_token'], refreshToken: data['refresh_token']);
+    return true;
+  }
 
-    if (requiresAuth) {
-      final token = await SecureStorage.getAccessToken();
-      if (token != null && token.isNotEmpty) {
-        headers['Authorization'] = 'Bearer $token';
+  static dynamic processResponseDirect(http.Response response) {
+    dynamic data;
+    try {
+      data = response.body.isEmpty ? null : jsonDecode(response.body);
+    } catch (_) {
+      data = null;
+    }
+    if (response.statusCode >= 200 && response.statusCode < 300) return data;
+    if (response.statusCode == 401) {
+      throw UnauthorizedException(
+          'Your session has expired. Please sign in again.');
+    }
+    final message =
+        data is Map ? (data['message'] ?? data['error'])?.toString() : null;
+    throw ServerException(
+        message ??
+            (response.statusCode == 403
+                ? 'You do not have permission to do that.'
+                : 'Could not complete the request. Please try again.'),
+        response.statusCode);
+  }
+
+  static Future<dynamic> request(String method, String endpoint,
+      {Map<String, dynamic>? body,
+      bool requiresAuth = true,
+      bool form = false}) async {
+    try {
+      Future<http.Response> send() async {
+        final req = http.Request(method, Uri.parse('$baseUrl$endpoint'));
+        req.headers['Accept'] = 'application/json';
+        if (requiresAuth) {
+          final token = await SecureStorage.getAccessToken();
+          if (token != null) req.headers['Authorization'] = 'Bearer $token';
+        }
+        if (form) {
+          req.bodyFields =
+              body!.map((key, value) => MapEntry(key, value.toString()));
+        } else {
+          req.headers['Content-Type'] = 'application/json';
+          if (body != null) req.body = jsonEncode(body);
+        }
+        return http.Response.fromStream(await client.send(req))
+            .timeout(const Duration(seconds: 15));
       }
-    }
 
-    return headers;
-  }
-
-  static dynamic _processResponse(http.Response response) {
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      if (response.body.isEmpty) return null;
-      try {
-        return json.decode(response.body);
-      } catch (_) {
-        return response.body;
+      var response = await send().timeout(const Duration(seconds: 15));
+      if (requiresAuth && response.statusCode == 401) {
+        if (await refreshSession()) {
+          response = await send().timeout(const Duration(seconds: 15));
+        }
+        if (response.statusCode == 401) {
+          await SecureStorage.clearTokens();
+          onSessionExpired?.call();
+        }
       }
-    } else if (response.statusCode == 401 || response.statusCode == 403) {
-      throw UnauthorizedException('Authentication failed or expired.');
-    } else {
-      String message = 'Server error occurred.';
-      try {
-        final errorBody = json.decode(response.body);
-        message = errorBody['message'] ?? errorBody['error'] ?? message;
-      } catch (_) {}
-      throw ServerException(message, response.statusCode);
-    }
-  }
-  
-  static dynamic processResponseDirect(http.Response response) => _processResponse(response);
-
-  static Future<dynamic> get(String endpoint, {bool requiresAuth = true}) async {
-    try {
-      final headers = await _getHeaders(requiresAuth: requiresAuth);
-      final response = await _client
-          .get(Uri.parse('$baseUrl$endpoint'), headers: headers)
-          .timeout(const Duration(seconds: 15));
-      return _processResponse(response);
-    } on SocketException {
-      throw NetworkException('No Internet connection');
+      return processResponseDirect(response);
+    } on http.ClientException {
+      throw NetworkException(
+          'Cannot reach RiderSync. Check your connection and try again.');
     } on TimeoutException {
-      throw NetworkException('Request timed out');
+      throw NetworkException(
+          'The connection is taking too long. Please try again.');
     }
   }
 
-  static Future<dynamic> post(
-    String endpoint, {
-    Map<String, dynamic>? body,
-    bool requiresAuth = true,
-  }) async {
-    try {
-      final headers = await _getHeaders(requiresAuth: requiresAuth);
-      final response = await _client
-          .post(
-            Uri.parse('$baseUrl$endpoint'),
-            headers: headers,
-            body: body != null ? json.encode(body) : null,
-          )
-          .timeout(const Duration(seconds: 15));
-      return _processResponse(response);
-    } on SocketException {
-      throw NetworkException('No Internet connection');
-    } on TimeoutException {
-      throw NetworkException('Request timed out');
-    }
-  }
-
-  static Future<dynamic> put(
-    String endpoint, {
-    Map<String, dynamic>? body,
-    bool requiresAuth = true,
-  }) async {
-    try {
-      final headers = await _getHeaders(requiresAuth: requiresAuth);
-      final response = await _client
-          .put(
-            Uri.parse('$baseUrl$endpoint'),
-            headers: headers,
-            body: body != null ? json.encode(body) : null,
-          )
-          .timeout(const Duration(seconds: 15));
-      return _processResponse(response);
-    } on SocketException {
-      throw NetworkException('No Internet connection');
-    } on TimeoutException {
-      throw NetworkException('Request timed out');
-    }
-  }
-
-  static Future<dynamic> delete(String endpoint, {bool requiresAuth = true}) async {
-    try {
-      final headers = await _getHeaders(requiresAuth: requiresAuth);
-      final response = await _client
-          .delete(Uri.parse('$baseUrl$endpoint'), headers: headers)
-          .timeout(const Duration(seconds: 15));
-      return _processResponse(response);
-    } on SocketException {
-      throw NetworkException('No Internet connection');
-    } on TimeoutException {
-      throw NetworkException('Request timed out');
-    }
-  }
-
-  static Future<dynamic> postFormUrlEncoded(
-    String endpoint, {
-    required Map<String, String> body,
-    bool requiresAuth = false,
-  }) async {
-    try {
-      final headers = await _getHeaders(requiresAuth: requiresAuth);
-      headers['Content-Type'] = 'application/x-www-form-urlencoded';
-      
-      final response = await _client
-          .post(
-            Uri.parse('$baseUrl$endpoint'),
-            headers: headers,
-            body: body,
-          )
-          .timeout(const Duration(seconds: 15));
-      return _processResponse(response);
-    } on SocketException {
-      throw NetworkException('No Internet connection');
-    } on TimeoutException {
-      throw NetworkException('Request timed out');
-    }
-  }
+  static Future<dynamic> get(String path, {bool requiresAuth = true}) =>
+      request('GET', path, requiresAuth: requiresAuth);
+  static Future<dynamic> post(String path,
+          {Map<String, dynamic>? body, bool requiresAuth = true}) =>
+      request('POST', path, body: body, requiresAuth: requiresAuth);
+  static Future<dynamic> put(String path,
+          {Map<String, dynamic>? body, bool requiresAuth = true}) =>
+      request('PUT', path, body: body, requiresAuth: requiresAuth);
+  static Future<dynamic> patch(String path, {Map<String, dynamic>? body}) =>
+      request('PATCH', path, body: body);
+  static Future<dynamic> delete(String path, {bool requiresAuth = true}) =>
+      request('DELETE', path, requiresAuth: requiresAuth);
+  static Future<dynamic> postFormUrlEncoded(String path,
+          {required Map<String, String> body, bool requiresAuth = false}) =>
+      request('POST', path, body: body, requiresAuth: requiresAuth, form: true);
 }

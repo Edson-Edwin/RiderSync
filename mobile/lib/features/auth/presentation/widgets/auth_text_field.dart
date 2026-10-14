@@ -69,7 +69,8 @@ class AuthTextField extends StatelessWidget {
                 : null,
             filled: true,
             fillColor: const Color(0xFFF7F7F9), // Extremely subtle gray
-            contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+            contentPadding:
+                const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: BorderSide(color: Colors.grey.shade200),

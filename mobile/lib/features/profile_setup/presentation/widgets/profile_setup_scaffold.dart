@@ -27,14 +27,16 @@ class ProfileSetupScaffold extends StatelessWidget {
               children: [
                 // Header Region
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Icon(Icons.two_wheeler, size: 28, color: Colors.black),
+                          const Icon(Icons.two_wheeler,
+                              size: 28, color: Colors.black),
                           stepIndicator,
                         ],
                       ),
@@ -64,7 +66,8 @@ class ProfileSetupScaffold extends StatelessWidget {
                 // Form Region
                 Expanded(
                   child: SingleChildScrollView(
-                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.symmetric(horizontal: 24),
                     child: child,
                   ),
@@ -76,7 +79,7 @@ class ProfileSetupScaffold extends StatelessWidget {
                     color: Colors.white,
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.05),
+                        color: Colors.black.withValues(alpha: 0.05),
                         blurRadius: 10,
                         offset: const Offset(0, -5),
                       ),

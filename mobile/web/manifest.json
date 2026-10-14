@@ -1,11 +1,11 @@
 {
-    "name": "roadsync_mobile",
-    "short_name": "roadsync_mobile",
+    "name": "RiderSync",
+    "short_name": "RiderSync",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#286347",
+    "theme_color": "#286347",
+    "description": "Plan rides and ride together.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

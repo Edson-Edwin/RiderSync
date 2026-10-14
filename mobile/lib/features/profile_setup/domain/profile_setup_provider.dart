@@ -1,8 +1,9 @@
 import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../data/profile_setup_repository.dart';
+import '../repositories/profile_setup_repository.dart';
 
-final profileSetupProvider = StateNotifierProvider<ProfileSetupNotifier, ProfileSetupState>((ref) {
+final profileSetupProvider =
+    StateNotifierProvider<ProfileSetupNotifier, ProfileSetupState>((ref) {
   return ProfileSetupNotifier(ref.watch(profileSetupRepositoryProvider));
 });
 
@@ -10,7 +11,7 @@ class ProfileSetupState {
   final int currentStep;
   final bool isLoading;
   final String? errorMessage;
-  
+
   // Step 1: Personal Info
   final String fullName;
   final String email;
@@ -38,7 +39,6 @@ class ProfileSetupState {
     this.currentStep = 0,
     this.isLoading = false,
     this.errorMessage,
-    
     this.fullName = '',
     this.email = '',
     this.phone = '',
@@ -48,13 +48,11 @@ class ProfileSetupState {
     this.dateOfBirth = '',
     this.address = '',
     this.profilePhoto,
-
     this.vehicleMake = '',
     this.vehicleModel = '',
     this.vehicleYear = '',
     this.licensePlate = '',
     this.engineCc = '',
-
     this.emergencyName = '',
     this.emergencyRelationship = '',
     this.emergencyPhone = '',
@@ -64,7 +62,6 @@ class ProfileSetupState {
     int? currentStep,
     bool? isLoading,
     String? errorMessage,
-    
     String? fullName,
     String? email,
     String? phone,
@@ -74,13 +71,11 @@ class ProfileSetupState {
     String? dateOfBirth,
     String? address,
     File? profilePhoto,
-
     String? vehicleMake,
     String? vehicleModel,
     String? vehicleYear,
     String? licensePlate,
     String? engineCc,
-
     String? emergencyName,
     String? emergencyRelationship,
     String? emergencyPhone,
@@ -88,8 +83,9 @@ class ProfileSetupState {
     return ProfileSetupState(
       currentStep: currentStep ?? this.currentStep,
       isLoading: isLoading ?? this.isLoading,
-      errorMessage: errorMessage, // Intentionally not coalescing to allow clearing errors
-      
+      errorMessage:
+          errorMessage, // Intentionally not coalescing to allow clearing errors
+
       fullName: fullName ?? this.fullName,
       email: email ?? this.email,
       phone: phone ?? this.phone,
@@ -107,7 +103,8 @@ class ProfileSetupState {
       engineCc: engineCc ?? this.engineCc,
 
       emergencyName: emergencyName ?? this.emergencyName,
-      emergencyRelationship: emergencyRelationship ?? this.emergencyRelationship,
+      emergencyRelationship:
+          emergencyRelationship ?? this.emergencyRelationship,
       emergencyPhone: emergencyPhone ?? this.emergencyPhone,
     );
   }
@@ -189,7 +186,7 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
         'gender': state.gender,
         'date_of_birth': state.dateOfBirth,
         'address': state.address,
-        if (photoUrl != null) 'profile_photo_url': photoUrl,
+        if (photoUrl != null) 'avatar_url': photoUrl,
       });
 
       // 2. Submit Vehicle
@@ -213,7 +210,10 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
-        errorMessage: e.toString().replaceAll('Exception: ', '').replaceAll('ServerException: ', ''),
+        errorMessage: e
+            .toString()
+            .replaceAll('Exception: ', '')
+            .replaceAll('ServerException: ', ''),
       );
       rethrow;
     }

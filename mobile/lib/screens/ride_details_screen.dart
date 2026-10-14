@@ -1,167 +1,266 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/ride_model.dart';
+import '../services/api_service.dart';
+import '../core/network/api_client.dart';
+import '../providers/app_providers.dart';
+import '../services/live_tracking_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_ui.dart';
 import 'ride_details_tabs/details_tab.dart';
 import 'ride_details_tabs/route_tab.dart';
 import 'ride_details_tabs/riders_tab.dart';
 import 'ride_details_tabs/discussion_tab.dart';
+import 'live_tracking_screen.dart';
 
-class RideDetailsScreen extends StatefulWidget {
+class RideDetailsScreen extends ConsumerStatefulWidget {
   final RideModel ride;
-  
   const RideDetailsScreen({super.key, required this.ride});
-
   @override
-  State<RideDetailsScreen> createState() => _RideDetailsScreenState();
+  ConsumerState<RideDetailsScreen> createState() => _RideDetailsScreenState();
 }
 
-class _RideDetailsScreenState extends State<RideDetailsScreen> with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-
+class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
+  late RideModel _ride = widget.ride;
+  Map<String, dynamic>? _membership;
+  String? _error;
+  bool _busy = false;
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _refresh();
   }
 
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
+  Future<void> _refresh() async {
+    try {
+      final ride = await ApiService.getRide(_ride.id);
+      final membership = await ApiService.membership(_ride.id);
+      if (mounted) {
+        setState(() {
+          _ride = ride;
+          _membership = membership;
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = friendlyError(e));
+    }
+  }
+
+  Future<void> _action(String action) async {
+    setState(() => _busy = true);
+    try {
+      if (action == 'end' || action == 'leave') {
+        await ref.read(liveTrackingProvider).stop();
+      }
+      if (action == 'accept') {
+        await ApiClient.post(
+            '/rides/${_ride.id}/participants/${_membership!['user_id']}/accept');
+      } else {
+        await ApiClient.post('/rides/${_ride.id}/$action');
+      }
+      ref.invalidate(ridesProvider);
+      ref.invalidate(dashboardStatsProvider);
+      await _refresh();
+    } catch (e) {
+      if (mounted) showMessage(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _confirm(String action) async {
+    final yes = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+                title: Text(
+                    action == 'end' ? 'Finish this ride?' : 'Leave this ride?'),
+                content: Text(action == 'end'
+                    ? 'This marks the ride as completed for everyone.'
+                    : 'You will no longer have access to ride chat or live locations.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('Cancel')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('Confirm'))
+                ]));
+    if (yes == true && mounted) await _action(action);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            expandedHeight: 250,
-            pinned: true,
-            flexibleSpace: FlexibleSpaceBar(
-              background: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Image.network(
-                    'https://images.unsplash.com/photo-1558981806-ec527fa842a9?auto=format&fit=crop&w=800&q=80',
-                    fit: BoxFit.cover,
-                  ),
-                  Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.black.withOpacity(0.4),
-                          AppTheme.bgDark.withOpacity(0.9),
-                          AppTheme.bgDark,
-                        ],
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    bottom: 16,
-                    left: 16,
-                    right: 16,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryTeal,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            widget.ride.status,
-                            style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          widget.ride.title,
-                          style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                  )
-                ],
-              ),
-            ),
-            actions: [
-              IconButton(icon: const Icon(Icons.share), onPressed: () {}),
-              IconButton(icon: const Icon(Icons.bookmark_border), onPressed: () {}),
-            ],
-          ),
-          SliverPersistentHeader(
-            pinned: true,
-            delegate: _SliverAppBarDelegate(
-              TabBar(
-                controller: _tabController,
-                isScrollable: true,
-                indicatorColor: AppTheme.primaryTeal,
-                labelColor: AppTheme.primaryTeal,
-                unselectedLabelColor: Colors.grey,
-                tabs: const [
-                  Tab(text: 'Details'),
-                  Tab(text: 'Route'),
-                  Tab(text: 'Riders'),
-                  Tab(text: 'Discussion'),
-                ],
-              ),
-            ),
-          ),
-          SliverFillRemaining(
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                DetailsTab(ride: widget.ride),
-                RouteTab(ride: widget.ride),
-                RidersTab(ride: widget.ride),
-                DiscussionTab(ride: widget.ride),
-              ],
-            ),
-          ),
-        ],
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: ElevatedButton(
-            onPressed: () {},
-            style: ElevatedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              backgroundColor: AppTheme.primaryTeal,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            ),
-            child: const Text('JOIN RIDE', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, letterSpacing: 1.2)),
-          ),
-        ),
-      ),
-    );
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final member = _membership?['member'] == true;
+    final owner = _membership?['user_id'] == _ride.creatorId;
+    final invited = _membership?['status'] == 'INVITED' ||
+        _membership?['status'] == 'PENDING';
+    final planned = ['PLANNED', 'PUBLISHED'].contains(_ride.status);
+    return DefaultTabController(
+        length: 4,
+        child: Scaffold(
+            appBar: AppBar(title: const Text('Ride details'), actions: [
+              IconButton(
+                  tooltip: 'Refresh ride',
+                  onPressed: _refresh,
+                  icon: const Icon(Icons.refresh)),
+              if (member && !owner)
+                PopupMenuButton<String>(
+                    onSelected: _confirm,
+                    itemBuilder: (_) => [
+                          const PopupMenuItem(
+                              value: 'leave', child: Text('Leave ride'))
+                        ])
+            ]),
+            body: NestedScrollView(
+                headerSliverBuilder: (context, innerScrolled) => [
+                      if (!keyboardOpen)
+                        SliverToBoxAdapter(
+                            child: Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(24, 8, 24, 18),
+                                child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Wrap(spacing: 8, children: [
+                                        StatusPill(_ride.status.toLowerCase(),
+                                            active: _ride.status == 'ACTIVE'),
+                                        StatusPill(_ride.isPrivate
+                                            ? 'Private ride'
+                                            : 'Open ride')
+                                      ]),
+                                      const SizedBox(height: 12),
+                                      Text(_ride.title,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .headlineMedium),
+                                      const SizedBox(height: 8),
+                                      Text(shortDate(_ride.date),
+                                          style: const TextStyle(
+                                              color: AppTheme.muted)),
+                                      if (_ride.secretCode != null && member)
+                                        TextButton.icon(
+                                            onPressed: () {
+                                              Clipboard.setData(ClipboardData(
+                                                  text: _ride.secretCode!));
+                                              showMessage(
+                                                  context, 'Ride code copied');
+                                            },
+                                            icon: const Icon(Icons.copy,
+                                                size: 16),
+                                            label: Text(
+                                                'Code: ${_ride.secretCode}'))
+                                    ]))),
+                      if (_error != null)
+                        SliverToBoxAdapter(
+                            child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 24),
+                                child: Text(_error!,
+                                    style: const TextStyle(
+                                        color: AppTheme.accentCrimson)))),
+                      SliverPersistentHeader(
+                          pinned: true,
+                          delegate: _RideTabs(
+                              Theme.of(context).scaffoldBackgroundColor,
+                              const TabBar(
+                                  isScrollable: true,
+                                  tabAlignment: TabAlignment.start,
+                                  tabs: [
+                                    Tab(text: 'Overview'),
+                                    Tab(text: 'Route'),
+                                    Tab(text: 'Riders'),
+                                    Tab(text: 'Chat')
+                                  ]))),
+                    ],
+                body: TabBarView(children: [
+                  DetailsTab(ride: _ride),
+                  RouteTab(ride: _ride),
+                  RidersTab(ride: _ride, isMember: member, isOwner: owner),
+                  member
+                      ? DiscussionTab(ride: _ride)
+                      : const StatePanel(
+                          icon: Icons.lock_outline,
+                          title: 'A space for your group',
+                          message: 'Join this ride to read and send messages.')
+                ])),
+            bottomNavigationBar: keyboardOpen
+                ? null
+                : SafeArea(
+                    top: false,
+                    child: Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+                        child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (_membership == null)
+                                OutlinedButton(
+                                    onPressed: _refresh,
+                                    child: const Text('Reload membership'))
+                              else if (member && _ride.status != 'COMPLETED')
+                                FilledButton.icon(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                                builder: (_) =>
+                                                    LiveTrackingScreen(
+                                                        ride: _ride))),
+                                    icon: const Icon(Icons.sensors),
+                                    label: const Text('Live ride map'))
+                              else if (!member &&
+                                  planned &&
+                                  (invited || !_ride.isPrivate))
+                                FilledButton(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _action(
+                                            invited ? 'accept' : 'join'),
+                                    child: Text(_busy
+                                        ? 'Joining…'
+                                        : invited
+                                            ? 'Accept invitation'
+                                            : 'Join this ride'))
+                              else
+                                Text(
+                                    _ride.status == 'COMPLETED'
+                                        ? 'This ride is complete.'
+                                        : 'Ask the organizer for an invitation code.',
+                                    textAlign: TextAlign.center),
+                              if (owner && planned)
+                                TextButton(
+                                    onPressed:
+                                        _busy ? null : () => _action('start'),
+                                    child: const Text('Start ride')),
+                              if (owner && _ride.status == 'ACTIVE')
+                                TextButton(
+                                    onPressed:
+                                        _busy ? null : () => _confirm('end'),
+                                    child: const Text('Finish ride')),
+                            ])))));
   }
 }
 
-class _SliverAppBarDelegate extends SliverPersistentHeaderDelegate {
-  final TabBar _tabBar;
-
-  _SliverAppBarDelegate(this._tabBar);
-
+class _RideTabs extends SliverPersistentHeaderDelegate {
+  final Color color;
+  final TabBar tabs;
+  _RideTabs(this.color, this.tabs);
   @override
-  double get minExtent => _tabBar.preferredSize.height;
+  double get minExtent => tabs.preferredSize.height;
   @override
-  double get maxExtent => _tabBar.preferredSize.height;
-
+  double get maxExtent => minExtent;
   @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
-    return Container(
-      color: AppTheme.bgDark,
-      child: _tabBar,
-    );
-  }
-
+  Widget build(
+          BuildContext context, double shrinkOffset, bool overlapsContent) =>
+      Material(color: color, child: tabs);
   @override
-  bool shouldRebuild(_SliverAppBarDelegate oldDelegate) {
-    return false;
-  }
+  bool shouldRebuild(covariant _RideTabs oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.tabs != tabs;
 }

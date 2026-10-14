@@ -1,176 +1,272 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/app_providers.dart';
 import '../services/api_service.dart';
+import '../services/media_service.dart';
+import '../services/live_tracking_controller.dart';
+import '../core/network/api_client.dart';
 import '../models/user_model.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_ui.dart';
+import '../widgets/entity_form.dart';
+import 'garage_screen.dart';
+import 'emergency_sos_screen.dart';
+import 'invitations_screen.dart';
 
-class ProfileScreen extends StatefulWidget {
+class ProfileScreen extends ConsumerStatefulWidget {
   final VoidCallback onLogout;
-
   const ProfileScreen({super.key, required this.onLogout});
-
   @override
-  State<ProfileScreen> createState() => _ProfileScreenState();
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
-  UserModel? user;
-  bool loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadProfile();
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  bool _uploading = false, _loggingOut = false;
+  Future<void> _edit(UserModel u) async {
+    final saved = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => EntityForm(
+            title: 'Make it yours',
+            fields: [
+              FormFieldSpec('full_name', 'Full name', value: u.fullName),
+              FormFieldSpec('phone_number', 'Phone number',
+                  value: u.phoneNumber, optional: true),
+              FormFieldSpec('nationality', 'Nationality',
+                  value: u.nationality, optional: true),
+              FormFieldSpec('blood_group', 'Blood group',
+                  value: u.bloodGroup, optional: true),
+              FormFieldSpec('address', 'Address',
+                  value: u.address, optional: true)
+            ],
+            onSave: ApiService.updateProfile));
+    if (saved == true) ref.invalidate(userProfileProvider);
   }
 
-  Future<void> _loadProfile() async {
-    setState(() => loading = true);
+  Future<void> _photo() async {
+    setState(() => _uploading = true);
     try {
-      final profile = await ApiService.getProfile();
-      setState(() => user = profile);
+      final url = await MediaService.pickAndUpload();
+      if (url != null) {
+        await ApiService.updateProfile({'avatar_url': url});
+        ref.invalidate(userProfileProvider);
+      }
     } catch (e) {
-      // Fallback demo profile
-      setState(() {
-        user = UserModel(
-          id: 'user-1',
-          email: 'rider@ridersync.app',
-          fullName: 'Alex Vance',
-          phoneNumber: '+1 (555) 382-9901',
-        );
-      });
+      if (mounted) showMessage(context, e);
     } finally {
-      setState(() => loading = false);
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> _logout() async {
+    setState(() => _loggingOut = true);
+    await ref.read(liveTrackingProvider).stop();
+    widget.onLogout();
+  }
+
+  void _open(Widget page) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+  @override
+  Widget build(BuildContext context) {
+    final profile = ref.watch(userProfileProvider);
+    return SafeArea(
+        child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+      const PageHeading(
+          eyebrow: 'Your corner of the road', title: 'A little about you.'),
+      profile.when(
+          loading: () => const LoadingPanel(),
+          error: (e, _) => StatePanel(
+              title: 'Couldn’t load your profile',
+              message: friendlyError(e),
+              onAction: () => ref.invalidate(userProfileProvider)),
+          data: (user) {
+            if (user == null) return const SizedBox.shrink();
+            final image = MediaService.imageUrl(user.profilePhotoUrl);
+            return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Card(
+                    child: Padding(
+                        padding: const EdgeInsets.all(22),
+                        child: Column(children: [
+                          Row(children: [
+                            Stack(children: [
+                              CircleAvatar(
+                                  radius: 32,
+                                  backgroundColor: AppTheme.lightTeal,
+                                  child: image == null
+                                      ? const Icon(Icons.person_outline,
+                                          size: 32)
+                                      : ClipOval(
+                                          child: Image.network(image,
+                                              width: 64,
+                                              height: 64,
+                                              fit: BoxFit.cover,
+                                              errorBuilder: (_, __, ___) =>
+                                                  const Icon(
+                                                      Icons.person_outline,
+                                                      size: 32)))),
+                              Positioned(
+                                  bottom: -4,
+                                  right: -4,
+                                  child: IconButton.filled(
+                                      tooltip: 'Change profile photo',
+                                      onPressed: _uploading ? null : _photo,
+                                      icon: Icon(
+                                          _uploading
+                                              ? Icons.hourglass_empty
+                                              : Icons.add_a_photo_outlined,
+                                          size: 16)))
+                            ]),
+                            const SizedBox(width: 18),
+                            Expanded(
+                                child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                  Text(user.fullName ?? 'Rider',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleLarge),
+                                  const SizedBox(height: 4),
+                                  Text(user.email,
+                                      style: const TextStyle(
+                                          color: AppTheme.muted, fontSize: 12),
+                                      overflow: TextOverflow.ellipsis)
+                                ]))
+                          ]),
+                          const SizedBox(height: 20),
+                          SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton(
+                                  onPressed: () => _edit(user),
+                                  child: const Text('Edit profile')))
+                        ]))));
+          }),
+      const SizedBox(height: 24),
+      Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Card(
+                child: Column(children: [
+              _row(
+                  Icons.two_wheeler,
+                  'Your garage',
+                  'Motorcycles ready for the road',
+                  () => _open(const GarageScreen())),
+              const Divider(height: 1, indent: 56),
+              _row(
+                  Icons.mail_outline,
+                  'Ride invitations',
+                  'Find your next group ride',
+                  () => _open(const InvitationsScreen())),
+              const Divider(height: 1, indent: 56),
+              _row(
+                  Icons.health_and_safety_outlined,
+                  'Safety contacts',
+                  'Your people, one tap away',
+                  () => _open(const EmergencySosScreen())),
+              const Divider(height: 1, indent: 56),
+              _row(
+                  Icons.lock_outline,
+                  'Change password',
+                  'Keep your account secure',
+                  () => _open(const _ChangePasswordScreen()))
+            ])),
+            const SizedBox(height: 24),
+            OutlinedButton.icon(
+                onPressed: _loggingOut ? null : _logout,
+                icon: const Icon(Icons.logout),
+                label: Text(_loggingOut ? 'Signing out…' : 'Sign out')),
+            const SizedBox(height: 20),
+            const Text('RiderSync · Made for the journey',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppTheme.muted, fontSize: 11))
+          ]))
+    ]));
+  }
+
+  Widget _row(IconData icon, String title, String subtitle, VoidCallback tap) =>
+      ListTile(
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+          leading: Icon(icon, color: AppTheme.primaryTeal),
+          title: Text(title),
+          subtitle: Text(subtitle, style: const TextStyle(fontSize: 12)),
+          trailing: const Icon(Icons.chevron_right, size: 19),
+          onTap: tap);
+}
+
+class _ChangePasswordScreen extends StatefulWidget {
+  const _ChangePasswordScreen();
+  @override
+  State<_ChangePasswordScreen> createState() => _ChangePasswordScreenState();
+}
+
+class _ChangePasswordScreenState extends State<_ChangePasswordScreen> {
+  final _current = TextEditingController(),
+      _new = TextEditingController(),
+      _confirm = TextEditingController();
+  final _form = GlobalKey<FormState>();
+  bool _busy = false;
+  @override
+  void dispose() {
+    _current.dispose();
+    _new.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_form.currentState!.validate()) return;
+    setState(() => _busy = true);
+    try {
+      await ApiClient.post('/users/me/change-password',
+          body: {'current_password': _current.text, 'new_password': _new.text});
+      if (mounted) {
+        showMessage(context, 'Password updated');
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (mounted) showMessage(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Rider Profile'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout, color: AppTheme.accentCrimson),
-            onPressed: widget.onLogout,
-          ),
-        ],
-      ),
-      body: loading
-          ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryTeal))
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  // Avatar & Name Card
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: AppTheme.cardDark,
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: const Color(0x330A5C53)),
-                    ),
-                    child: Column(
-                      children: [
-                        const CircleAvatar(
-                          radius: 40,
-                          backgroundColor: AppTheme.primaryTeal,
-                          child: Icon(Icons.person, size: 48, color: Colors.white),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          user?.fullName ?? 'World Rider',
-                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          user?.email ?? '',
-                          style: TextStyle(color: Colors.grey.shade400, fontSize: 13),
-                        ),
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: AppTheme.accentAmber.withOpacity(0.2),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: const Text(
-                            '🏆 VERIFIED EXPEDITION RIDER',
-                            style: TextStyle(color: AppTheme.accentAmber, fontSize: 11, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Stats Cards
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildStatCard('14,460 km', 'TOTAL DISTANCE', Icons.map, AppTheme.primaryTeal),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _buildStatCard('24 Rides', 'GROUP EXPEDITIONS', Icons.groups, AppTheme.accentAmber),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-
-                  // User Info Details
-                  Card(
-                    child: Column(
-                      children: [
-                        ListTile(
-                          leading: const Icon(Icons.phone, color: AppTheme.primaryTeal),
-                          title: const Text('Phone Number'),
-                          subtitle: Text(user?.phoneNumber ?? 'Not provided'),
-                        ),
-                        const Divider(height: 1),
-                        ListTile(
-                          leading: const Icon(Icons.security, color: AppTheme.primaryTeal),
-                          title: const Text('Spatial Telemetry Engine'),
-                          subtitle: const Text('PostGIS 15 • GraphHopper • Kafka Event Stream'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 30),
-
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.accentCrimson,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      onPressed: widget.onLogout,
-                      icon: const Icon(Icons.logout),
-                      label: const Text('Sign Out'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-    );
-  }
-
-  Widget _buildStatCard(String value, String label, IconData icon, Color color) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.cardDark,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Column(
-        children: [
-          Icon(icon, color: color, size: 28),
-          const SizedBox(height: 8),
-          Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: color)),
-          const SizedBox(height: 2),
-          Text(label, style: const TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.bold)),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Scaffold(
+      appBar: AppBar(title: const Text('Change password')),
+      body: Form(
+          key: _form,
+          child: ListView(padding: const EdgeInsets.all(24), children: [
+            TextFormField(
+                controller: _current,
+                obscureText: true,
+                decoration:
+                    const InputDecoration(labelText: 'Current password'),
+                validator: (s) => s?.isNotEmpty == true
+                    ? null
+                    : 'Enter your current password'),
+            const SizedBox(height: 18),
+            TextFormField(
+                controller: _new,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'New password'),
+                validator: (s) =>
+                    (s?.length ?? 0) >= 8 ? null : 'Use at least 8 characters'),
+            const SizedBox(height: 18),
+            TextFormField(
+                controller: _confirm,
+                obscureText: true,
+                decoration:
+                    const InputDecoration(labelText: 'Confirm new password'),
+                validator: (s) =>
+                    s == _new.text ? null : 'Passwords do not match'),
+            const SizedBox(height: 24),
+            FilledButton(
+                onPressed: _busy ? null : _save,
+                child: Text(_busy ? 'Saving…' : 'Update password'))
+          ])));
 }

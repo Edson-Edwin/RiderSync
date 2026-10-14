@@ -9,7 +9,7 @@ import '../../../auth/presentation/widgets/auth_text_field.dart';
 
 class PersonalInfoStep extends ConsumerStatefulWidget {
   final GlobalKey<FormState> formKey;
-  
+
   const PersonalInfoStep({super.key, required this.formKey});
 
   @override
@@ -21,7 +21,7 @@ class _PersonalInfoStepState extends ConsumerState<PersonalInfoStep> {
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
   final _addressController = TextEditingController();
-  
+
   @override
   void initState() {
     super.initState();
@@ -30,11 +30,19 @@ class _PersonalInfoStepState extends ConsumerState<PersonalInfoStep> {
     _emailController.text = state.email;
     _phoneController.text = state.phone;
     _addressController.text = state.address;
-    
-    _nameController.addListener(() => ref.read(profileSetupProvider.notifier).updateField(fullName: _nameController.text));
-    _emailController.addListener(() => ref.read(profileSetupProvider.notifier).updateField(email: _emailController.text));
-    _phoneController.addListener(() => ref.read(profileSetupProvider.notifier).updateField(phone: _phoneController.text));
-    _addressController.addListener(() => ref.read(profileSetupProvider.notifier).updateField(address: _addressController.text));
+
+    _nameController.addListener(() => ref
+        .read(profileSetupProvider.notifier)
+        .updateField(fullName: _nameController.text));
+    _emailController.addListener(() => ref
+        .read(profileSetupProvider.notifier)
+        .updateField(email: _emailController.text));
+    _phoneController.addListener(() => ref
+        .read(profileSetupProvider.notifier)
+        .updateField(phone: _phoneController.text));
+    _addressController.addListener(() => ref
+        .read(profileSetupProvider.notifier)
+        .updateField(address: _addressController.text));
   }
 
   @override
@@ -57,15 +65,19 @@ class _PersonalInfoStepState extends ConsumerState<PersonalInfoStep> {
           data: ThemeData.light().copyWith(
             primaryColor: Colors.black,
             colorScheme: const ColorScheme.light(primary: Colors.black),
-            buttonTheme: const ButtonThemeData(textTheme: ButtonTextTheme.primary),
+            buttonTheme:
+                const ButtonThemeData(textTheme: ButtonTextTheme.primary),
           ),
           child: child!,
         );
       },
     );
     if (picked != null) {
-      final formatted = "${picked.day.toString().padLeft(2, '0')} / ${picked.month.toString().padLeft(2, '0')} / ${picked.year}";
-      ref.read(profileSetupProvider.notifier).updateField(dateOfBirth: formatted);
+      final formatted =
+          "${picked.day.toString().padLeft(2, '0')} / ${picked.month.toString().padLeft(2, '0')} / ${picked.year}";
+      ref
+          .read(profileSetupProvider.notifier)
+          .updateField(dateOfBirth: formatted);
     }
   }
 
@@ -81,7 +93,9 @@ class _PersonalInfoStepState extends ConsumerState<PersonalInfoStep> {
           PhotoPicker(
             initialImage: state.profilePhoto,
             onImageSelected: (file) {
-              ref.read(profileSetupProvider.notifier).updateField(profilePhoto: file);
+              ref
+                  .read(profileSetupProvider.notifier)
+                  .updateField(profilePhoto: file);
             },
           ),
           const SizedBox(height: 32),
@@ -90,7 +104,8 @@ class _PersonalInfoStepState extends ConsumerState<PersonalInfoStep> {
             label: 'Full Name *',
             hint: 'Enter your full name',
             prefixIcon: Icons.person_outline,
-            validator: (val) => val == null || val.isEmpty ? 'Enter your full name' : null,
+            validator: (val) =>
+                val == null || val.isEmpty ? 'Enter your full name' : null,
           ),
           const SizedBox(height: 20),
           AuthTextField(
@@ -99,7 +114,9 @@ class _PersonalInfoStepState extends ConsumerState<PersonalInfoStep> {
             hint: 'Enter your email address',
             prefixIcon: Icons.email_outlined,
             keyboardType: TextInputType.emailAddress,
-            validator: (val) => val == null || val.isEmpty ? 'Enter a valid email address' : null,
+            validator: (val) => val == null || val.isEmpty
+                ? 'Enter a valid email address'
+                : null,
           ),
           const SizedBox(height: 20),
           AuthTextField(
@@ -108,7 +125,9 @@ class _PersonalInfoStepState extends ConsumerState<PersonalInfoStep> {
             hint: 'e.g. 98765 43210',
             prefixIcon: Icons.phone_outlined,
             keyboardType: TextInputType.phone,
-            validator: (val) => val == null || val.isEmpty ? 'Enter a valid phone number' : null,
+            validator: (val) => val == null || val.isEmpty
+                ? 'Enter a valid phone number'
+                : null,
           ),
           const SizedBox(height: 20),
           ProfileSelectField(
@@ -120,9 +139,17 @@ class _PersonalInfoStepState extends ConsumerState<PersonalInfoStep> {
               SearchableBottomSheet.show(
                 context: context,
                 title: 'Nationality',
-                items: const ['United States', 'India', 'United Kingdom', 'Canada', 'Australia'],
+                items: const [
+                  'United States',
+                  'India',
+                  'United Kingdom',
+                  'Canada',
+                  'Australia'
+                ],
                 selectedItem: state.nationality,
-                onSelected: (val) => ref.read(profileSetupProvider.notifier).updateField(nationality: val),
+                onSelected: (val) => ref
+                    .read(profileSetupProvider.notifier)
+                    .updateField(nationality: val),
               );
             },
           ),
@@ -138,7 +165,9 @@ class _PersonalInfoStepState extends ConsumerState<PersonalInfoStep> {
                 title: 'Blood Group',
                 items: const ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'],
                 selectedItem: state.bloodGroup,
-                onSelected: (val) => ref.read(profileSetupProvider.notifier).updateField(bloodGroup: val),
+                onSelected: (val) => ref
+                    .read(profileSetupProvider.notifier)
+                    .updateField(bloodGroup: val),
               );
             },
           ),
@@ -154,7 +183,9 @@ class _PersonalInfoStepState extends ConsumerState<PersonalInfoStep> {
                 title: 'Gender',
                 items: const ['Male', 'Female', 'Other', 'Prefer not to say'],
                 selectedItem: state.gender,
-                onSelected: (val) => ref.read(profileSetupProvider.notifier).updateField(gender: val),
+                onSelected: (val) => ref
+                    .read(profileSetupProvider.notifier)
+                    .updateField(gender: val),
               );
             },
           ),
@@ -172,7 +203,8 @@ class _PersonalInfoStepState extends ConsumerState<PersonalInfoStep> {
             hint: 'Your full residential address',
             prefixIcon: Icons.location_on_outlined,
             maxLines: 3,
-            validator: (val) => val == null || val.isEmpty ? 'Enter your address' : null,
+            validator: (val) =>
+                val == null || val.isEmpty ? 'Enter your address' : null,
           ),
           const SizedBox(height: 48), // Bottom padding
         ],

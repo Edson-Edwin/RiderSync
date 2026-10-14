@@ -1,0 +1,100 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import '../services/geocoding_service.dart';
+import 'app_ui.dart';
+
+Future<GeocodingResult?> pickPlace(BuildContext context, String title) =>
+    showModalBottomSheet<GeocodingResult>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => PlacePicker(title: title));
+
+class PlacePicker extends StatefulWidget {
+  final String title;
+  const PlacePicker({super.key, required this.title});
+  @override
+  State<PlacePicker> createState() => _PlacePickerState();
+}
+
+class _PlacePickerState extends State<PlacePicker> {
+  Timer? _debounce;
+  int _version = 0;
+  bool _loading = false;
+  String? _error;
+  List<GeocodingResult> _results = [];
+  void _search(String query) {
+    _debounce?.cancel();
+    final version = ++_version;
+    setState(() {
+      _loading = query.trim().length >= 2;
+      _error = null;
+      _results = [];
+    });
+    if (!_loading) return;
+    _debounce = Timer(const Duration(milliseconds: 450), () async {
+      try {
+        final results = await GeocodingService.searchDestinations(query);
+        if (mounted && version == _version) setState(() => _results = results);
+      } catch (e) {
+        if (mounted && version == _version) {
+          setState(() => _error = friendlyError(e));
+        }
+      } finally {
+        if (mounted && version == _version) setState(() => _loading = false);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+      height: MediaQuery.sizeOf(context).height * .85,
+      child: Padding(
+          padding: EdgeInsets.fromLTRB(
+              24, 0, 24, MediaQuery.viewInsetsOf(context).bottom),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(widget.title, style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 16),
+            TextField(
+                autofocus: true,
+                onChanged: _search,
+                decoration: const InputDecoration(
+                    hintText: 'Search a town or place',
+                    prefixIcon: Icon(Icons.search))),
+            const SizedBox(height: 12),
+            if (_loading) const LinearProgressIndicator(minHeight: 2),
+            Expanded(
+                child: _error != null
+                    ? StatePanel(
+                        title: 'Search unavailable',
+                        message: _error!,
+                        icon: Icons.wifi_off)
+                    : _results.isEmpty
+                        ? const StatePanel(
+                            title: 'Find your next stop',
+                            message:
+                                'Type at least two letters. Select a result to use its exact location.',
+                            icon: Icons.place_outlined)
+                        : ListView.builder(
+                            itemCount: _results.length,
+                            itemBuilder: (context, i) {
+                              final r = _results[i];
+                              return ListTile(
+                                  contentPadding:
+                                      const EdgeInsets.symmetric(vertical: 6),
+                                  leading: const Icon(Icons.place_outlined),
+                                  title: Text(r.title),
+                                  subtitle: Text(r.subtitle),
+                                  trailing:
+                                      const Icon(Icons.north_west, size: 18),
+                                  onTap: () => Navigator.pop(context, r));
+                            })),
+          ])));
+}

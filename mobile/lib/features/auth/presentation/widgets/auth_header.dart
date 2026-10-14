@@ -25,7 +25,7 @@ class AuthHeader extends StatelessWidget {
             // Logo
             Row(
               children: [
-                Icon(
+                const Icon(
                   Icons.two_wheeler,
                   size: 32,
                   color: AppTheme.primaryTeal,
