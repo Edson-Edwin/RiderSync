@@ -5,13 +5,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/segmentio/kafka-go"
+	"crypto/rand"
+	"errors"
+	"github.com/ridersync/platform"
+	"os/signal"
+	"syscall"
 )
 
 type ChatMessage struct {
@@ -44,8 +49,25 @@ var store = &ChatStore{
 }
 
 func main() {
+	if err := platform.ValidateWeb(); err != nil {
+		log.Fatal(err)
+	}
 	if len(os.Getenv("JWT_SECRET")) < 32 {
 		log.Fatal("JWT_SECRET must be at least 32 characters")
+	}
+	rootCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if uri := os.Getenv("DB_URL"); uri != "" {
+		ctx, cancel := context.WithTimeout(rootCtx, 60*time.Second)
+		var err error
+		chatDB, err = openChatDB(ctx, uri)
+		cancel()
+		if err != nil {
+			log.Fatal("Chat database initialization failed")
+		}
+		defer chatDB.Close()
+	} else if platform.Hosted() {
+		log.Fatal("DB_URL is required; hosted chat cannot use memory storage")
 	}
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -57,80 +79,35 @@ func main() {
 		json.NewEncoder(w).Encode(map[string]string{"status": "UP", "service": "chat-service"})
 	})
 
+	http.HandleFunc("/health/ready", databaseReady)
 	http.HandleFunc("/api/v1/chat/messages", handleMessages)
 	http.HandleFunc("/api/v1/chat/rooms", handleRooms)
 
-	// Start Kafka consumer in the background
-	go startKafkaConsumer()
+	// Room membership and metadata are read from the ride service on demand.
 
 	log.Printf("Starting Chat Microservice on port %s...", port)
 	srv := &http.Server{
-		Addr:         ":" + port,
-		Handler:      nil,
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
-		IdleTimeout:  120 * time.Second,
+		Addr:              ":" + port,
+		Handler:           platform.CORS(http.DefaultServeMux),
+		ReadHeaderTimeout: 5 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return rootCtx },
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
-	if err := srv.ListenAndServe(); err != nil {
-		log.Fatalf("Server failed to start: %v", err)
+	shutdownDone := make(chan struct{})
+	go func() {
+		defer close(shutdownDone)
+		<-rootCtx.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(ctx)
+	}()
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
 	}
-}
-
-func startKafkaConsumer() {
-	brokers := os.Getenv("KAFKA_BROKERS")
-	if brokers == "" {
-		brokers = "kafka:29092"
-	}
-
-	r := kafka.NewReader(kafka.ReaderConfig{
-		Brokers:  []string{brokers},
-		Topic:    "ride.events",
-		GroupID:  "chat-service-group",
-		MinBytes: 1, MaxBytes: 64 << 10, MaxWait: 500 * time.Millisecond,
-	})
-
-	log.Println("Started Kafka consumer for ride.events topic")
-
-	for {
-		m, err := r.ReadMessage(context.Background())
-		if err != nil {
-			log.Printf("Could not read message: %v", err)
-			time.Sleep(5 * time.Second)
-			continue
-		}
-
-		var event map[string]interface{}
-		if err := json.Unmarshal(m.Value, &event); err != nil {
-			log.Printf("Failed to unmarshal kafka message: %v", err)
-			continue
-		}
-
-		eventType, _ := event["eventType"].(string)
-		if eventType == "RIDE_CREATED" {
-			rideID, _ := event["rideId"].(string)
-			creatorID, _ := event["creatorId"].(string)
-			title, _ := event["title"].(string)
-
-			if rideID != "" {
-				store.Lock()
-				store.pruneLocked(time.Now())
-				if len(store.rooms) >= maxChatRooms {
-					store.Unlock()
-					continue
-				}
-				store.touched[rideID] = time.Now()
-				store.rooms[rideID] = ChatRoom{
-					RideID:    rideID,
-					CreatorID: creatorID,
-					Title:     title,
-					CreatedAt: time.Now(),
-					Status:    "ACTIVE",
-				}
-				store.Unlock()
-				log.Printf("Created chat room for ride %s", rideID)
-			}
-		}
-	}
+	stop()
+	<-shutdownDone
 }
 
 const maxChatRooms = 256
@@ -169,12 +146,31 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := requireRideMember(r, userID, msg.RideID); err != nil {
-			http.Error(w, "Forbidden", http.StatusForbidden)
+			http.Error(w, http.StatusText(membershipStatus(err)), membershipStatus(err))
 			return
 		}
 		msg.SenderID = userID
 		msg.Timestamp = time.Now().UTC()
-		msg.ID = fmt.Sprintf("%s-%d", userID, msg.Timestamp.UnixNano())
+		msg.ID = fmt.Sprintf("%x", randomMessageID())
+		if chatDB != nil {
+			key := r.Header.Get("Idempotency-Key")
+			if len(key) > 128 {
+				http.Error(w, "Idempotency key too long", 400)
+				return
+			}
+			saved, err := persistMessage(r.Context(), chatDB, msg, key)
+			if errors.Is(err, errIdempotencyConflict) {
+				http.Error(w, err.Error(), 409)
+				return
+			}
+			if err != nil {
+				http.Error(w, "Chat storage unavailable", 503)
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+			json.NewEncoder(w).Encode(saved)
+			return
+		}
 		store.Lock()
 		store.pruneLocked(msg.Timestamp)
 		if _, exists := store.touched[msg.RideID]; !exists && len(store.touched) >= maxChatRooms {
@@ -202,7 +198,25 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := requireRideMember(r, userID, rideID); err != nil {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		http.Error(w, http.StatusText(membershipStatus(err)), membershipStatus(err))
+		return
+	}
+	if chatDB != nil {
+		var before *time.Time
+		if raw := r.URL.Query().Get("before"); raw != "" {
+			value, err := time.Parse(time.RFC3339Nano, raw)
+			if err != nil {
+				http.Error(w, "Invalid before timestamp", 400)
+				return
+			}
+			before = &value
+		}
+		messages, err := loadMessages(r.Context(), chatDB, rideID, before)
+		if err != nil {
+			http.Error(w, "Chat storage unavailable", 503)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]interface{}{"ride_id": rideID, "count": len(messages), "messages": messages})
 		return
 	}
 	store.Lock()
@@ -234,16 +248,21 @@ func handleRooms(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := requireRideMember(r, userID, rideID); err != nil {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		http.Error(w, http.StatusText(membershipStatus(err)), membershipStatus(err))
 		return
 	}
-	store.Lock()
-	store.pruneLocked(time.Now())
-	room, exists := store.rooms[rideID]
-	store.Unlock()
-	if !exists {
-		http.Error(w, "Room not found", http.StatusNotFound)
+	room, err := fetchRoom(r, rideID)
+	if err != nil {
+		http.Error(w, "Room service unavailable", 503)
 		return
 	}
 	json.NewEncoder(w).Encode(room)
+}
+
+func randomMessageID() []byte {
+	id := make([]byte, 16)
+	if _, err := rand.Read(id); err != nil {
+		panic(err)
+	}
+	return id
 }

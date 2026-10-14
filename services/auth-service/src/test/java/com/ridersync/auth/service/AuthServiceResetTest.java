@@ -42,6 +42,9 @@ class AuthServiceResetTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
+    @org.mockito.Spy
+    private com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper();
+
     @InjectMocks
     private AuthService authService;
 
@@ -83,6 +86,7 @@ class AuthServiceResetTest {
         assertThat(savedEvent.getTopic()).isEqualTo("password.reset.requested");
         assertThat(savedEvent.getPayload()).contains(savedToken.getToken());
         assertThat(savedEvent.getPayload()).contains(EMAIL);
+        assertThat(savedEvent.getPayload()).contains(savedToken.getExpiresAt().toInstant().toString());
     }
 
     @Test

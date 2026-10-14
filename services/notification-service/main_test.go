@@ -64,6 +64,8 @@ func TestStartHTTPServer(t *testing.T) {
 }
 
 func TestProcessMessages(t *testing.T) {
+	t.Setenv("EMAIL_MOCK", "true")
+	commitFailed := false
 	ctx, cancel := context.WithCancel(context.Background())
 
 	msgCount := 0
@@ -91,7 +93,8 @@ func TestProcessMessages(t *testing.T) {
 			return kafka.Message{}, errors.New("stop")
 		},
 		CommitMessagesFunc: func(ctx context.Context, msgs ...kafka.Message) error {
-			if string(msgs[0].Value) == `{"email":"test@example.com","otp":"123"}` {
+			if !commitFailed && string(msgs[0].Value) == `{"email":"test@example.com","otp":"123"}` {
+				commitFailed = true
 				return errors.New("commit error")
 			}
 			return nil
@@ -113,6 +116,7 @@ func TestProcessMessages(t *testing.T) {
 }
 
 func TestHandleMessage(t *testing.T) {
+	t.Setenv("EMAIL_MOCK", "true")
 	os.Setenv("SMTP_HOST", "") // ensure mock mode initially
 
 	tests := []struct {
@@ -167,6 +171,7 @@ func TestHandleMessageRealSMTP(t *testing.T) {
 }
 
 func TestProcessWithRetries(t *testing.T) {
+	t.Setenv("EMAIL_MOCK", "true")
 	os.Setenv("SMTP_HOST", "")
 	ctx := context.Background()
 

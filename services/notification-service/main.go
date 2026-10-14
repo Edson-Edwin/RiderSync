@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/ridersync/platform"
 	"log"
 	"net"
 	"net/http"
 	"net/smtp"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/segmentio/kafka-go"
@@ -27,36 +30,56 @@ type MessageWriter interface {
 }
 
 func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if platform.Hosted() {
+		if err := validateEmailConfig(); err != nil {
+			log.Fatal(err)
+		}
+	}
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8089"
 	}
 
-	kafkaBroker := os.Getenv("KAFKA_BROKER")
-	if kafkaBroker == "" {
-		kafkaBroker = "kafka:29092"
+	dialer, err := platform.Dialer()
+	if err != nil {
+		log.Fatal(err)
 	}
+	transport, err := platform.Transport()
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer transport.CloseIdleConnections()
 
 	srv := startHTTPServer(port)
 	defer srv.Close()
 
 	topics := []string{"otp.requested", "password.reset.requested"}
 	reader := kafka.NewReader(kafka.ReaderConfig{
-		Brokers:     []string{kafkaBroker},
-		GroupID:     "notification-service-group",
-		GroupTopics: topics,
-		MinBytes:    1,
-		MaxBytes:    64 << 10,
+		Brokers:        platform.Brokers(),
+		Dialer:         dialer,
+		CommitInterval: 0,
+		GroupID:        "notification-service-group",
+		GroupTopics:    topics,
+		MinBytes:       1,
+		MaxBytes:       64 << 10,
 	})
 
 	dlqWriter := &kafka.Writer{
-		Addr:     kafka.TCP(kafkaBroker),
-		Topic:    "notification.dlq",
-		Balancer: &kafka.LeastBytes{},
+		Addr:         kafka.TCP(platform.Brokers()...),
+		Transport:    transport,
+		RequiredAcks: kafka.RequireAll,
+		WriteTimeout: 10 * time.Second,
+		ReadTimeout:  10 * time.Second,
+		MaxAttempts:  3,
+		Topic:        "notification.dlq",
+		Balancer:     &kafka.LeastBytes{},
 	}
 
 	log.Printf("Starting Kafka Consumer for topics: %v", topics)
-	ctx := context.Background()
+	defer reader.Close()
+	defer dlqWriter.Close()
 	processMessages(ctx, reader, dlqWriter)
 }
 
@@ -98,7 +121,9 @@ func processMessages(ctx context.Context, reader MessageReader, dlqWriter Messag
 		m, err := reader.FetchMessage(ctx)
 		if err != nil {
 			log.Printf("Error fetching message: %v", err)
-			time.Sleep(10 * time.Millisecond) // reduced for testing
+			if !platform.Sleep(ctx, time.Second) {
+				return
+			}
 			continue
 		}
 
@@ -130,8 +155,8 @@ func processMessages(ctx context.Context, reader MessageReader, dlqWriter Messag
 
 		}
 
-		if err := reader.CommitMessages(ctx, m); err != nil {
-			log.Printf("Failed to commit message: %v", err)
+		if !platform.Commit(ctx, reader, m) {
+			return
 		}
 	}
 }
@@ -141,7 +166,7 @@ func processWithRetries(ctx context.Context, m kafka.Message) error {
 	var err error
 
 	for i := 0; i < maxRetries; i++ {
-		err = handleMessage(m)
+		err = handleMessageContext(ctx, m)
 		if err == nil {
 			return nil
 		}
@@ -149,37 +174,58 @@ func processWithRetries(ctx context.Context, m kafka.Message) error {
 		log.Printf("Attempt %d failed: %v", i+1, err)
 
 		if i < maxRetries-1 {
-			backoff := time.Duration(1<<i) * 10 * time.Millisecond
+			backoff := time.Duration(1<<i) * time.Second
 			log.Printf("Retrying in %v...", backoff)
-			time.Sleep(backoff)
+			if !platform.Sleep(ctx, backoff) {
+				return ctx.Err()
+			}
 		}
 	}
 
 	return fmt.Errorf("exhausted all retries. last error: %v", err)
 }
 
-func handleMessage(m kafka.Message) error {
+func handleMessage(m kafka.Message) error { return handleMessageContext(context.Background(), m) }
+func handleMessageContext(ctx context.Context, m kafka.Message) error {
 	var payload map[string]interface{}
 	if err := json.Unmarshal(m.Value, &payload); err != nil {
 		return fmt.Errorf("invalid json payload: %v", err)
 	}
 
+	if expiry, ok := payload["expiresAt"].(string); ok {
+		expires, err := time.Parse(time.RFC3339Nano, expiry)
+		if err != nil {
+			return fmt.Errorf("invalid notification expiration")
+		}
+		if !time.Now().Before(expires) {
+			return nil
+		} // Ack expired credentials without emailing them.
+	}
 	email, ok := payload["email"].(string)
 	if !ok || email == "" {
 		return fmt.Errorf("missing or invalid email field")
 	}
 
+	if os.Getenv("BREVO_API_KEY") != "" {
+		return sendHTTPS(ctx, m, payload)
+	}
+	if platform.Hosted() {
+		return fmt.Errorf("HTTPS email provider not configured")
+	}
 	smtpHost := os.Getenv("SMTP_HOST")
 	if smtpHost == "" {
+		if os.Getenv("EMAIL_MOCK") != "true" {
+			return fmt.Errorf("email delivery not configured")
+		}
 		log.Printf("========== EMAIL DISPATCH MOCK ==========")
-		log.Printf("TO: %s", email)
+		log.Print("Explicit development mock delivery")
 		if strings.Contains(email, "fail") {
 			return fmt.Errorf("simulated network error for testing DLQ")
 		}
 		return nil
 	}
 
-	log.Printf("Attempting real SMTP dispatch to %s...", email)
+	log.Print("Attempting SMTP dispatch")
 
 	smtpPort := os.Getenv("SMTP_PORT")
 	if smtpPort == "" {

@@ -208,7 +208,8 @@ services:
 
   notification-service:
     build:
-      context: ./services/notification-service
+      context: .
+      dockerfile: services/notification-service/Dockerfile
     container_name: ${COMPOSE_PROJECT_NAME}-notification_service
     restart: unless-stopped
     ports:
@@ -233,7 +234,8 @@ services:
 
   gps-service:
     build:
-      context: ./services/gps-service
+      context: .
+      dockerfile: services/gps-service/Dockerfile
     container_name: ${COMPOSE_PROJECT_NAME}-gps_service
     restart: unless-stopped
     ports:
@@ -258,7 +260,8 @@ services:
 
   websocket-service:
     build:
-      context: ./services/websocket-service
+      context: .
+      dockerfile: services/websocket-service/Dockerfile
     container_name: ${COMPOSE_PROJECT_NAME}-websocket_service
     restart: unless-stopped
     ports:
@@ -284,7 +287,8 @@ services:
 
   chat-service:
     build:
-      context: ./services/chat-service
+      context: .
+      dockerfile: services/chat-service/Dockerfile
     container_name: ${COMPOSE_PROJECT_NAME}-chat_service
     restart: unless-stopped
     ports:

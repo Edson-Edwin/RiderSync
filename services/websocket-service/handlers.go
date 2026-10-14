@@ -43,7 +43,7 @@ func handleBroadcastIngest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := verifyRideMembership(withBearerToken(r.Context(), token), claims.UserID, msg.RideID); err != nil {
-		http.Error(w, "Ride membership required", http.StatusForbidden)
+		http.Error(w, http.StatusText(membershipStatus(err)), membershipStatus(err))
 		return
 	}
 	broadcastErr := hub.Broadcast(r.Context(), msg)
@@ -69,7 +69,7 @@ func handleLiveLocations(w http.ResponseWriter, r *http.Request) {
 	}
 	ride := strings.TrimSpace(r.URL.Query().Get("ride_id"))
 	if err := verifyRideMembership(withBearerToken(r.Context(), token), claims.UserID, ride); err != nil {
-		http.Error(w, "Ride membership required", http.StatusForbidden)
+		http.Error(w, http.StatusText(membershipStatus(err)), membershipStatus(err))
 		return
 	}
 	locations, err := hub.Snapshot(r.Context(), ride, false)
@@ -100,13 +100,16 @@ func handleSSETrackingStream(w http.ResponseWriter, r *http.Request) {
 	}
 	ride := strings.TrimSpace(r.URL.Query().Get("ride_id"))
 	if err := verifyRideMembership(withBearerToken(r.Context(), token), claims.UserID, ride); err != nil {
-		http.Error(w, "Ride membership required", http.StatusForbidden)
+		http.Error(w, http.StatusText(membershipStatus(err)), membershipStatus(err))
 		return
 	}
 	streamCtx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	client := &SSEClient{id: strconv.FormatInt(time.Now().UnixNano(), 10), ride: ride, user: claims.UserID, ch: make(chan LocationBroadcast, 1), close: cancel}
-	hub.Register(client)
+	if !hub.Register(client) {
+		http.Error(w, "Live stream capacity reached", http.StatusServiceUnavailable)
+		return
+	}
 	defer hub.Unregister(client)
 	_, err = hub.Snapshot(streamCtx, ride, true)
 	if err != nil {
@@ -120,7 +123,6 @@ func handleSSETrackingStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache, no-transform")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
-	w.Header().Set("Access-Control-Allow-Origin", getConfig().AllowedOrigins)
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 	var revision uint64

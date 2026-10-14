@@ -59,9 +59,18 @@ func parseAuthToken(token string) (AuthClaims, error) {
 	return *claims, nil
 }
 
+var errMembershipDenied = errors.New("accepted ride membership required")
+
+func membershipStatus(err error) int {
+	if errors.Is(err, errMembershipDenied) {
+		return http.StatusForbidden
+	}
+	return http.StatusServiceUnavailable
+}
+
 var (
 	rideMembershipGroup singleflight.Group
-	httpClient          = &http.Client{Timeout: 2 * time.Second}
+	httpClient          = &http.Client{Timeout: 15 * time.Second}
 )
 
 func verifyRideMembership(ctx context.Context, userID string, rideID string) error {
@@ -85,7 +94,7 @@ func checkRideMembership(ctx context.Context, userID string, rideID string, useC
 		if isMember {
 			return nil
 		}
-		return errors.New("user is not a participant of this ride")
+		return errMembershipDenied
 	}
 
 	// 2. Check L2 Cache (Redis)
@@ -105,7 +114,7 @@ func checkRideMembership(ctx context.Context, userID string, rideID string, useC
 			if isMember {
 				return nil
 			}
-			return errors.New("user is not a participant of this ride")
+			return errMembershipDenied
 		}
 	}
 
@@ -124,6 +133,9 @@ func checkRideMembership(ctx context.Context, userID string, rideID string, useC
 		}
 		defer resp.Body.Close()
 
+		if resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 404 {
+			return false, errMembershipDenied
+		}
 		if resp.StatusCode != http.StatusOK {
 			log.Printf("ride membership verification failed: status=%d", resp.StatusCode)
 			return false, fmt.Errorf("ride membership verification failed: %s", http.StatusText(resp.StatusCode))
@@ -188,7 +200,7 @@ func checkRideMembership(ctx context.Context, userID string, rideID string, useC
 	if isMember {
 		return nil
 	}
-	return errors.New("user is not a participant of this ride")
+	return errMembershipDenied
 }
 
 func extractBearerTokenFromContext(ctx context.Context) string {

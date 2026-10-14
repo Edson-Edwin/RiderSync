@@ -1,12 +1,16 @@
-FROM golang:alpine AS builder
-WORKDIR /app
-COPY go.mod go.sum* ./
-RUN go mod download || true
-COPY . ./
-RUN go build -o websocket-service .
+FROM golang:1.26-alpine AS builder
+WORKDIR /src
+COPY services/platform ./services/platform
+COPY services/websocket-service/go.mod services/websocket-service/go.sum ./services/websocket-service/
+WORKDIR /src/services/websocket-service
+ENV GOWORK=off
+RUN go mod download || (sleep 2 && GODEBUG=http2client=0 go mod download)
+COPY services/websocket-service/ ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /service .
 
-FROM alpine:latest
-WORKDIR /app
-COPY --from=builder /app/websocket-service .
-EXPOSE 8084
-ENTRYPOINT ["./websocket-service"]
+FROM alpine:3.23
+RUN apk add --no-cache ca-certificates && adduser -D -u 10001 service
+USER service
+COPY --from=builder /service /service
+ENV GOMEMLIMIT=256MiB GOGC=60
+ENTRYPOINT ["/service"]

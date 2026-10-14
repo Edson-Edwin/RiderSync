@@ -23,7 +23,7 @@ class RenderEmailDeliveryTest {
         server.expect(requestTo("https://email.example/send")).andExpect(method(HttpMethod.POST))
                 .andExpect(header("api-key", "test-key"))
                 .andExpect(jsonPath("$.to[0].email").value("user@example.com"))
-                .andExpect(jsonPath("$.headers.IdempotencyKey").value(id.toString()))
+                .andExpect(jsonPath("$.headers.idempotencyKey").value(id.toString()))
                 .andExpect(jsonPath("$.textContent").value("Your verification code is: 123456\nIt expires in 10 minutes."))
                 .andRespond(withSuccess("{\"messageId\":\"accepted\"}", MediaType.APPLICATION_JSON));
         delivery.send(id, "otp.requested", "{\"email\":\"user@example.com\",\"otp\":\"123456\"}");
@@ -34,6 +34,13 @@ class RenderEmailDeliveryTest {
         Exception failure = assertThrows(IllegalStateException.class, () -> delivery.send(id,
                 "password.reset.requested", "{\"email\":\"user@example.com\",\"resetToken\":\"reset-token\"}"));
         assertFalse(failure.getMessage().contains("sensitive"));
+        server.verify();
+    }
+    @Test
+    void expiredCredentialsAreNotSent() throws Exception {
+        RenderEmailDelivery delivery = new RenderEmailDelivery(new ObjectMapper(), "key", "sender@example.com", "https://email.example/send");
+        MockRestServiceServer server = MockRestServiceServer.bindTo((RestTemplate) ReflectionTestUtils.getField(delivery, "client")).build();
+        delivery.send(UUID.randomUUID(), "otp.requested", "{\"email\":\"rider@example.com\",\"otp\":\"123456\",\"expiresAt\":\"2000-01-01T00:00:00Z\"}");
         server.verify();
     }
 }

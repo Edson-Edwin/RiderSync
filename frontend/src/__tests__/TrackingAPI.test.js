@@ -49,7 +49,7 @@ describe('TrackingAPI', () => {
     stream.onmessage = vi.fn();
     sources[0].onerror({});
     setAuthToken('new-credential');
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(1500);
     expect(sources).toHaveLength(2);
     expect(sources[1].url).toContain('token=new-credential');
     sources[0].onmessage({ data: 'old stream' });

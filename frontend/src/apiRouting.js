@@ -10,6 +10,9 @@ export function createApiRouter(env = {}) {
     rides: env.VITE_RIDE_API_URL,
     rentals: env.VITE_RENTAL_API_URL,
     events: env.VITE_EVENT_API_URL,
+    gps: env.VITE_GPS_API_URL,
+    realtime: env.VITE_REALTIME_API_URL,
+    chat: env.VITE_CHAT_API_URL,
   };
   return (endpoint) => {
     if (/^https?:\/\//.test(endpoint)) return { url: endpoint, split: false };
@@ -18,6 +21,9 @@ export function createApiRouter(env = {}) {
     if (/^\/events(?:[/?]|$)/.test(path) || /^\/users\/me\/tickets(?:[/?]|$)/.test(path)) service = 'events';
     else if (/^\/rides(?:[/?]|$)/.test(path) || /^\/admin\/rides(?:[/?]|$)/.test(path)) service = 'rides';
     else if (/^\/rent(?:[/?]|$)/.test(path)) service = 'rentals';
+    else if (/^\/(gps|tracking)(?:[/?]|$)/.test(path)) service = 'gps';
+    else if (/^\/ws(?:[/?]|$)/.test(path)) service = 'realtime';
+    else if (/^\/chat(?:[/?]|$)/.test(path)) service = 'chat';
     else if (/^\/(auth|users|admin)(?:[/?]|$)/.test(path)) service = 'auth';
     const override = configured[service];
     return { url: `${override ? normalize(override) : fallback}${path}`, split: Boolean(override) };

@@ -380,7 +380,8 @@ services:
 
   notification-service:
     build:
-      context: ./services/notification-service
+      context: .
+      dockerfile: services/notification-service/Dockerfile
     image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-edson}/ridersync-notification-service:latest
     container_name: roadsync_notification_service
     restart: unless-stopped
@@ -413,7 +414,8 @@ services:
 
   gps-service:
     build:
-      context: ./services/gps-service
+      context: .
+      dockerfile: services/gps-service/Dockerfile
     image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-edson}/ridersync-gps-service:latest
     container_name: roadsync_gps_service
     restart: unless-stopped
@@ -446,7 +448,8 @@ services:
 
   websocket-service:
     build:
-      context: ./services/websocket-service
+      context: .
+      dockerfile: services/websocket-service/Dockerfile
     image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-edson}/ridersync-websocket-service:latest
     container_name: roadsync_websocket_service
     restart: unless-stopped
@@ -480,7 +483,8 @@ services:
 
   chat-service:
     build:
-      context: ./services/chat-service
+      context: .
+      dockerfile: services/chat-service/Dockerfile
     image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-edson}/ridersync-chat-service:latest
     container_name: roadsync_chat_service
     restart: unless-stopped
