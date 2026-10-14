@@ -1,0 +1,15 @@
+.git
+.agents
+.codex
+.planning
+**/node_modules
+**/target
+**/.env
+**/.env.*
+**/__pycache__
+**/.venv
+mobile
+frontend
+data
+backup
+**/*.log

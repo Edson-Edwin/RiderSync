@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"github.com/ridersync/platform"
 )
 
 type Hub struct {
@@ -31,36 +32,37 @@ func newHub(redisAddr string) *Hub {
 		cancels:   make(map[string]context.CancelFunc),
 	}
 	if strings.TrimSpace(redisAddr) != "" {
-		rdb := redis.NewClient(&redis.Options{
-			Addr:        redisAddr,
-			DialTimeout: 2 * time.Second,
-			// Bound command connections. Pub/Sub connections have their own
-			// lifecycle and are released when their last viewer disconnects.
-			PoolSize:    8,
-			ReadTimeout: time.Second, WriteTimeout: time.Second, PoolTimeout: time.Second, MaxRetries: -1,
-		})
+		options, err := platform.RedisOptions(redisAddr)
+		if err != nil {
+			log.Fatal(err)
+		}
+		rdb := redis.NewClient(options)
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		if err := rdb.Ping(ctx).Err(); err != nil {
 			log.Printf("[WARN] Redis is not ready: %v. Live delivery falls back locally while connections recover.", err)
 		} else {
-			log.Printf("[INFO] Connected to Redis Pub/Sub cluster at %s", redisAddr)
+			log.Print("Connected to Redis Pub/Sub")
 		}
 		h.redisClient = rdb
 	}
 	return h
 }
 
-var hub = newHub(os.Getenv("REDIS_ADDR"))
+var hub = newHub(platform.Env("REDIS_URL", os.Getenv("REDIS_ADDR")))
 
-func (h *Hub) Register(client *SSEClient) {
+func (h *Hub) Register(client *SSEClient) bool {
 	h.Lock()
-	if h.closed {
+	total := 0
+	for _, clients := range h.rooms {
+		total += len(clients)
+	}
+	if h.closed || total >= 256 || len(h.rooms[client.ride]) >= 64 {
 		h.Unlock()
 		if client.close != nil {
 			client.close()
 		}
-		return
+		return false
 	}
 	room, exists := h.rooms[client.ride]
 	var subCtx context.Context
@@ -86,7 +88,8 @@ func (h *Hub) Register(client *SSEClient) {
 		if subCtx.Err() != nil || h.closed {
 			h.Unlock()
 			_ = pubsub.Close()
-			return
+			h.Unregister(client)
+			return false
 		}
 		h.subs[client.ride] = pubsub
 		h.Unlock()
@@ -95,6 +98,7 @@ func (h *Hub) Register(client *SSEClient) {
 		}
 		go h.listenRedis(subCtx, client.ride, pubsub)
 	}
+	return true
 }
 
 func (h *Hub) Unregister(client *SSEClient) {

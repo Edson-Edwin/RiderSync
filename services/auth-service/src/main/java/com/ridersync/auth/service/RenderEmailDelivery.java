@@ -17,6 +17,7 @@ import org.springframework.web.client.RestTemplate;
 /** Deliver auth emails over HTTPS because Render free blocks SMTP. */
 @Component
 @Profile("render")
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="app.email.delivery-mode", havingValue="direct", matchIfMissing=true)
 public class RenderEmailDelivery {
     private final ObjectMapper json;
     private final RestTemplate client;
@@ -43,6 +44,8 @@ public class RenderEmailDelivery {
 
     public void send(UUID eventId, String topic, String payload) throws Exception {
         JsonNode data = json.readTree(payload);
+        String expiry = data.path("expiresAt").asText();
+        if (!expiry.isBlank() && !java.time.Instant.parse(expiry).isAfter(java.time.Instant.now())) return;
         String email = data.path("email").asText();
         String credential = data.path("otp.requested".equals(topic) ? "otp" : "resetToken").asText();
         if (email.isBlank() || credential.isBlank()) {
@@ -57,7 +60,7 @@ public class RenderEmailDelivery {
                 "sender", Map.of("email", sender, "name", "RiderSync"),
                 "to", List.of(Map.of("email", email)),
                 "subject", subject, "textContent", body,
-                "headers", Map.of("IdempotencyKey", eventId.toString()));
+                "headers", Map.of("idempotencyKey", eventId.toString()));
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set("api-key", apiKey);
@@ -66,6 +69,13 @@ public class RenderEmailDelivery {
         } catch (org.springframework.web.client.RestClientException failure) {
             // Provider response bodies can contain credentials; don't persist them.
             if (failure instanceof org.springframework.web.client.RestClientResponseException rejected) {
+                if (rejected.getStatusCode().value() == 400) {
+                    try {
+                        JsonNode result = json.readTree(rejected.getResponseBodyAsString());
+                        if ("duplicate_parameter".equals(result.path("code").asText())
+                                && result.path("message").asText().toLowerCase(java.util.Locale.ROOT).contains("idempotency")) return;
+                    } catch (com.fasterxml.jackson.core.JsonProcessingException ignored) { }
+                }
                 throw new IllegalStateException("Email provider rejected delivery (HTTP " + rejected.getStatusCode().value() + ")");
             }
             throw new IllegalStateException("Email provider connection failed (" + failure.getClass().getSimpleName() + ")");

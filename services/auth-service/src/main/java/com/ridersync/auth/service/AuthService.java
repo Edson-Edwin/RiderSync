@@ -76,10 +76,11 @@ public class AuthService {
         otpTokenRepository.deleteByEmail(request.getEmail());
         String rawOtp = generateOtp();
         String hashedOtp = passwordEncoder.encode(rawOtp);
-        otpTokenRepository.save(new OtpToken(request.getEmail(), hashedOtp, ZonedDateTime.now().plusMinutes(10)));
+        ZonedDateTime otpExpiresAt = ZonedDateTime.now().plusMinutes(10);
+        otpTokenRepository.save(new OtpToken(request.getEmail(), hashedOtp, otpExpiresAt));
 
         // Outbox event for email notification (written to DB — safe under the same transaction)
-        OutboxEvent otpEvent = new OutboxEvent("otp.requested", "{\"email\":\"" + request.getEmail() + "\",\"otp\":\"" + rawOtp + "\"}");
+        OutboxEvent otpEvent = new OutboxEvent("otp.requested", emailPayload(request.getEmail(), "otp", rawOtp, otpExpiresAt));
         outboxEventRepository.save(otpEvent);
 
         // Defer the Redis write until AFTER the DB transaction commits.
@@ -176,12 +177,18 @@ public class AuthService {
 
         String rawOtp = generateOtp();
         String hashedOtp = passwordEncoder.encode(rawOtp);
-        otpTokenRepository.save(new OtpToken(email, hashedOtp, ZonedDateTime.now().plusMinutes(10)));
+        ZonedDateTime otpExpiresAt = ZonedDateTime.now().plusMinutes(10);
+        otpTokenRepository.save(new OtpToken(email, hashedOtp, otpExpiresAt));
         
-        OutboxEvent outboxEvent = new OutboxEvent("otp.requested", "{\"email\":\"" + email + "\",\"otp\":\"" + rawOtp + "\"}");
+        OutboxEvent outboxEvent = new OutboxEvent("otp.requested", emailPayload(email, "otp", rawOtp, otpExpiresAt));
         outboxEventRepository.save(outboxEvent);
 
         return new AuthDto.MessageResponse("A new OTP has been sent to your email.");
+    }
+
+    private String emailPayload(String email, String field, String credential, ZonedDateTime expiresAt) {
+        return objectMapper.createObjectNode().put("email", email).put(field, credential)
+                .put("expiresAt", expiresAt.toInstant().toString()).toString();
     }
 
     private String generateOtp() {
@@ -244,7 +251,7 @@ public class AuthService {
         // FAANG Standard: Save event to the Transactional Outbox for guaranteed email delivery
         OutboxEvent outboxEvent = new OutboxEvent(
                 "password.reset.requested",
-                String.format("{\"email\":\"%s\",\"resetToken\":\"%s\",\"fullName\":\"%s\"}", user.getEmail(), token, user.getFullName())
+                emailPayload(user.getEmail(), "resetToken", token, resetToken.getExpiresAt())
         );
         outboxEventRepository.save(outboxEvent);
     }

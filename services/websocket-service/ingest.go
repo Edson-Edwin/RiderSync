@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
+	"github.com/ridersync/platform"
 	"log"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -16,33 +16,25 @@ import (
 var (
 	upgrader = websocket.Upgrader{
 		CheckOrigin: func(r *http.Request) bool {
-			origin := r.Header.Get("Origin")
-			if origin == "" {
-				return true
-			} // Allow non-browser clients (like mobile app)
-			allowedOrigin := os.Getenv("ALLOWED_ORIGIN")
-			if allowedOrigin == "" {
-				allowedOrigin = "https://ridersync.edsonedwinninan.online"
-			}
-			return origin == allowedOrigin || origin == "http://localhost:3000" || origin == "http://localhost:3001"
+			return platform.AllowedOrigin(r.Header.Get("Origin"))
 		},
 	}
 )
 
 func makeTelemetryWriter() *kafka.Writer {
-	broker := os.Getenv("KAFKA_BROKER")
-	if broker == "" {
-		broker = "localhost:9092"
+	transport, err := platform.Transport()
+	if err != nil {
+		log.Fatal(err)
 	}
 	return &kafka.Writer{
-		Addr: kafka.TCP(broker), Topic: "ride-telemetry", Balancer: &kafka.Hash{},
+		Addr: kafka.TCP(platform.Brokers()...), Topic: platform.Env("TELEMETRY_TOPIC", "ride-telemetry"), Balancer: &kafka.Hash{},
 		RequiredAcks: kafka.RequireAll, Async: false,
 		// Retry in our bounded latest-state queue. A single broker attempt must
 		// finish before the outer send deadline; otherwise timed-out internal
 		// batches could accumulate behind the application's bounded queue.
 		MaxAttempts: 1, ReadTimeout: time.Second, WriteTimeout: time.Second,
 		BatchSize: 64, BatchBytes: 32 << 10, BatchTimeout: 5 * time.Millisecond,
-		Transport: &kafka.Transport{DialTimeout: time.Second, IdleTimeout: 30 * time.Second},
+		Transport: transport,
 	}
 }
 
@@ -56,7 +48,16 @@ func websocketReadDeadline(expires time.Time) time.Time {
 	return deadline
 }
 
+var ingestSlots = make(chan struct{}, 128)
+
 func handleWebSocketIngest(w http.ResponseWriter, r *http.Request) {
+	select {
+	case ingestSlots <- struct{}{}:
+		defer func() { <-ingestSlots }()
+	default:
+		http.Error(w, "Live ingest capacity reached", 503)
+		return
+	}
 	token := extractBearerToken(r)
 	claims, err := parseAuthToken(token)
 	if err != nil {
@@ -70,6 +71,25 @@ func handleWebSocketIngest(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 	stopCancel := context.AfterFunc(r.Context(), func() { _ = conn.Close() })
 	defer stopCancel()
+	pingDone := make(chan struct{})
+	defer close(pingDone)
+	go func() {
+		ticker := time.NewTicker(25 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-pingDone:
+				return
+			case <-r.Context().Done():
+				return
+			case <-ticker.C:
+				if conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second)) != nil {
+					_ = conn.Close()
+					return
+				}
+			}
+		}
+	}()
 	conn.SetReadLimit(4096)
 	_ = conn.SetReadDeadline(websocketReadDeadline(claims.ExpiresAt.Time))
 	conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(websocketReadDeadline(claims.ExpiresAt.Time)) })
@@ -103,7 +123,11 @@ func handleWebSocketIngest(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if err := verifyRideMembership(withBearerToken(r.Context(), token), claims.UserID, loc.RideId); err != nil {
-			_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "accepted ride membership required"), time.Now().Add(time.Second))
+			code := websocket.ClosePolicyViolation
+			if membershipStatus(err) == http.StatusServiceUnavailable {
+				code = websocket.CloseTryAgainLater
+			}
+			_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, "ride membership unavailable or denied"), time.Now().Add(time.Second))
 			return
 		}
 

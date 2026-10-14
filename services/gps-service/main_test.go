@@ -13,6 +13,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/alicebob/miniredis/v2"
 )
 
 const testJWTSecret = "test-jwt-secret-with-at-least-32-chars-long"
@@ -151,28 +153,21 @@ func TestHandleNearbyQuery(t *testing.T) {
 }
 
 func TestDistributedMultiPodGPS(t *testing.T) {
-	redisAddr := os.Getenv("REDIS_ADDR")
-	if redisAddr == "" {
-		redisAddr = "127.0.0.1:6379"
-	}
+	// Two independent stores share an isolated Redis fixture. Never depend on
+	// a developer's Redis or silently skip this distributed-state regression.
+	t.Setenv("REDIS_URL", "")
+	t.Setenv("APP_ENV", "")
+	redisServer := miniredis.RunT(t)
+	pod1Store := newGPSStore(redisServer.Addr())
+	t.Cleanup(pod1Store.Close)
+	pod2Store := newGPSStore(redisServer.Addr())
+	t.Cleanup(pod2Store.Close)
 
-	pod1Store := newGPSStore(redisAddr)
-	if pod1Store.redisClient == nil {
-		t.Skip("Redis is not available at", redisAddr, "skipping live distributed cluster test")
-	}
-	pod2Store := newGPSStore(redisAddr)
-	if pod2Store.redisClient == nil {
-		t.Skip("Redis is not available at", redisAddr)
-	}
-
-	ctx := context.Background()
-	testRideID := "test-cross-pod-ride-" + time.Now().Format("150405")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	testRideID := "test-cross-pod-ride"
 	rider1ID := "dist-rider-bengaluru"
 	rider2ID := "dist-rider-delhi"
-
-	// Cleanup any previous keys
-	_ = pod1Store.redisClient.ZRem(ctx, "riders:geo", rider1ID, rider2ID).Err()
-	_ = pod1Store.redisClient.Del(ctx, "rider:"+rider1ID+":loc", "rider:"+rider2ID+":loc", "ride:"+testRideID+":riders").Err()
 
 	// Pod 1 ingests Rider 1 in Bengaluru (12.9716, 77.5946)
 	err := pod1Store.SaveLocation(ctx, LocationUpdate{
@@ -229,7 +224,4 @@ func TestDistributedMultiPodGPS(t *testing.T) {
 		t.Errorf("Pod 2 failed to find Rider 1 (ingested by Pod 1) in ride search")
 	}
 
-	// Clean up after test
-	_ = pod1Store.redisClient.ZRem(ctx, "riders:geo", rider1ID, rider2ID).Err()
-	_ = pod1Store.redisClient.Del(ctx, "rider:"+rider1ID+":loc", "rider:"+rider2ID+":loc", "ride:"+testRideID+":riders").Err()
 }

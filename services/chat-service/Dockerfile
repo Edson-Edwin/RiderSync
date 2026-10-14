@@ -1,12 +1,16 @@
-FROM golang:alpine AS builder
-WORKDIR /app
-COPY go.mod go.sum ./
-RUN go mod download
-COPY *.go ./
-RUN go build -o chat-service .
+FROM golang:1.26-alpine AS builder
+WORKDIR /src
+COPY services/platform ./services/platform
+COPY services/chat-service/go.mod services/chat-service/go.sum ./services/chat-service/
+WORKDIR /src/services/chat-service
+ENV GOWORK=off
+RUN go mod download || (sleep 2 && GODEBUG=http2client=0 go mod download)
+COPY services/chat-service/ ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /service .
 
-FROM alpine:latest
-WORKDIR /app
-COPY --from=builder /app/chat-service .
-EXPOSE 8085
-ENTRYPOINT ["./chat-service"]
+FROM alpine:3.23
+RUN apk add --no-cache ca-certificates && adduser -D -u 10001 service
+USER service
+COPY --from=builder /service /service
+ENV GOMEMLIMIT=256MiB GOGC=60
+ENTRYPOINT ["/service"]

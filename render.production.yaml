@@ -1,0 +1,558 @@
+# REVIEW BEFORE APPLYING: nine paid, always-on services. This file does not provision datastores.
+# See docs/RENDER_PRODUCTION_DEPLOYMENT.md for broker topics, storage and rollout checks.
+services:
+- type: web
+  name: ridersync-auth
+  runtime: docker
+  plan: 0.5c-512mb
+  region: frankfurt
+  branch: microservices
+  dockerfilePath: ./services/auth-service/Dockerfile
+  dockerContext: ./services/auth-service
+  healthCheckPath: /health
+  envVars:
+  - key: JWT_SECRET
+    generateValue: true
+  - key: CORS_ORIGINS
+    sync: false
+  - key: KAFKA_BOOTSTRAP_SERVERS
+    sync: false
+  - key: KAFKA_USERNAME
+    sync: false
+  - key: KAFKA_PASSWORD
+    sync: false
+  - key: KAFKA_SECURITY_PROTOCOL
+    value: SASL_SSL
+  - key: KAFKA_SASL_MECHANISM
+    value: SCRAM-SHA-256
+  - key: SPRING_PROFILES_ACTIVE
+    value: render
+  - key: SPRING_DATASOURCE_URL
+    sync: false
+  - key: SPRING_DATASOURCE_USERNAME
+    sync: false
+  - key: SPRING_DATASOURCE_PASSWORD
+    sync: false
+  - key: REDIS_HOST
+    sync: false
+  - key: REDIS_PORT
+    sync: false
+  - key: REDIS_PASSWORD
+    sync: false
+  - key: REDIS_SSL
+    value: 'true'
+  - key: REDIS_USERNAME
+    value: default
+  - key: INTERNAL_API_TOKEN
+    generateValue: true
+  - key: BREVO_API_KEY
+    sync: false
+  - key: EMAIL_FROM
+    sync: false
+  - key: KAFKA_CA_PEM
+    sync: false
+  - key: EMAIL_DELIVERY_MODE
+    value: kafka
+- type: web
+  name: ridersync-rides
+  runtime: docker
+  plan: 0.5c-512mb
+  region: frankfurt
+  branch: microservices
+  dockerfilePath: ./services/ride-service/Dockerfile
+  dockerContext: ./services/ride-service
+  healthCheckPath: /health
+  envVars:
+  - key: JWT_SECRET
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: JWT_SECRET
+  - key: CORS_ORIGINS
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: CORS_ORIGINS
+  - key: KAFKA_BOOTSTRAP_SERVERS
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_BOOTSTRAP_SERVERS
+  - key: KAFKA_USERNAME
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_USERNAME
+  - key: KAFKA_PASSWORD
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_PASSWORD
+  - key: KAFKA_SECURITY_PROTOCOL
+    value: SASL_SSL
+  - key: KAFKA_SASL_MECHANISM
+    value: SCRAM-SHA-256
+  - key: SPRING_PROFILES_ACTIVE
+    value: render
+  - key: SPRING_DATASOURCE_URL
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: SPRING_DATASOURCE_URL
+  - key: SPRING_DATASOURCE_USERNAME
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: SPRING_DATASOURCE_USERNAME
+  - key: SPRING_DATASOURCE_PASSWORD
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: SPRING_DATASOURCE_PASSWORD
+  - key: REDIS_HOST
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: REDIS_HOST
+  - key: REDIS_PORT
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: REDIS_PORT
+  - key: REDIS_PASSWORD
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: REDIS_PASSWORD
+  - key: REDIS_SSL
+    value: 'true'
+  - key: REDIS_USERNAME
+    value: default
+  - key: INTERNAL_API_TOKEN
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: INTERNAL_API_TOKEN
+  - key: AUTH_SERVICE_URL
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: RENDER_EXTERNAL_URL
+  - key: ROUTING_API_KEY
+    sync: false
+  - key: KAFKA_CA_PEM
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_CA_PEM
+- type: web
+  name: ridersync-rentals
+  runtime: docker
+  plan: 0.5c-512mb
+  region: frankfurt
+  branch: microservices
+  dockerfilePath: ./services/rental-service/Dockerfile
+  dockerContext: ./services/rental-service
+  healthCheckPath: /health
+  envVars:
+  - key: JWT_SECRET
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: JWT_SECRET
+  - key: CORS_ORIGINS
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: CORS_ORIGINS
+  - key: KAFKA_BOOTSTRAP_SERVERS
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_BOOTSTRAP_SERVERS
+  - key: KAFKA_USERNAME
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_USERNAME
+  - key: KAFKA_PASSWORD
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_PASSWORD
+  - key: KAFKA_SECURITY_PROTOCOL
+    value: SASL_SSL
+  - key: KAFKA_SASL_MECHANISM
+    value: SCRAM-SHA-256
+  - key: SPRING_PROFILES_ACTIVE
+    value: render
+  - key: SPRING_DATASOURCE_URL
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: SPRING_DATASOURCE_URL
+  - key: SPRING_DATASOURCE_USERNAME
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: SPRING_DATASOURCE_USERNAME
+  - key: SPRING_DATASOURCE_PASSWORD
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: SPRING_DATASOURCE_PASSWORD
+  - key: REDIS_HOST
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: REDIS_HOST
+  - key: REDIS_PORT
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: REDIS_PORT
+  - key: REDIS_PASSWORD
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: REDIS_PASSWORD
+  - key: REDIS_SSL
+    value: 'true'
+  - key: REDIS_USERNAME
+    value: default
+  - key: KAFKA_CA_PEM
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_CA_PEM
+- type: web
+  name: ridersync-events
+  runtime: docker
+  plan: 0.5c-512mb
+  region: frankfurt
+  branch: microservices
+  dockerfilePath: ./services/event-service/Dockerfile
+  dockerContext: ./services/event-service
+  healthCheckPath: /health/ready
+  envVars:
+  - key: JWT_SECRET
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: JWT_SECRET
+  - key: CORS_ORIGINS
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: CORS_ORIGINS
+  - key: KAFKA_BOOTSTRAP_SERVERS
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_BOOTSTRAP_SERVERS
+  - key: KAFKA_USERNAME
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_USERNAME
+  - key: KAFKA_PASSWORD
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_PASSWORD
+  - key: KAFKA_SECURITY_PROTOCOL
+    value: SASL_SSL
+  - key: KAFKA_SASL_MECHANISM
+    value: SCRAM-SHA-256
+  - key: DB_URL
+    sync: false
+  - key: REDIS_URL
+    sync: false
+  - key: DB_SCHEMA
+    value: events_schema
+  - key: MIGRATIONS_ENABLED
+    value: 'true'
+  - key: GOMEMLIMIT
+    value: 256MiB
+  - key: GOGC
+    value: '60'
+  - key: KAFKA_CA_PEM
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_CA_PEM
+- type: web
+  name: ridersync-gps
+  runtime: docker
+  plan: 0.5c-512mb
+  region: frankfurt
+  branch: microservices
+  dockerfilePath: ./services/gps-service/Dockerfile
+  dockerContext: .
+  envVars:
+  - key: APP_ENV
+    value: production
+  - key: GOMEMLIMIT
+    value: 256MiB
+  - key: GOGC
+    value: '60'
+  - key: JWT_SECRET
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: JWT_SECRET
+  - key: CORS_ORIGINS
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: CORS_ORIGINS
+  - key: RIDE_SERVICE_URL
+    fromService:
+      type: web
+      name: ridersync-rides
+      envVarKey: RENDER_EXTERNAL_URL
+  - key: REDIS_URL
+    fromService:
+      type: web
+      name: ridersync-events
+      envVarKey: REDIS_URL
+  - key: KAFKA_BOOTSTRAP_SERVERS
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_BOOTSTRAP_SERVERS
+  - key: KAFKA_USERNAME
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_USERNAME
+  - key: KAFKA_PASSWORD
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_PASSWORD
+  - key: KAFKA_SECURITY_PROTOCOL
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_SECURITY_PROTOCOL
+  - key: KAFKA_SASL_MECHANISM
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_SASL_MECHANISM
+  - key: KAFKA_CA_PEM
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_CA_PEM
+  healthCheckPath: /health/ready
+- type: web
+  name: ridersync-realtime
+  runtime: docker
+  plan: 0.5c-512mb
+  region: frankfurt
+  branch: microservices
+  dockerfilePath: ./services/websocket-service/Dockerfile
+  dockerContext: .
+  envVars:
+  - key: APP_ENV
+    value: production
+  - key: GOMEMLIMIT
+    value: 256MiB
+  - key: GOGC
+    value: '60'
+  - key: JWT_SECRET
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: JWT_SECRET
+  - key: CORS_ORIGINS
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: CORS_ORIGINS
+  - key: RIDE_SERVICE_URL
+    fromService:
+      type: web
+      name: ridersync-rides
+      envVarKey: RENDER_EXTERNAL_URL
+  - key: REDIS_URL
+    fromService:
+      type: web
+      name: ridersync-events
+      envVarKey: REDIS_URL
+  - key: KAFKA_BOOTSTRAP_SERVERS
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_BOOTSTRAP_SERVERS
+  - key: KAFKA_USERNAME
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_USERNAME
+  - key: KAFKA_PASSWORD
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_PASSWORD
+  - key: KAFKA_SECURITY_PROTOCOL
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_SECURITY_PROTOCOL
+  - key: KAFKA_SASL_MECHANISM
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_SASL_MECHANISM
+  - key: KAFKA_CA_PEM
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_CA_PEM
+  healthCheckPath: /health/ready
+- type: web
+  name: ridersync-chat
+  runtime: docker
+  plan: 0.5c-512mb
+  region: frankfurt
+  branch: microservices
+  dockerfilePath: ./services/chat-service/Dockerfile
+  dockerContext: .
+  envVars:
+  - key: APP_ENV
+    value: production
+  - key: GOMEMLIMIT
+    value: 256MiB
+  - key: GOGC
+    value: '60'
+  - key: JWT_SECRET
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: JWT_SECRET
+  - key: CORS_ORIGINS
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: CORS_ORIGINS
+  - key: RIDE_SERVICE_URL
+    fromService:
+      type: web
+      name: ridersync-rides
+      envVarKey: RENDER_EXTERNAL_URL
+  - key: DB_URL
+    fromService:
+      type: web
+      name: ridersync-events
+      envVarKey: DB_URL
+  healthCheckPath: /health/ready
+- type: worker
+  name: ridersync-notifications
+  runtime: docker
+  plan: 0.5c-512mb
+  region: frankfurt
+  branch: microservices
+  dockerfilePath: ./services/notification-service/Dockerfile
+  dockerContext: .
+  envVars:
+  - key: APP_ENV
+    value: production
+  - key: GOMEMLIMIT
+    value: 256MiB
+  - key: GOGC
+    value: '60'
+  - key: KAFKA_BOOTSTRAP_SERVERS
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_BOOTSTRAP_SERVERS
+  - key: KAFKA_USERNAME
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_USERNAME
+  - key: KAFKA_PASSWORD
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_PASSWORD
+  - key: KAFKA_SECURITY_PROTOCOL
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_SECURITY_PROTOCOL
+  - key: KAFKA_SASL_MECHANISM
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_SASL_MECHANISM
+  - key: KAFKA_CA_PEM
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: KAFKA_CA_PEM
+  - key: BREVO_API_KEY
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: BREVO_API_KEY
+  - key: EMAIL_FROM
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: EMAIL_FROM
+- type: web
+  name: ridersync-gateway
+  runtime: docker
+  plan: 0.5c-512mb
+  region: frankfurt
+  branch: microservices
+  dockerfilePath: ./gateway/Dockerfile
+  dockerContext: ./gateway
+  healthCheckPath: /health
+  envVars:
+  - key: CORS_ORIGINS
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: CORS_ORIGINS
+  - key: PROXY_READ_TIMEOUT
+    value: 60s
+  - key: AUTH_URL
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: RENDER_EXTERNAL_URL
+  - key: RIDE_URL
+    fromService:
+      type: web
+      name: ridersync-rides
+      envVarKey: RENDER_EXTERNAL_URL
+  - key: RENTAL_URL
+    fromService:
+      type: web
+      name: ridersync-rentals
+      envVarKey: RENDER_EXTERNAL_URL
+  - key: EVENT_URL
+    fromService:
+      type: web
+      name: ridersync-events
+      envVarKey: RENDER_EXTERNAL_URL
+  - key: GPS_URL
+    fromService:
+      type: web
+      name: ridersync-gps
+      envVarKey: RENDER_EXTERNAL_URL
+  - key: REALTIME_URL
+    fromService:
+      type: web
+      name: ridersync-realtime
+      envVarKey: RENDER_EXTERNAL_URL
+  - key: CHAT_URL
+    fromService:
+      type: web
+      name: ridersync-chat
+      envVarKey: RENDER_EXTERNAL_URL

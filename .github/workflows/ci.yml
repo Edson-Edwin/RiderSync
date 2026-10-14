@@ -10,18 +10,34 @@ jobs:
   changes:
     name: Detect Changes
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       frontend: ${{ steps.filter.outputs.frontend }}
       go: ${{ steps.filter.outputs.go }}
       java: ${{ steps.filter.outputs.java }}
       python: ${{ steps.filter.outputs.python }}
       docker: ${{ steps.filter.outputs.docker }}
+      realtime: ${{ steps.filter.outputs.realtime }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
         id: filter
         with:
           filters: |
+            realtime:
+              - '.github/workflows/ci.yml'
+              - 'services/platform/**'
+              - 'services/chat-service/**'
+              - 'services/gps-service/**'
+              - 'services/websocket-service/**'
+              - 'services/notification-service/**'
+              - 'gateway/**'
+              - 'tests/render/realtime_smoke.py'
+              - 'tests/render/smoke.py'
+              - 'render.production.yaml'
+              - '.dockerignore'
             frontend:
               - 'frontend/**'
             go:
@@ -34,6 +50,7 @@ jobs:
               - 'services/notification-service/**'
               - 'services/routing-service/**'
               - 'services/websocket-service/**'
+              - 'services/platform/**'
               - 'go.work'
               - 'go.work.sum'
             java:
@@ -47,7 +64,9 @@ jobs:
             docker:
               - 'docker-compose.yml'
               - 'docker-compose.prod.yml'
-              - 'Dockerfile**'
+              - '**/Dockerfile'
+              - 'gateway/**'
+              - 'render*.yaml'
 
   test-frontend:
     name: Test Frontend
@@ -75,6 +94,7 @@ jobs:
       fail-fast: false
       matrix:
         service:
+          - platform
           - chat-service
           - event-service
           - gps-service
@@ -168,6 +188,28 @@ jobs:
           TESTCONTAINERS_RYUK_DISABLED: "true"
         working-directory: services/${{ matrix.service }}
         run: mvn test
+
+  test-realtime-deployment:
+    name: Test Realtime Deployment and Recovery
+    needs: changes
+    if: ${{ needs.changes.outputs.realtime == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify deployment images, persistence, broker recovery and TLS gateway
+        run: python3 tests/render/realtime_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: realtime-smoke-diagnostics
+          path: /tmp/rs-realtime-test-*.log
+          retention-days: 3
 
   docker-build:
     name: Build & Push Docker Images

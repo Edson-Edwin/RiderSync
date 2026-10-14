@@ -62,3 +62,11 @@ describe('direct Render authentication requests', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
+
+it('routes GPS, chat and realtime independently', () => {
+  const route = createApiRouter({ VITE_GPS_API_URL: 'https://gps.example', VITE_CHAT_API_URL: 'https://chat.example', VITE_REALTIME_API_URL: 'https://live.example' });
+  expect(route('/gps/nearby?ride_id=one').url).toBe('https://gps.example/api/v1/gps/nearby?ride_id=one');
+  expect(route('/tracking/check-off-route').url).toBe('https://gps.example/api/v1/tracking/check-off-route');
+  expect(route('/chat/messages').url).toBe('https://chat.example/api/v1/chat/messages');
+  expect(route('/ws/locations').url).toBe('https://live.example/api/v1/ws/locations');
+});

@@ -502,7 +502,8 @@ export const TrackingAPI = {
     const connect = () => {
       if (closed) return;
       const query = new URLSearchParams({ ride_id: rideId, token: getAuthToken() || '' });
-      const origin = API_BASE.replace(/\/api\/v1\/?$/, '');
+      const realtimeBase = import.meta.env?.VITE_REALTIME_API_URL || API_BASE;
+      const origin = realtimeBase.replace(/\/+$/, '').replace(/\/api\/v1$/, '');
       const current = new EventSource(`${origin}/ws/tracking?${query}`);
       source = current;
       current.onmessage = event => { if (!closed && source === current) stream.onmessage?.(event); };
@@ -512,7 +513,7 @@ export const TrackingAPI = {
         current.close();
         stream.onerror?.(event);
         clearTimeout(retryTimer);
-        retryTimer = setTimeout(reconnect, retryDelay);
+        retryTimer = setTimeout(reconnect, retryDelay + Math.floor(Math.random() * 500));
       };
     };
     const reconnect = async () => {
@@ -527,7 +528,7 @@ export const TrackingAPI = {
         stream.onerror?.(error);
         if (/403|Session expired|Unauthorized/.test(error.message)) { stream.close(); return; }
         retryDelay = Math.min(30000, retryDelay * 2);
-        retryTimer = setTimeout(reconnect, retryDelay);
+        retryTimer = setTimeout(reconnect, retryDelay + Math.floor(Math.random() * 500));
       }
     };
     connect();

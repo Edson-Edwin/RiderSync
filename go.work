@@ -1,6 +1,7 @@
 go 1.26.8
 
 use (
+	./services/platform
 	./services/chat-service
 	./services/event-service
 	./services/gps-service

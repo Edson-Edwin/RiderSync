@@ -12,7 +12,16 @@ import (
 	"time"
 )
 
-var membershipClient = &http.Client{Timeout: 2 * time.Second}
+var errMembershipDenied = errors.New("accepted ride membership required")
+
+func membershipStatus(err error) int {
+	if errors.Is(err, errMembershipDenied) {
+		return http.StatusForbidden
+	}
+	return http.StatusServiceUnavailable
+}
+
+var membershipClient = &http.Client{Timeout: 15 * time.Second}
 
 func chatIdentity(r *http.Request) string {
 	return bearerUserID(r.Header.Get("Authorization"), os.Getenv("JWT_SECRET"))
@@ -27,7 +36,7 @@ func rideServiceURL() string {
 
 func requireRideMember(r *http.Request, userID, rideID string) error {
 	if userID == "" || strings.TrimSpace(rideID) == "" {
-		return errors.New("ride membership required")
+		return errMembershipDenied
 	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, rideServiceURL()+"/api/v1/rides/"+url.PathEscape(rideID)+"/membership", nil)
 	if err != nil {
@@ -39,6 +48,9 @@ func requireRideMember(r *http.Request, userID, rideID string) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 404 {
+		return errMembershipDenied
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("membership check returned %d", resp.StatusCode)
 	}
@@ -50,7 +62,7 @@ func requireRideMember(r *http.Request, userID, rideID string) error {
 		return err
 	}
 	if !membership.Member || !strings.EqualFold(membership.Status, "ACCEPTED") {
-		return errors.New("accepted ride membership required")
+		return errMembershipDenied
 	}
 	return nil
 }
@@ -88,4 +100,28 @@ func memberRooms(r *http.Request) ([]ChatRoom, error) {
 		rooms = append(rooms, ChatRoom{RideID: ride.ID, CreatorID: ride.Creator, Title: ride.Title, CreatedAt: ride.Created, Status: "ACTIVE"})
 	}
 	return rooms, nil
+}
+
+func fetchRoom(r *http.Request, rideID string) (ChatRoom, error) {
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, rideServiceURL()+"/api/v1/rides/"+url.PathEscape(rideID), nil)
+	if err != nil {
+		return ChatRoom{}, err
+	}
+	req.Header.Set("Authorization", r.Header.Get("Authorization"))
+	resp, err := membershipClient.Do(req)
+	if err != nil {
+		return ChatRoom{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return ChatRoom{}, errors.New("ride unavailable")
+	}
+	var ride struct {
+		ID      string    `json:"id"`
+		Title   string    `json:"title"`
+		Creator string    `json:"creator_id"`
+		Created time.Time `json:"created_at"`
+	}
+	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&ride)
+	return ChatRoom{RideID: ride.ID, Title: ride.Title, CreatorID: ride.Creator, CreatedAt: ride.Created, Status: "ACTIVE"}, err
 }

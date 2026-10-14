@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/ridersync/platform"
 	"log"
 	"net"
 	"net/http"
@@ -32,7 +33,7 @@ func getConfig() Config {
 		JWTSecret:       strings.TrimSpace(getEnv("JWT_SECRET", "")),
 		RideServiceURL:  strings.TrimRight(strings.TrimSpace(getEnv("RIDE_SERVICE_URL", "")), "/"),
 		AllowedOrigins:  strings.TrimSpace(getEnv("ALLOWED_ORIGINS", "*")),
-		RedisAddr:       strings.TrimSpace(getEnv("REDIS_ADDR", "")),
+		RedisAddr:       strings.TrimSpace(getEnv("REDIS_URL", getEnv("REDIS_ADDR", ""))),
 		ReadTimeout:     10 * time.Second,
 		WriteTimeout:    0, // SSE writes receive a per-write deadline in the handler.
 		IdleTimeout:     120 * time.Second,
@@ -48,7 +49,13 @@ func getEnv(key, fallback string) string {
 }
 
 func main() {
+	if err := platform.ValidateWeb(); err != nil {
+		log.Fatal(err)
+	}
 	cfg := getConfig()
+	if platform.Hosted() && cfg.RedisAddr == "" {
+		log.Fatal("REDIS_URL required")
+	}
 	if len(cfg.JWTSecret) < 32 {
 		log.Fatal("JWT_SECRET must be set and contain at least 32 bytes")
 	}
@@ -66,11 +73,20 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "UP", "service": "websocket-service", "telemetry": telemetry.Status()})
 	})
+	mux.HandleFunc("/health/ready", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if hub.redisClient == nil || hub.redisClient.Ping(ctx).Err() != nil {
+			http.Error(w, "Redis unavailable", 503)
+			return
+		}
+		w.Write([]byte(`{"status":"UP"}`))
+	})
 	mux.HandleFunc("/api/v1/ws/broadcast", handleBroadcastIngest)
 	mux.HandleFunc("/api/v1/ws/ingest", handleWebSocketIngest)
 	mux.HandleFunc("/api/v1/ws/locations", handleLiveLocations)
 	mux.HandleFunc("/ws/tracking", handleSSETrackingStream)
-	server := &http.Server{Addr: net.JoinHostPort(os.Getenv("BIND_ADDRESS"), cfg.Port), Handler: mux, ReadHeaderTimeout: cfg.ReadTimeout, ReadTimeout: cfg.ReadTimeout, WriteTimeout: cfg.WriteTimeout, IdleTimeout: cfg.IdleTimeout, BaseContext: func(net.Listener) context.Context { return rootCtx }}
+	server := &http.Server{Addr: net.JoinHostPort(os.Getenv("BIND_ADDRESS"), cfg.Port), Handler: platform.CORS(mux), ReadHeaderTimeout: cfg.ReadTimeout, ReadTimeout: cfg.ReadTimeout, WriteTimeout: cfg.WriteTimeout, IdleTimeout: cfg.IdleTimeout, BaseContext: func(net.Listener) context.Context { return rootCtx }}
 	stopped := make(chan error, 1)
 	go func() { stopped <- server.ListenAndServe() }()
 	log.Printf("Starting live tracking service on port %s", cfg.Port)
