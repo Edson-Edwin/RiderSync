@@ -58,6 +58,7 @@ public class RideDto {
         private String imageUrl;
         private ZonedDateTime scheduledAt;
         @NotEmpty
+        @jakarta.validation.constraints.Size(min = 2, max = 25)
         @Valid
         private List<WaypointRequest> waypoints;
 

@@ -1,7 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../services/api_service.dart';
-import '../models/ride_model.dart';
 import '../theme/app_theme.dart';
 import '../providers/app_providers.dart';
 import '../widgets/stat_card.dart';
@@ -16,10 +15,12 @@ class RidesScreen extends ConsumerStatefulWidget {
   ConsumerState<RidesScreen> createState() => _RidesScreenState();
 }
 
-class _RidesScreenState extends ConsumerState<RidesScreen> with SingleTickerProviderStateMixin {
+class _RidesScreenState extends ConsumerState<RidesScreen>
+    with SingleTickerProviderStateMixin {
   final TextEditingController _searchController = TextEditingController();
   late TabController _tabController;
   String _searchQuery = '';
+  Timer? _searchDebounce;
 
   @override
   void initState() {
@@ -29,11 +30,16 @@ class _RidesScreenState extends ConsumerState<RidesScreen> with SingleTickerProv
       setState(() {
         _searchQuery = _searchController.text.trim().toLowerCase();
       });
+      _searchDebounce?.cancel();
+      _searchDebounce = Timer(const Duration(milliseconds: 250), () {
+        ref.read(ridesProvider.notifier).setSearch(_searchQuery);
+      });
     });
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     _tabController.dispose();
     super.dispose();
@@ -43,13 +49,14 @@ class _RidesScreenState extends ConsumerState<RidesScreen> with SingleTickerProv
   Widget build(BuildContext context) {
     final ridesAsync = ref.watch(ridesProvider);
     final statsAsync = ref.watch(dashboardStatsProvider);
-    
+
     return Scaffold(
       backgroundColor: AppTheme.bgDark,
       body: SafeArea(
         child: RefreshIndicator(
           color: AppTheme.primaryTeal,
           onRefresh: () async {
+            ref.invalidate(dashboardStatsProvider);
             await ref.read(ridesProvider.notifier).refresh();
           },
           child: CustomScrollView(
@@ -66,14 +73,21 @@ class _RidesScreenState extends ConsumerState<RidesScreen> with SingleTickerProv
                           CircleAvatar(
                             radius: 20,
                             backgroundColor: Colors.grey.shade800,
-                            child: const Icon(Icons.person, color: Colors.white),
+                            child:
+                                const Icon(Icons.person, color: Colors.white),
                           ),
                           const SizedBox(width: 12),
                           const Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Ride Management', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
-                              Text('Plan, organize, and follow your team.', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                              Text('Ride Management',
+                                  style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.bold)),
+                              Text('Plan, organize, and follow your team.',
+                                  style: TextStyle(
+                                      color: Colors.grey, fontSize: 12)),
                             ],
                           ),
                         ],
@@ -81,11 +95,13 @@ class _RidesScreenState extends ConsumerState<RidesScreen> with SingleTickerProv
                       Row(
                         children: [
                           IconButton(
-                            icon: const Icon(Icons.notifications_none, color: Colors.white),
+                            icon: const Icon(Icons.notifications_none,
+                                color: Colors.white),
                             onPressed: () {},
                           ),
                           IconButton(
-                            icon: const Icon(Icons.more_vert, color: Colors.white),
+                            icon: const Icon(Icons.more_vert,
+                                color: Colors.white),
                             onPressed: () => QuickActionsSheet.show(context),
                           ),
                         ],
@@ -101,29 +117,46 @@ class _RidesScreenState extends ConsumerState<RidesScreen> with SingleTickerProv
                 sliver: SliverToBoxAdapter(
                   child: statsAsync.when(
                     data: (stats) {
-                      final durationStr = '${stats.totalDurationSeconds ~/ 3600}h ${(stats.totalDurationSeconds % 3600) ~/ 60}m';
+                      final durationStr =
+                          '${stats.totalDurationSeconds ~/ 3600}h ${(stats.totalDurationSeconds % 3600) ~/ 60}m';
                       return Column(
                         children: [
                           Row(
                             children: [
-                              Expanded(child: StatCard(title: 'TOTAL RIDES', value: '${stats.totalRides}')),
+                              Expanded(
+                                  child: StatCard(
+                                      title: 'TOTAL RIDES',
+                                      value: '${stats.totalRides}')),
                               const SizedBox(width: 12),
-                              Expanded(child: StatCard(title: 'UPCOMING RIDES', value: '${stats.upcomingRides}')),
+                              Expanded(
+                                  child: StatCard(
+                                      title: 'UPCOMING RIDES',
+                                      value: '${stats.upcomingRides}')),
                             ],
                           ),
                           const SizedBox(height: 12),
                           Row(
                             children: [
-                              Expanded(child: StatCard(title: 'TOTAL DURATION', value: durationStr)),
+                              Expanded(
+                                  child: StatCard(
+                                      title: 'TOTAL DURATION',
+                                      value: durationStr)),
                               const SizedBox(width: 12),
-                              Expanded(child: StatCard(title: 'TOTAL DISTANCE', value: '${(stats.totalDistanceMeters / 1000).toStringAsFixed(0)} km')),
+                              Expanded(
+                                  child: StatCard(
+                                      title: 'TOTAL DISTANCE',
+                                      value:
+                                          '${(stats.totalDistanceMeters / 1000).toStringAsFixed(0)} km')),
                             ],
                           ),
                         ],
                       );
                     },
-                    loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.primaryTeal)),
-                    error: (err, stack) => const Text('Failed to load stats', style: TextStyle(color: Colors.red)),
+                    loading: () => const Center(
+                        child: CircularProgressIndicator(
+                            color: AppTheme.primaryTeal)),
+                    error: (err, stack) => const Text('Failed to load stats',
+                        style: TextStyle(color: Colors.red)),
                   ),
                 ),
               ),
@@ -137,7 +170,8 @@ class _RidesScreenState extends ConsumerState<RidesScreen> with SingleTickerProv
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(16),
                       image: const DecorationImage(
-                        image: NetworkImage('https://images.unsplash.com/photo-1449426468159-d96dbf08f19f?auto=format&fit=crop&w=800&q=80'),
+                        image: NetworkImage(
+                            'https://images.unsplash.com/photo-1449426468159-d96dbf08f19f?auto=format&fit=crop&w=800&q=80'),
                         fit: BoxFit.cover,
                       ),
                     ),
@@ -149,7 +183,10 @@ class _RidesScreenState extends ConsumerState<RidesScreen> with SingleTickerProv
                             gradient: LinearGradient(
                               begin: Alignment.centerLeft,
                               end: Alignment.centerRight,
-                              colors: [Colors.black.withOpacity(0.8), Colors.transparent],
+                              colors: [
+                                Colors.black.withOpacity(0.8),
+                                Colors.transparent
+                              ],
                             ),
                           ),
                         ),
@@ -159,18 +196,27 @@ class _RidesScreenState extends ConsumerState<RidesScreen> with SingleTickerProv
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              const Text('More roads.\nBetter stories.', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold, height: 1.2)),
+                              const Text('More roads.\nBetter stories.',
+                                  style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.bold,
+                                      height: 1.2)),
                               const SizedBox(height: 12),
                               ElevatedButton(
                                 onPressed: () {},
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: AppTheme.primaryTeal,
                                   foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(20)),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 20, vertical: 10),
                                   minimumSize: Size.zero,
                                 ),
-                                child: const Text('+ Plan Ride', style: TextStyle(fontWeight: FontWeight.bold)),
+                                child: const Text('+ Plan Ride',
+                                    style:
+                                        TextStyle(fontWeight: FontWeight.bold)),
                               ),
                             ],
                           ),
@@ -208,22 +254,30 @@ class _RidesScreenState extends ConsumerState<RidesScreen> with SingleTickerProv
                               Expanded(
                                 child: TextField(
                                   controller: _searchController,
-                                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                                  style: const TextStyle(
+                                      color: Colors.white, fontSize: 14),
                                   decoration: InputDecoration(
                                     hintText: 'Search rides...',
-                                    hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 13),
-                                    prefixIcon: const Icon(Icons.search, color: AppTheme.primaryTeal),
-                                    suffixIcon: _searchController.text.isNotEmpty
-                                        ? IconButton(
-                                            icon: const Icon(Icons.clear, color: Colors.grey),
-                                            onPressed: () {
-                                              _searchController.clear();
-                                            },
-                                          )
-                                        : null,
+                                    hintStyle: TextStyle(
+                                        color: Colors.grey.shade500,
+                                        fontSize: 13),
+                                    prefixIcon: const Icon(Icons.search,
+                                        color: AppTheme.primaryTeal),
+                                    suffixIcon:
+                                        _searchController.text.isNotEmpty
+                                            ? IconButton(
+                                                icon: const Icon(Icons.clear,
+                                                    color: Colors.grey),
+                                                onPressed: () {
+                                                  _searchController.clear();
+                                                },
+                                              )
+                                            : null,
                                     filled: true,
                                     fillColor: AppTheme.cardDark,
-                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                                    border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(16),
+                                        borderSide: BorderSide.none),
                                   ),
                                 ),
                               ),
@@ -234,7 +288,8 @@ class _RidesScreenState extends ConsumerState<RidesScreen> with SingleTickerProv
                                   borderRadius: BorderRadius.circular(16),
                                 ),
                                 child: IconButton(
-                                  icon: const Icon(Icons.filter_list, color: AppTheme.primaryTeal),
+                                  icon: const Icon(Icons.filter_list,
+                                      color: AppTheme.primaryTeal),
                                   onPressed: () {},
                                 ),
                               )
@@ -254,9 +309,12 @@ class _RidesScreenState extends ConsumerState<RidesScreen> with SingleTickerProv
                   // Filter rides based on search query
                   var filtered = rides;
                   if (_searchQuery.isNotEmpty) {
-                    filtered = rides.where((r) => r.title.toLowerCase().contains(_searchQuery)).toList();
+                    filtered = rides
+                        .where(
+                            (r) => r.title.toLowerCase().contains(_searchQuery))
+                        .toList();
                   }
-                  
+
                   if (filtered.isEmpty) {
                     return SliverFillRemaining(
                       hasScrollBody: false,
@@ -264,15 +322,23 @@ class _RidesScreenState extends ConsumerState<RidesScreen> with SingleTickerProv
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.two_wheeler, size: 64, color: Colors.grey),
+                            const Icon(Icons.two_wheeler,
+                                size: 64, color: Colors.grey),
                             const SizedBox(height: 16),
-                            const Text('No rides found', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                            const Text('No rides found',
+                                style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold)),
                             const SizedBox(height: 8),
-                            const Text('Plan your next route and invite your crew.', style: TextStyle(color: Colors.grey)),
+                            const Text(
+                                'Plan your next route and invite your crew.',
+                                style: TextStyle(color: Colors.grey)),
                             const SizedBox(height: 16),
                             OutlinedButton(
                               onPressed: () {},
-                              style: OutlinedButton.styleFrom(foregroundColor: AppTheme.primaryTeal),
+                              style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppTheme.primaryTeal),
                               child: const Text('Plan a Ride'),
                             )
                           ],
@@ -280,7 +346,7 @@ class _RidesScreenState extends ConsumerState<RidesScreen> with SingleTickerProv
                       ),
                     );
                   }
-                  
+
                   return SliverPadding(
                     padding: const EdgeInsets.all(16.0).copyWith(bottom: 100),
                     sliver: SliverList(
@@ -291,7 +357,9 @@ class _RidesScreenState extends ConsumerState<RidesScreen> with SingleTickerProv
                             onTap: () {
                               Navigator.push(
                                 context,
-                                MaterialPageRoute(builder: (_) => RideDetailsScreen(ride: filtered[index])),
+                                MaterialPageRoute(
+                                    builder: (_) => RideDetailsScreen(
+                                        ride: filtered[index])),
                               );
                             },
                           );
@@ -301,8 +369,42 @@ class _RidesScreenState extends ConsumerState<RidesScreen> with SingleTickerProv
                     ),
                   );
                 },
-                loading: () => const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: AppTheme.primaryTeal))),
-                error: (err, stack) => SliverFillRemaining(child: Center(child: Text('Error loading rides: $err', style: const TextStyle(color: Colors.red)))),
+                loading: () => const SliverFillRemaining(
+                    child: Center(
+                        child: CircularProgressIndicator(
+                            color: AppTheme.primaryTeal))),
+                error: (err, stack) => SliverFillRemaining(
+                    child: Center(
+                        child: Text('Error loading rides: $err',
+                            style: const TextStyle(color: Colors.red)))),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 100),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      TextButton(
+                        onPressed: ridesAsync.isLoading ||
+                                ref.read(ridesProvider.notifier).page == 0
+                            ? null
+                            : () => ref.read(ridesProvider.notifier).setPage(
+                                ref.read(ridesProvider.notifier).page - 1),
+                        child: const Text('Previous'),
+                      ),
+                      Text('Page ${ref.read(ridesProvider.notifier).page + 1}',
+                          style: const TextStyle(color: Colors.white)),
+                      TextButton(
+                        onPressed: ridesAsync.isLoading ||
+                                !ref.read(ridesProvider.notifier).hasNext
+                            ? null
+                            : () => ref.read(ridesProvider.notifier).setPage(
+                                ref.read(ridesProvider.notifier).page + 1),
+                        child: const Text('Next'),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
@@ -329,7 +431,8 @@ class _SliverAppBarDelegate extends SliverPersistentHeaderDelegate {
   double get maxExtent => height;
 
   @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+  Widget build(
+      BuildContext context, double shrinkOffset, bool overlapsContent) {
     return child;
   }
 

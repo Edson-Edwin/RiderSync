@@ -12,3 +12,5 @@ require (
 	golang.org/x/net v0.56.0 // indirect
 	golang.org/x/text v0.40.0 // indirect
 )
+
+require github.com/golang-jwt/jwt/v5 v5.2.1

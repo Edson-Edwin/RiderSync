@@ -109,37 +109,34 @@ public class RideService {
 
     @Transactional(readOnly = true)
     public List<RideDto.RideResponse> getAllRides(String status, Boolean mineOnly, UUID userId) {
-        List<Ride> rides;
-        if (Boolean.TRUE.equals(mineOnly)) {
-            if (userId == null) {
-                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
-            }
-            if (status != null && !status.isBlank()) {
-                rides = rideRepository.findRidesByUserIdAndStatus(userId, status);
-            } else {
-                rides = rideRepository.findRidesByUserId(userId);
-            }
-        } else {
-            if (status != null && !status.isBlank()) {
-                rides = rideRepository.findByStatusAndPrivacy(status, "PUBLIC");
-            } else {
-                rides = rideRepository.findByPrivacy("PUBLIC");
-            }
+        return getAllRides(status, mineOnly, userId, 0, 50, "", "all");
+    }
+
+    @Transactional(readOnly = true)
+    public List<RideDto.RideResponse> getAllRides(String status, Boolean mineOnly, UUID userId, int page, int limit, String search, String view) {
+        boolean mine = Boolean.TRUE.equals(mineOnly);
+        if (mine && userId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        if (page < 0 || page > 100000 || limit < 1 || limit > 100 || search.length() > 200 || !List.of("all", "upcoming", "history").contains(view)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid pagination or filters");
         }
+        List<UUID> ids = rideRepository.findVisibleRideIds(status == null || status.isBlank() ? null : status, mine, userId, search.toLowerCase(java.util.Locale.ROOT), view, org.springframework.data.domain.PageRequest.of(page,limit));
+        if (ids.isEmpty()) return List.of();
+        Map<UUID,Ride> rides = rideRepository.findAllWithWaypoints(ids).stream().collect(Collectors.toMap(Ride::getId, r -> r));
+        Map<UUID,Long> counts = rideRepository.countParticipantsByRideIds(ids).stream().collect(Collectors.toMap(row -> (UUID)row[0], row -> ((Number)row[1]).longValue()));
+        return ids.stream().filter(rides::containsKey).map(id -> mapToRideResponse(rides.get(id), userId, counts.getOrDefault(id,0L))).collect(Collectors.toList());
+    }
 
-        // Batch-load participant counts to avoid N+1 per-ride query
-        List<UUID> rideIds = rides.stream().map(Ride::getId).collect(Collectors.toList());
-        Map<UUID, Long> participantCounts = rideIds.isEmpty()
-                ? Collections.emptyMap()
-                : rideRepository.countParticipantsByRideIds(rideIds).stream()
-                        .collect(Collectors.toMap(
-                                row -> (UUID) row[0],
-                                row -> (Long) row[1]
-                        ));
-
-        return rides.stream()
-                .map(r -> mapToRideResponse(r, userId, participantCounts.getOrDefault(r.getId(), 0L)))
-                .collect(Collectors.toList());
+    @Transactional(readOnly = true)
+    public Map<String,Object> getMyStats(UUID userId) {
+        if (userId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        long total=0, completed=0;
+        double distance=0, duration=0;
+        for (Object[] row : rideRepository.aggregateUserRides(userId)) {
+            long count=((Number)row[1]).longValue(); total+=count;
+            if ("COMPLETED".equals(row[0])) completed+=count;
+            distance+=((Number)row[2]).doubleValue(); duration+=((Number)row[3]).doubleValue();
+        }
+        return Map.of("total",total,"completed",completed,"upcoming",total-completed,"total_distance_km",distance,"total_duration_min",duration);
     }
 
     @Transactional(readOnly = true)
@@ -259,8 +256,14 @@ public class RideService {
         }
 
         Optional<RideParticipant> existingParticipant = participantRepository.findByRideIdAndUserId(rideId, userId);
-        if (existingParticipant.isPresent()) {
+        if (existingParticipant.isPresent() && "ACCEPTED".equalsIgnoreCase(existingParticipant.get().getStatus())) {
             return mapToParticipantResponse(existingParticipant.get());
+        }
+        if ("PRIVATE".equalsIgnoreCase(ride.getPrivacy())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Use the private ride code or accept your invitation to join");
+        }
+        if (existingParticipant.isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Respond to your existing invitation instead");
         }
 
         RideParticipant participant = RideParticipant.builder()

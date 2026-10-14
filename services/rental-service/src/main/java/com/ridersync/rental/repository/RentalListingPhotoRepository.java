@@ -9,5 +9,6 @@ import java.util.UUID;
 
 @Repository
 public interface RentalListingPhotoRepository extends JpaRepository<RentalListingPhoto, UUID> {
+    List<RentalListingPhoto> findByListingIdInOrderByDisplayOrderAsc(List<UUID> listingIds);
     List<RentalListingPhoto> findByListingIdOrderByDisplayOrderAsc(UUID listingId);
 }

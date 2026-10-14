@@ -66,7 +66,7 @@ public class RideControllerTest {
                 "motorcycle",
                 null,
                 null,
-                List.of(new RideDto.WaypointRequest(1, "Point A", 12.0, 77.0, false))
+                List.of(new RideDto.WaypointRequest(1, "Point A", 12.0, 77.0, false), new RideDto.WaypointRequest(2, "Point B", 12.1, 77.1, false))
         );
 
         RideDto.RideResponse response = RideDto.RideResponse.builder()

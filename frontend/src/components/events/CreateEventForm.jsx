@@ -1,3 +1,4 @@
+import { uploadImage } from '../../lib/uploadImage';
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link, useParams } from 'react-router-dom';
 import { useCreateEventMutation, useUpdateEventMutation, eventsApi } from '../../api';
@@ -226,6 +227,7 @@ export default function CreateEventForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoading, setIsLoading] = useState(isEditMode);
   const [globalError, setGlobalError] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   // Fetch event details if edit mode
   useEffect(() => {
@@ -289,19 +291,15 @@ export default function CreateEventForm() {
     }
   };
 
-  const handleImageUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        setGlobalError("Image size must be less than 5MB");
-        return;
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setFormData(prev => ({ ...prev, cover_image_url: reader.result }));
-      };
-      reader.readAsDataURL(file);
-    }
+  const handleImageUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingImage(true);
+    try {
+      const url = await uploadImage(file);
+      setFormData(prev => ({ ...prev, cover_image_url: url }));
+    } catch (err) { setGlobalError(err.message); }
+    finally { setUploadingImage(false); }
   };
 
   const validate = () => {
@@ -342,6 +340,7 @@ export default function CreateEventForm() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (uploadingImage) return;
     setGlobalError('');
 
     if (!validate()) return;
@@ -725,7 +724,7 @@ export default function CreateEventForm() {
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || uploadingImage}
               style={{
                 padding: '14px 32px',
                 background: isSubmitting ? '#a1a1aa' : '#09090b',

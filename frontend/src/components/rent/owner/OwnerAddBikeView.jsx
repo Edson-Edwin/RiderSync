@@ -1,3 +1,4 @@
+import { uploadImage } from '../../../lib/uploadImage';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -123,6 +124,7 @@ export default function OwnerAddBikeView() {
   const [displacementCc, setDisplacementCc] = useState('');
   const [bikeTitle, setBikeTitle] = useState('');
   const [primaryImageUrl, setPrimaryImageUrl] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [description, setDescription] = useState('');
 
   // Pricing
@@ -163,6 +165,7 @@ export default function OwnerAddBikeView() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (uploadingImage) return;
     if (!make.trim() || !model.trim()) {
       setErrorMsg('Bike Make and Model are required.');
       return;
@@ -498,13 +501,13 @@ export default function OwnerAddBikeView() {
                   type="file"
                   accept="image/*"
                   style={{ display: 'none' }}
-                  onChange={(e) => {
+                  onChange={async (e) => {
                     const file = e.target.files?.[0];
-                    if (file) {
-                      const reader = new FileReader();
-                      reader.onload = () => setPrimaryImageUrl(reader.result);
-                      reader.readAsDataURL(file);
-                    }
+                    if (!file) return;
+                    setUploadingImage(true);
+                    try { setPrimaryImageUrl(await uploadImage(file)); }
+                    catch (err) { setErrorMsg(err.message); }
+                    finally { setUploadingImage(false); }
                   }}
                 />
               </label>
@@ -595,7 +598,7 @@ export default function OwnerAddBikeView() {
         {/* Submit */}
         <button
           type="submit"
-          disabled={createListingMutation.isPending}
+          disabled={createListingMutation.isPending || uploadingImage}
           style={{
             padding: '16px',
             borderRadius: '12px',

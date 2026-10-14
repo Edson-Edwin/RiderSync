@@ -20,6 +20,19 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
     List<Ride> findByPrivacy(String privacy);
     List<Ride> findByStatusAndPrivacy(String status, String privacy);
 
+    @Query("SELECT r.id FROM Ride r WHERE (:status IS NULL OR r.status = :status) " +
+           "AND ((:mine = true AND (r.creatorId = :userId OR r.id IN (SELECT p.rideId FROM RideParticipant p WHERE p.userId = :userId AND p.status = 'ACCEPTED'))) OR (:mine = false AND r.privacy = 'PUBLIC')) " +
+           "AND (:view = 'all' OR (:view = 'upcoming' AND r.status <> 'COMPLETED') OR (:view = 'history' AND r.status = 'COMPLETED')) " +
+           "AND (:search = '' OR LOWER(r.title) LIKE CONCAT('%', :search, '%') OR LOWER(r.description) LIKE CONCAT('%', :search, '%') OR LOWER(r.startLocationName) LIKE CONCAT('%', :search, '%') OR LOWER(r.endLocationName) LIKE CONCAT('%', :search, '%')) " +
+           "ORDER BY r.createdAt DESC, r.id DESC")
+    List<UUID> findVisibleRideIds(@Param("status") String status, @Param("mine") boolean mine, @Param("userId") UUID userId, @Param("search") String search, @Param("view") String view, org.springframework.data.domain.Pageable pageable);
+
+    @Query("SELECT DISTINCT r FROM Ride r LEFT JOIN FETCH r.waypoints WHERE r.id IN :ids")
+    List<Ride> findAllWithWaypoints(@Param("ids") List<UUID> ids);
+
+    @Query("SELECT r.status, COUNT(r), COALESCE(SUM(r.totalDistanceKm), 0), COALESCE(SUM(r.estimatedDurationMin), 0) FROM Ride r WHERE r.creatorId = :userId OR r.id IN (SELECT p.rideId FROM RideParticipant p WHERE p.userId = :userId AND p.status = 'ACCEPTED') GROUP BY r.status")
+    List<Object[]> aggregateUserRides(@Param("userId") UUID userId);
+
     /** Single-ride fetch that eagerly loads waypoints via JOIN FETCH (avoids LazyInitializationException). */
     @Query("SELECT r FROM Ride r LEFT JOIN FETCH r.waypoints WHERE r.id = :id")
     Optional<Ride> findByIdWithWaypoints(@Param("id") UUID id);

@@ -20,28 +20,39 @@ var localMemberCache = &L1Cache{
 	items: make(map[string]cacheItem),
 }
 
+// Bounds both retained keys and expired values without a permanent sweeper goroutine.
+const maxCacheEntries = 512
+
 func (c *L1Cache) Set(key string, value bool, ttl time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.items[key] = cacheItem{
-		value:     value,
-		expiresAt: time.Now().Add(ttl),
+	now := time.Now()
+	var oldestKey string
+	var oldest time.Time
+	for k, item := range c.items {
+		if !now.Before(item.expiresAt) {
+			delete(c.items, k)
+			continue
+		}
+		if oldest.IsZero() || item.expiresAt.Before(oldest) {
+			oldestKey, oldest = k, item.expiresAt
+		}
 	}
+	if _, exists := c.items[key]; !exists && len(c.items) >= maxCacheEntries {
+		delete(c.items, oldestKey)
+	}
+	c.items[key] = cacheItem{value: value, expiresAt: now.Add(ttl)}
 }
 
 func (c *L1Cache) Get(key string) (bool, bool) {
-	c.mu.RLock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	item, found := c.items[key]
-	c.mu.RUnlock()
-
 	if !found {
 		return false, false
 	}
-	if time.Now().After(item.expiresAt) {
-		// Lazily delete expired item
-		c.mu.Lock()
+	if !time.Now().Before(item.expiresAt) {
 		delete(c.items, key)
-		c.mu.Unlock()
 		return false, false
 	}
 	return item.value, true

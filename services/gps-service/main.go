@@ -2,9 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -54,8 +51,10 @@ type RideServiceResponse struct {
 	} `json:"waypoints"`
 }
 
-
 type GPSStore struct {
+	mu          sync.Mutex
+	stop        chan struct{}
+	closeOnce   sync.Once
 	redisClient *redis.Client
 	grid        *SpatialGrid
 	users       sync.Map
@@ -64,6 +63,7 @@ type GPSStore struct {
 func newGPSStore(redisAddr string) *GPSStore {
 	s := &GPSStore{
 		grid: newSpatialGrid(),
+		stop: make(chan struct{}),
 	}
 	if strings.TrimSpace(redisAddr) != "" {
 		rdb := redis.NewClient(&redis.Options{
@@ -96,7 +96,13 @@ func newGPSStore(redisAddr string) *GPSStore {
 func (s *GPSStore) startCleanupTicker() {
 	ticker := time.NewTicker(60 * time.Second)
 	defer ticker.Stop()
-	for range ticker.C {
+	for {
+		select {
+		case <-s.stop:
+			return
+		case <-ticker.C:
+		}
+		s.mu.Lock()
 		staleThreshold := 10 * time.Minute
 		var staleUsers []string
 		s.users.Range(func(key, value interface{}) bool {
@@ -113,15 +119,37 @@ func (s *GPSStore) startCleanupTicker() {
 			}
 			s.users.Delete(userID)
 		}
+		s.mu.Unlock()
 		if len(staleUsers) > 0 {
 			log.Printf("[INFO] GPS cleanup: evicted %d stale riders from in-memory store", len(staleUsers))
 		}
 	}
 }
 
+func (s *GPSStore) Close() {
+	s.closeOnce.Do(func() {
+		if s.stop != nil {
+			close(s.stop)
+		}
+		if s.redisClient != nil {
+			_ = s.redisClient.Close()
+		}
+	})
+}
+
 var store = newGPSStore(os.Getenv("REDIS_ADDR"))
 
 func (s *GPSStore) SaveLocation(ctx context.Context, update LocationUpdate) error {
+	if math.IsNaN(update.Latitude) || math.IsNaN(update.Longitude) || math.IsInf(update.Latitude, 0) || math.IsInf(update.Longitude, 0) || math.Abs(update.Latitude) > 90 || math.Abs(update.Longitude) > 180 {
+		return fmt.Errorf("invalid coordinates")
+	}
+	if update.Timestamp.IsZero() {
+		update.Timestamp = time.Now().UTC()
+	}
+	if update.Timestamp.After(time.Now().Add(30 * time.Second)) {
+		return fmt.Errorf("future location timestamp")
+	}
+	s.mu.Lock()
 	var oldLat, oldLon float64
 	var hasOld bool
 	if old, ok := s.users.Load(update.UserID); ok {
@@ -131,6 +159,7 @@ func (s *GPSStore) SaveLocation(ctx context.Context, update LocationUpdate) erro
 	}
 	s.users.Store(update.UserID, update)
 	s.grid.Set(update.UserID, update, oldLat, oldLon, hasOld)
+	s.mu.Unlock()
 
 	if s.redisClient == nil {
 		return nil
@@ -185,18 +214,20 @@ func (s *GPSStore) GetNearby(ctx context.Context, lat, lon, radiusKm float64) []
 			rawVals, err := s.redisClient.MGet(ctx, keys...).Result()
 			if err == nil {
 				nearby := make([]LocationUpdate, 0, len(rawVals))
+				var expired []interface{}
 				for i, raw := range rawVals {
 					if raw == nil {
-						// Evict expired rider from geo index
-						go func(uid string) {
-							_ = s.redisClient.ZRem(context.Background(), "riders:geo", uid).Err()
-						}(geoResults[i])
+						expired = append(expired, geoResults[i])
 						continue
 					}
 					var loc LocationUpdate
 					if err := json.Unmarshal([]byte(raw.(string)), &loc); err == nil {
 						nearby = append(nearby, loc)
 					}
+				}
+				if len(expired) > 0 {
+					// One bounded Redis call, rather than a goroutine per stale rider.
+					_ = s.redisClient.ZRem(ctx, "riders:geo", expired...).Err()
 				}
 				return nearby
 			}
@@ -274,6 +305,7 @@ func main() {
 
 	redisAddr := os.Getenv("REDIS_ADDR")
 	if store.redisClient == nil && redisAddr != "" {
+		store.Close()
 		store = newGPSStore(redisAddr)
 	}
 
@@ -305,35 +337,8 @@ func main() {
 // verifyJWTAndGetUserID validates a Bearer JWT token and returns the user ID from the sub claim.
 // Returns empty string on failure.
 func verifyJWTAndGetUserID(authHeader string) string {
-	if !strings.HasPrefix(authHeader, "Bearer ") {
-		return ""
-	}
-	token := strings.TrimPrefix(authHeader, "Bearer ")
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return ""
-	}
-	// Verify HMAC-SHA256 signature
-	mac := hmac.New(sha256.New, []byte(jwtSecret))
-	mac.Write([]byte(parts[0] + "." + parts[1]))
-	expectedSig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	if !hmac.Equal([]byte(expectedSig), []byte(parts[2])) {
-		return ""
-	}
-	// Decode payload
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return ""
-	}
-	var claims struct {
-		Sub string `json:"sub"`
-	}
-	if err := json.Unmarshal(payload, &claims); err != nil {
-		return ""
-	}
-	return claims.Sub
+	return bearerUserID(authHeader, jwtSecret)
 }
-
 
 func handleLocationIngest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -358,8 +363,10 @@ func handleLocationIngest(w http.ResponseWriter, r *http.Request) {
 	// This prevents a client from spoofing another user's GPS position.
 	update.UserID = tokenUserID
 
-	if update.Timestamp.IsZero() {
-		update.Timestamp = time.Now()
+	update.Timestamp = time.Now().UTC()
+	if math.IsNaN(update.Latitude) || math.IsNaN(update.Longitude) || math.IsInf(update.Latitude, 0) || math.IsInf(update.Longitude, 0) || math.Abs(update.Latitude) > 90 || math.Abs(update.Longitude) > 180 {
+		http.Error(w, "Invalid coordinates", http.StatusBadRequest)
+		return
 	}
 
 	if err := store.SaveLocation(r.Context(), update); err != nil {
@@ -393,6 +400,10 @@ func handleNearbyQuery(w http.ResponseWriter, r *http.Request) {
 
 	if req.RadiusKm <= 0 {
 		req.RadiusKm = 10.0
+	}
+	if math.Abs(req.Latitude) > 90 || math.Abs(req.Longitude) > 180 {
+		http.Error(w, "Invalid coordinates", http.StatusBadRequest)
+		return
 	}
 
 	nearby := store.GetNearby(r.Context(), req.Latitude, req.Longitude, req.RadiusKm)
@@ -434,7 +445,6 @@ func haversineKm(lat1, lon1, lat2, lon2 float64) float64 {
 	c := 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
 	return R * c
 }
-
 
 var (
 	rideWaypointsGroup singleflight.Group
@@ -520,14 +530,14 @@ func handleCheckOffRoute(w http.ResponseWriter, r *http.Request) {
 	for i := 0; i < len(waypoints)-1; i++ {
 		wp1 := waypoints[i]
 		wp2 := waypoints[i+1]
-		
+
 		// AABB Early Exit Optimization (Bounding Box + padding)
 		pad := 0.01 // ~1km padding
 		minLat := math.Min(wp1.Latitude, wp2.Latitude) - pad
 		maxLat := math.Max(wp1.Latitude, wp2.Latitude) + pad
 		minLon := math.Min(wp1.Longitude, wp2.Longitude) - pad
 		maxLon := math.Max(wp1.Longitude, wp2.Longitude) + pad
-		
+
 		if req.Latitude < minLat || req.Latitude > maxLat || req.Longitude < minLon || req.Longitude > maxLon {
 			continue
 		}

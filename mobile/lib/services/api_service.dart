@@ -64,8 +64,6 @@ class ApiService {
         if (_authToken != null) 'Authorization': 'Bearer $_authToken',
       };
 
-
-
   static Future<UserModel> getProfile() async {
     final response = await http.get(
       Uri.parse('$baseUrl/users/me'),
@@ -80,9 +78,14 @@ class ApiService {
   }
 
   // Rides Endpoints
-  static Future<List<RideModel>> listRides() async {
+  static Future<List<RideModel>> listRides(
+      {int page = 0, int limit = 24, String search = ''}) async {
     final response = await http.get(
-      Uri.parse('$baseUrl/rides'),
+      Uri.parse('$baseUrl/rides').replace(queryParameters: {
+        'page': '$page',
+        'limit': '$limit',
+        'search': search
+      }),
       headers: _headers,
     );
 
@@ -92,6 +95,15 @@ class ApiService {
     } else {
       throw Exception('Failed to load rides');
     }
+  }
+
+  static Future<Map<String, dynamic>> rideStats() async {
+    final response =
+        await http.get(Uri.parse('$baseUrl/rides/stats/me'), headers: _headers);
+    if (response.statusCode != 200) {
+      throw Exception('Failed to load ride statistics');
+    }
+    return json.decode(response.body) as Map<String, dynamic>;
   }
 
   static Future<RideModel> createRide(Map<String, dynamic> payload) async {
@@ -156,11 +168,14 @@ class ApiService {
   static Stream<Map<String, dynamic>> streamRideLocations(String rideId) {
     final controller = StreamController<Map<String, dynamic>>.broadcast();
 
-    http.Client().send(
+    http.Client()
+        .send(
       http.Request('GET', Uri.parse('$wsBaseUrl/ws/tracking?ride_id=$rideId')),
-    ).then((response) {
+    )
+        .then((response) {
       if (response.statusCode != 200) {
-        controller.addError(Exception('Failed to open tracking stream: ${response.statusCode}'));
+        controller.addError(Exception(
+            'Failed to open tracking stream: ${response.statusCode}'));
         controller.close();
         return;
       }
@@ -177,7 +192,9 @@ class ApiService {
             controller.add(decoded);
           } catch (_) {}
         }
-      }, onDone: () => controller.close(), onError: (err) => controller.addError(err));
+      },
+              onDone: () => controller.close(),
+              onError: (err) => controller.addError(err));
     }).catchError((err) => controller.addError(err));
 
     return controller.stream;
@@ -198,7 +215,8 @@ class ApiService {
     }
   }
 
-  static Future<MotorcycleModel> createMotorcycle(Map<String, dynamic> payload) async {
+  static Future<MotorcycleModel> createMotorcycle(
+      Map<String, dynamic> payload) async {
     final response = await http.post(
       Uri.parse('$baseUrl/motorcycles'),
       headers: _headers,
@@ -227,7 +245,8 @@ class ApiService {
     }
   }
 
-  static Future<EmergencyContactModel> createEmergencyContact(Map<String, dynamic> payload) async {
+  static Future<EmergencyContactModel> createEmergencyContact(
+      Map<String, dynamic> payload) async {
     final response = await http.post(
       Uri.parse('$baseUrl/emergency-contacts'),
       headers: _headers,
@@ -257,7 +276,8 @@ class ApiService {
   }
 
   // Routing Calculation Endpoint
-  static Future<Map<String, dynamic>> calculateRoute(List<Map<String, double>> waypoints) async {
+  static Future<Map<String, dynamic>> calculateRoute(
+      List<Map<String, double>> waypoints) async {
     final response = await http.post(
       Uri.parse('$baseUrl/routing/calculate-route'),
       headers: _headers,

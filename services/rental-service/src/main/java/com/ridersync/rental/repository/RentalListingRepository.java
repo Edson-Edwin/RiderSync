@@ -23,6 +23,15 @@ public interface RentalListingRepository extends JpaRepository<RentalListing, UU
 
     List<RentalListing> findByAgencyId(UUID agencyId);
     
+    @Query(value = "SELECT r.* FROM rental_schema.rental_listings r WHERE r.status = 'ACTIVE' AND r.location IS NOT NULL " +
+        "AND (:radius <= 0 OR ST_DWithin(r.location, CAST(ST_SetSRID(ST_MakePoint(:lon, :lat),4326) AS geography),:radius)) " +
+        "AND (:pricing = 'ALL' OR (:pricing = 'HOURLY' AND r.hourly_price IS NOT NULL) OR (:pricing = 'DAILY' AND r.daily_price IS NOT NULL) OR (:pricing = 'MONTHLY' AND r.monthly_price IS NOT NULL)) " +
+        "ORDER BY CASE WHEN :sort = 'type_agency' THEN CASE WHEN r.listing_type = 'AGENCY' THEN 0 ELSE 1 END END ASC, " +
+        "CASE WHEN :sort = 'price_asc' THEN COALESCE(r.daily_price,r.hourly_price,r.monthly_price) END ASC NULLS LAST, " +
+        "CASE WHEN :sort = 'price_desc' THEN COALESCE(r.daily_price,r.hourly_price,r.monthly_price) END DESC NULLS LAST, " +
+        "r.location <-> CAST(ST_SetSRID(ST_MakePoint(:lon,:lat),4326) AS geography) ASC, r.id ASC LIMIT :limit OFFSET :offset", nativeQuery = true)
+    List<RentalListing> findActivePage(@Param("lon") double lon, @Param("lat") double lat, @Param("radius") double radius, @Param("pricing") String pricing, @Param("sort") String sort, @Param("limit") int limit, @Param("offset") int offset);
+
     @Query(value = "SELECT r.* FROM rental_schema.rental_listings r WHERE r.status = 'ACTIVE' AND r.location IS NOT NULL AND ST_DWithin(r.location, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326), :radiusMeters) ORDER BY ST_Distance(r.location, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)) ASC", nativeQuery = true)
     List<RentalListing> findNearbyActiveListings(@Param("lon") double lon, @Param("lat") double lat, @Param("radiusMeters") double radiusMeters);
 

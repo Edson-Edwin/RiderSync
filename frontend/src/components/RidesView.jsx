@@ -92,6 +92,16 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const [activeTab, setActiveTab] = useState('browse'); // 'browse' or 'create' or 'invitations'
   const [listTab, setListTab] = useState('upcoming'); // 'upcoming', 'mine', 'history'
   const [searchQuery, setSearchQuery] = useState('');
+  const [ridePage, setRidePage] = useState(0);
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const ridePageSize = 24;
+  useEffect(() => {
+    const nextSearch = searchQuery.trim();
+    if (nextSearch === debouncedSearch) return;
+    const timer = setTimeout(() => { setDebouncedSearch(nextSearch); setRidePage(0); }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery, debouncedSearch]);
+  useEffect(() => setRidePage(0), [listTab]);
   const [showJoinModal, setShowJoinModal] = useState(false);
 
   const [error, setError] = useState('');
@@ -106,16 +116,20 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
 
   // Fetch real user rides
   const { data: rides = [], isLoading: isLoadingRides, error: ridesQueryError } = useQuery({
-    queryKey: ['rides'],
-    queryFn: () => RidesAPI.list(),
+    queryKey: ['rides', 'browse', user?.id, ridePage, debouncedSearch, listTab],
+    queryFn: () => RidesAPI.list({ page: ridePage, limit: ridePageSize, search: debouncedSearch, view: listTab === 'upcoming' ? 'upcoming' : 'all' }),
+    gcTime: 60000,
     enabled: !!user
   });
 
   const { data: myRides = [] } = useQuery({
-    queryKey: ['my_rides'],
-    queryFn: () => RidesAPI.list({ mineOnly: true }),
+    queryKey: ['my_rides', user?.id, ridePage, debouncedSearch, listTab],
+    queryFn: () => RidesAPI.list({ mineOnly: true, page: ridePage, limit: ridePageSize, search: debouncedSearch, view: listTab === 'history' ? 'history' : 'all' }),
+    gcTime: 60000,
     enabled: !!user
   });
+
+  const { data: myStats } = useQuery({ queryKey: ['rides', 'stats', user?.id], queryFn: RidesAPI.stats, enabled: !!user, staleTime: 30000 });
 
   const { data: invitations = [] } = useQuery({
     queryKey: ['invitations'],
@@ -297,11 +311,11 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
 
   // Real aggregate stats calculated strictly from user's actual rides (NO mock data!)
   const topStats = useMemo(() => {
-    const total = myRides.length;
-    const completed = myRides.filter((r) => isCompletedStatus(r.status)).length;
+    const total = myStats?.total ?? myRides.length;
+    const completed = myStats?.completed ?? myRides.filter((r) => isCompletedStatus(r.status)).length;
     const upcoming = total - completed;
 
-    const totalDurationMinutes = Math.round(myRides.reduce((acc, r) => acc + (Number(r.estimated_duration_min) || 0), 0));
+    const totalDurationMinutes = Math.round(myStats?.total_duration_min ?? myRides.reduce((acc, r) => acc + (Number(r.estimated_duration_min) || 0), 0));
     const hrs = Math.floor(totalDurationMinutes / 60);
     const mins = Math.round(totalDurationMinutes % 60);
     let totalDurationStr = '0m';
@@ -309,7 +323,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     else if (hrs > 0) totalDurationStr = `${hrs}h`;
     else if (mins > 0) totalDurationStr = `${mins}m`;
 
-    const totalDistanceSum = myRides.reduce((acc, r) => acc + (Number(r.total_distance_km) || 0), 0);
+    const totalDistanceSum = myStats?.total_distance_km ?? myRides.reduce((acc, r) => acc + (Number(r.total_distance_km) || 0), 0);
     const totalDistanceStr = `${Math.round(totalDistanceSum)} km`;
 
     return {
@@ -318,7 +332,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
       totalDurationStr,
       totalDistanceStr,
     };
-  }, [myRides]);
+  }, [myRides, myStats]);
 
   // Filtered rides list based on active tab and search query
   const filteredRides = useMemo(() => {
@@ -608,6 +622,11 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                     );
                   })}
                 </div>
+                <nav aria-label="Ride pages" style={{ display: 'flex', gap: 12, justifyContent: 'center', padding: 16 }}>
+                  <button type="button" disabled={ridePage === 0 || isLoadingRides} onClick={() => setRidePage(p => p - 1)}>Previous</button>
+                  <span>Page {ridePage + 1}</span>
+                  <button type="button" disabled={isLoadingRides || (listTab === 'upcoming' ? rides : myRides).length < ridePageSize} onClick={() => setRidePage(p => p + 1)}>Next</button>
+                </nav>
               </>
             )}
           </div>

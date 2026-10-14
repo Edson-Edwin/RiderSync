@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { escapeHtml, safeImageUrl } from '../lib/safeHtml';
+import { useEffect, useRef, useCallback } from 'react';
 import { TrackingAPI } from '../api';
 import maplibregl from 'maplibre-gl';
 import { useAuth } from '../context/AuthContext';
@@ -22,6 +23,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
   const riderColorMapRef = useRef({});
   const colorIndexRef = useRef(0);
   const lastUpdatedRef = useRef({});
+  const lastTimestampRef = useRef({});
   const { user } = useAuth();
   
   const rideToLoadRef = useRef(rideToLoad);
@@ -62,13 +64,14 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
   }, [user]);
 
   const getProfileElement = useCallback((userId) => {
-    const { displayName, profilePictureUrl } = getRiderInfo(userId);
+    const { displayName, profilePictureUrl: rawPictureUrl } = getRiderInfo(userId);
+    const profilePictureUrl = safeImageUrl(rawPictureUrl);
     const initials = displayName !== 'Rider' ? displayName.substring(0, 2).toUpperCase() : 'R';
 
     if (profilePictureUrl) {
-      return `<img src="${profilePictureUrl}" class="gmaps-rider-avatar-img" alt="${displayName}"/>`;
+      return `<img src="${escapeHtml(profilePictureUrl)}" class="gmaps-rider-avatar-img" alt="${escapeHtml(displayName)}"/>`;
     } else {
-      return `<div class="gmaps-rider-avatar-text">${initials}</div>`;
+      return `<div class="gmaps-rider-avatar-text">${escapeHtml(initials)}</div>`;
     }
   }, [getRiderInfo]);
 
@@ -84,25 +87,41 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
         <div class="gmaps-direction-ring" style="transform: rotate(${heading}deg); border-top-color: ${color};"></div>
       </div>
       <div class="gmaps-rider-label" style="background: ${color}; color: #fff; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 12px; position: absolute; bottom: -20px; white-space: nowrap;">
-        ${isMe ? '🏍️ You' : displayName}
+        ${isMe ? '🏍️ You' : escapeHtml(displayName)}
       </div>
     `;
   }, [getRiderColor, getRiderInfo, getProfileElement]);
 
   const renderRiderMarkerOnMap = useCallback((map, loc) => {
+    if (!map || !loc) return;
     const rawUserId = loc.user_id || loc.userId;
-    if (!map || !loc || !rawUserId || !loc.latitude || !loc.longitude) return;
+    if (!rawUserId || loc.latitude == null || loc.longitude == null) return;
+    if (loc.ride_id && loc.ride_id !== rideToLoadRef.current?.id) return;
     const userId = String(rawUserId);
-    const heading = loc.heading || 0;
+    const timestamp = Date.parse(loc.timestamp || loc.recorded_at || '') || Date.now();
+    const previous = lastTimestampRef.current[userId];
+    const lat = Number(loc.latitude);
+    const lon = Number(loc.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+    const state = { timestamp, latitude: lat, longitude: lon, speed: Number(loc.speed_kmh ?? loc.speedKmh ?? loc.speed) || 0, heading: Number(loc.heading) || 0 };
+    if (previous && (timestamp < previous.timestamp || (timestamp === previous.timestamp && (previous.speed === -1 || (state.latitude === previous.latitude && state.longitude === previous.longitude && state.speed === previous.speed && state.heading === previous.heading))))) return;
+    lastTimestampRef.current[userId] = state;
+    if (loc.speed_kmh === -1) {
+      liveRiderMarkersRef.current[userId]?.remove();
+      delete liveRiderMarkersRef.current[userId];
+      lastUpdatedRef.current[userId] = timestamp;
+      return;
+    }
+    const heading = Number(loc.heading) || 0;
     const { displayName, isMe } = getRiderInfo(userId);
     const color = getRiderColor(userId);
-    const speed = loc.speed_kmh || loc.speedKmh || loc.speed || 0;
+    const speed = Number(loc.speed_kmh ?? loc.speedKmh ?? loc.speed) || 0;
 
     const popupHtml = `
       <div style="font-family: 'Inter', sans-serif; padding: 6px; min-width: 140px;">
         <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
           <div style="width: 10px; height: 10px; border-radius: 50%; background: ${color}; flex-shrink: 0;"></div>
-          <div style="font-weight: 800; font-size: 13px; color: #0f172a;">${isMe ? '🏍️ You' : displayName}</div>
+          <div style="font-weight: 800; font-size: 13px; color: #0f172a;">${isMe ? '🏍️ You' : escapeHtml(displayName)}</div>
         </div>
         <div style="font-size: 11px; color: #64748b; line-height: 1.6;">
           <div>Speed: <strong>${speed} km/h</strong></div>
@@ -110,15 +129,11 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       </div>
     `;
 
-    const lat = Number(loc.latitude);
-    const lon = Number(loc.longitude);
-
     let marker = liveRiderMarkersRef.current[userId];
-    const wrapper = document.createElement('div');
-    wrapper.className = 'gmaps-rider-wrapper';
-    wrapper.innerHTML = getMarkerHtml(heading, userId);
-
     if (!marker) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'gmaps-rider-wrapper';
+      wrapper.innerHTML = getMarkerHtml(heading, userId);
       marker = new maplibregl.Marker({ element: wrapper })
         .setLngLat([lon, lat])
         .setPopup(new maplibregl.Popup({ offset: 25, closeButton: false }).setHTML(popupHtml))
@@ -139,7 +154,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       marker.getPopup().setHTML(popupHtml);
     }
     
-    lastUpdatedRef.current[userId] = Date.now();
+    lastUpdatedRef.current[userId] = timestamp;
   }, [getRiderInfo, getRiderColor, getMarkerHtml]);
   
   const rideId = rideToLoad?.id;
@@ -149,14 +164,16 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     Object.values(liveRiderMarkersRef.current).forEach(marker => marker.remove());
     liveRiderMarkersRef.current = {};
     lastUpdatedRef.current = {};
-    
+    lastTimestampRef.current = {};
+    let disposed = false;
+
     if (!rideId || !mapLoaded) return;
 
-    // 1. Initial fetch of historical/latest known locations
+    // 1. Fetch only fresh positions from riders currently sharing in this ride.
     const fetchLiveLocations = async () => {
       try {
         const locs = await TrackingAPI.getLiveLocations(rideId);
-        if (locs && Array.isArray(locs) && mapRef.current) {
+        if (!disposed && locs && Array.isArray(locs) && mapRef.current) {
           locs.forEach((loc) => {
             renderRiderMarkerOnMap(mapRef.current, loc);
           });
@@ -176,19 +193,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       eventSource.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          if (data && data.speed_kmh === -1) {
-            const rawUserId = data.user_id || data.userId;
-            if (!rawUserId) return;
-            const userId = String(rawUserId);
-            const marker = liveRiderMarkersRef.current[userId];
-            if (marker) {
-              marker.remove();
-              delete liveRiderMarkersRef.current[userId];
-              delete lastUpdatedRef.current[userId];
-            }
-          } else if (data && data.latitude && data.longitude && mapRef.current) {
-            renderRiderMarkerOnMap(mapRef.current, data);
-          }
+          if (!disposed && data && mapRef.current) renderRiderMarkerOnMap(mapRef.current, data);
         } catch (e) {
           console.warn("Failed to parse SSE location data", e);
         }
@@ -201,25 +206,34 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       console.warn('Failed to setup SSE stream:', err.message);
     }
     
-    // Stale marker cleanup interval (5 mins)
+    // Match the backend freshness window; stale positions are not live riders.
     const staleInterval = setInterval(() => {
       const now = Date.now();
       Object.keys(lastUpdatedRef.current).forEach(userId => {
-        if (now - lastUpdatedRef.current[userId] > 5 * 60 * 1000) {
+        if (now - lastUpdatedRef.current[userId] > 2 * 60 * 1000) {
           const marker = liveRiderMarkersRef.current[userId];
           if (marker) {
             marker.remove();
             delete liveRiderMarkersRef.current[userId];
           }
           delete lastUpdatedRef.current[userId];
+          delete lastTimestampRef.current[userId];
+          delete riderColorMapRef.current[userId];
         }
       });
-    }, 60000);
+    }, 15000);
 
     return () => {
+      disposed = true;
       if (eventSource) {
         eventSource.close();
       }
+      Object.values(liveRiderMarkersRef.current).forEach(marker => marker.remove());
+      liveRiderMarkersRef.current = {};
+      riderColorMapRef.current = {};
+      lastUpdatedRef.current = {};
+      lastTimestampRef.current = {};
+      colorIndexRef.current = 0;
       clearInterval(staleInterval);
     };
   }, [rideId, mapRef, renderRiderMarkerOnMap, mapLoaded]);
@@ -227,7 +241,8 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
   const renderGoogleMapsTorchMarker = useCallback((map, telemetry) => {
     const userId = user?.id ? String(user.id) : 'my-live-gps';
     let marker = liveRiderMarkersRef.current[userId];
-    const heading = telemetry.heading || 0;
+    const heading = Number(telemetry.heading) || 0;
+    const speed = Number(telemetry.speed) || 0;
     
     lastUpdatedRef.current[userId] = Date.now();
 
@@ -245,7 +260,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
           <div style="font-family: 'Inter', sans-serif; padding: 6px;">
             <div style="font-weight: 800; font-size: 13px; color: #0f172a;">🏍️ My Live Telemetry</div>
             <div style="font-size: 11px; color: #64748b; margin-top: 4px;">
-              Speed: <strong>${(telemetry.speed || 0).toFixed(1)} km/h</strong><br/>
+              Speed: <strong>${speed.toFixed(1)} km/h</strong><br/>
               Heading: ${Math.round(heading)}°
             </div>
           </div>

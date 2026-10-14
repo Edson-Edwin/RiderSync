@@ -1,0 +1,184 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func handleBroadcastIngest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	token := extractBearerToken(r)
+	claims, err := parseAuthToken(token)
+	if err != nil {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	var msg LocationBroadcast
+	decoder := json.NewDecoder(r.Body)
+	if err := decoder.Decode(&msg); err != nil {
+		http.Error(w, "Invalid or oversized JSON body", http.StatusBadRequest)
+		return
+	}
+	var trailing interface{}
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		http.Error(w, "One JSON object is required", http.StatusBadRequest)
+		return
+	}
+	if msg.UserID == "" {
+		msg.UserID = claims.UserID
+	}
+	if err := validateLocationBroadcast(&msg, claims.UserID); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := verifyRideMembership(withBearerToken(r.Context(), token), claims.UserID, msg.RideID); err != nil {
+		http.Error(w, "Ride membership required", http.StatusForbidden)
+		return
+	}
+	broadcastErr := hub.Broadcast(r.Context(), msg)
+	if errors.Is(broadcastErr, errLocationCapacity) {
+		http.Error(w, "Live tracking capacity reached", http.StatusServiceUnavailable)
+		return
+	}
+	telemetryErr := telemetry.Enqueue(msg)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "broadcasted", "ride_id": msg.RideID, "user_id": msg.UserID, "distributed": hub.redisClient != nil && broadcastErr == nil, "telemetry_queued": telemetryErr == nil})
+}
+
+func handleLiveLocations(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	token := extractBearerToken(r)
+	claims, err := parseAuthToken(token)
+	if err != nil {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	ride := strings.TrimSpace(r.URL.Query().Get("ride_id"))
+	if err := verifyRideMembership(withBearerToken(r.Context(), token), claims.UserID, ride); err != nil {
+		http.Error(w, "Ride membership required", http.StatusForbidden)
+		return
+	}
+	locations, err := hub.Snapshot(r.Context(), ride, false)
+	if err != nil && len(locations) == 0 {
+		http.Error(w, "Live snapshot temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(locations)
+}
+
+func handleSSETrackingStream(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	token := extractBearerToken(r)
+	claims, err := parseAuthToken(token)
+	if err != nil {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	ride := strings.TrimSpace(r.URL.Query().Get("ride_id"))
+	if err := verifyRideMembership(withBearerToken(r.Context(), token), claims.UserID, ride); err != nil {
+		http.Error(w, "Ride membership required", http.StatusForbidden)
+		return
+	}
+	streamCtx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	client := &SSEClient{id: strconv.FormatInt(time.Now().UnixNano(), 10), ride: ride, user: claims.UserID, ch: make(chan LocationBroadcast, 1), close: cancel}
+	hub.Register(client)
+	defer hub.Unregister(client)
+	_, err = hub.Snapshot(streamCtx, ride, true)
+	if err != nil {
+		log.Printf("[WARN] Stream snapshot degraded: %v", err)
+	}
+	if !time.Now().Before(claims.ExpiresAt.Time) {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache, no-transform")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.Header().Set("Access-Control-Allow-Origin", getConfig().AllowedOrigins)
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+	var revision uint64
+	writeLocations := func() error {
+		for _, state := range hub.locations.updates(ride, revision) {
+			if !time.Now().Before(claims.ExpiresAt.Time) {
+				return errors.New("stream credentials expired")
+			}
+			payload, err := json.Marshal(state.msg)
+			if err != nil {
+				return err
+			}
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Second))
+			if _, err = w.Write([]byte("data: " + string(payload) + "\n\n")); err != nil {
+				return err
+			}
+			revision = state.revision
+		}
+		flusher.Flush()
+		return nil
+	}
+	if writeLocations() != nil {
+		return
+	}
+	expiry := time.NewTimer(time.Until(claims.ExpiresAt.Time))
+	defer expiry.Stop()
+	ping := time.NewTicker(15 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-streamCtx.Done():
+			return
+		case <-expiry.C:
+			return
+		case <-ping.C:
+			if !time.Now().Before(claims.ExpiresAt.Time) {
+				return
+			}
+			if err := checkRideMembership(withBearerToken(streamCtx, token), claims.UserID, ride, false); err != nil {
+				return
+			}
+			if _, err := hub.Snapshot(streamCtx, ride, true); err == nil {
+				if writeLocations() != nil {
+					return
+				}
+			}
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Second))
+			if _, err := w.Write([]byte(": ping\n\n")); err != nil {
+				return
+			}
+			flusher.Flush()
+		case _, ok := <-client.ch:
+			if !ok || !time.Now().Before(claims.ExpiresAt.Time) {
+				return
+			}
+			if writeLocations() != nil {
+				return
+			}
+		}
+	}
+}

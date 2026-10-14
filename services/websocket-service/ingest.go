@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"log"
 	"net/http"
 	"os"
@@ -18,47 +17,62 @@ var (
 	upgrader = websocket.Upgrader{
 		CheckOrigin: func(r *http.Request) bool {
 			origin := r.Header.Get("Origin")
-			if origin == "" { return true } // Allow non-browser clients (like mobile app)
+			if origin == "" {
+				return true
+			} // Allow non-browser clients (like mobile app)
 			allowedOrigin := os.Getenv("ALLOWED_ORIGIN")
-			if allowedOrigin == "" { allowedOrigin = "https://ridersync.edsonedwinninan.online" }
+			if allowedOrigin == "" {
+				allowedOrigin = "https://ridersync.edsonedwinninan.online"
+			}
 			return origin == allowedOrigin || origin == "http://localhost:3000" || origin == "http://localhost:3001"
 		},
 	}
-	kafkaWriter *kafka.Writer
 )
 
-func init() {
+func makeTelemetryWriter() *kafka.Writer {
 	broker := os.Getenv("KAFKA_BROKER")
 	if broker == "" {
-		broker = "localhost:9092" // fallback for local tests
+		broker = "localhost:9092"
 	}
-	kafkaWriter = &kafka.Writer{
-		Addr:     kafka.TCP(broker),
-		Topic:    "ride-telemetry",
-		Balancer: &kafka.Hash{},
-		Async:    true, // Extremely important for latency: non-blocking fire-and-forget
-		BatchTimeout: 10 * time.Millisecond,
+	return &kafka.Writer{
+		Addr: kafka.TCP(broker), Topic: "ride-telemetry", Balancer: &kafka.Hash{},
+		RequiredAcks: kafka.RequireAll, Async: false,
+		// Retry in our bounded latest-state queue. A single broker attempt must
+		// finish before the outer send deadline; otherwise timed-out internal
+		// batches could accumulate behind the application's bounded queue.
+		MaxAttempts: 1, ReadTimeout: time.Second, WriteTimeout: time.Second,
+		BatchSize: 64, BatchBytes: 32 << 10, BatchTimeout: 5 * time.Millisecond,
+		Transport: &kafka.Transport{DialTimeout: time.Second, IdleTimeout: 30 * time.Second},
 	}
 }
 
+var telemetry = newTelemetryPublisher(makeTelemetryWriter(), 1024)
+
+func websocketReadDeadline(expires time.Time) time.Time {
+	deadline := time.Now().Add(90 * time.Second)
+	if expires.Before(deadline) {
+		return expires
+	}
+	return deadline
+}
+
 func handleWebSocketIngest(w http.ResponseWriter, r *http.Request) {
+	token := extractBearerToken(r)
+	claims, err := parseAuthToken(token)
+	if err != nil {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
-		log.Printf("Failed to upgrade to websocket: %v", err)
 		return
 	}
 	defer conn.Close()
-
-	token := extractBearerToken(r)
-	if token == "" {
-		token = r.URL.Query().Get("token")
-	}
-
-	claims, err := parseAuthToken(token)
-	if err != nil {
-		conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "Unauthorized"))
-		return
-	}
+	stopCancel := context.AfterFunc(r.Context(), func() { _ = conn.Close() })
+	defer stopCancel()
+	conn.SetReadLimit(4096)
+	_ = conn.SetReadDeadline(websocketReadDeadline(claims.ExpiresAt.Time))
+	conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(websocketReadDeadline(claims.ExpiresAt.Time)) })
 
 	for {
 		messageType, p, err := conn.ReadMessage()
@@ -73,20 +87,24 @@ func handleWebSocketIngest(w http.ResponseWriter, r *http.Request) {
 			continue // We only accept binary Protobuf messages
 		}
 
+		_ = conn.SetReadDeadline(websocketReadDeadline(claims.ExpiresAt.Time))
+		if claims.ExpiresAt == nil || !time.Now().Before(claims.ExpiresAt.Time) {
+			return
+		}
 		var loc proto.LocationUpdate
 		if err := pb.Unmarshal(p, &loc); err != nil {
-			log.Printf("Failed to unmarshal protobuf: %v", err)
-			continue
+			_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "invalid telemetry payload"), time.Now().Add(time.Second))
+			return
 		}
-		
+
 		if loc.UserId != claims.UserID {
-			log.Printf("User %s attempted to spoof location for %s", claims.UserID, loc.UserId)
-			continue
+			_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "user identity mismatch"), time.Now().Add(time.Second))
+			return
 		}
 
 		if err := verifyRideMembership(withBearerToken(r.Context(), token), claims.UserID, loc.RideId); err != nil {
-			log.Printf("Membership verification failed for user %s, ride %s: %v", claims.UserID, loc.RideId, err)
-			continue
+			_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "accepted ride membership required"), time.Now().Add(time.Second))
+			return
 		}
 
 		msg := LocationBroadcast{
@@ -94,11 +112,14 @@ func handleWebSocketIngest(w http.ResponseWriter, r *http.Request) {
 			RideID:    loc.RideId,
 			Latitude:  loc.Latitude,
 			Longitude: loc.Longitude,
+			SpeedKmh:  loc.SpeedKmh,
+			Heading:   loc.Heading,
 			Timestamp: time.UnixMilli(loc.Timestamp),
 		}
 
 		if err := validateLocationBroadcast(&msg, claims.UserID); err != nil {
-			continue
+			_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, err.Error()), time.Now().Add(time.Second))
+			return
 		}
 
 		// Broadcast internally and to Redis
@@ -106,17 +127,8 @@ func handleWebSocketIngest(w http.ResponseWriter, r *http.Request) {
 			log.Printf("[WARN] Hub broadcast error: %v", err)
 		}
 
-		// ASYNC KAFKA FORWARDING (Layer 3)
-		// Instead of HTTP POST, we write to Kafka and instantly return to reading the WebSocket.
-		payload, _ := json.Marshal(msg)
-		err = kafkaWriter.WriteMessages(context.Background(),
-			kafka.Message{
-				Key:   []byte(msg.RideID), // Partition by Ride ID
-				Value: payload,
-			},
-		)
-		if err != nil {
-			log.Printf("[WARN] Failed to write to Kafka: %v", err)
-		}
+		// Broker delivery is acknowledged by a bounded worker, independently of
+		// live fan-out. Outages retain only the newest state for each rider.
+		_ = telemetry.Enqueue(msg)
 	}
 }

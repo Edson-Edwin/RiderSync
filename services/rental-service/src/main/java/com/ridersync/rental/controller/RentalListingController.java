@@ -29,16 +29,13 @@ public class RentalListingController {
 
     @GetMapping("/bikes/nearby")
     public ResponseEntity<List<RentalListingDto>> getNearbyListings(
-            @RequestParam double lat,
-            @RequestParam double lon,
-            @RequestParam(required = false) Double radius) {
-        List<RentalListingDto> listings;
-        if (radius != null && radius > 0) {
-            listings = rentalListingService.findNearbyActiveListings(lon, lat, radius);
-        } else {
-            listings = rentalListingService.findAllActiveSortedByDistance(lon, lat);
-        }
-        return ResponseEntity.ok(listings);
+            @RequestParam double lat, @RequestParam double lon,
+            @RequestParam(defaultValue = "0") double radius,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int limit,
+            @RequestParam(defaultValue = "ALL") String pricing,
+            @RequestParam(defaultValue = "distance") String sort) {
+        return ResponseEntity.ok(rentalListingService.findActivePage(lon,lat,radius,page,limit,pricing,sort));
     }
 
     @GetMapping("/bikes/{id}")

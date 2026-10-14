@@ -52,15 +52,18 @@ public class JspritOptimizerService {
         for (Waypoint from : waypoints) {
             for (Waypoint to : waypoints) {
                 if (from.getId().equals(to.getId())) {
-                    matrixBuilder.addTransportDistance(from.getId().toString(), to.getId().toString(), 0.0);
-                    matrixBuilder.addTransportTime(from.getId().toString(), to.getId().toString(), 0.0);
+                    synchronized (matrixBuilder) {
+                        matrixBuilder.addTransportDistance(from.getId().toString(), to.getId().toString(), 0.0);
+                        matrixBuilder.addTransportTime(from.getId().toString(), to.getId().toString(), 0.0);
+                    }
                     continue;
                 }
 
                 CompletableFuture<Void> future = matrixService.getDistanceAsync(from, to).thenAccept(distance -> {
-                    matrixBuilder.addTransportDistance(from.getId().toString(), to.getId().toString(), distance);
-                    // Approximate time: assuming 60 km/h average speed (16.6 m/s)
-                    matrixBuilder.addTransportTime(from.getId().toString(), to.getId().toString(), distance / 16.6);
+                    synchronized (matrixBuilder) {
+                        matrixBuilder.addTransportDistance(from.getId().toString(), to.getId().toString(), distance);
+                        matrixBuilder.addTransportTime(from.getId().toString(), to.getId().toString(), distance / 16.6);
+                    }
                 });
                 futures.add(future);
             }

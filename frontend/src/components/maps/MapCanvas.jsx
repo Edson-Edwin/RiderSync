@@ -1,3 +1,4 @@
+import { escapeHtml } from '../../lib/safeHtml';
 import React, { useEffect, useRef } from 'react';
 import maplibregl from 'maplibre-gl';
 import { apiFetch } from '../../api';
@@ -129,7 +130,7 @@ const MapCanvas = React.memo(({
           popupNode.style.textAlign = 'center';
           popupNode.style.fontFamily = 'sans-serif';
           popupNode.innerHTML = `
-            <div style="font-size:12px; font-weight:700; color:#0f172a; margin-bottom:8px;">${placeName}</div>
+            <div style="font-size:12px; font-weight:700; color:#0f172a; margin-bottom:8px;">${escapeHtml(placeName)}</div>
             <div style="display:flex; gap:4px; justify-content:center; flex-wrap:wrap;">
               <button id="btn-set-start" style="background:#0a5c53; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; cursor:pointer; font-weight:bold;">🟢 Start</button>
               <button id="btn-add-stop" style="background:#0284c7; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; cursor:pointer; font-weight:bold;">🔵 + Stop</button>

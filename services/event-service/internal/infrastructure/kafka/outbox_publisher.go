@@ -11,15 +11,25 @@ import (
 
 type OutboxPublisher struct {
 	db       *pgxpool.Pool
-	producer *kafka.Producer
+	producer eventProducer
 	topic    string
+}
+
+type eventProducer interface {
+	Produce(*kafka.Message, chan kafka.Event) error
+	Events() chan kafka.Event
+	Close()
 }
 
 func NewOutboxPublisher(db *pgxpool.Pool, broker string) (*OutboxPublisher, error) {
 	p, err := kafka.NewProducer(&kafka.ConfigMap{
-		"bootstrap.servers": broker,
-		"client.id":         "event-service-outbox",
-		"acks":              "all",
+		"bootstrap.servers":            broker,
+		"client.id":                    "event-service-outbox",
+		"acks":                         "all",
+		"enable.idempotence":           true,
+		"delivery.timeout.ms":          5000,
+		"queue.buffering.max.messages": 100,
+		"queue.buffering.max.kbytes":   1024,
 	})
 	if err != nil {
 		return nil, err
@@ -43,60 +53,75 @@ func (o *OutboxPublisher) Start(ctx context.Context) {
 			return
 		case <-ticker.C:
 			o.publishBatch(ctx)
+		case event := <-o.producer.Events():
+			if err, ok := event.(kafka.Error); ok {
+				log.Printf("Kafka producer: %v", err)
+			}
 		}
 	}
 }
 
 func (o *OutboxPublisher) publishBatch(ctx context.Context) {
-	// Lock rows to prevent concurrent workers from picking the same events
+	// At-least-once delivery: never hold a pool connection during broker I/O.
+	// Duplicate delivery after an ack/DB crash is possible; IDs are sent in headers.
 	query := `
 		SELECT id, aggregate_id, event_type, payload 
 		FROM event_outbox 
-		WHERE published_at IS NULL AND retry_count < 5
+		WHERE published_at IS NULL
 		ORDER BY created_at ASC 
-		LIMIT 100 
-		FOR UPDATE SKIP LOCKED
+		LIMIT 50
 	`
 
-	tx, err := o.db.Begin(ctx)
-	if err != nil {
-		return
-	}
-	defer tx.Rollback(ctx)
-
-	rows, err := tx.Query(ctx, query)
+	rows, err := o.db.Query(ctx, query)
 	if err != nil {
 		return
 	}
 
-	var publishedIDs []string
-
+	type pending struct {
+		id, aggregateID, eventType string
+		payload                    []byte
+	}
+	var events []pending
 	for rows.Next() {
-		var id, aggregateID, eventType string
-		var payload []byte
-		if err := rows.Scan(&id, &aggregateID, &eventType, &payload); err != nil {
-			continue
+		var event pending
+		if err := rows.Scan(&event.id, &event.aggregateID, &event.eventType, &event.payload); err != nil {
+			rows.Close()
+			return
 		}
-
+		events = append(events, event)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return
+	}
+	for _, event := range events {
+		delivery := make(chan kafka.Event, 1)
 		err = o.producer.Produce(&kafka.Message{
 			TopicPartition: kafka.TopicPartition{Topic: &o.topic, Partition: kafka.PartitionAny},
-			Key:            []byte(aggregateID),
-			Value:          payload,
+			Key:            []byte(event.aggregateID),
+			Value:          event.payload,
 			Headers: []kafka.Header{
-				{Key: "EventType", Value: []byte(eventType)},
+				{Key: "EventType", Value: []byte(event.eventType)},
+				{Key: "EventID", Value: []byte(event.id)},
 			},
-		}, nil)
-
-		if err == nil {
-			publishedIDs = append(publishedIDs, id)
+		}, delivery)
+		if err != nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case delivered := <-delivery:
+			message, ok := delivered.(*kafka.Message)
+			if !ok || message.TopicPartition.Error != nil {
+				return
+			}
+			if _, err := o.db.Exec(ctx, `UPDATE event_outbox SET published_at=NOW() WHERE id=$1 AND published_at IS NULL`, event.id); err != nil {
+				return
+			}
+		case <-time.After(6 * time.Second):
+			return
 		}
 	}
-	rows.Close()
-
-	if len(publishedIDs) > 0 {
-		updateQuery := `UPDATE event_outbox SET published_at = NOW() WHERE id = ANY($1)`
-		_, _ = tx.Exec(ctx, updateQuery, publishedIDs)
-	}
-
-	tx.Commit(ctx)
 }

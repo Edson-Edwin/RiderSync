@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,15 +33,20 @@ type ChatRoom struct {
 type ChatStore struct {
 	sync.RWMutex
 	messages map[string][]ChatMessage // ride_id -> messages
-	rooms    map[string]ChatRoom      // ride_id -> room
+	touched  map[string]time.Time
+	rooms    map[string]ChatRoom // ride_id -> room
 }
 
 var store = &ChatStore{
 	messages: make(map[string][]ChatMessage),
 	rooms:    make(map[string]ChatRoom),
+	touched:  make(map[string]time.Time),
 }
 
 func main() {
+	if len(os.Getenv("JWT_SECRET")) < 32 {
+		log.Fatal("JWT_SECRET must be at least 32 characters")
+	}
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8085"
@@ -72,13 +79,14 @@ func main() {
 func startKafkaConsumer() {
 	brokers := os.Getenv("KAFKA_BROKERS")
 	if brokers == "" {
-		brokers = "kafka:9092"
+		brokers = "kafka:29092"
 	}
 
 	r := kafka.NewReader(kafka.ReaderConfig{
-		Brokers: []string{brokers},
-		Topic:   "ride.events",
-		GroupID: "chat-service-group",
+		Brokers:  []string{brokers},
+		Topic:    "ride.events",
+		GroupID:  "chat-service-group",
+		MinBytes: 1, MaxBytes: 64 << 10, MaxWait: 500 * time.Millisecond,
 	})
 
 	log.Println("Started Kafka consumer for ride.events topic")
@@ -105,6 +113,12 @@ func startKafkaConsumer() {
 
 			if rideID != "" {
 				store.Lock()
+				store.pruneLocked(time.Now())
+				if len(store.rooms) >= maxChatRooms {
+					store.Unlock()
+					continue
+				}
+				store.touched[rideID] = time.Now()
 				store.rooms[rideID] = ChatRoom{
 					RideID:    rideID,
 					CreatorID: creatorID,
@@ -119,98 +133,117 @@ func startKafkaConsumer() {
 	}
 }
 
+const maxChatRooms = 256
+const maxChatMessages = 50
+
+func (s *ChatStore) pruneLocked(now time.Time) {
+	for id, touched := range s.touched {
+		if now.Sub(touched) > 24*time.Hour {
+			delete(s.touched, id)
+			delete(s.rooms, id)
+			delete(s.messages, id)
+		}
+	}
+}
+
 func handleMessages(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	userID := chatIdentity(r)
+	if userID == "" {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
 	if r.Method == http.MethodPost {
 		var msg ChatMessage
+		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		if err := json.NewDecoder(r.Body).Decode(&msg); err != nil {
 			http.Error(w, "Invalid JSON body", http.StatusBadRequest)
 			return
 		}
-
-		if msg.RideID == "" || msg.SenderID == "" || msg.Content == "" {
-			http.Error(w, "ride_id, sender_id, and content are required", http.StatusBadRequest)
+		if strings.TrimSpace(msg.RideID) == "" || strings.TrimSpace(msg.Content) == "" || len(msg.Content) > 2048 {
+			http.Error(w, "ride_id and content of at most 2048 bytes are required", http.StatusBadRequest)
 			return
 		}
-
-		if msg.Timestamp.IsZero() {
-			msg.Timestamp = time.Now()
+		if err := requireRideMember(r, userID, msg.RideID); err != nil {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
 		}
-
+		msg.SenderID = userID
+		msg.Timestamp = time.Now().UTC()
+		msg.ID = fmt.Sprintf("%s-%d", userID, msg.Timestamp.UnixNano())
 		store.Lock()
+		store.pruneLocked(msg.Timestamp)
+		if _, exists := store.touched[msg.RideID]; !exists && len(store.touched) >= maxChatRooms {
+			store.Unlock()
+			http.Error(w, "Chat capacity reached; try again later", http.StatusServiceUnavailable)
+			return
+		}
 		msgs := store.messages[msg.RideID]
-		msgs = append(msgs, msg)
-		// Ring buffer: keep only the most recent 50 messages per ride room.
-		// This prevents the slice from growing without bound in long-running rides.
-		// A mobile chat UI never needs more than the last 50 messages in memory.
-		const maxMessages = 50
-		if len(msgs) > maxMessages {
-			msgs = msgs[len(msgs)-maxMessages:]
+		if len(msgs) == maxChatMessages {
+			copy(msgs, msgs[1:])
+			msgs[len(msgs)-1] = msg
+		} else {
+			msgs = append(msgs, msg)
 		}
 		store.messages[msg.RideID] = msgs
+		store.touched[msg.RideID] = msg.Timestamp
 		store.Unlock()
-
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(msg)
 		return
 	}
-
-	if r.Method == http.MethodGet {
-		rideID := r.URL.Query().Get("ride_id")
-		if rideID == "" {
-			http.Error(w, "ride_id query parameter required", http.StatusBadRequest)
-			return
-		}
-
-		store.RLock()
-		msgs := store.messages[rideID]
-		if msgs == nil {
-			msgs = make([]ChatMessage, 0)
-		}
-		store.RUnlock()
-
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"ride_id":  rideID,
-			"count":    len(msgs),
-			"messages": msgs,
-		})
+	rideID := r.URL.Query().Get("ride_id")
+	if rideID == "" {
+		http.Error(w, "ride_id query parameter required", http.StatusBadRequest)
 		return
 	}
-
-	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	if err := requireRideMember(r, userID, rideID); err != nil {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	store.Lock()
+	store.pruneLocked(time.Now())
+	msgs := append([]ChatMessage{}, store.messages[rideID]...)
+	store.Unlock()
+	json.NewEncoder(w).Encode(map[string]interface{}{"ride_id": rideID, "count": len(msgs), "messages": msgs})
 }
 
 func handleRooms(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	if r.Method == http.MethodGet {
-		rideID := r.URL.Query().Get("ride_id")
-		
-		store.RLock()
-		defer store.RUnlock()
-
-		if rideID != "" {
-			room, exists := store.rooms[rideID]
-			if !exists {
-				http.Error(w, "Room not found", http.StatusNotFound)
-				return
-			}
-			json.NewEncoder(w).Encode(room)
-			return
-		}
-
-		var allRooms []ChatRoom
-		for _, room := range store.rooms {
-			allRooms = append(allRooms, room)
-		}
-		
-		if allRooms == nil {
-			allRooms = make([]ChatRoom, 0)
-		}
-
-		json.NewEncoder(w).Encode(allRooms)
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-
-	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	userID := chatIdentity(r)
+	if userID == "" {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	rideID := r.URL.Query().Get("ride_id")
+	if rideID == "" {
+		rooms, err := memberRooms(r)
+		if err != nil {
+			http.Error(w, "Room service unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		json.NewEncoder(w).Encode(rooms)
+		return
+	}
+	if err := requireRideMember(r, userID, rideID); err != nil {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	store.Lock()
+	store.pruneLocked(time.Now())
+	room, exists := store.rooms[rideID]
+	store.Unlock()
+	if !exists {
+		http.Error(w, "Room not found", http.StatusNotFound)
+		return
+	}
+	json.NewEncoder(w).Encode(room)
 }

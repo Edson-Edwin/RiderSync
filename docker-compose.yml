@@ -178,6 +178,8 @@ services:
       - "127.0.0.1:8087:8087"
     environment:
       PORT: 8087
+      TRUST_PROXY_HEADERS: "true"
+      KAFKA_BROKER: kafka:29092
       GRAPHHOPPER_URL: http://graphhopper:8989
       JWT_SECRET: ${JWT_SECRET}
     deploy:
@@ -197,6 +199,10 @@ services:
       - "127.0.0.1:8088:8088"
     environment:
       PORT: 8088
+      JWT_SECRET: ${JWT_SECRET}
+      MEDIA_DIR: /app/uploads
+    volumes:
+      - media_data:/app/uploads
     networks:
       - roadsync_network
 
@@ -285,6 +291,8 @@ services:
       - "127.0.0.1:8085:8085"
     environment:
       PORT: 8085
+      JWT_SECRET: ${JWT_SECRET}
+      RIDE_SERVICE_URL: http://ride-service:8082
     networks:
       - roadsync_network
 
@@ -344,6 +352,7 @@ services:
 
 
 volumes:
+  media_data:
   postgres_data:
   redis_data:
   kafka_data:

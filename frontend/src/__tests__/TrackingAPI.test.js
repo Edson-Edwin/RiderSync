@@ -1,73 +1,69 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { TrackingAPI, setAuthToken } from '../api';
 
+const response = (data = {}, status = 200) => ({ ok: status < 400, status, headers: new Headers({ 'content-type': 'application/json' }), json: async () => data });
+
 describe('TrackingAPI', () => {
+  let sources;
   beforeEach(() => {
     vi.clearAllMocks();
-    global.fetch = vi.fn();
-    
-    // Set module state directly with a valid base64 payload
-    // Base64 for {"user_id":"unknown"} is eyJ1c2VyX2lkIjoidW5rbm93biJ9
+    sources = [];
+    global.fetch = vi.fn().mockResolvedValue(response({ success: true }));
     setAuthToken('mock.eyJ1c2VyX2lkIjoidW5rbm93biJ9.mock');
-    
-    // Mock EventSource
     global.EventSource = class {
-      constructor(url) {
-        this.url = url;
-      }
-      close() {}
+      constructor(url) { this.url = url; this.close = vi.fn(); sources.push(this); }
     };
   });
+  afterEach(() => { vi.useRealTimers(); delete global.fetch; delete global.EventSource; setAuthToken(null); });
 
-  afterEach(() => {
-    delete global.fetch;
-    delete global.EventSource;
-    setAuthToken(null);
+  it('starts live delivery before history, with normalized GPS fields', async () => {
+    await TrackingAPI.postLocation('ride-one', { lat: 12, lng: 77, speed: 20, heading: 90 });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenNthCalledWith(1, '/api/v1/ws/broadcast', expect.objectContaining({ body: expect.stringContaining('"latitude":12') }));
+    expect(fetch).toHaveBeenNthCalledWith(2, '/api/v1/rides/ride-one/locations', expect.objectContaining({ body: expect.stringContaining('"speedKmh":20') }));
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).not.toHaveProperty('user_id');
   });
 
-  describe('postLocation', () => {
-    it('should post history and broadcast location', async () => {
-      global.fetch.mockResolvedValue({
-        ok: true,
-        headers: new Headers({ 'content-type': 'application/json' }),
-        json: async () => ({ success: true })
-      });
-      
-      const rideId = 'test-ride-id';
-      const location = { lat: 12.0, lng: 77.0, speed: 20, heading: 90 };
-      
-      await TrackingAPI.postLocation(rideId, location);
-      
-      expect(global.fetch).toHaveBeenCalledTimes(2);
-      
-      // History call
-      expect(global.fetch).toHaveBeenNthCalledWith(1, `/api/v1/rides/${rideId}/locations`, expect.objectContaining({
-        method: 'POST',
-        body: expect.stringContaining('"lat":12')
-      }));
-      
-      // Broadcast call
-      expect(global.fetch).toHaveBeenNthCalledWith(2, `/api/v1/ws/broadcast`, expect.objectContaining({
-        method: 'POST',
-        body: expect.stringContaining('"heading":90')
-      }));
-    });
+  it('keeps location sharing successful when history storage fails', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetch.mockResolvedValueOnce(response({ status: 'broadcasted' })).mockResolvedValueOnce(response({ message: 'History offline' }, 503));
+    await expect(TrackingAPI.postLocation('ride-one', { latitude: 9, longitude: 76 })).resolves.toEqual({ status: 'broadcasted' });
+    expect(warning).toHaveBeenCalled();
+    warning.mockRestore();
   });
 
-  describe('createWebSocket', () => {
-    it('should return an EventSource instance with auth token in query', () => {
-      const rideId = 'test-ride-id';
-      
-      // Create EventSource
-      const eventSource = TrackingAPI.createWebSocket(rideId);
-      
-      // Ensure EventSource is created
-      expect(eventSource).toBeDefined();
-      
-      // Ensure URL is correct
-      expect(eventSource.url).toContain(`/ws/tracking?ride_id=${rideId}&token=mock.eyJ1c2VyX2lkIjoidW5rbm93biJ9.mock`);
-      
-      eventSource.close();
-    });
+  it('reports live delivery failure even if history succeeds', async () => {
+    fetch.mockResolvedValueOnce(response({ message: 'Live unavailable' }, 503)).mockResolvedValueOnce(response());
+    await expect(TrackingAPI.postLocation('ride-one', { latitude: 9, longitude: 76 })).rejects.toThrow('Live unavailable');
+  });
+
+  it('fetches currently sharing positions instead of historical snapshots', async () => {
+    await TrackingAPI.getLiveLocations('ride-one');
+    expect(fetch).toHaveBeenCalledWith('/api/v1/ws/locations?ride_id=ride-one', expect.anything());
+  });
+
+  it('reconnects using the current credential and cancels retry on close', async () => {
+    vi.useFakeTimers();
+    const stream = TrackingAPI.createWebSocket('ride-one');
+    expect(stream.url).toContain('/ws/tracking?ride_id=ride-one&token=mock.');
+    stream.onmessage = vi.fn();
+    sources[0].onerror({});
+    setAuthToken('new-credential');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sources).toHaveLength(2);
+    expect(sources[1].url).toContain('token=new-credential');
+    sources[0].onmessage({ data: 'old stream' });
+    expect(stream.onmessage).not.toHaveBeenCalled();
+    sources[1].onerror({});
+    stream.close();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(sources).toHaveLength(2);
+  });
+
+  it('stop sharing sends an explicit stop event', async () => {
+    await TrackingAPI.broadcastStop('ride-one');
+    const payload = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(payload.ride_id).toBe('ride-one');
+    expect(payload.speed_kmh).toBe(-1);
   });
 });

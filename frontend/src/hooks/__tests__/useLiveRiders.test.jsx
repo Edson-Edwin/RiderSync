@@ -21,6 +21,7 @@ vi.mock('maplibre-gl', () => {
     this.setPopup = vi.fn().mockReturnThis();
     this.addTo = vi.fn().mockReturnThis();
     this.getElement = vi.fn(() => document.createElement('div'));
+    this.getPopup = vi.fn(() => ({ setHTML: vi.fn() }));
     this.remove = vi.fn();
     return this;
   });
@@ -93,4 +94,31 @@ describe('useLiveRiders', () => {
     unmount();
     expect(mockEventSource.close).toHaveBeenCalled();
   });
+  it('removes a stopped rider and ignores an older delayed position', async () => {
+    const stream = { close: vi.fn() };
+    TrackingAPI.createWebSocket.mockReturnValue(stream);
+    TrackingAPI.getLiveLocations.mockResolvedValue([]);
+    const { unmount } = renderHook(() => useLiveRiders({ id: 'ride-123' }, { current: {} }, true));
+    await waitFor(() => expect(stream.onmessage).toBeDefined());
+    const send = data => stream.onmessage({ data: JSON.stringify({ ride_id: 'ride-123', user_id: 'user2', latitude: 9, longitude: 76, ...data }) });
+    send({ timestamp: '2026-10-14T10:00:00Z' });
+    const marker = maplibregl.Marker.mock.results.at(-1).value;
+    send({ speed_kmh: -1, timestamp: '2026-10-14T10:00:01Z' });
+    expect(marker.remove).toHaveBeenCalled();
+    send({ timestamp: '2026-10-14T10:00:00Z' });
+    expect(maplibregl.Marker).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it('does not render late snapshot responses after leaving the ride', async () => {
+    let resolve;
+    TrackingAPI.getLiveLocations.mockReturnValue(new Promise(done => { resolve = done; }));
+    TrackingAPI.createWebSocket.mockReturnValue({ close: vi.fn() });
+    const { unmount } = renderHook(() => useLiveRiders({ id: 'ride-123' }, { current: {} }, true));
+    unmount();
+    resolve([{ user_id: 'user2', latitude: 9, longitude: 76 }]);
+    await Promise.resolve();
+    expect(maplibregl.Marker).not.toHaveBeenCalled();
+  });
+
 });

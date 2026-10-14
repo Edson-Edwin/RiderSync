@@ -24,7 +24,10 @@ public class AuthServiceClient {
     private final String authServiceUrl;
 
     public AuthServiceClient(@Value("${auth-service.url:http://auth-service:8081}") String authServiceUrl) {
-        this.restTemplate = new RestTemplate();
+        org.springframework.http.client.SimpleClientHttpRequestFactory factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(2000);
+        factory.setReadTimeout(5000);
+        this.restTemplate = new RestTemplate(factory);
         this.authServiceUrl = authServiceUrl;
     }
 

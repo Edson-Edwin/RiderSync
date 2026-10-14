@@ -1,0 +1,440 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/alicebob/miniredis/v2"
+	jwt "github.com/golang-jwt/jwt/v5"
+	"github.com/gorilla/websocket"
+	"github.com/ridersync/websocket-service/proto"
+	"github.com/segmentio/kafka-go"
+	pb "google.golang.org/protobuf/proto"
+)
+
+type testTelemetryWriter struct {
+	send func(context.Context, ...kafka.Message) error
+}
+
+func (w testTelemetryWriter) WriteMessages(ctx context.Context, m ...kafka.Message) error {
+	return w.send(ctx, m...)
+}
+func (testTelemetryWriter) Close() error { return nil }
+func testLocation(user string) LocationBroadcast {
+	return LocationBroadcast{RideID: "realtime-ride", UserID: user, Latitude: 9, Longitude: 76, Timestamp: time.Now().UTC()}
+}
+
+func TestTelemetryFailureRetriesNewestStateWithinCapacity(t *testing.T) {
+	var calls atomic.Int32
+	var last LocationBroadcast
+	writer := testTelemetryWriter{send: func(ctx context.Context, m ...kafka.Message) error {
+		if calls.Add(1) == 1 {
+			return errors.New("broker offline")
+		}
+		return json.Unmarshal(m[0].Value, &last)
+	}}
+	p := newTelemetryPublisher(writer, 2)
+	msg := testLocation("one")
+	if err := p.Enqueue(msg); err != nil {
+		t.Fatal(err)
+	}
+	if p.publishBatch(context.Background()) == nil || p.Status().Pending != 1 {
+		t.Fatal("failed delivery must remain pending")
+	}
+	for i := 0; i < 10000; i++ {
+		msg.Latitude = float64(i % 90)
+		msg.Timestamp = msg.Timestamp.Add(time.Microsecond)
+		if err := p.Enqueue(msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p.Status().Pending != 1 {
+		t.Fatal("outage retained a history instead of the latest state")
+	}
+	if err := p.publishBatch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p.Status().Pending != 0 || last.Latitude != msg.Latitude || p.Status().Failures != 1 {
+		t.Fatal("latest state was not acknowledged and cleared")
+	}
+	if err := p.Enqueue(testLocation("two")); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Enqueue(testLocation("three")); err != nil {
+		t.Fatal(err)
+	}
+	if p.Enqueue(testLocation("four")) == nil || p.Status().Rejected != 1 {
+		t.Fatal("queue saturation must be explicit")
+	}
+}
+
+func TestTelemetryAckCannotRemoveNewerUpdate(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	p := newTelemetryPublisher(testTelemetryWriter{send: func(ctx context.Context, m ...kafka.Message) error { close(started); <-release; return nil }}, 2)
+	msg := testLocation("one")
+	_ = p.Enqueue(msg)
+	done := make(chan error, 1)
+	go func() { done <- p.publishBatch(context.Background()) }()
+	<-started
+	msg.Timestamp = msg.Timestamp.Add(time.Second)
+	msg.Latitude = 10
+	_ = p.Enqueue(msg)
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if p.Status().Pending != 1 {
+		t.Fatal("older acknowledgement deleted a newer location")
+	}
+}
+
+func TestLatestStateSurvivesSlowViewerAndIncludesEveryRider(t *testing.T) {
+	h := newHub("")
+	client := &SSEClient{ride: "realtime-ride", ch: make(chan LocationBroadcast, 1)}
+	h.Register(client)
+	defer h.Unregister(client)
+	first := testLocation("one")
+	second := testLocation("two")
+	_ = h.DispatchLocal(first.RideID, first)
+	_ = h.DispatchLocal(second.RideID, second)
+	for i := 0; i < 100; i++ {
+		first.Timestamp = first.Timestamp.Add(time.Microsecond)
+		first.Latitude = float64(i % 90)
+		_ = h.DispatchLocal(first.RideID, first)
+	}
+	<-client.ch
+	snapshot := h.locations.snapshot(first.RideID, false)
+	if len(snapshot) != 2 || snapshot[0].Latitude != first.Latitude || snapshot[1].UserID != "two" {
+		t.Fatalf("latest state lost a rider: %+v", snapshot)
+	}
+}
+
+func TestRedisSnapshotAvailableOnOtherInstanceAndStopCannotResurrect(t *testing.T) {
+	mr := miniredis.RunT(t)
+	h1 := newHub(mr.Addr())
+	h2 := newHub(mr.Addr())
+	defer h1.Close()
+	defer h2.Close()
+	msg := testLocation("one")
+	if err := h1.Broadcast(context.Background(), msg); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := h2.Snapshot(context.Background(), msg.RideID, false)
+	if err != nil || len(snapshot) != 1 || snapshot[0].UserID != msg.UserID {
+		t.Fatalf("new instance lost sharing rider: %v %+v", err, snapshot)
+	}
+	stop := msg
+	stop.Timestamp = msg.Timestamp.Add(time.Millisecond)
+	stop.SpeedKmh = -1
+	if err := h1.Broadcast(context.Background(), stop); err != nil {
+		t.Fatal(err)
+	}
+	if err := h1.Broadcast(context.Background(), msg); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err = h2.Snapshot(context.Background(), msg.RideID, false)
+	if err != nil || len(snapshot) != 0 {
+		t.Fatalf("stopped rider resurrected: %v %+v", err, snapshot)
+	}
+	mr.FastForward(locationTTL + time.Second)
+	if mr.Exists(liveKeys(msg.RideID)[0]) {
+		t.Fatal("inactive ride snapshot retained indefinitely")
+	}
+}
+
+func TestTelemetryValidationRejectsNonFiniteFutureAndMalformedValues(t *testing.T) {
+	for _, value := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		for _, field := range []string{"latitude", "longitude", "speed", "heading"} {
+			msg := testLocation("one")
+			switch field {
+			case "latitude":
+				msg.Latitude = value
+			case "longitude":
+				msg.Longitude = value
+			case "speed":
+				msg.SpeedKmh = value
+			case "heading":
+				msg.Heading = value
+			}
+			if validateLocationBroadcast(&msg, msg.UserID) == nil {
+				t.Fatalf("accepted %s=%v", field, value)
+			}
+		}
+	}
+	msg := testLocation("one")
+	msg.Timestamp = time.Now().Add(time.Hour)
+	if validateLocationBroadcast(&msg, msg.UserID) == nil {
+		t.Fatal("future timestamp accepted")
+	}
+	msg = testLocation("one")
+	msg.SpeedKmh = -2
+	if validateLocationBroadcast(&msg, msg.UserID) == nil {
+		t.Fatal("invalid negative speed accepted")
+	}
+	msg = testLocation("one")
+	msg.Heading = -450
+	msg.SpeedKmh = -1
+	if err := validateLocationBroadcast(&msg, msg.UserID); err != nil || msg.Heading != 270 {
+		t.Fatalf("valid stop/heading rejected: %v", err)
+	}
+}
+
+func newRealtimeTestServer(t *testing.T) (*httptest.Server, string) {
+	t.Helper()
+	membership := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode([]map[string]string{{"user_id": "one", "status": "ACCEPTED"}})
+	}))
+	t.Cleanup(membership.Close)
+	t.Setenv("RIDE_SERVICE_URL", membership.URL)
+	oldHub, oldTelemetry := hub, telemetry
+	hub = newHub("")
+	telemetry = newTelemetryPublisher(testTelemetryWriter{send: func(context.Context, ...kafka.Message) error { return errors.New("offline") }}, 1024)
+	t.Cleanup(func() { hub.Close(); hub = oldHub; telemetry = oldTelemetry })
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/ws/broadcast", handleBroadcastIngest)
+	mux.HandleFunc("/api/v1/ws/ingest", handleWebSocketIngest)
+	mux.HandleFunc("/api/v1/ws/locations", handleLiveLocations)
+	mux.HandleFunc("/ws/tracking", handleSSETrackingStream)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return server, makeTestToken(t, "one")
+}
+
+func TestSharingAppearsForLateViewerWithoutKafkaAndStops(t *testing.T) {
+	server, token := newRealtimeTestServer(t)
+	send := func(speed float64) {
+		body := []byte(fmt.Sprintf(`{"ride_id":"realtime-ride","latitude":9,"longitude":76,"speed_kmh":%v}`, speed))
+		req, _ := http.NewRequest(http.MethodPost, server.URL+"/api/v1/ws/broadcast", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("broadcast status %d", resp.StatusCode)
+		}
+	}
+	send(20)
+	resp, err := http.Get(server.URL + "/ws/tracking?ride_id=realtime-ride&token=" + token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	reader := bufio.NewReader(resp.Body)
+	line, err := reader.ReadString('\n')
+	if err != nil || !bytes.Contains([]byte(line), []byte(`"user_id":"one"`)) {
+		t.Fatalf("new viewer missing rider: %s %v", line, err)
+	}
+	_, _ = reader.ReadString('\n')
+	send(-1)
+	line, err = reader.ReadString('\n')
+	if err != nil || !bytes.Contains([]byte(line), []byte(`"speed_kmh":-1`)) {
+		t.Fatalf("sharing stop missing: %s %v", line, err)
+	}
+	request, _ := http.NewRequest(http.MethodGet, server.URL+"/api/v1/ws/locations?ride_id=realtime-ride", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	snapshot, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snapshot.Body.Close()
+	var locations []LocationBroadcast
+	if json.NewDecoder(snapshot.Body).Decode(&locations) != nil || len(locations) != 0 {
+		t.Fatal("snapshot still displays stopped sharing")
+	}
+	if telemetry.publishBatch(context.Background()) == nil || telemetry.Status().Pending != 1 {
+		t.Fatal("offline Kafka was not retained for retry")
+	}
+}
+
+func TestSSEEndsAtCredentialExpiry(t *testing.T) {
+	server, _ := newRealtimeTestServer(t)
+	expires := time.Now().Add(2 * time.Second).Truncate(time.Second)
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{Subject: "one", ExpiresAt: jwt.NewNumericDate(expires)}).SignedString([]byte(getConfig().JWTSecret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Timeout: 4 * time.Second}
+	response, err := client.Get(server.URL + "/ws/tracking?ride_id=realtime-ride&token=" + token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != 200 {
+		t.Fatalf("status %d", response.StatusCode)
+	}
+	if _, err := io.ReadAll(response.Body); err != nil {
+		t.Fatalf("stream did not close promptly at expiry: %v", err)
+	}
+	if time.Now().Before(expires) {
+		t.Fatal("stream closed before credentials expired")
+	}
+}
+
+func TestStopWinsSameMillisecondAndRevisionCursorRetainsChanges(t *testing.T) {
+	state := newLatestLocations()
+	msg := testLocation("one")
+	_, _ = state.set(msg)
+	first := state.updates(msg.RideID, 0)
+	if len(first) != 1 {
+		t.Fatal("initial state missing")
+	}
+	msg.Latitude = 10
+	_, _ = state.set(msg)
+	updated := state.updates(msg.RideID, first[0].revision)
+	if len(updated) != 1 || updated[0].msg.Latitude != 10 {
+		t.Fatal("equal-time coordinate update was lost")
+	}
+	stop := msg
+	stop.SpeedKmh = -1
+	_, _ = state.set(stop)
+	_, _ = state.set(msg)
+	if len(state.snapshot(msg.RideID, false)) != 0 {
+		t.Fatal("equal-time older position resurrected stopped rider")
+	}
+	pending := newTelemetryPublisher(testTelemetryWriter{}, 2)
+	_ = pending.Enqueue(msg)
+	_ = pending.Enqueue(stop)
+	_ = pending.Enqueue(msg)
+	if pending.pending[locationKey{msg.RideID, msg.UserID}].SpeedKmh != -1 {
+		t.Fatal("Kafka queue lost equal-time stop")
+	}
+}
+
+func TestFreshMembershipCheckBypassesAcceptedCache(t *testing.T) {
+	var accepted atomic.Bool
+	accepted.Store(true)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		people := []map[string]string{}
+		if accepted.Load() {
+			people = append(people, map[string]string{"user_id": "one", "status": "ACCEPTED"})
+		}
+		_ = json.NewEncoder(w).Encode(people)
+	}))
+	defer server.Close()
+	t.Setenv("RIDE_SERVICE_URL", server.URL)
+	oldHub := hub
+	hub = newHub("")
+	defer func() { hub = oldHub }()
+	if err := verifyRideMembership(context.Background(), "one", "revocation-test"); err != nil {
+		t.Fatal(err)
+	}
+	accepted.Store(false)
+	if err := checkRideMembership(context.Background(), "one", "revocation-test", false); err == nil {
+		t.Fatal("removed member inherited cached authorization")
+	}
+}
+
+func TestTelemetryWorkerBacksOffWhileCoalescingNewUpdates(t *testing.T) {
+	first := make(chan time.Time, 1)
+	ack := make(chan time.Time, 1)
+	var calls atomic.Int32
+	pending := newTelemetryPublisher(testTelemetryWriter{send: func(ctx context.Context, m ...kafka.Message) error {
+		if calls.Add(1) == 1 {
+			first <- time.Now()
+			return errors.New("offline")
+		}
+		ack <- time.Now()
+		return nil
+	}}, 2)
+	msg := testLocation("one")
+	_ = pending.Enqueue(msg)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); pending.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	failedAt := <-first
+	for i := 0; i < 1000; i++ {
+		msg.Timestamp = msg.Timestamp.Add(time.Microsecond)
+		_ = pending.Enqueue(msg)
+	}
+	select {
+	case deliveredAt := <-ack:
+		if deliveredAt.Sub(failedAt) < 900*time.Millisecond {
+			t.Fatal("new updates bypassed outage backoff")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("pending telemetry was not retried")
+	}
+}
+
+func TestExpiredSharingEmitsOneStopAndClearsCoordinates(t *testing.T) {
+	state := newLatestLocations()
+	msg := testLocation("one")
+	msg.Timestamp = time.Now().Add(-locationTTL - time.Second)
+	_, _ = state.set(msg)
+	events := state.updates(msg.RideID, 0)
+	if len(events) != 1 || events[0].msg.SpeedKmh != -1 || events[0].msg.Latitude != 0 || events[0].msg.Longitude != 0 {
+		t.Fatal("expired sharing must emit a stop without retaining coordinates")
+	}
+	if len(state.updates(msg.RideID, events[0].revision)) != 0 {
+		t.Fatal("expired stop was repeatedly emitted")
+	}
+	if len(state.snapshot(msg.RideID, false)) != 0 {
+		t.Fatal("expired rider remained in the live snapshot")
+	}
+}
+
+func TestBinaryInvalidTelemetryClosesWithExplicitPolicyReason(t *testing.T) {
+	for _, kind := range []string{"NaN", "future"} {
+		t.Run(kind, func(t *testing.T) {
+			server, token := newRealtimeTestServer(t)
+			conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/api/v1/ws/ingest?token="+token, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			msg := &proto.LocationUpdate{UserId: "one", RideId: "realtime-ride", Latitude: 9, Longitude: 76, Timestamp: time.Now().UnixMilli()}
+			if kind == "NaN" {
+				msg.Latitude = math.NaN()
+			} else {
+				msg.Timestamp = time.Now().Add(time.Hour).UnixMilli()
+			}
+			payload, err := pb.Marshal(msg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = conn.WriteMessage(websocket.BinaryMessage, payload); err != nil {
+				t.Fatal(err)
+			}
+			_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+			_, _, err = conn.ReadMessage()
+			var closed *websocket.CloseError
+			if !errors.As(err, &closed) || closed.Code != websocket.ClosePolicyViolation {
+				t.Fatalf("invalid telemetry was not explicitly rejected: %v", err)
+			}
+		})
+	}
+}
+
+func BenchmarkLatestFanout(b *testing.B) {
+	for _, count := range []int{100, 1000} {
+		b.Run(fmt.Sprint(count), func(b *testing.B) {
+			h := newHub("")
+			for i := 0; i < count; i++ {
+				h.Register(&SSEClient{ride: "bench", ch: make(chan LocationBroadcast, 1)})
+			}
+			msg := LocationBroadcast{RideID: "bench", UserID: "one", Latitude: 9, Longitude: 76, Timestamp: time.Now()}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				msg.Timestamp = msg.Timestamp.Add(time.Microsecond)
+				_ = h.DispatchLocal("bench", msg)
+			}
+		})
+	}
+}

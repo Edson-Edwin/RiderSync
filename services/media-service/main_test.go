@@ -1,10 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/png"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestHealthHandler(t *testing.T) {
@@ -37,54 +44,58 @@ func TestHealthHandler(t *testing.T) {
 	}
 }
 
-func TestHandleUpload(t *testing.T) {
-	tests := []struct {
-		name           string
-		method         string
-		expectedStatus int
-		expectedBody   string
-	}{
-		{
-			name:           "Valid POST request",
-			method:         "POST",
-			expectedStatus: http.StatusCreated,
-			expectedBody:   `{"status": "uploaded", "url": "https://cdn.ridersync.com/assets/mock_image.png"}`,
-		},
-		{
-			name:           "Invalid GET request",
-			method:         "GET",
-			expectedStatus: http.StatusMethodNotAllowed,
-			expectedBody:   "Method not allowed\n",
-		},
-		{
-			name:           "Invalid PUT request",
-			method:         "PUT",
-			expectedStatus: http.StatusMethodNotAllowed,
-			expectedBody:   "Method not allowed\n",
-		},
+func TestUploadAndRetrieveImage(t *testing.T) {
+	t.Setenv("JWT_SECRET", testAuthSecret)
+	dir := t.TempDir()
+	t.Setenv("MEDIA_DIR", dir)
+	imageData := new(bytes.Buffer)
+	if err := png.Encode(imageData, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req, err := http.NewRequest(tt.method, "/api/v1/media/upload", nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			rr := httptest.NewRecorder()
-			handler := http.HandlerFunc(handleUpload)
-
-			handler.ServeHTTP(rr, req)
-
-			if status := rr.Code; status != tt.expectedStatus {
-				t.Errorf("handler returned wrong status code: got %v want %v",
-					status, tt.expectedStatus)
-			}
-
-			if rr.Body.String() != tt.expectedBody {
-				t.Errorf("handler returned wrong body: got %v want %v",
-					rr.Body.String(), tt.expectedBody)
-			}
-		})
+	upload := func(data []byte, token string) *httptest.ResponseRecorder {
+		body := new(bytes.Buffer)
+		form := multipart.NewWriter(body)
+		file, err := form.CreateFormFile("file", "photo.png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		file.Write(data)
+		form.Close()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/media/upload", body)
+		req.Header.Set("Content-Type", form.FormDataContentType())
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		handleUpload(w, req)
+		return w
+	}
+	if w := upload(imageData.Bytes(), ""); w.Code != 401 {
+		t.Fatalf("anonymous upload status %d", w.Code)
+	}
+	token := validAuthToken(t, "rider", time.Now().Add(time.Hour))
+	w := upload(imageData.Bytes(), token)
+	if w.Code != 201 {
+		t.Fatalf("upload status %d: %s", w.Code, w.Body.String())
+	}
+	var result map[string]string
+	json.Unmarshal(w.Body.Bytes(), &result)
+	req := httptest.NewRequest(http.MethodGet, result["url"], nil)
+	fetched := httptest.NewRecorder()
+	handleFile(fetched, req)
+	if fetched.Code != 200 || !bytes.Equal(fetched.Body.Bytes(), imageData.Bytes()) {
+		t.Fatal("stored image did not round trip")
+	}
+	if w := upload([]byte(`<svg onload="alert(1)"></svg>`), token); w.Code != 415 {
+		t.Fatalf("active content accepted: %d", w.Code)
+	}
+	if w := upload(bytes.Repeat([]byte("x"), maxImageBytes+1), token); w.Code != 413 {
+		t.Fatalf("oversized image status %d", w.Code)
+	}
+	os.WriteFile(filepath.Join(dir, "private.txt"), []byte("secret"), 0600)
+	fetched = httptest.NewRecorder()
+	handleFile(fetched, httptest.NewRequest("GET", "/api/v1/media/files/../private.txt", nil))
+	if fetched.Code != 404 {
+		t.Fatal("path traversal was not blocked")
 	}
 }

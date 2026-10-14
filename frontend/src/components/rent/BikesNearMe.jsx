@@ -12,7 +12,7 @@
  *  - Mobile: stacked, full-screen map toggle
  */
 
-import React, { useState, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useNearbyBikesQuery } from '../../rentApi';
@@ -173,6 +173,8 @@ export default function BikesNearMe() {
   const [priceTier, setPriceTier] = useState('ALL');
   const [radius, setRadius] = useState(null); // null = all
   const [sortBy, setSortBy] = useState('distance');
+  const [page, setPage] = useState(0);
+  const pageSize = 24;
 
   // UI state
   const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list'
@@ -186,6 +188,8 @@ export default function BikesNearMe() {
   const stableLat = activeLocation ? parseFloat(activeLocation.latitude.toFixed(4)) : null;
   const stableLon = activeLocation ? parseFloat(activeLocation.longitude.toFixed(4)) : null;
 
+  useEffect(() => setPage(0), [stableLat, stableLon, radius, priceTier, sortBy]);
+
   // Haversine distance in metres between two lat/lon points
   const haversineMeters = useCallback((lat1, lon1, lat2, lon2) => {
     const R = 6371000;
@@ -198,15 +202,15 @@ export default function BikesNearMe() {
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }, []);
 
-  // Data fetching — fetch ALL active bikes sorted by distance server-side
+  // Filter and page in the database; retain only the current page in the UI.
   const { data: rawListings = [], isLoading, isError, error, refetch } = useNearbyBikesQuery(
-    { lat: stableLat, lon: stableLon },
+    { lat: stableLat, lon: stableLon, radius: radius ?? 0, page, limit: pageSize, pricing: priceTier, sort: sortBy },
     { enabled: stableLat != null && stableLon != null }
   );
 
   // Enrich each listing with computed distance from user
   const listingsWithDistance = useMemo(() => {
-    if (!stableLat || !stableLon) return rawListings;
+    if (stableLat == null || stableLon == null) return rawListings;
     return rawListings.map((l) => ({
       ...l,
       distanceMeters:
@@ -593,6 +597,14 @@ export default function BikesNearMe() {
           </div>
         )}
       </div>
+
+      {activeLocation && !isError && (
+        <nav aria-label="Rental bike pages" style={{ display: 'flex', gap: 12, justifyContent: 'center', padding: 16 }}>
+          <button type="button" disabled={page === 0 || isLoading} onClick={() => setPage(p => p - 1)}>Previous</button>
+          <span>Page {page + 1}</span>
+          <button type="button" disabled={isLoading || rawListings.length < pageSize} onClick={() => setPage(p => p + 1)}>Next</button>
+        </nav>
+      )}
 
       {/* Map legend */}
       {showMap && activeLocation && (

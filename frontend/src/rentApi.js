@@ -31,11 +31,12 @@ export const rentalQueryKeys = {
 // ─── Raw APIs ─────────────────────────────────────────────────────────────────
 
 export const RentalListingsAPI = {
-  nearby: async ({ lat, lon }) => {
-    // Fetch ALL active listings sorted by distance — client does km filtering
-    return await apiFetch(
-      `/rent/bikes/nearby?lat=${lat}&lon=${lon}`
-    );
+  nearby: async ({ lat, lon, radius, page, limit, pricing, sort }) => {
+    const query = new URLSearchParams({ lat, lon });
+    for (const [key, value] of Object.entries({ radius, page, limit, pricing, sort })) {
+      if (value != null) query.set(key, String(value));
+    }
+    return await apiFetch(`/rent/bikes/nearby?${query.toString()}`);
   },
 
   get: async (id) => {
@@ -195,13 +196,13 @@ export const RentalOwnerAPI = {
 
 // ─── TanStack Query Hooks ─────────────────────────────────────────────────────
 
-export function useNearbyBikesQuery({ lat, lon }, options = {}) {
+export function useNearbyBikesQuery(params, options = {}) {
   return useQuery({
-    // key only on lat/lon — radius filtering is client-side
-    queryKey: rentalQueryKeys.nearbyBikes(lat, lon, 'all'),
-    queryFn: () => RentalListingsAPI.nearby({ lat, lon }),
-    enabled: lat != null && lon != null,
+    queryKey: ['rent', 'bikes', 'nearby', params],
+    queryFn: () => RentalListingsAPI.nearby(params),
+    enabled: params.lat != null && params.lon != null,
     staleTime: 2 * 60 * 1000,
+    gcTime: 60000,
     ...options,
   });
 }

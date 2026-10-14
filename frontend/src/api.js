@@ -19,7 +19,7 @@ export function setAuthToken(token, refreshToken = null) {
     localStorage.removeItem('ridersync_token');
   }
 
-  if (refreshToken !== null) {
+  if (refreshToken !== null || !token) {
     inMemoryRefreshToken = refreshToken;
     if (refreshToken) {
       localStorage.setItem('ridersync_refresh_token', refreshToken);
@@ -61,20 +61,22 @@ function onRrefreshed(token) {
 export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 300) {
   const token = getAuthToken();
   const headers = {
-    'Content-Type': 'application/json',
+    ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...options.headers,
   };
 
+  const retrySafe = !options.method || ['GET', 'HEAD'].includes(options.method.toUpperCase()) || Boolean(options.headers?.['Idempotency-Key']);
   const timeoutMs = options.timeout || 10000;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
+  const abortFromCaller = () => controller.abort();
   if (options.signal) {
     if (options.signal.aborted) {
       controller.abort();
     } else {
-      options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+      options.signal.addEventListener('abort', abortFromCaller, { once: true });
     }
   }
 
@@ -128,7 +130,7 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
         }
       }
 
-      if (retries > 0 && [502, 503, 504].includes(response.status)) {
+      if (retrySafe && retries > 0 && [502, 503, 504].includes(response.status)) {
         await new Promise((res) => setTimeout(res, delayMs));
         return apiFetch(endpoint, options, retries - 1, delayMs * 2);
       }
@@ -148,12 +150,15 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
     }
 
     // Retry transient network errors
-    if (retries > 0 && (error.name === 'TypeError' || error.message.includes('fetch'))) {
+    if (retrySafe && retries > 0 && (error.name === 'TypeError' || error.message.includes('fetch'))) {
       await new Promise((res) => setTimeout(res, delayMs));
       return apiFetch(endpoint, options, retries - 1, delayMs * 2);
     }
 
     throw error;
+  } finally {
+    clearTimeout(timeoutId);
+    options.signal?.removeEventListener('abort', abortFromCaller);
   }
 }
 
@@ -205,11 +210,15 @@ export const AuthAPI = {
     if (!rToken) throw new Error("No refresh token available");
     
     // Call without apiFetch to avoid interceptor loop
-    const response = await fetch(`${API_BASE}/auth/refresh`, {
+    const refreshController = new AbortController();
+    const refreshTimeout = setTimeout(() => refreshController.abort(), 10000);
+    let response;
+    try { response = await fetch(`${API_BASE}/auth/refresh`, {
+        signal: refreshController.signal,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refresh_token: rToken })
-    });
+    }); } finally { clearTimeout(refreshTimeout); }
     
     if (!response.ok) {
       throw new Error("Failed to refresh token");
@@ -326,9 +335,13 @@ export const EmergencyContactAPI = {
 };
 
 export const RidesAPI = {
+  stats: () => apiFetch('/rides/stats/me'),
   list: async (params = {}) => {
     const searchParams = new URLSearchParams();
     if (params.status) searchParams.append('status', params.status);
+    for (const key of ['page', 'limit', 'search', 'view']) {
+      if (params[key] != null && params[key] !== '') searchParams.set(key, String(params[key]));
+    }
     if (params.mineOnly || params.mine_only) searchParams.append('mineOnly', 'true');
     const query = searchParams.toString();
     return await apiFetch(`/rides${query ? `?${query}` : ''}`);
@@ -421,7 +434,7 @@ export const RidesAPI = {
 
 export const TrackingAPI = {
   getLiveLocations: async (rideId) => {
-    return await apiFetch(`/rides/${rideId}/locations`);
+    return await apiFetch(`/ws/locations?ride_id=${encodeURIComponent(rideId)}`);
   },
 
   checkOffRoute: async (rideId, latitude, longitude, thresholdMeters = 100) => {
@@ -435,77 +448,92 @@ export const TrackingAPI = {
     return await apiFetch(`/tracking/nearby-riders?lat=${lat}&lon=${lon}&radius_meters=${radiusMeters}`);
   },
 
-  postLocation: async (rideId, locationData) => {
-    // 1. Post to historical DB
-    const dbRes = await apiFetch(`/rides/${rideId}/locations`, {
-      method: 'POST',
-      body: JSON.stringify(locationData),
+  postLocation: async (rideId, locationData, options = {}) => {
+    const latitude = locationData.latitude ?? locationData.lat;
+    const longitude = locationData.longitude ?? locationData.lng ?? locationData.lon;
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) throw new Error('Invalid GPS coordinates');
+    const payload = {
+      latitude, longitude,
+      speed_kmh: locationData.speed_kmh ?? locationData.speed ?? 0,
+      heading: locationData.heading ?? 0,
+      timestamp: locationData.timestamp ?? new Date().toISOString(),
+    };
+    // Live visibility must not wait for history storage or depend on its success.
+    const live = apiFetch('/ws/broadcast', {
+      method: 'POST', body: JSON.stringify({ ...payload, ride_id: rideId }),
+      timeout: 5000, signal: options.signal,
     });
-
-    // 2. Broadcast to real-time clients via WebSocket Service
-    try {
-      const token = getAuthToken();
-      let userId = 'unknown';
-      if (token) {
-        const payload = JSON.parse(atob(token.split('.')[1]));
-        userId = String(payload.user_id || payload.sub);
-      }
-      
-      await apiFetch(`/ws/broadcast`, {
-        method: 'POST',
-        body: JSON.stringify({
-          ride_id: rideId,
-          user_id: userId,
-          latitude: locationData.latitude,
-          longitude: locationData.longitude,
-          speed_kmh: locationData.speed_kmh || 0,
-          heading: locationData.heading || 0,
-        }),
-      });
-    } catch (e) {
-      console.warn("Failed to broadcast location to real-time stream", e);
-    }
-    
-    return dbRes;
+    const history = apiFetch(`/rides/${rideId}/locations`, {
+      method: 'POST', body: JSON.stringify({ ...payload, speedKmh: payload.speed_kmh }),
+      timeout: 4000, signal: options.signal,
+    });
+    const [liveResult, historyResult] = await Promise.allSettled([live, history]);
+    if (liveResult.status === 'rejected') throw liveResult.reason;
+    if (historyResult.status === 'rejected' && !options.signal?.aborted) console.warn('Location is live; history save failed', historyResult.reason.message);
+    return liveResult.value;
   },
 
-  createWebSocket: (rideId, userId) => {
-    const token = getAuthToken();
-    const queryParams = new URLSearchParams();
-    if (rideId) queryParams.set('ride_id', rideId);
-    if (token) queryParams.set('token', token);
-    const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
-    
-    let wsOrigin = API_BASE.replace(/\/api\/v1\/?$/, '');
-    if (wsOrigin === '') {
-      return new EventSource(`/ws/tracking${queryString}`);
-    }
-    return new EventSource(`${wsOrigin}/ws/tracking${queryString}`);
+  createWebSocket: (rideId) => {
+    let source = null;
+    let closed = false;
+    let retryTimer = null;
+    let retryDelay = 1000;
+    const retryController = new AbortController();
+    const stream = {
+      onmessage: null, onerror: null, onopen: null,
+      get url() { return source?.url; },
+      close() {
+        closed = true;
+        clearTimeout(retryTimer);
+        retryController.abort();
+        source?.close();
+      },
+    };
+    const connect = () => {
+      if (closed) return;
+      const query = new URLSearchParams({ ride_id: rideId, token: getAuthToken() || '' });
+      const origin = API_BASE.replace(/\/api\/v1\/?$/, '');
+      const current = new EventSource(`${origin}/ws/tracking?${query}`);
+      source = current;
+      current.onmessage = event => { if (!closed && source === current) stream.onmessage?.(event); };
+      current.onopen = event => { if (closed || source !== current) return; retryDelay = 1000; stream.onopen?.(event); };
+      current.onerror = event => {
+        if (closed || source !== current) return;
+        current.close();
+        stream.onerror?.(event);
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(reconnect, retryDelay);
+      };
+    };
+    const reconnect = async () => {
+      if (closed) return;
+      try {
+        // apiFetch refreshes expired credentials once, then reconnect with the
+        // current token. Native EventSource retries would reuse the old URL.
+        await apiFetch(`/ws/locations?ride_id=${encodeURIComponent(rideId)}`, { signal: retryController.signal });
+        connect();
+      } catch (error) {
+        if (closed) return;
+        stream.onerror?.(error);
+        if (/403|Session expired|Unauthorized/.test(error.message)) { stream.close(); return; }
+        retryDelay = Math.min(30000, retryDelay * 2);
+        retryTimer = setTimeout(reconnect, retryDelay);
+      }
+    };
+    connect();
+    return stream;
   },
 
-  broadcastStop: async (rideId) => {
-    try {
-      const token = getAuthToken();
-      let userId = 'unknown';
-      if (token) {
-        const payload = JSON.parse(atob(token.split('.')[1]));
-        userId = String(payload.user_id || payload.sub);
-      }
-      
-      await apiFetch(`/ws/broadcast`, {
-        method: 'POST',
-        body: JSON.stringify({
-          ride_id: rideId,
-          user_id: userId,
-          latitude: 0,
-          longitude: 0,
-          speed_kmh: -1,
-          heading: 0,
-        }),
-      });
-    } catch (e) {
-      console.warn("Failed to broadcast stop location", e);
-    }
+  broadcastStop: (rideId) => {
+    const timestamp = new Date().toISOString();
+    return apiFetch('/ws/broadcast', {
+      method: 'POST',
+      // Repeated stop events are idempotent. Their original timestamp ensures
+      // a retry cannot stop a newer sharing session for the same ride.
+      headers: { 'Idempotency-Key': `stop-${rideId}-${timestamp}` },
+      body: JSON.stringify({ ride_id: rideId, latitude: 0, longitude: 0, speed_kmh: -1, heading: 0, timestamp }),
+      timeout: 5000,
+    });
   },
 };
 
@@ -856,3 +884,13 @@ export function useBookmarkMutation() {
     },
   });
 }
+
+export const MediaAPI = {
+  upload: async (file) => {
+    const form = new FormData();
+    form.append('file', file);
+    const result = await apiFetch('/media/upload', { method: 'POST', body: form, timeout: 20000 }, 0);
+    if (!result?.url) throw new Error('Upload did not return an image URL');
+    return new URL(result.url, new URL(API_BASE, window.location.origin)).href;
+  },
+};

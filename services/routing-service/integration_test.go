@@ -13,6 +13,8 @@ import (
 )
 
 func TestIntegration_RateLimiter(t *testing.T) {
+	jwtSecret = testAuthSecret
+	token := validAuthToken(t, "rider-1", time.Now().Add(time.Hour))
 	ctx := context.Background()
 
 	// Spin up Redis container
@@ -34,7 +36,7 @@ func TestIntegration_RateLimiter(t *testing.T) {
 	// Make 100 fast requests
 	for i := 1; i <= 100; i++ {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/routing/calculate-route", nil)
-		req.Header.Set("Authorization", "Bearer dummy1234567890123456.payload.sig")
+		req.Header.Set("Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, req)
 
@@ -45,7 +47,7 @@ func TestIntegration_RateLimiter(t *testing.T) {
 
 	// Make the 101st request (should fail)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/routing/calculate-route", nil)
-	req.Header.Set("Authorization", "Bearer dummy1234567890123456.payload.sig")
+	req.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 

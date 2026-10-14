@@ -2,8 +2,8 @@ FROM golang:1.22-alpine AS builder
 WORKDIR /app
 COPY go.mod go.sum* ./
 RUN go mod download || true
-COPY main.go ./
-RUN go build -o media-service main.go
+COPY *.go ./
+RUN go build -o media-service .
 
 FROM alpine:latest
 WORKDIR /app

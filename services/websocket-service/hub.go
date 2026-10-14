@@ -1,0 +1,233 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+type Hub struct {
+	sync.RWMutex
+	rooms       map[string]map[*SSEClient]bool
+	redisClient *redis.Client
+	subs        map[string]*redis.PubSub
+	cancels     map[string]context.CancelFunc
+	locations   *latestLocations
+	closed      bool
+}
+
+func newHub(redisAddr string) *Hub {
+	h := &Hub{
+		locations: newLatestLocations(),
+		rooms:     make(map[string]map[*SSEClient]bool),
+		subs:      make(map[string]*redis.PubSub),
+		cancels:   make(map[string]context.CancelFunc),
+	}
+	if strings.TrimSpace(redisAddr) != "" {
+		rdb := redis.NewClient(&redis.Options{
+			Addr:        redisAddr,
+			DialTimeout: 2 * time.Second,
+			// Bound command connections. Pub/Sub connections have their own
+			// lifecycle and are released when their last viewer disconnects.
+			PoolSize:    8,
+			ReadTimeout: time.Second, WriteTimeout: time.Second, PoolTimeout: time.Second, MaxRetries: -1,
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := rdb.Ping(ctx).Err(); err != nil {
+			log.Printf("[WARN] Redis is not ready: %v. Live delivery falls back locally while connections recover.", err)
+		} else {
+			log.Printf("[INFO] Connected to Redis Pub/Sub cluster at %s", redisAddr)
+		}
+		h.redisClient = rdb
+	}
+	return h
+}
+
+var hub = newHub(os.Getenv("REDIS_ADDR"))
+
+func (h *Hub) Register(client *SSEClient) {
+	h.Lock()
+	if h.closed {
+		h.Unlock()
+		if client.close != nil {
+			client.close()
+		}
+		return
+	}
+	room, exists := h.rooms[client.ride]
+	var subCtx context.Context
+	if !exists {
+		room = make(map[*SSEClient]bool)
+		h.rooms[client.ride] = room
+		if h.redisClient != nil {
+			var cancel context.CancelFunc
+			subCtx, cancel = context.WithCancel(context.Background())
+			h.cancels[client.ride] = cancel
+		}
+	}
+	room[client] = true
+	h.Unlock()
+	if subCtx != nil {
+		// Subscription setup performs I/O outside the hub lock. Confirm readiness
+		// before loading the initial snapshot, avoiding a subscribe/snapshot gap.
+		pubsub := h.redisClient.Subscribe(subCtx, "ride:tracking:"+client.ride)
+		readyCtx, cancel := context.WithTimeout(subCtx, time.Second)
+		_, err := pubsub.Receive(readyCtx)
+		cancel()
+		h.Lock()
+		if subCtx.Err() != nil || h.closed {
+			h.Unlock()
+			_ = pubsub.Close()
+			return
+		}
+		h.subs[client.ride] = pubsub
+		h.Unlock()
+		if err != nil {
+			log.Printf("[WARN] Live subscription setup: %v", err)
+		}
+		go h.listenRedis(subCtx, client.ride, pubsub)
+	}
+}
+
+func (h *Hub) Unregister(client *SSEClient) {
+	h.Lock()
+	var cancel context.CancelFunc
+	var pubsub *redis.PubSub
+	room := h.rooms[client.ride]
+	if !room[client] {
+		h.Unlock()
+		return
+	}
+	delete(room, client)
+	if len(room) == 0 {
+		delete(h.rooms, client.ride)
+		cancel = h.cancels[client.ride]
+		delete(h.cancels, client.ride)
+		pubsub = h.subs[client.ride]
+		delete(h.subs, client.ride)
+	}
+	close(client.ch)
+	h.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if pubsub != nil {
+		_ = pubsub.Close()
+	}
+}
+
+func (h *Hub) Close() {
+	h.Lock()
+	h.closed = true
+	var clients []*SSEClient
+	var cancels []context.CancelFunc
+	var subscriptions []*redis.PubSub
+	for _, room := range h.rooms {
+		for client := range room {
+			clients = append(clients, client)
+		}
+	}
+	for _, cancel := range h.cancels {
+		cancels = append(cancels, cancel)
+	}
+	for _, sub := range h.subs {
+		subscriptions = append(subscriptions, sub)
+	}
+	h.Unlock()
+	for _, client := range clients {
+		if client.close != nil {
+			client.close()
+		}
+	}
+	for _, cancel := range cancels {
+		cancel()
+	}
+	for _, sub := range subscriptions {
+		_ = sub.Close()
+	}
+	if h.redisClient != nil {
+		_ = h.redisClient.Close()
+	}
+}
+
+func (h *Hub) Broadcast(ctx context.Context, msg LocationBroadcast) error {
+	payload, err := json.Marshal(msg)
+	if err != nil {
+		return fmt.Errorf("marshal location broadcast: %w", err)
+	}
+	if h.redisClient != nil {
+		publishCtx, cancel := context.WithTimeout(ctx, time.Second)
+		accepted, err := saveLiveLocation.Run(publishCtx, h.redisClient, liveKeys(msg.RideID), msg.UserID, msg.Timestamp.UnixMicro(), payload, time.Now().Add(-locationTTL).UnixMicro()).Int()
+		cancel()
+		if err == nil {
+			if accepted != 0 {
+				return h.DispatchLocal(msg.RideID, msg)
+			}
+			return nil
+		}
+		// Keep viewers on this instance live even when distributed delivery fails.
+		if localErr := h.DispatchLocal(msg.RideID, msg); localErr != nil {
+			return localErr
+		}
+		log.Printf("[WARN] Distributed live delivery unavailable: %v", err)
+		return err
+	}
+	return h.DispatchLocal(msg.RideID, msg)
+}
+
+func (h *Hub) listenRedis(ctx context.Context, rideID string, pubsub *redis.PubSub) {
+	ch := pubsub.Channel(redis.WithChannelSize(16))
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case redisMsg, ok := <-ch:
+			if !ok {
+				return
+			}
+			var msg LocationBroadcast
+			if json.Unmarshal([]byte(redisMsg.Payload), &msg) != nil || msg.RideID != rideID || validateLocationBroadcast(&msg, msg.UserID) != nil {
+				continue
+			}
+			h.DispatchLocal(rideID, msg)
+		}
+	}
+}
+
+func (h *Hub) DispatchLocal(rideID string, msg LocationBroadcast) error {
+	accepted, err := h.locations.set(msg)
+	if err != nil {
+		log.Printf("[WARN] %v", err)
+		return err
+	}
+	if !accepted {
+		return nil
+	}
+	h.RLock()
+	defer h.RUnlock()
+	for client := range h.rooms[rideID] {
+		select {
+		case client.ch <- msg:
+		default:
+			// Notifications contain no history: the handler reads the latest state
+			// for every rider. A full mailbox must retain the newest notification.
+			select {
+			case <-client.ch:
+			default:
+			}
+			select {
+			case client.ch <- msg:
+			default:
+			}
+		}
+	}
+	return nil
+}

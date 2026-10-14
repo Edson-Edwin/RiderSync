@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -20,7 +21,7 @@ func generateTestJWT(t *testing.T, secret string, sub string, alg string) string
 	headerBytes, _ := json.Marshal(header)
 	encodedHeader := base64.RawURLEncoding.EncodeToString(headerBytes)
 
-	payload := map[string]string{"sub": sub}
+	payload := map[string]interface{}{"sub": sub, "exp": time.Now().Add(time.Hour).Unix()}
 	payloadBytes, _ := json.Marshal(payload)
 	encodedPayload := base64.RawURLEncoding.EncodeToString(payloadBytes)
 
