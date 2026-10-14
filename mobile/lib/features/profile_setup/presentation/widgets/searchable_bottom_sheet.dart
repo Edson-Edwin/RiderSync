@@ -68,7 +68,7 @@ class _SearchableBottomSheetState extends State<SearchableBottomSheet> {
   @override
   Widget build(BuildContext context) {
     final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
-    
+
     return Padding(
       padding: EdgeInsets.only(
         bottom: keyboardHeight,
@@ -119,7 +119,8 @@ class _SearchableBottomSheetState extends State<SearchableBottomSheet> {
             Expanded(
               child: ListView.separated(
                 itemCount: _filteredItems.length,
-                separatorBuilder: (_, __) => Divider(color: Colors.grey.shade200, height: 1),
+                separatorBuilder: (_, __) =>
+                    Divider(color: Colors.grey.shade200, height: 1),
                 itemBuilder: (context, index) {
                   final item = _filteredItems[index];
                   final isSelected = widget.selectedItem == item;
@@ -128,7 +129,8 @@ class _SearchableBottomSheetState extends State<SearchableBottomSheet> {
                     title: Text(
                       item,
                       style: TextStyle(
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                        fontWeight:
+                            isSelected ? FontWeight.bold : FontWeight.normal,
                         color: Colors.black87,
                       ),
                     ),

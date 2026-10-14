@@ -55,7 +55,8 @@ public class RentalOwnerDashboardAggregationTest {
         when(bookingRepository.sumTotalRevenueByOwner(ownerId)).thenReturn(BigDecimal.valueOf(45000));
         when(bookingRepository.sumUnpaidAmountByOwner(ownerId)).thenReturn(BigDecimal.valueOf(3000));
 
-        when(bookingRepository.findByListingOwnerUserIdOrderByCreatedAtDesc(ownerId)).thenReturn(Collections.emptyList());
+        when(bookingRepository.findTop5ByListingOwnerUserIdAndStatusInOrderByCreatedAtDesc(ownerId, List.of(BookingStatus.PENDING, BookingStatus.CONFIRMED))).thenReturn(Collections.emptyList());
+        when(bookingRepository.findTop5ByListingOwnerUserIdAndStatusInOrderByCreatedAtDesc(ownerId, List.of(BookingStatus.ACTIVE))).thenReturn(Collections.emptyList());
         when(rentalListingRepository.findByOwnerUserId(ownerId)).thenReturn(Collections.emptyList());
         when(bookingRepository.findPerformancePerListingByOwner(ownerId)).thenReturn(Collections.emptyList());
 

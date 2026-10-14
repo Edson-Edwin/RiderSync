@@ -22,7 +22,7 @@ func TestHandleWebSocketIngest(t *testing.T) {
 	// Mock Membership server
 	memberServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode([]map[string]string{{"userId": userID}})
+		_ = json.NewEncoder(w).Encode([]map[string]string{{"userId": userID, "status": "ACCEPTED"}})
 	}))
 	defer memberServer.Close()
 	os.Setenv("RIDE_SERVICE_URL", memberServer.URL)
@@ -107,49 +107,27 @@ func TestHandleWebSocketIngest(t *testing.T) {
 }
 
 func TestHandleWebSocketIngest_Unauthorized(t *testing.T) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/ws/ingest", handleWebSocketIngest)
-	server := httptest.NewServer(mux)
+	server := httptest.NewServer(http.HandlerFunc(handleWebSocketIngest))
 	defer server.Close()
-
-	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/v1/ws/ingest"
-	
-	// No token
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
-	if err != nil {
-		t.Fatalf("Failed to dial: %v", err)
+	conn, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if conn != nil {
+		conn.Close()
+		t.Fatal("unauthenticated connection was upgraded")
 	}
-	defer conn.Close()
-
-	// The server upgrades the connection, then realizes there's no token,
-	// and sends a ClosePolicyViolation message.
-	_, _, err = conn.ReadMessage()
-	if err == nil {
-		t.Fatal("Expected connection to be closed")
-	}
-	if !websocket.IsCloseError(err, websocket.ClosePolicyViolation) {
-		t.Errorf("Expected policy violation close error, got: %v", err)
+	if err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected HTTP 401 before upgrade, response=%v error=%v", resp, err)
 	}
 }
 
 func TestHandleWebSocketIngest_InvalidTokenClosesConnection(t *testing.T) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/ws/ingest", handleWebSocketIngest)
-	server := httptest.NewServer(mux)
+	server := httptest.NewServer(http.HandlerFunc(handleWebSocketIngest))
 	defer server.Close()
-
-	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/v1/ws/ingest?token=invalid.token"
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
-	if err != nil {
-		t.Fatalf("Dial error: %v", err)
+	conn, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"?token=a.b.c", nil)
+	if conn != nil {
+		conn.Close()
+		t.Fatal("invalid token connection was upgraded")
 	}
-	defer conn.Close()
-
-	_, _, err = conn.ReadMessage()
-	if err == nil {
-		t.Fatal("Expected connection to be closed")
-	}
-	if !websocket.IsCloseError(err, websocket.ClosePolicyViolation) {
-		t.Errorf("Expected policy violation close error, got: %v", err)
+	if err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected HTTP 401, response=%v error=%v", resp, err)
 	}
 }

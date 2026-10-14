@@ -1,0 +1,126 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../services/api_service.dart';
+import '../core/network/api_client.dart';
+import '../providers/app_providers.dart';
+import '../widgets/app_ui.dart';
+import 'ride_details_screen.dart';
+
+class InvitationsScreen extends ConsumerStatefulWidget {
+  const InvitationsScreen({super.key});
+  @override
+  ConsumerState<InvitationsScreen> createState() => _InvitationsScreenState();
+}
+
+class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
+  late Future<List<dynamic>> _future = ApiService.invitations();
+  String? _busy;
+  Future<void> _respond(dynamic item, bool accept) async {
+    final id = item['ride_id'] as String;
+    setState(() => _busy = id);
+    try {
+      // A private invitation cannot expose the ride until it has been accepted.
+      final membership = await ApiService.membership(id);
+      await ApiClient.post(
+          '/rides/$id/participants/${membership['user_id']}/${accept ? 'accept' : 'reject'}');
+      ref.invalidate(ridesProvider);
+      ref.invalidate(dashboardStatsProvider);
+      if (!mounted) return;
+      setState(() {
+        _future = ApiService.invitations();
+      });
+      if (accept) await _open(id);
+    } catch (e) {
+      if (mounted) showMessage(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  Future<void> _open(String id) async {
+    try {
+      final ride = await ApiService.getRide(id);
+      if (mounted) {
+        Navigator.push(context,
+            MaterialPageRoute(builder: (_) => RideDetailsScreen(ride: ride)));
+      }
+    } catch (e) {
+      if (mounted) showMessage(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+      appBar: AppBar(title: const Text('Ride invitations')),
+      body: FutureBuilder<List<dynamic>>(
+          future: _future,
+          builder: (context, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const LoadingPanel();
+            }
+            if (snap.hasError) {
+              return StatePanel(
+                  title: 'Couldn’t load invitations',
+                  message: friendlyError(snap.error!),
+                  onAction: () => setState(() {
+                        _future = ApiService.invitations();
+                      }));
+            }
+            final items = snap.data ?? [];
+            if (items.isEmpty) {
+              return const StatePanel(
+                  icon: Icons.mail_outline,
+                  title: 'You’re all caught up',
+                  message:
+                      'Invitations from your riding friends will appear here.');
+            }
+            return ListView.separated(
+                padding: const EdgeInsets.all(24),
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 12),
+                itemBuilder: (context, i) {
+                  final item = items[i];
+                  final pending =
+                      ['PENDING', 'INVITED'].contains(item['status']);
+                  return Card(
+                      child: Padding(
+                          padding: const EdgeInsets.all(18),
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(item['ride_title'] ?? 'Ride invitation',
+                                    style:
+                                        Theme.of(context).textTheme.titleLarge),
+                                const SizedBox(height: 8),
+                                Text(
+                                    'From ${item['inviter_name'] ?? 'a rider'}'),
+                                const SizedBox(height: 16),
+                                if (pending)
+                                  Row(children: [
+                                    Expanded(
+                                        child: OutlinedButton(
+                                            onPressed: _busy != null
+                                                ? null
+                                                : () => _respond(item, false),
+                                            child: const Text('Decline'))),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                        child: FilledButton(
+                                            onPressed: _busy != null
+                                                ? null
+                                                : () => _respond(item, true),
+                                            child: Text(_busy == item['ride_id']
+                                                ? 'Joining…'
+                                                : 'Accept')))
+                                  ])
+                                else if (item['status'] == 'ACCEPTED')
+                                  OutlinedButton(
+                                      onPressed: () => _open(item['ride_id']),
+                                      child: const Text('View ride'))
+                                else
+                                  StatusPill(
+                                      item['status'].toString().toLowerCase())
+                              ])));
+                });
+          }));
+}

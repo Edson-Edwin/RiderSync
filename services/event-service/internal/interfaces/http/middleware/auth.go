@@ -1,85 +1,32 @@
 package middleware
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"crypto/sha512"
-	"encoding/base64"
-	"encoding/json"
-	"hash"
+	"github.com/gin-gonic/gin"
+	jwt "github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"net/http"
 	"os"
 	"strings"
-
-	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 )
 
 const UserIDKey = "authenticated_user_id"
 
 // jwtClaims represents the claims we care about from the JWT
 type jwtClaims struct {
-	Sub    string `json:"sub"`
 	UserID string `json:"user_id"`
+	jwt.RegisteredClaims
 }
 
-// verifyHMACJWT validates a JWT token and extracts claims.
-// Returns claims, nil on success; nil, error on failure.
 func verifyHMACJWT(tokenStr, secret string) (*jwtClaims, error) {
-	parts := strings.Split(tokenStr, ".")
-	if len(parts) != 3 {
-		return nil, &jwtError{"invalid token format"}
-	}
-
-	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	claims := &jwtClaims{}
+	_, err := jwt.ParseWithClaims(tokenStr, claims, func(*jwt.Token) (interface{}, error) {
+		return []byte(secret), nil
+	}, jwt.WithValidMethods([]string{"HS256", "HS384", "HS512"}), jwt.WithExpirationRequired())
 	if err != nil {
-		return nil, &jwtError{"invalid header encoding"}
+		return nil, err
 	}
-	var header struct {
-		Alg string `json:"alg"`
-	}
-	if err := json.Unmarshal(headerBytes, &header); err != nil {
-		return nil, &jwtError{"invalid header JSON"}
-	}
-
-	var hf func() hash.Hash
-	switch header.Alg {
-	case "HS256":
-		hf = sha256.New
-	case "HS384":
-		hf = sha512.New384
-	case "HS512":
-		hf = sha512.New
-	default:
-		return nil, &jwtError{"unsupported signature algorithm: " + header.Alg}
-	}
-
-	// Verify signature: HMAC of "header.payload"
-	h := hmac.New(hf, []byte(secret))
-	h.Write([]byte(parts[0] + "." + parts[1]))
-	expectedSig := base64.RawURLEncoding.EncodeToString(h.Sum(nil))
-
-	if !hmac.Equal([]byte(expectedSig), []byte(parts[2])) {
-		return nil, &jwtError{"invalid signature"}
-	}
-
-	// Decode payload
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return nil, &jwtError{"invalid payload encoding"}
-	}
-
-	var claims jwtClaims
-	if err := json.Unmarshal(payload, &claims); err != nil {
-		return nil, &jwtError{"invalid payload JSON"}
-	}
-
-	return &claims, nil
+	return claims, nil
 }
-
-type jwtError struct{ msg string }
-
-func (e *jwtError) Error() string { return e.msg }
 
 func getJWTSecret() string {
 	s := os.Getenv("JWT_SECRET")
@@ -110,7 +57,7 @@ func AuthRequired() gin.HandlerFunc {
 		}
 
 		// Extract user ID from sub or user_id claim
-		userIDStr := claims.Sub
+		userIDStr := claims.Subject
 		if userIDStr == "" {
 			userIDStr = claims.UserID
 		}
@@ -156,7 +103,7 @@ func OptionalAuth() gin.HandlerFunc {
 			c.Next()
 			return
 		}
-		userIDStr := claims.Sub
+		userIDStr := claims.Subject
 		if userIDStr == "" {
 			userIDStr = claims.UserID
 		}

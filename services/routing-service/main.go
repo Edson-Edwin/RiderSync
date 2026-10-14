@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,6 +24,7 @@ var (
 	kafkaWriter *kafka.Writer
 	ctx         = context.Background()
 	jwtSecret   string
+	routeEvents = make(chan RouteCalculatedEvent, 32)
 
 	// Memory-leaking map removed: rate limiting now backed by Redis
 
@@ -67,6 +68,9 @@ func main() {
 	// Initialize Redis with retry
 	redisURL := os.Getenv("REDIS_URL")
 	if redisURL == "" {
+		redisURL = os.Getenv("REDIS_ADDR")
+	}
+	if redisURL == "" {
 		redisURL = "redis:6379"
 	}
 	rdb = redis.NewClient(&redis.Options{
@@ -85,16 +89,23 @@ func main() {
 	// Initialize Kafka with retry
 	kafkaURL := os.Getenv("KAFKA_URL")
 	if kafkaURL == "" {
-		kafkaURL = "kafka:9092"
+		kafkaURL = os.Getenv("KAFKA_BROKER")
+	}
+	if kafkaURL == "" {
+		kafkaURL = "kafka:29092"
 	}
 	kafkaWriter = &kafka.Writer{
 		Addr:            kafka.TCP(kafkaURL),
 		Topic:           "route_calculated_events",
+		BatchTimeout:    100 * time.Millisecond,
+		WriteTimeout:    2 * time.Second,
 		Balancer:        &kafka.LeastBytes{},
 		MaxAttempts:     3,
 		WriteBackoffMin: 100 * time.Millisecond,
 		WriteBackoffMax: 1 * time.Second,
 	}
+
+	go runRouteEventPublisher()
 
 	// Health check goroutine
 	go monitorUpstreamHealth()
@@ -103,10 +114,10 @@ func main() {
 	go reportMetricsPeriodicly()
 
 	http.HandleFunc("/health", handleHealth)
-	http.HandleFunc("/api/v1/routing/calculate-route", withAuth(withLogging(handleCalculateRoute)))
-	http.HandleFunc("/api/v1/geocoding/search", withAuth(withLogging(handleSearch)))
-	http.HandleFunc("/api/v1/geocoding/reverse", withAuth(withLogging(handleReverse)))
-	http.HandleFunc("/api/v1/metrics", handleMetrics)
+	http.HandleFunc("/api/v1/routing/calculate-route", withOptionalAuth(withLogging(handleCalculateRoute)))
+	http.HandleFunc("/api/v1/geocoding/search", withOptionalAuth(withLogging(handleSearch)))
+	http.HandleFunc("/api/v1/geocoding/reverse", withOptionalAuth(withLogging(handleReverse)))
+	http.HandleFunc("/api/v1/metrics", withAuth(handleMetrics))
 
 	log.Printf("[INFO] Starting routing-service on port %s", port)
 	srv := &http.Server{
@@ -169,9 +180,11 @@ func monitorUpstreamHealth() {
 			log.Printf("[WARN] Upstream OSRM unhealthy: %v", err)
 		} else {
 			upstreamHealthy = true
-			resp.Body.Close()
 		}
 		upstreamHealthyMu.Unlock()
+		if resp != nil {
+			resp.Body.Close()
+		}
 	}
 }
 
@@ -201,54 +214,51 @@ func withLogging(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func withAuth(next http.HandlerFunc) http.HandlerFunc {
+// Routing previews and geocoding are public. Supplied credentials must still
+// validate; protected routes use withAuth and never treat an invalid JWT as a guest.
+func withAuth(next http.HandlerFunc) http.HandlerFunc         { return withIdentity(next, false) }
+func withOptionalAuth(next http.HandlerFunc) http.HandlerFunc { return withIdentity(next, true) }
+func withIdentity(next http.HandlerFunc, public bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userID := extractUserIDFromJWT(r)
 		if userID == "" {
-			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
-			return
-		}
-
-		// Rate limit: 100 requests per minute per user using Redis
-		rateKey := fmt.Sprintf("rate_limit:%s:%d", userID, time.Now().Unix()/60)
-		count, err := rdb.Incr(ctx, rateKey).Result()
-		if err == nil {
-			if count == 1 {
-				rdb.Expire(ctx, rateKey, 2*time.Minute)
+			if !public || r.Header.Get("Authorization") != "" {
+				http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+				return
 			}
-			if count > 100 {
+			ip, _, err := net.SplitHostPort(r.RemoteAddr)
+			if err != nil {
+				ip = r.RemoteAddr
+			}
+			// Trust client IP headers only on explicitly configured gateway deployments.
+			if os.Getenv("TRUST_PROXY_HEADERS") == "true" {
+				if candidate := net.ParseIP(r.Header.Get("X-Real-IP")); candidate != nil {
+					ip = candidate.String()
+				}
+			}
+			userID = "guest-" + ip
+		}
+		if rdb != nil {
+			rateKey := fmt.Sprintf("routing:rate:%s:%d", userID, time.Now().Unix()/60)
+			pipe := rdb.TxPipeline()
+			count := pipe.Incr(r.Context(), rateKey)
+			pipe.Expire(r.Context(), rateKey, 2*time.Minute)
+			if _, err := pipe.Exec(r.Context()); err != nil {
+				http.Error(w, `{"error":"rate_limiter_unavailable"}`, http.StatusServiceUnavailable)
+				return
+			}
+			if count.Val() > 100 {
 				http.Error(w, `{"error":"rate_limit_exceeded"}`, http.StatusTooManyRequests)
 				return
 			}
-		} else {
-			log.Printf("[WARN] Rate limiter Redis error, allowing traffic: %v", err)
 		}
-
 		r.Header.Set("X-User-Id", userID)
 		next(w, r)
 	}
 }
 
 func extractUserIDFromJWT(r *http.Request) string {
-	auth := r.Header.Get("Authorization")
-	if !strings.HasPrefix(auth, "Bearer ") {
-		ip := r.Header.Get("X-Forwarded-For")
-		if ip == "" {
-			ip = r.RemoteAddr
-		}
-		return "guest-" + ip
-	}
-
-	token := strings.TrimPrefix(auth, "Bearer ")
-	// Simplified JWT extraction - in production use a proper JWT library
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return ""
-	}
-
-	// For now, accept any valid bearer token format
-	// In production, verify signature and extract subject
-	return "user-" + token[:16]
+	return bearerUserID(r.Header.Get("Authorization"), jwtSecret)
 }
 
 type FrontendRouteRequest struct {
@@ -401,7 +411,7 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(cachedRoute))
 
 		// Async telemetry
-		go publishRouteEvent(routeHash, userID, true, time.Since(start).Milliseconds())
+		publishRouteEvent(routeHash, userID, true, time.Since(start).Milliseconds())
 		return
 	}
 
@@ -428,6 +438,9 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 
 	client := http.Client{Timeout: 8 * time.Second}
 	resp, err := client.Get(osrmURL)
+	if resp != nil {
+		defer resp.Body.Close()
+	}
 
 	var frontendResp FrontendRouteResponse
 	var isFallback bool = false
@@ -532,14 +545,14 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 	// Cache result (10 days TTL for successful routes, 1 day for fallbacks)
 	ttl := 10 * 24 * time.Hour
 	if isFallback {
-		ttl = 24 * time.Hour
+		ttl = 30 * time.Second
 	}
 	rdb.Set(ctx, "route:"+routeHash, respJSON, ttl)
 
 	// Async telemetry and metrics
 	latencyMs := time.Since(start).Milliseconds()
 	atomic.StoreInt64(&routeLatencyMs, latencyMs)
-	go publishRouteEvent(routeHash, userID, false, latencyMs)
+	publishRouteEvent(routeHash, userID, false, latencyMs)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Cache", "MISS")
@@ -548,22 +561,26 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 func publishRouteEvent(routeHash, userID string, cacheHit bool, latencyMs int64) {
-	event := RouteCalculatedEvent{
-		RouteID:        routeHash,
-		DistanceMeters: 0,
-		Timestamp:      time.Now().Format(time.RFC3339),
-		UserId:         userID,
-		CacheHit:       cacheHit,
-		LatencyMs:      latencyMs,
+	event := RouteCalculatedEvent{RouteID: routeHash, Timestamp: time.Now().Format(time.RFC3339), UserId: userID, CacheHit: cacheHit, LatencyMs: latencyMs}
+	select {
+	case routeEvents <- event:
+	default:
+		log.Printf("route telemetry queue full; dropping analytics event")
 	}
-	eventJSON, _ := json.Marshal(event)
+}
 
-	err := kafkaWriter.WriteMessages(ctx, kafka.Message{
-		Key:   []byte(routeHash),
-		Value: eventJSON,
-	})
-	if err != nil {
-		log.Printf("[ERROR] Failed to publish route event to Kafka: %v", err)
+func runRouteEventPublisher() {
+	for event := range routeEvents {
+		payload, err := json.Marshal(event)
+		if err != nil {
+			continue
+		}
+		publishCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		err = kafkaWriter.WriteMessages(publishCtx, kafka.Message{Key: []byte(event.RouteID), Value: payload})
+		cancel()
+		if err != nil {
+			log.Printf("route telemetry publish failed: %v", err)
+		}
 	}
 }
 

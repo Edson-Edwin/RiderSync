@@ -1,179 +1,101 @@
-import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import '../models/ride_model.dart';
 import '../models/user_model.dart';
 import '../models/motorcycle_model.dart';
 import '../services/api_service.dart';
 
-// ==========================================
-// User Profile Riverpod Provider with Offline Cache
-// ==========================================
-final userProfileProvider = AsyncNotifierProvider<UserProfileNotifier, UserModel?>(() {
-  return UserProfileNotifier();
-});
+final userProfileProvider =
+    AsyncNotifierProvider<UserProfileNotifier, UserModel?>(
+        UserProfileNotifier.new);
 
 class UserProfileNotifier extends AsyncNotifier<UserModel?> {
-  static const _cacheKey = 'cached_user_profile';
-
   @override
-  Future<UserModel?> build() async {
-    return _loadProfile();
-  }
-
-  Future<UserModel?> _loadProfile() async {
-    // 1. Try loading from offline cache
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final cachedJson = prefs.getString(_cacheKey);
-      if (cachedJson != null) {
-        state = AsyncData(UserModel.fromJson(json.decode(cachedJson)));
-      }
-    } catch (_) {}
-
-    // 2. Fetch fresh data from API
-    try {
-      final profile = await ApiService.getProfile();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_cacheKey, json.encode(profile.toJson()));
-      return profile;
-    } catch (e) {
-      if (state.hasValue && state.value != null) {
-        return state.value;
-      }
-      rethrow;
-    }
-  }
-
+  Future<UserModel?> build() => ApiService.getProfile();
   Future<void> refresh() async {
     state = const AsyncLoading();
-    state = await AsyncValue.guard(() => _loadProfile());
+    state = await AsyncValue.guard(ApiService.getProfile);
   }
 }
-
-
-// ==========================================
-// Rides List Riverpod Provider with Offline Cache
-// ==========================================
-final ridesProvider = AsyncNotifierProvider<RidesNotifier, List<RideModel>>(() {
-  return RidesNotifier();
-});
 
 class DashboardStats {
-  final int totalRides;
-  final int upcomingRides;
-  final int totalDurationSeconds;
+  final int totalRides, upcomingRides, totalDurationSeconds;
   final double totalDistanceMeters;
-
-  DashboardStats({
-    required this.totalRides,
-    required this.upcomingRides,
-    required this.totalDurationSeconds,
-    required this.totalDistanceMeters,
-  });
+  DashboardStats(
+      {required this.totalRides,
+      required this.upcomingRides,
+      required this.totalDurationSeconds,
+      required this.totalDistanceMeters});
 }
 
-final dashboardStatsProvider = Provider<AsyncValue<DashboardStats>>((ref) {
-  final ridesAsync = ref.watch(ridesProvider);
-  return ridesAsync.whenData((rides) {
-    int upcoming = 0;
-    int duration = 0;
-    double distance = 0.0;
-    for (var r in rides) {
-      if (r.status == 'PLANNED') upcoming++;
-      duration += r.durationSeconds;
-      distance += r.distanceMeters;
-    }
-    return DashboardStats(
-      totalRides: rides.length,
-      upcomingRides: upcoming,
-      totalDurationSeconds: duration,
-      totalDistanceMeters: distance,
-    );
-  });
+final dashboardStatsProvider = FutureProvider<DashboardStats>((ref) async {
+  final d = await ApiService.rideStats();
+  return DashboardStats(
+      totalRides: (d['total'] as num? ?? 0).toInt(),
+      upcomingRides: (d['upcoming'] as num? ?? 0).toInt(),
+      totalDurationSeconds:
+          ((d['total_duration_min'] as num? ?? 0) * 60).round(),
+      totalDistanceMeters:
+          (d['total_distance_km'] as num? ?? 0).toDouble() * 1000);
 });
+final rideViewProvider = StateProvider<String>((ref) => 'all');
+final ridePageLoaderProvider =
+    Provider<Future<List<RideModel>> Function(int, int, String)>((ref) {
+  final view = ref.watch(rideViewProvider);
+  return (page, limit, search) => ApiService.listRides(
+      page: page, limit: limit, search: search, view: view);
+});
+final ridesProvider =
+    AsyncNotifierProvider<RidesNotifier, List<RideModel>>(RidesNotifier.new);
 
 class RidesNotifier extends AsyncNotifier<List<RideModel>> {
-  static const _cacheKey = 'cached_rides_list';
-
+  static const pageSize = 24;
+  int page = 0;
+  String search = '';
+  bool hasNext = false;
+  int _requestVersion = 0;
   @override
   Future<List<RideModel>> build() async {
-    return fetchRides();
+    final loader = ref.watch(ridePageLoaderProvider);
+    page = 0;
+    final version = ++_requestVersion;
+    final result = await loader(page, pageSize, search);
+    if (version == _requestVersion) hasNext = result.length == pageSize;
+    return result;
   }
 
-  Future<List<RideModel>> fetchRides() async {
-    // 1. Try loading offline cache first
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final cachedString = prefs.getString(_cacheKey);
-      if (cachedString != null) {
-        final List list = json.decode(cachedString);
-        state = AsyncData(list.map((j) => RideModel.fromJson(j)).toList());
-      }
-    } catch (_) {}
+  Future<void> setPage(int next) async {
+    if (next < 0 || state.isLoading) return;
+    page = next;
+    await refresh();
+  }
 
-    // 2. Fetch fresh rides list from server
-    try {
-      final rides = await ApiService.listRides();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_cacheKey, json.encode(rides.map((r) => r.toJson()).toList()));
-      return rides;
-    } catch (e) {
-      if (state.hasValue && state.value != null) {
-        return state.value!;
-      }
-      rethrow;
-    }
+  Future<void> setSearch(String value) async {
+    if (search == value) return;
+    search = value;
+    page = 0;
+    await refresh();
   }
 
   Future<void> refresh() async {
+    final version = ++_requestVersion;
     state = const AsyncLoading();
-    state = await AsyncValue.guard(() => fetchRides());
+    final result = await AsyncValue.guard(
+        () => ref.read(ridePageLoaderProvider)(page, pageSize, search));
+    if (version != _requestVersion) return;
+    hasNext = (result.valueOrNull?.length ?? 0) == pageSize;
+    state = result;
   }
 }
 
-
-// ==========================================
-// Garage / Motorcycles Riverpod Provider
-// ==========================================
-final garageProvider = AsyncNotifierProvider<GarageNotifier, List<MotorcycleModel>>(() {
-  return GarageNotifier();
-});
+final garageProvider =
+    AsyncNotifierProvider<GarageNotifier, List<MotorcycleModel>>(
+        GarageNotifier.new);
 
 class GarageNotifier extends AsyncNotifier<List<MotorcycleModel>> {
-  static const _cacheKey = 'cached_garage_list';
-
   @override
-  Future<List<MotorcycleModel>> build() async {
-    return fetchMotorcycles();
-  }
-
-  Future<List<MotorcycleModel>> fetchMotorcycles() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final cachedString = prefs.getString(_cacheKey);
-      if (cachedString != null) {
-        final List list = json.decode(cachedString);
-        state = AsyncData(list.map((j) => MotorcycleModel.fromJson(j)).toList());
-      }
-    } catch (_) {}
-
-    try {
-      final items = await ApiService.listMotorcycles();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_cacheKey, json.encode(items.map((m) => m.toJson()).toList()));
-      return items;
-    } catch (e) {
-      if (state.hasValue && state.value != null) {
-        return state.value!;
-      }
-      rethrow;
-    }
-  }
-
+  Future<List<MotorcycleModel>> build() => ApiService.listMotorcycles();
   Future<void> refresh() async {
     state = const AsyncLoading();
-    state = await AsyncValue.guard(() => fetchMotorcycles());
+    state = await AsyncValue.guard(ApiService.listMotorcycles);
   }
 }

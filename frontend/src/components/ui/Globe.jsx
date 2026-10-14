@@ -174,6 +174,9 @@ function Globe({
   useEffect(() => {
     if (!containerRef.current) return;
     const container = containerRef.current;
+    let disposed = false;
+    const loadController = new AbortController();
+    let removeDragListeners = () => {};
     const containerWidth = container.clientWidth || container.offsetWidth || 800;
     const containerHeight = container.clientHeight || container.offsetHeight || 600;
     const scene = new Scene();
@@ -364,10 +367,12 @@ function Globe({
       try {
         setIsLoading(true);
         const response = await fetch(
-          "https://raw.githubusercontent.com/martynafford/natural-earth-geojson/refs/heads/master/50m/physical/ne_50m_land.json"
+          "https://raw.githubusercontent.com/martynafford/natural-earth-geojson/refs/heads/master/50m/physical/ne_50m_land.json",
+          { signal: loadController.signal }
         );
         if (!response.ok) throw new Error("Failed to load land data");
         const landFeatures = await response.json();
+        if (disposed) return;
         while (continentOutlineGroup.children.length > 0) {
           continentOutlineGroup.remove(
             continentOutlineGroup.children[0]
@@ -598,6 +603,7 @@ function Globe({
         canvas.style.visibility = "visible";
         setIsLoading(false);
       } catch (err) {
+        if (disposed || err.name === 'AbortError') return;
         setError("Failed to load land map data");
         setIsLoading(false);
       }
@@ -736,6 +742,8 @@ function Globe({
         document.removeEventListener("mouseup", handleMouseUp);
         isDragging = false;
       };
+      removeDragListeners();
+      removeDragListeners = handleMouseUp;
       document.addEventListener("mousemove", handleMouseMoveDrag);
       document.addEventListener("mouseup", handleMouseUp);
     };
@@ -766,11 +774,24 @@ function Globe({
     resizeObserver.observe(container);
     loadWorldData();
     return () => {
+      disposed = true;
+      loadController.abort();
+      removeDragListeners();
       if (animationFrameId !== null)
         cancelAnimationFrame(animationFrameId);
       canvas.removeEventListener("mousedown", handleMouseDown);
       canvas.removeEventListener("mousemove", handleMouseMove);
       resizeObserver.disconnect();
+      const geometries = new Set();
+      const materials = new Set();
+      scene.traverse((object) => {
+        if (object.geometry) geometries.add(object.geometry);
+        for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+          if (material) materials.add(material);
+        }
+      });
+      geometries.forEach(geometry => geometry.dispose());
+      materials.forEach(material => material.dispose());
       renderer.dispose();
       container.removeChild(canvas);
     };

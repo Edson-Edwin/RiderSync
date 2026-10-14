@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useMemo } from 'react';
+import { escapeHtml, safeImageUrl } from '../../lib/safeHtml';
 
 /**
  * EventMap — Leaflet-based map showing event markers color-coded by category.
@@ -116,7 +117,7 @@ export default function EventMap({ events = [], userLocation = null, onEventClic
 
     // Add event markers
     events.forEach(event => {
-      if (!event.latitude || !event.longitude) return;
+      if (event.latitude == null || event.longitude == null) return;
 
       const color = CATEGORY_COLORS[event.event_type] || '#10b981';
       const svgContent = makeMarkerSVG(color);
@@ -130,11 +131,12 @@ export default function EventMap({ events = [], userLocation = null, onEventClic
 
       const marker = L.marker([event.latitude, event.longitude], { icon }).addTo(map);
 
-      // Popup content
+      // Escape every external value before constructing popup markup.
+      const imageUrl = safeImageUrl(event.cover_image_url);
       const popupContent = `
         <div style="font-family: system-ui, sans-serif; min-width: 180px; max-width: 220px; cursor: pointer;">
-          ${event.cover_image_url ? `
-            <img src="${event.cover_image_url}" alt="${event.title}"
+          ${imageUrl ? `
+            <img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(event.title)}"
               style="width:100%; height:80px; object-fit:cover; border-radius:6px 6px 0 0; margin:-10px -10px 8px -10px; width:calc(100% + 20px);"
             />
           ` : ''}
@@ -143,17 +145,16 @@ export default function EventMap({ events = [], userLocation = null, onEventClic
               display:inline-block; padding:2px 7px; border-radius:20px; font-size:9px;
               font-weight:700; letter-spacing:0.06em; background:${color}18; color:${color};
               border:1px solid ${color}30; margin-bottom:5px; text-transform:uppercase;
-            ">${event.event_type}</div>
+            ">${escapeHtml(event.event_type)}</div>
             <div style="font-size:13px; font-weight:700; color:#09090b; margin-bottom:3px; line-height:1.3;">
-              ${event.title}
+              ${escapeHtml(event.title)}
             </div>
             <div style="font-size:11px; color:#71717a; margin-bottom:6px;">
               📅 ${new Date(event.start_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
               &nbsp;·&nbsp;
-              👥 ${event.attendee_count >= 1000 ? (event.attendee_count / 1000).toFixed(1) + 'K' : event.attendee_count} interested
+              👥 ${escapeHtml(event.attendee_count >= 1000 ? (event.attendee_count / 1000).toFixed(1) + 'K' : event.attendee_count)} interested
             </div>
             <button
-              onclick="window.__eventMapClick('${event.id}')"
               style="
                 width:100%; padding:6px 12px; background:#09090b; color:#fff;
                 border:none; border-radius:7px; cursor:pointer; font-size:12px;
@@ -164,15 +165,15 @@ export default function EventMap({ events = [], userLocation = null, onEventClic
         </div>
       `;
 
-      marker.bindPopup(popupContent, { maxWidth: 240, className: 'event-popup' });
+      const popupNode = document.createElement('div');
+      popupNode.innerHTML = popupContent;
+      popupNode.querySelector('button').addEventListener('click', () => {
+        map.closePopup();
+        onEventClick?.(event.id);
+      });
+      marker.bindPopup(popupNode, { maxWidth: 240, className: 'event-popup' });
       markersRef.current.push(marker);
     });
-
-    // Expose click handler globally for popup button
-    window.__eventMapClick = (id) => {
-      map.closePopup();
-      if (onEventClick) onEventClick(id);
-    };
 
     // Fit bounds if multiple events
     if (events.length > 1) {

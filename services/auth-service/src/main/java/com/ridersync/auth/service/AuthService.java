@@ -74,7 +74,7 @@ public class AuthService {
 
         // Generate and save OTP inside the DB transaction
         otpTokenRepository.deleteByEmail(request.getEmail());
-        String rawOtp = request.getEmail().contains("test") ? "123456" : generateOtp();
+        String rawOtp = generateOtp();
         String hashedOtp = passwordEncoder.encode(rawOtp);
         otpTokenRepository.save(new OtpToken(request.getEmail(), hashedOtp, ZonedDateTime.now().plusMinutes(10)));
 

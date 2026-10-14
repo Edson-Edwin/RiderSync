@@ -2,8 +2,8 @@ FROM golang:alpine AS builder
 WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
-COPY main.go ./
-RUN go build -o chat-service main.go
+COPY *.go ./
+RUN go build -o chat-service .
 
 FROM alpine:latest
 WORKDIR /app

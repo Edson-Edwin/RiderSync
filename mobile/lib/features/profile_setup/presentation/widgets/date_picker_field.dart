@@ -44,13 +44,16 @@ class DatePickerField extends StatelessWidget {
             ),
             child: Row(
               children: [
-                const Icon(Icons.calendar_today_outlined, color: Colors.black54, size: 20),
+                const Icon(Icons.calendar_today_outlined,
+                    color: Colors.black54, size: 20),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     value != null && value!.isNotEmpty ? value! : hint,
                     style: TextStyle(
-                      color: value != null && value!.isNotEmpty ? Colors.black : Colors.grey.shade500,
+                      color: value != null && value!.isNotEmpty
+                          ? Colors.black
+                          : Colors.grey.shade500,
                       fontSize: 15,
                     ),
                   ),

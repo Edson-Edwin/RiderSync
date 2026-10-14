@@ -54,7 +54,9 @@ class ProfileSelectField extends StatelessWidget {
                   child: Text(
                     value != null && value!.isNotEmpty ? value! : hint,
                     style: TextStyle(
-                      color: value != null && value!.isNotEmpty ? Colors.black : Colors.grey.shade500,
+                      color: value != null && value!.isNotEmpty
+                          ? Colors.black
+                          : Colors.grey.shade500,
                       fontSize: 15,
                     ),
                   ),

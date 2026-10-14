@@ -1,3 +1,4 @@
+import { escapeHtml } from '../../lib/safeHtml';
 import React, { useState, useEffect, useRef } from 'react';
 import maplibregl from 'maplibre-gl';
 import { apiFetch, RidesAPI, TrackingAPI } from '../../api';
@@ -49,7 +50,7 @@ export default function GeospatialExplorer({
   const [showInstructionsList, setShowInstructionsList] = useState(false);
 
   const { calculating, routeResult, error, handleCalculateRoute, renderRouteOnMap } = useMapRouting();
-  const { renderGoogleMapsTorchMarker } = useLiveRiders(rideToLoad, mapRef, mapLoaded);
+  const { renderGoogleMapsTorchMarker, fitAllRiders } = useLiveRiders(rideToLoad, mapRef, mapLoaded);
 
   const {
     activeQuery, setActiveQuery, searchResults, setSearchResults,
@@ -159,7 +160,7 @@ export default function GeospatialExplorer({
 
       const marker = new maplibregl.Marker({ element: el, draggable: true })
         .setLngLat([wp.lon, wp.lat])
-        .setPopup(new maplibregl.Popup().setHTML(`<b>${isStart ? 'Starting Point' : isEnd ? 'Destination' : 'Stop ' + idx}</b><br/>${wp.name}<br/><span style="font-size:10px; color:#64748b;">📍 Drag pin on map to adjust location</span>`))
+        .setPopup(new maplibregl.Popup().setHTML(`<b>${isStart ? 'Starting Point' : isEnd ? 'Destination' : 'Stop ' + idx}</b><br/>${escapeHtml(wp.name)}<br/><span style="font-size:10px; color:#64748b;">📍 Drag pin on map to adjust location</span>`))
         .addTo(map);
 
       marker.on('dragend', async () => {
@@ -192,7 +193,7 @@ export default function GeospatialExplorer({
 
   useEffect(() => {
     myTelemetryRef.current = myLatestLocation;
-    if (myLatestLocation && mapRef.current) {
+    if (myLatestLocation && mapRef.current && (!rideToLoad?.id || trackingRideId === rideToLoad.id)) {
       renderGoogleMapsTorchMarker(mapRef.current, myLatestLocation);
 
       // Auto center if navigating
@@ -204,7 +205,7 @@ export default function GeospatialExplorer({
         });
       }
     }
-  }, [myLatestLocation, isNavigating, renderGoogleMapsTorchMarker]);
+  }, [myLatestLocation, isNavigating, renderGoogleMapsTorchMarker, rideToLoad?.id, trackingRideId]);
 
   const autoStartedTracking = useRef(false);
 
@@ -327,7 +328,7 @@ export default function GeospatialExplorer({
           popupContent.style.padding = '8px';
           popupContent.style.fontFamily = 'sans-serif';
           popupContent.innerHTML = `
-            <div style="font-weight:800; font-size:12px; color:#0f172a; margin-bottom:4px;">${name}</div>
+            <div style="font-weight:800; font-size:12px; color:#0f172a; margin-bottom:4px;">${escapeHtml(name)}</div>
             <div style="font-size:11px; color:#64748b; margin-bottom:8px;">📍 ${lat.toFixed(4)}, ${lon.toFixed(4)}</div>
             <button id="btn-add-poi-stop" style="background:#0a5c53; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; width:100%;">+ Add to Route</button>
           `;
@@ -527,6 +528,7 @@ export default function GeospatialExplorer({
         activePoiCategory={activePoiCategory}
         fetchNearbyOsmPois={fetchNearbyOsmPois}
         isLiveGpsTracking={isTracking}
+        fitAllRiders={fitAllRiders}
         toggleLiveGpsTracking={toggleLiveGpsTracking}
         is3D={is3D}
         toggle3D={handleToggle3D}

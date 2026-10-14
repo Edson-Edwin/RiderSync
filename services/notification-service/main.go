@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/smtp"
 	"os"
@@ -44,8 +45,8 @@ func main() {
 		Brokers:     []string{kafkaBroker},
 		GroupID:     "notification-service-group",
 		GroupTopics: topics,
-		MinBytes:    10e3,
-		MaxBytes:    10e6,
+		MinBytes:    1,
+		MaxBytes:    64 << 10,
 	})
 
 	dlqWriter := &kafka.Writer{
@@ -72,9 +73,14 @@ func startHTTPServer(port string) *http.Server {
 		WriteTimeout: 10 * time.Second,
 		IdleTimeout:  120 * time.Second,
 	}
+	listener, err := net.Listen("tcp", ":"+port)
+	if err != nil {
+		log.Fatalf("HTTP listener failed: %v", err)
+	}
+	srv.Addr = listener.Addr().String()
 	go func() {
 		log.Printf("Starting notification-service HTTP server on port %s...", port)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("Server failed to start: %v", err)
 		}
 	}()
@@ -96,7 +102,7 @@ func processMessages(ctx context.Context, reader MessageReader, dlqWriter Messag
 			continue
 		}
 
-		log.Printf("Received message on topic %s: %s", m.Topic, string(m.Value))
+		log.Printf("Received message on topic %s", m.Topic)
 
 		err = processWithRetries(ctx, m)
 		if err != nil {
@@ -109,16 +115,19 @@ func processMessages(ctx context.Context, reader MessageReader, dlqWriter Messag
 			}
 			dlqBytes, _ := json.Marshal(dlqPayload)
 
-			errDlq := dlqWriter.WriteMessages(ctx, kafka.Message{
-				Key:   m.Key,
-				Value: dlqBytes,
-			})
-
-			if errDlq != nil {
-				log.Printf("CRITICAL: Failed to write to DLQ: %v", errDlq)
-			} else {
-				log.Printf("Successfully published message to DLQ.")
+			for {
+				errDlq := dlqWriter.WriteMessages(ctx, kafka.Message{Key: m.Key, Value: dlqBytes})
+				if errDlq == nil {
+					break
+				}
+				log.Printf("DLQ delivery failed; original message remains uncommitted: %v", errDlq)
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(250 * time.Millisecond):
+				}
 			}
+
 		}
 
 		if err := reader.CommitMessages(ctx, m); err != nil {
@@ -136,16 +145,16 @@ func processWithRetries(ctx context.Context, m kafka.Message) error {
 		if err == nil {
 			return nil
 		}
-		
+
 		log.Printf("Attempt %d failed: %v", i+1, err)
-		
+
 		if i < maxRetries-1 {
 			backoff := time.Duration(1<<i) * 10 * time.Millisecond
 			log.Printf("Retrying in %v...", backoff)
 			time.Sleep(backoff)
 		}
 	}
-	
+
 	return fmt.Errorf("exhausted all retries. last error: %v", err)
 }
 

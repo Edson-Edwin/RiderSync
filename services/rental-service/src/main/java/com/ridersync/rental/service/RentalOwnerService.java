@@ -122,18 +122,14 @@ public class RentalOwnerService {
         stats.setUtilizationRate(Math.round(utilization * 10.0) / 10.0);
 
         // 2. Upcoming Bookings (Pending + Confirmed)
-        List<Booking> allOwnerBookings = bookingRepository.findByListingOwnerUserIdOrderByCreatedAtDesc(userId);
-        List<BookingOwnerDto> upcoming = allOwnerBookings.stream()
-                .filter(b -> b.getStatus() == BookingStatus.PENDING || b.getStatus() == BookingStatus.CONFIRMED)
-                .limit(5)
+        List<Booking> upcomingBookings = bookingRepository.findTop5ByListingOwnerUserIdAndStatusInOrderByCreatedAtDesc(userId, List.of(BookingStatus.PENDING, BookingStatus.CONFIRMED));
+        List<BookingOwnerDto> upcoming = upcomingBookings.stream()
                 .map(this::toBookingOwnerDto)
                 .collect(Collectors.toList());
         dashboard.setUpcomingBookings(upcoming);
 
         // 3. Active Rentals
-        List<BookingOwnerDto> active = allOwnerBookings.stream()
-                .filter(b -> b.getStatus() == BookingStatus.ACTIVE)
-                .limit(5)
+        List<BookingOwnerDto> active = bookingRepository.findTop5ByListingOwnerUserIdAndStatusInOrderByCreatedAtDesc(userId, List.of(BookingStatus.ACTIVE)).stream()
                 .map(this::toBookingOwnerDto)
                 .collect(Collectors.toList());
         dashboard.setActiveRentals(active);

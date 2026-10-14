@@ -339,14 +339,51 @@ class RideServiceTest {
     @Test
     @DisplayName("Should only return PUBLIC rides on global feed")
     void shouldOnlyReturnPublicRidesOnGlobalFeed() {
+        UUID userId=UUID.randomUUID();
         Ride publicRide = Ride.builder().id(UUID.randomUUID()).privacy("PUBLIC").build();
 
-        when(rideRepository.findByPrivacy("PUBLIC")).thenReturn(List.of(publicRide));
+        when(rideRepository.findVisibleRideIds(eq(null),eq(false),eq(userId),eq(""),eq("all"),any())).thenReturn(List.of(publicRide.getId()));
+        when(rideRepository.findAllWithWaypoints(List.of(publicRide.getId()))).thenReturn(List.of(publicRide));
 
-        List<RideDto.RideResponse> responses = rideService.getAllRides(null, false, UUID.randomUUID());
+        List<RideDto.RideResponse> responses = rideService.getAllRides(null, false, userId);
 
         assertEquals(1, responses.size());
         assertEquals("PUBLIC", responses.get(0).getPrivacy());
-        verify(rideRepository).findByPrivacy("PUBLIC");
+        verify(rideRepository).findVisibleRideIds(eq(null),eq(false),eq(userId),eq(""),eq("all"),any());
     }
+    @Test
+    void privateRideCannotBeJoinedByIdWithoutInvitationOrCode() {
+        UUID id=UUID.randomUUID(), user=UUID.randomUUID();
+        Ride ride=Ride.builder().id(id).creatorId(UUID.randomUUID()).privacy("PRIVATE").status("PLANNED").build();
+        when(rideRepository.findById(id)).thenReturn(Optional.of(ride));
+        when(participantRepository.findByRideIdAndUserId(id,user)).thenReturn(Optional.empty());
+        ResponseStatusException error=assertThrows(ResponseStatusException.class,()->rideService.joinRide(id,user));
+        assertEquals(403,error.getStatusCode().value());
+        verify(participantRepository,never()).save(any());
+    }
+
+    @Test
+    void acceptedPrivateMemberCanRepeatJoinWithoutCreatingAnotherParticipant() {
+        UUID id=UUID.randomUUID(), user=UUID.randomUUID();
+        Ride ride=Ride.builder().id(id).creatorId(UUID.randomUUID()).privacy("PRIVATE").status("PLANNED").build();
+        RideParticipant member=RideParticipant.builder().rideId(id).userId(user).status("ACCEPTED").role("RIDER").build();
+        when(rideRepository.findById(id)).thenReturn(Optional.of(ride));
+        when(participantRepository.findByRideIdAndUserId(id,user)).thenReturn(Optional.of(member));
+        assertEquals(user,rideService.joinRide(id,user).getUserId());
+        verify(participantRepository,never()).save(any());
+    }
+
+    @Test
+    void ridePageFetchesAssociationsInBatchesAndPreservesPageOrder() {
+        UUID first=UUID.randomUUID(), second=UUID.randomUUID(),user=UUID.randomUUID();
+        when(rideRepository.findVisibleRideIds(eq(null),eq(false),eq(user),eq(""),eq("all"),any())).thenReturn(List.of(first,second));
+        Ride a=Ride.builder().id(first).creatorId(user).title("first").privacy("PUBLIC").build();
+        Ride b=Ride.builder().id(second).creatorId(user).title("second").privacy("PUBLIC").build();
+        when(rideRepository.findAllWithWaypoints(List.of(first,second))).thenReturn(List.of(b,a));
+        when(rideRepository.countParticipantsByRideIds(List.of(first,second))).thenReturn(List.of());
+        List<RideDto.RideResponse> result=rideService.getAllRides(null,false,user,0,24,"","all");
+        assertEquals(List.of(first,second),result.stream().map(RideDto.RideResponse::getId).toList());
+        verify(participantRepository,never()).countByRideId(any());
+    }
+
 }

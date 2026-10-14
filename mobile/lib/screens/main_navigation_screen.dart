@@ -1,114 +1,98 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../services/live_tracking_controller.dart';
+import 'live_tracking_screen.dart';
+import 'package:flutter/services.dart';
 import 'map_explorer_screen.dart';
 import 'rides_screen.dart';
 import 'events_screen.dart';
 import 'profile_screen.dart';
 import '../theme/app_theme.dart';
 
-class MainNavigationScreen extends StatefulWidget {
+class MainNavigationScreen extends ConsumerStatefulWidget {
   final VoidCallback onLogout;
-
   const MainNavigationScreen({super.key, required this.onLogout});
-
   @override
-  State<MainNavigationScreen> createState() => _MainNavigationScreenState();
+  ConsumerState<MainNavigationScreen> createState() =>
+      _MainNavigationScreenState();
 }
 
-class _MainNavigationScreenState extends State<MainNavigationScreen> {
-  int _currentIndex = 0;
-  bool _isBottomBarVisible = true;
-
-  late final List<Widget> _screens;
-
+class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
+  int _index = 0;
+  final Map<int, Widget> _pages = {};
+  Widget _page(int i) => _pages.putIfAbsent(
+      i,
+      () => switch (i) {
+            0 => const RidesScreen(),
+            1 => const MapExplorerScreen(),
+            2 => const EventsScreen(),
+            _ => ProfileScreen(onLogout: widget.onLogout)
+          });
   @override
-  void initState() {
-    super.initState();
-    _screens = [
-      MapExplorerScreen(
-        onToggleBottomBarVisibility: (visible) {
-          if (mounted && _isBottomBarVisible != visible) {
-            setState(() {
-              _isBottomBarVisible = visible;
-            });
-          }
-        },
-      ),
-      const RidesScreen(),
-      const EventsScreen(),
-      ProfileScreen(onLogout: widget.onLogout),
-    ];
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bool showNav = _currentIndex != 0 || _isBottomBarVisible;
-
-    return Scaffold(
-      extendBody: true,
-      body: IndexedStack(
-        index: _currentIndex,
-        children: _screens,
-      ),
-      bottomNavigationBar: AnimatedSlide(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-        offset: showNav ? Offset.zero : const Offset(0, 2),
-        child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 250),
-          opacity: showNav ? 1.0 : 0.0,
-          child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: AppTheme.cardDark,
-              borderRadius: BorderRadius.circular(28),
-              boxShadow: const [
-                BoxShadow(
-                  color: Colors.black45,
-                  blurRadius: 16,
-                  offset: Offset(0, 6),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(28),
-              child: BottomNavigationBar(
-                backgroundColor: AppTheme.cardDark,
-                elevation: 0,
-                currentIndex: _currentIndex,
-                onTap: (index) {
-                  setState(() {
-                    _currentIndex = index;
-                  });
+  Widget build(BuildContext context) => Scaffold(
+        body: Column(children: [
+          if (ref.watch(liveTrackingProvider).sharing)
+            SafeArea(
+                bottom: false,
+                child: Material(
+                    color: AppTheme.lightTeal,
+                    child: ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.sensors),
+                        title: const Text("You’re sharing your location"),
+                        subtitle:
+                            Text(ref.watch(liveTrackingProvider).ride!.title),
+                        trailing: TextButton(
+                            onPressed: () =>
+                                ref.read(liveTrackingProvider).stop(),
+                            child: const Text("Stop")),
+                        onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => LiveTrackingScreen(
+                                    ride: ref
+                                        .read(liveTrackingProvider)
+                                        .ride!)))))),
+          Expanded(
+              child: IndexedStack(
+                  index: _index,
+                  children: List.generate(
+                      4,
+                      (i) => TickerMode(
+                          enabled: i == _index,
+                          child: i == _index || _pages.containsKey(i)
+                              ? _page(i)
+                              : const SizedBox.shrink()))))
+        ]),
+        bottomNavigationBar: Container(
+            decoration: const BoxDecoration(
+                border: Border(top: BorderSide(color: AppTheme.border))),
+            child: NavigationBar(
+                selectedIndex: _index,
+                animationDuration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 250),
+                onDestinationSelected: (i) {
+                  HapticFeedback.selectionClick();
+                  setState(() => _index = i);
                 },
-                selectedItemColor: AppTheme.primaryTeal,
-                unselectedItemColor: Colors.grey,
-                items: const [
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.map_outlined),
-                    activeIcon: Icon(Icons.map, color: AppTheme.primaryTeal),
-                    label: 'Map',
-                  ),
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.explore_outlined),
-                    activeIcon: Icon(Icons.explore, color: AppTheme.primaryTeal),
-                    label: 'Rides',
-                  ),
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.event_outlined),
-                    activeIcon: Icon(Icons.event, color: AppTheme.primaryTeal),
-                    label: 'Events',
-                  ),
-                  BottomNavigationBarItem(
-                    icon: Icon(Icons.person_outline),
-                    activeIcon: Icon(Icons.person, color: AppTheme.primaryTeal),
-                    label: 'Profile',
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+                destinations: const [
+                  NavigationDestination(
+                      icon: Icon(Icons.route_outlined),
+                      selectedIcon: Icon(Icons.route),
+                      label: 'Rides'),
+                  NavigationDestination(
+                      icon: Icon(Icons.explore_outlined),
+                      selectedIcon: Icon(Icons.explore),
+                      label: 'Explore'),
+                  NavigationDestination(
+                      icon: Icon(Icons.event_outlined),
+                      selectedIcon: Icon(Icons.event),
+                      label: 'Events'),
+                  NavigationDestination(
+                      icon: Icon(Icons.person_outline),
+                      selectedIcon: Icon(Icons.person),
+                      label: 'You'),
+                ])),
+      );
 }

@@ -1,3 +1,4 @@
+import { uploadImage } from '../../lib/uploadImage';
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapPin, Compass, Trash2, Shield, Plus, Check, Calendar, Clock, Navigation, CheckCircle2, Upload, ImageIcon } from 'lucide-react';
@@ -57,6 +58,7 @@ export default function CreateRideForm({
   };
 
   const [imageUrl, setImageUrl] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [sendInvitesOnCreation, setSendInvitesOnCreation] = useState(true);
 
   const [waypoints, setWaypoints] = useState([
@@ -89,6 +91,7 @@ export default function CreateRideForm({
 
   const handleCreateRide = async (e) => {
     if (e) e.preventDefault();
+    if (uploadingImage) return;
     if (!title.trim()) {
       if (onError) onError('Please enter a Ride Title.');
       return;
@@ -412,13 +415,13 @@ export default function CreateRideForm({
                     type="file"
                     accept="image/*"
                     style={{ display: 'none' }}
-                    onChange={(e) => {
+                    onChange={async (e) => {
                       const file = e.target.files?.[0];
-                      if (file) {
-                        const reader = new FileReader();
-                        reader.onload = () => setImageUrl(reader.result);
-                        reader.readAsDataURL(file);
-                      }
+                      if (!file) return;
+                      setUploadingImage(true);
+                      try { setImageUrl(await uploadImage(file)); }
+                      catch (err) { onError?.(err.message); }
+                      finally { setUploadingImage(false); }
                     }}
                   />
                 </label>
@@ -730,7 +733,7 @@ export default function CreateRideForm({
               <button
                 type="button"
                 onClick={handleCreateRide}
-                disabled={creating}
+                disabled={creating || uploadingImage}
                 style={{ padding: '10px 24px', borderRadius: '9px', fontSize: '13px', fontWeight: 800, border: 'none', background: '#111827', color: '#ffffff', cursor: 'pointer' }}
               >
                 {creating ? 'Publishing...' : 'Publish Ride'}

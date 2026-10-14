@@ -1,9 +1,11 @@
+import { useQueryClient } from '@tanstack/react-query';
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { AuthAPI, UserAPI } from '../api';
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -34,6 +36,7 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const handleLogout = () => {
+    queryClient.clear();
     AuthAPI.logout();
     setUser(null);
   };

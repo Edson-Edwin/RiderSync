@@ -29,8 +29,11 @@ public class GraphHopperMatrixService {
         // We use 2 threads: one for active route optimization, one for background
         // cache-miss calls. GraphHopper is single-threaded per request, so spawning
         // more caller threads than this just wastes stack memory (~512KB each).
-        this.executorService = Executors.newFixedThreadPool(2);
+        this.executorService = new java.util.concurrent.ThreadPoolExecutor(2, 2, 0, java.util.concurrent.TimeUnit.MILLISECONDS, new java.util.concurrent.ArrayBlockingQueue<>(256), new java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy());
     }
+
+    @jakarta.annotation.PreDestroy
+    public void close() { executorService.shutdown(); }
 
     /**
      * Gets the road distance between two waypoints.

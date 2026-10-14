@@ -1,253 +1,174 @@
 import 'package:flutter/material.dart';
-import '../services/api_service.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/emergency_contact_model.dart';
+import '../services/api_service.dart';
+import '../services/location_service.dart';
+import '../widgets/app_ui.dart';
+import '../widgets/entity_form.dart';
 import '../theme/app_theme.dart';
 
 class EmergencySosScreen extends StatefulWidget {
   const EmergencySosScreen({super.key});
-
   @override
   State<EmergencySosScreen> createState() => _EmergencySosScreenState();
 }
 
 class _EmergencySosScreenState extends State<EmergencySosScreen> {
-  List<EmergencyContactModel> contacts = [];
-  bool loading = true;
-  bool isSosActivated = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadContacts();
-  }
-
-  Future<void> _loadContacts() async {
-    setState(() => loading = true);
-    try {
-      final fetched = await ApiService.listEmergencyContacts();
-      setState(() => contacts = fetched);
-    } catch (e) {
-      // Mock fallback emergency contacts
-      setState(() {
-        contacts = [
-          EmergencyContactModel(id: '1', name: 'John Rider', relationship: 'Brother / Kin', phoneNumber: '+1 (555) 019-2831'),
-          EmergencyContactModel(id: '2', name: 'Rider Medical Dispatch', relationship: '24/7 Global SOS', phoneNumber: '+1 (800) 911-RIDER'),
-        ];
+  late Future<List<EmergencyContactModel>> _future =
+      ApiService.listEmergencyContacts();
+  bool _locating = false;
+  void _reload() => setState(() {
+        _future = ApiService.listEmergencyContacts();
       });
-    } finally {
-      setState(() => loading = false);
-    }
-  }
-
-  void _triggerSosAlert() {
-    setState(() {
-      isSosActivated = !isSosActivated;
-    });
-
-    if (isSosActivated) {
-      showDialog(
+  Future<void> _add() async {
+    final saved = await showModalBottomSheet<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          backgroundColor: AppTheme.cardDark,
-          title: Row(
-            children: const [
-              Icon(Icons.warning, color: AppTheme.accentCrimson, size: 28),
-              SizedBox(width: 10),
-              Text('🚨 SOS DISPATCH ACTIVE'),
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => EntityForm(
+            title: 'Someone you trust',
+            fields: const [
+              FormFieldSpec('name', 'Name'),
+              FormFieldSpec('relationship', 'Relationship'),
+              FormFieldSpec('phone_number', 'Phone number')
             ],
-          ),
-          content: const Text(
-            'GPS Telemetry Broadcast & SMS Alerts dispatched to all designated emergency contacts and nearby RiderSync group members.',
-          ),
-          actions: [
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accentCrimson),
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Acknowledge Dispatch'),
-            ),
-          ],
-        ),
-      );
-    }
+            onSave: (data) async {
+              await ApiService.createEmergencyContact(data);
+            }));
+    if (saved == true && mounted) _reload();
   }
 
-  void _showAddContactModal() {
-    final nameController = TextEditingController();
-    final relationController = TextEditingController();
-    final phoneController = TextEditingController();
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppTheme.cardDark,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (context) {
-        return Padding(
-          padding: EdgeInsets.only(
-            top: 20,
-            left: 20,
-            right: 20,
-            bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('Add Emergency Contact', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 14),
-              TextField(
-                controller: nameController,
-                decoration: const InputDecoration(labelText: 'Contact Name', prefixIcon: Icon(Icons.person)),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: relationController,
-                decoration: const InputDecoration(labelText: 'Relationship (e.g. Spouse, Kin)', prefixIcon: Icon(Icons.family_restroom)),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: phoneController,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Phone Number', prefixIcon: Icon(Icons.phone)),
-              ),
-              const SizedBox(height: 20),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accentCrimson),
-                onPressed: () async {
-                  if (nameController.text.isEmpty || phoneController.text.isEmpty) return;
-                  Navigator.pop(context);
-                  try {
-                    await ApiService.createEmergencyContact({
-                      'name': nameController.text.trim(),
-                      'relationship': relationController.text.trim(),
-                      'phone_number': phoneController.text.trim(),
-                    });
-                    _loadContacts();
-                  } catch (e) {
-                    _loadContacts();
-                  }
-                },
-                icon: const Icon(Icons.add),
-                label: const Text('Add SOS Contact'),
-              ),
-            ],
-          ),
-        );
-      },
-    );
+  Future<void> _copyLocation() async {
+    setState(() => _locating = true);
+    try {
+      final point = await LocationService.current();
+      await Clipboard.setData(ClipboardData(
+          text:
+              'My location: https://maps.google.com/?q=${point.latitude},${point.longitude}'));
+      if (mounted) {
+        showMessage(context,
+            'Location link copied. Paste it into a message to your contact.');
+      }
+    } catch (e) {
+      if (mounted) showMessage(context, e);
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Emergency Safety Center')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          children: [
-            // Big Pulse SOS Trigger Button
-            GestureDetector(
-              onTap: _triggerSosAlert,
-              child: Container(
-                width: 180,
-                height: 180,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isSosActivated ? AppTheme.accentCrimson : const Color(0xFF881337),
-                  boxShadow: [
-                    BoxShadow(
-                      color: isSosActivated ? AppTheme.accentCrimson.withOpacity(0.6) : Colors.black45,
-                      blurRadius: isSosActivated ? 30 : 10,
-                      spreadRadius: isSosActivated ? 10 : 2,
-                    ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      isSosActivated ? Icons.warning : Icons.emergency,
-                      size: 64,
-                      color: Colors.white,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      isSosActivated ? 'DISPATCHING' : 'TAP FOR SOS',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w900,
-                        fontSize: 14,
-                        letterSpacing: 1,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              isSosActivated ? '🚨 Emergency Telemetry Stream Active' : 'Tap SOS button to broadcast GPS location & notify contacts',
-              style: TextStyle(
-                color: isSosActivated ? AppTheme.accentCrimson : Colors.grey.shade400,
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 32),
-
-            // Emergency Contacts Header
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Designated Safety Contacts',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                TextButton.icon(
-                  onPressed: _showAddContactModal,
-                  icon: const Icon(Icons.add, size: 18, color: AppTheme.accentCrimson),
-                  label: const Text('+ Add', style: TextStyle(color: AppTheme.accentCrimson)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-
-            if (loading)
-              const CircularProgressIndicator(color: AppTheme.accentCrimson)
-            else
-              ListView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: contacts.length,
-                itemBuilder: (context, index) {
-                  final contact = contacts[index];
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: ListTile(
-                      leading: const CircleAvatar(
-                        backgroundColor: Color(0x33EF4444),
-                        child: Icon(Icons.phone_in_talk, color: AppTheme.accentCrimson),
-                      ),
-                      title: Text(contact.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text('${contact.relationship} • ${contact.phoneNumber}'),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.call, color: AppTheme.accentGreen),
-                        onPressed: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Calling ${contact.name} (${contact.phoneNumber})...')),
-                          );
-                        },
-                      ),
-                    ),
-                  );
-                },
-              ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Scaffold(
+      appBar: AppBar(title: const Text('Safety contacts')),
+      body: ListView(padding: const EdgeInsets.all(24), children: [
+        const Icon(Icons.health_and_safety_outlined,
+            size: 52, color: AppTheme.primaryTeal),
+        const SizedBox(height: 18),
+        Text('Keep your people close.',
+            style: Theme.of(context).textTheme.headlineMedium),
+        const SizedBox(height: 12),
+        const Text(
+            'Call someone you trust or copy your location to send to them. This screen does not automatically alert contacts or emergency services.',
+            style: TextStyle(color: AppTheme.muted)),
+        const SizedBox(height: 22),
+        OutlinedButton.icon(
+            onPressed: _locating ? null : _copyLocation,
+            icon: const Icon(Icons.my_location),
+            label: Text(_locating ? 'Finding location…' : 'Copy my location')),
+        const SizedBox(height: 24),
+        Row(children: [
+          Expanded(
+              child: Text('Your contacts',
+                  style: Theme.of(context).textTheme.titleLarge)),
+          IconButton(
+              tooltip: 'Add safety contact',
+              onPressed: _add,
+              icon: const Icon(Icons.add))
+        ]),
+        const SizedBox(height: 12),
+        FutureBuilder<List<EmergencyContactModel>>(
+            future: _future,
+            builder: (context, snap) {
+              if (snap.connectionState != ConnectionState.done) {
+                return const LoadingPanel();
+              }
+              if (snap.hasError) {
+                return StatePanel(
+                    title: 'Couldn’t load contacts',
+                    message: friendlyError(snap.error!),
+                    onAction: _reload);
+              }
+              final contacts = snap.data ?? [];
+              if (contacts.isEmpty) {
+                return StatePanel(
+                    icon: Icons.contact_phone_outlined,
+                    title: 'Add your first contact',
+                    message:
+                        'Save a friend or family member before your next ride.',
+                    actionLabel: 'Add contact',
+                    onAction: _add);
+              }
+              return Column(children: [
+                for (final c in contacts)
+                  Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Card(
+                          child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(children: [
+                                      Expanded(
+                                          child: Text(c.name,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .titleMedium)),
+                                      IconButton(
+                                          tooltip: 'Remove contact',
+                                          onPressed: () async {
+                                            if (!await confirmRemoval(
+                                                context, 'Remove ${c.name}?')) {
+                                              return;
+                                            }
+                                            try {
+                                              await ApiService
+                                                  .deleteEmergencyContact(c.id);
+                                              if (mounted) _reload();
+                                            } catch (e) {
+                                              if (context.mounted) {
+                                                showMessage(context, e);
+                                              }
+                                            }
+                                          },
+                                          icon:
+                                              const Icon(Icons.delete_outline))
+                                    ]),
+                                    Text('${c.relationship} · ${c.phoneNumber}',
+                                        style: const TextStyle(
+                                            color: AppTheme.muted)),
+                                    const SizedBox(height: 12),
+                                    FilledButton.icon(
+                                        onPressed: () async {
+                                          try {
+                                            final phone = c.phoneNumber
+                                                .replaceAll(
+                                                    RegExp(r'[^0-9+]'), '');
+                                            if (!await launchUrl(Uri(
+                                                scheme: 'tel', path: phone))) {
+                                              throw Exception(
+                                                  'No dialer is available. Call ${c.phoneNumber} from your phone.');
+                                            }
+                                          } catch (e) {
+                                            if (context.mounted) {
+                                              showMessage(context, e);
+                                            }
+                                          }
+                                        },
+                                        icon: const Icon(Icons.call_outlined),
+                                        label: const Text('Open phone dialer'))
+                                  ]))))
+              ]);
+            })
+      ]));
 }

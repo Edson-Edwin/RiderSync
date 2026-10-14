@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/smtp"
 	"os"
@@ -39,12 +40,13 @@ func (m *MockWriter) WriteMessages(ctx context.Context, msgs ...kafka.Message) e
 // Tests
 
 func TestStartHTTPServer(t *testing.T) {
-	srv := startHTTPServer("8090")
+	srv := startHTTPServer("0")
 	defer srv.Close()
 
 	time.Sleep(100 * time.Millisecond) // let server start
 
-	resp, err := http.Get("http://localhost:8090/health")
+	_, port, _ := net.SplitHostPort(srv.Addr)
+	resp, err := http.Get("http://127.0.0.1:" + port + "/health")
 	if err != nil {
 		t.Fatalf("Failed to GET /health: %v", err)
 	}
@@ -63,7 +65,7 @@ func TestStartHTTPServer(t *testing.T) {
 
 func TestProcessMessages(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	
+
 	msgCount := 0
 	mockReader := &MockReader{
 		FetchMessageFunc: func(ctx context.Context) (kafka.Message, error) {

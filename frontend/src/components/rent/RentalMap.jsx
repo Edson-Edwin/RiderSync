@@ -12,6 +12,7 @@
  */
 
 import React, { useEffect, useRef, useMemo } from 'react';
+import { escapeHtml } from '../../lib/safeHtml';
 
 // Inject Leaflet CSS/JS dynamically (same pattern as EventMap)
 function ensureLeaflet() {
@@ -166,9 +167,9 @@ export default function RentalMap({
       const hasDaily = bike.dailyPrice != null;
       const hasMonthly = bike.monthlyPrice != null;
       const priceHtml = [
-        hasHourly ? `₹${bike.hourlyPrice}/hr` : null,
-        hasDaily ? `₹${bike.dailyPrice}/day` : null,
-        hasMonthly ? `₹${bike.monthlyPrice}/mo` : null,
+        hasHourly ? `₹${escapeHtml(bike.hourlyPrice)}/hr` : null,
+        hasDaily ? `₹${escapeHtml(bike.dailyPrice)}/day` : null,
+        hasMonthly ? `₹${escapeHtml(bike.monthlyPrice)}/mo` : null,
       ].filter(Boolean).join(' · ');
 
       const popupContent = `
@@ -183,7 +184,7 @@ export default function RentalMap({
               Bike Listing
             </div>
             ${priceHtml ? `<div style="font-size:11px;color:#10b981;font-weight:700;margin-bottom:6px;">${priceHtml}</div>` : ''}
-            <button onclick="window.__rentalMapBikeClick('${bike.id}')"
+            <button
               style="width:100%;padding:6px 12px;background:#09090b;color:#fff;
                 border:none;border-radius:7px;cursor:pointer;font-size:12px;
                 font-weight:600;font-family:system-ui,sans-serif;">
@@ -193,14 +194,16 @@ export default function RentalMap({
         </div>
       `;
 
-      marker.bindPopup(popupContent, { maxWidth: 240 });
+      const popupNode = document.createElement('div');
+      popupNode.innerHTML = popupContent;
+      popupNode.querySelector('button').addEventListener('click', () => {
+        map.closePopup();
+        onBikeClick?.(bike.id);
+      });
+      marker.bindPopup(popupNode, { maxWidth: 240 });
       bikeMarkersRef.current.push(marker);
     });
 
-    window.__rentalMapBikeClick = (id) => {
-      map.closePopup();
-      if (onBikeClick) onBikeClick(id);
-    };
   }, [bikes, selectedId, onBikeClick]);
 
   // Update agency markers
@@ -231,10 +234,10 @@ export default function RentalMap({
         <div style="font-family:system-ui,sans-serif;min-width:160px;max-width:210px;">
           <div style="padding:8px 2px 4px;">
             <div style="font-size:13px;font-weight:700;color:#09090b;margin-bottom:3px;">
-              ${agency.name || 'Rental Agency'}
+              ${escapeHtml(agency.name || 'Rental Agency')}
             </div>
-            ${agency.contactInfo ? `<div style="font-size:11px;color:#71717a;margin-bottom:6px;">${agency.contactInfo}</div>` : ''}
-            <button onclick="window.__rentalMapAgencyClick('${agency.id}')"
+            ${agency.contactInfo ? `<div style="font-size:11px;color:#71717a;margin-bottom:6px;">${escapeHtml(agency.contactInfo)}</div>` : ''}
+            <button
               style="width:100%;padding:6px 12px;background:#3b82f6;color:#fff;
                 border:none;border-radius:7px;cursor:pointer;font-size:12px;
                 font-weight:600;font-family:system-ui,sans-serif;">
@@ -244,14 +247,16 @@ export default function RentalMap({
         </div>
       `;
 
-      marker.bindPopup(popupContent, { maxWidth: 240 });
+      const popupNode = document.createElement('div');
+      popupNode.innerHTML = popupContent;
+      popupNode.querySelector('button').addEventListener('click', () => {
+        map.closePopup();
+        onAgencyClick?.(agency.id);
+      });
+      marker.bindPopup(popupNode, { maxWidth: 240 });
       agencyMarkersRef.current.push(marker);
     });
 
-    window.__rentalMapAgencyClick = (id) => {
-      map.closePopup();
-      if (onAgencyClick) onAgencyClick(id);
-    };
   }, [agencies, selectedId, onAgencyClick]);
 
   // User location marker

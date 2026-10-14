@@ -19,7 +19,7 @@ class ProfileSetupScreen extends ConsumerStatefulWidget {
 
 class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
   final PageController _pageController = PageController();
-  
+
   final _formKeyStep1 = GlobalKey<FormState>();
   final _formKeyStep2 = GlobalKey<FormState>();
   final _formKeyStep3 = GlobalKey<FormState>();
@@ -32,7 +32,7 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
 
   void _handleNext() async {
     final state = ref.read(profileSetupProvider);
-    
+
     // Validate current step before proceeding
     bool isValid = false;
     if (state.currentStep == 0) {
@@ -90,11 +90,12 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
         // Success
         _showSuccessAndComplete();
       } catch (e) {
-        _showError(ref.read(profileSetupProvider).errorMessage ?? 'An error occurred');
+        _showError(
+            ref.read(profileSetupProvider).errorMessage ?? 'An error occurred');
       }
     }
   }
-  
+
   void _showError(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -104,14 +105,15 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
       ),
     );
   }
-  
+
   void _showSuccessAndComplete() {
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) {
         return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -147,10 +149,11 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
 
     String title;
     String subtitle;
-    
+
     if (state.currentStep == 0) {
       title = 'Personal Information';
-      subtitle = 'Tell us a bit about yourself.\nThis helps us create a better experience for you and your riding community.';
+      subtitle =
+          'Tell us a bit about yourself.\nThis helps us create a better experience for you and your riding community.';
     } else if (state.currentStep == 1) {
       title = 'Your Motorcycle';
       subtitle = 'Tell us about the bike you ride.';
@@ -159,29 +162,32 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
       subtitle = 'Set up your emergency information before your first ride.';
     }
 
-    return WillPopScope(
-      onWillPop: () async {
+    return PopScope(
+      canPop: state.currentStep == 0,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
         if (state.currentStep > 0) {
           ref.read(profileSetupProvider.notifier).previousStep();
           _pageController.previousPage(
             duration: const Duration(milliseconds: 300),
             curve: Curves.easeInOut,
           );
-          return false; // Prevent popping
+          return;
         }
-        return true; // Allow popping if on first step
       },
       child: ProfileSetupScaffold(
         title: title,
         subtitle: subtitle,
-        stepIndicator: StepIndicator(currentStep: state.currentStep, totalSteps: 3),
+        stepIndicator:
+            StepIndicator(currentStep: state.currentStep, totalSteps: 3),
         bottomAction: PrimaryAuthButton(
           text: state.currentStep == 2 ? 'Finish Setup' : 'Continue →',
           isLoading: state.isLoading,
           onPressed: _handleNext,
         ),
         child: SizedBox(
-          height: MediaQuery.of(context).size.height * 0.7, // Provide bounded height for PageView inside scroll view
+          height: MediaQuery.of(context).size.height *
+              0.7, // Provide bounded height for PageView inside scroll view
           child: PageView(
             controller: _pageController,
             physics: const NeverScrollableScrollPhysics(), // Disable swipe

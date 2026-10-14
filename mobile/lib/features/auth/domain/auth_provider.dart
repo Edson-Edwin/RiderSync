@@ -1,59 +1,93 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../data/auth_repository.dart';
+import '../../../../services/live_tracking_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../repositories/auth_repository.dart';
 import '../../../../core/storage/secure_storage.dart';
+import '../../../../core/network/api_client.dart';
+import '../../../../providers/app_providers.dart';
 
-final authStateProvider = StateNotifierProvider<AuthNotifier, bool>((ref) {
-  return AuthNotifier(ref.watch(authRepositoryProvider));
-});
+final authReadyProvider = StateProvider<bool>((ref) => false);
+final authStateProvider = StateNotifierProvider<AuthNotifier, bool>(
+    (ref) => AuthNotifier(ref, ref.watch(authRepositoryProvider)));
 
 class AuthNotifier extends StateNotifier<bool> {
+  final Ref _ref;
   final AuthRepository _repository;
-
-  AuthNotifier(this._repository) : super(false) {
-    _checkInitialAuth();
+  AuthNotifier(this._ref, this._repository) : super(false) {
+    ApiClient.onSessionExpired = _expire;
+    _restore();
+  }
+  Future<void> _restore() async {
+    try {
+      final token = await SecureStorage.getAccessToken();
+      if (mounted) state = token?.isNotEmpty == true;
+    } catch (_) {
+      if (mounted) state = false;
+    } finally {
+      if (mounted) _ref.read(authReadyProvider.notifier).state = true;
+    }
   }
 
-  Future<void> _checkInitialAuth() async {
-    final token = await SecureStorage.getAccessToken();
-    if (token != null && token.isNotEmpty) {
-      state = true;
+  void _resetData() {
+    _ref.invalidate(userProfileProvider);
+    _ref.invalidate(ridesProvider);
+    _ref.invalidate(dashboardStatsProvider);
+    _ref.invalidate(garageProvider);
+    _ref.invalidate(rideViewProvider);
+  }
+
+  void _expire() {
+    if (mounted) {
+      unawaited(_ref.read(liveTrackingProvider).stop());
+      state = false;
+      _resetData();
     }
   }
 
   Future<void> login(String email, String password) async {
     await _repository.login(email, password);
-    state = true;
-  }
-
-  Future<void> register({
-    required String email,
-    required String password,
-    required String fullName,
-    required String username,
-  }) async {
-    await _repository.register(
-      email: email,
-      password: password,
-      fullName: fullName,
-      username: username,
-    );
-  }
-
-  Future<void> verifyOtp(String email, String otp) async {
-    await _repository.verifyOtp(email, otp);
-    // Double check if token was saved during verification
-    final token = await SecureStorage.getAccessToken();
-    if (token != null) {
+    if (mounted) {
+      _resetData();
       state = true;
     }
   }
 
-  Future<void> resendOtp(String email) async {
-    await _repository.resendOtp(email);
+  Future<void> register(
+          {required String email,
+          required String password,
+          required String fullName,
+          required String username}) =>
+      _repository.register(
+          email: email,
+          password: password,
+          fullName: fullName,
+          username: username);
+  Future<void> verifyOtp(String email, String otp) async {
+    await _repository.verifyOtp(email, otp);
+    if (await SecureStorage.getAccessToken() != null && mounted) {
+      _resetData();
+      state = true;
+    }
   }
 
+  Future<void> resendOtp(String email) => _repository.resendOtp(email);
   Future<void> logout() async {
     await _repository.logout();
-    state = false;
+    final prefs = await SharedPreferences.getInstance();
+    for (final key in [
+      'cached_user_profile',
+      'cached_rides_page',
+      'cached_garage_list'
+    ]) {
+      await prefs.remove(key);
+    }
+    _expire();
+  }
+
+  @override
+  void dispose() {
+    ApiClient.onSessionExpired = null;
+    super.dispose();
   }
 }

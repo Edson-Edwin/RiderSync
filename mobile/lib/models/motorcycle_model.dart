@@ -27,7 +27,7 @@ class MotorcycleModel {
       year: json['year'],
       licensePlate: json['license_plate'],
       color: json['color'],
-      engineCc: json['engine_cc'],
+      engineCc: json['displacement_cc'] ?? json['engine_cc'],
       isPrimary: json['is_primary'] ?? false,
     );
   }

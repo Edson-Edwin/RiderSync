@@ -7,7 +7,7 @@ import '../../../auth/presentation/widgets/auth_text_field.dart';
 
 class SosStep extends ConsumerStatefulWidget {
   final GlobalKey<FormState> formKey;
-  
+
   const SosStep({super.key, required this.formKey});
 
   @override
@@ -17,16 +17,20 @@ class SosStep extends ConsumerStatefulWidget {
 class _SosStepState extends ConsumerState<SosStep> {
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
-  
+
   @override
   void initState() {
     super.initState();
     final state = ref.read(profileSetupProvider);
     _nameController.text = state.emergencyName;
     _phoneController.text = state.emergencyPhone;
-    
-    _nameController.addListener(() => ref.read(profileSetupProvider.notifier).updateField(emergencyName: _nameController.text));
-    _phoneController.addListener(() => ref.read(profileSetupProvider.notifier).updateField(emergencyPhone: _phoneController.text));
+
+    _nameController.addListener(() => ref
+        .read(profileSetupProvider.notifier)
+        .updateField(emergencyName: _nameController.text));
+    _phoneController.addListener(() => ref
+        .read(profileSetupProvider.notifier)
+        .updateField(emergencyPhone: _phoneController.text));
   }
 
   @override
@@ -55,7 +59,8 @@ class _SosStepState extends ConsumerState<SosStep> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.info_outline, color: Colors.blueGrey.shade700, size: 20),
+                Icon(Icons.info_outline,
+                    color: Colors.blueGrey.shade700, size: 20),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
@@ -76,7 +81,8 @@ class _SosStepState extends ConsumerState<SosStep> {
             label: 'Contact Name *',
             hint: 'Enter emergency contact name',
             prefixIcon: Icons.person_outline,
-            validator: (val) => val == null || val.isEmpty ? 'Enter contact name' : null,
+            validator: (val) =>
+                val == null || val.isEmpty ? 'Enter contact name' : null,
           ),
           const SizedBox(height: 20),
           ProfileSelectField(
@@ -88,9 +94,18 @@ class _SosStepState extends ConsumerState<SosStep> {
               SearchableBottomSheet.show(
                 context: context,
                 title: 'Relationship',
-                items: const ['Spouse', 'Parent', 'Sibling', 'Friend', 'Partner', 'Other'],
+                items: const [
+                  'Spouse',
+                  'Parent',
+                  'Sibling',
+                  'Friend',
+                  'Partner',
+                  'Other'
+                ],
                 selectedItem: state.emergencyRelationship,
-                onSelected: (val) => ref.read(profileSetupProvider.notifier).updateField(emergencyRelationship: val),
+                onSelected: (val) => ref
+                    .read(profileSetupProvider.notifier)
+                    .updateField(emergencyRelationship: val),
               );
             },
           ),
@@ -101,7 +116,8 @@ class _SosStepState extends ConsumerState<SosStep> {
             hint: 'e.g. 98765 43210',
             prefixIcon: Icons.phone_outlined,
             keyboardType: TextInputType.phone,
-            validator: (val) => val == null || val.isEmpty ? 'Enter valid phone number' : null,
+            validator: (val) =>
+                val == null || val.isEmpty ? 'Enter valid phone number' : null,
           ),
           const SizedBox(height: 48),
         ],

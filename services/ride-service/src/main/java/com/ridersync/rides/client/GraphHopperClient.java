@@ -19,7 +19,10 @@ public class GraphHopperClient {
     private final String graphhopperUrl;
 
     public GraphHopperClient(@Value("${graphhopper.url:http://localhost:8989}") String graphhopperUrl) {
-        this.restTemplate = new RestTemplate();
+        org.springframework.http.client.SimpleClientHttpRequestFactory factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(2000);
+        factory.setReadTimeout(15000);
+        this.restTemplate = new RestTemplate(factory);
         this.graphhopperUrl = graphhopperUrl;
     }
 

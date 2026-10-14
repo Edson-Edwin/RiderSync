@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Radio, Box, Layers, X, Sun, Moon, Mountain, Globe, Bike,
+  Users, Radio, Box, Layers, X, Sun, Moon, Mountain, Globe, Bike,
   Fuel, Wrench, Utensils, Hospital, CreditCard, ShoppingBag, Hotel,
   CheckCircle, ArrowLeft, Navigation, Volume2, VolumeX, List, Square
 } from 'lucide-react';
@@ -23,6 +23,7 @@ const TelemetryOverlay = React.memo(({
   activePoiCategory,
   fetchNearbyOsmPois,
   isLiveGpsTracking,
+  fitAllRiders,
   toggleLiveGpsTracking,
   is3D,
   toggle3D,
@@ -189,6 +190,15 @@ const TelemetryOverlay = React.memo(({
           >
             <Radio size={20} className={isLiveGpsTracking ? 'animate-pulse' : ''} />
           </button>
+
+          <button
+            className="fab-circle-btn"
+            onClick={fitAllRiders}
+            title="View All Riders"
+          >
+            <Users size={20} />
+          </button>
+
 
           <button
             className={`fab-circle-btn ${is3D ? 'primary' : ''}`}

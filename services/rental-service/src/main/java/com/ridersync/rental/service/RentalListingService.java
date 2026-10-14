@@ -114,20 +114,38 @@ public class RentalListingService {
 
     @Transactional(readOnly = true)
     public List<RentalListingDto> findNearbyActiveListings(double lon, double lat, double radiusMeters) {
-        return rentalListingRepository.findNearbyActiveListings(lon, lat, radiusMeters)
-                .stream().map(this::toDto).collect(Collectors.toList());
+        return findActivePage(lon,lat,radiusMeters,0,50,"ALL","distance");
     }
 
     @Transactional(readOnly = true)
     public List<RentalListingDto> findAllActiveSortedByDistance(double lon, double lat) {
-        return rentalListingRepository.findAllActiveSortedByDistance(lon, lat)
-                .stream().map(this::toDto).collect(Collectors.toList());
+        return findActivePage(lon,lat,0,0,50,"ALL","distance");
+    }
+
+    @Transactional(readOnly = true)
+    public List<RentalListingDto> findActivePage(double lon, double lat, double radius, int page, int limit, String pricing, String sort) {
+        if (!Double.isFinite(lon) || !Double.isFinite(lat) || Math.abs(lon)>180 || Math.abs(lat)>90 || !Double.isFinite(radius) || radius<0 || radius>500000 || page<0 || page>100000 || limit<1 || limit>100 || !List.of("ALL","HOURLY","DAILY","MONTHLY").contains(pricing) || !List.of("distance","price_asc","price_desc","type_agency").contains(sort)) {
+            throw new IllegalArgumentException("Invalid location, pagination or filters");
+        }
+        return toListDtos(rentalListingRepository.findActivePage(lon,lat,radius,pricing,sort,limit,page*limit));
+    }
+
+    private List<RentalListingDto> toListDtos(List<RentalListing> listings) {
+        if (listings.isEmpty()) return List.of();
+        List<UUID> ids=listings.stream().map(RentalListing::getId).collect(Collectors.toList());
+        java.util.Map<UUID,List<RentalListingPhotoDto>> photos=new java.util.HashMap<>();
+        for (RentalListingPhoto photo:rentalListingPhotoRepository.findByListingIdInOrderByDisplayOrderAsc(ids)) {
+            UUID id=photo.getListing().getId();
+            photos.computeIfAbsent(id,key -> new java.util.ArrayList<>()).add(new RentalListingPhotoDto(photo.getId(),id,photo.getMediaUrl(),photo.getDisplayOrder(),photo.getCreatedAt()));
+        }
+        List<UUID> agencies=listings.stream().filter(l -> l.getAgency()!=null).map(l -> l.getAgency().getId()).distinct().collect(Collectors.toList());
+        java.util.Map<UUID,String> names=agencyRepository.findAllById(agencies).stream().collect(Collectors.toMap(Agency::getId,Agency::getName));
+        return listings.stream().map(l -> toDto(l,photos.getOrDefault(l.getId(),List.of()),names)).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public List<RentalListingDto> getMyListings(UUID ownerUserId) {
-        return rentalListingRepository.findByOwnerUserId(ownerUserId)
-                .stream().map(this::toDto).collect(Collectors.toList());
+        return toListDtos(rentalListingRepository.findByOwnerUserId(ownerUserId));
     }
 
     @Transactional
@@ -311,13 +329,17 @@ public class RentalListingService {
     }
 
     public RentalListingDto toDto(RentalListing listing) {
+        return toDto(listing, getPhotos(listing.getId()), null);
+    }
+
+    private RentalListingDto toDto(RentalListing listing, List<RentalListingPhotoDto> photos, java.util.Map<UUID,String> agencyNames) {
         RentalListingDto dto = new RentalListingDto();
         dto.setId(listing.getId());
         dto.setMotorcycleId(listing.getMotorcycleId());
         dto.setOwnerUserId(listing.getOwnerUserId());
         if (listing.getAgency() != null) {
             dto.setAgencyId(listing.getAgency().getId());
-            dto.setAgencyName(listing.getAgency().getName());
+            dto.setAgencyName(agencyNames == null ? listing.getAgency().getName() : agencyNames.get(listing.getAgency().getId()));
         }
         dto.setListingType(listing.getListingType());
         dto.setStatus(listing.getStatus());
@@ -344,9 +366,6 @@ public class RentalListingService {
         dto.setDescription(listing.getDescription());
 
         // Attach photos
-        List<RentalListingPhotoDto> photos = rentalListingPhotoRepository.findByListingIdOrderByDisplayOrderAsc(listing.getId())
-                .stream().map(p -> new RentalListingPhotoDto(p.getId(), listing.getId(), p.getMediaUrl(), p.getDisplayOrder(), p.getCreatedAt()))
-                .collect(Collectors.toList());
         dto.setPhotos(photos);
 
         return dto;

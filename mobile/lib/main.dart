@@ -1,46 +1,33 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'services/api_service.dart';
 import 'features/auth/presentation/sign_in_screen.dart';
 import 'screens/main_navigation_screen.dart';
 import 'features/auth/domain/auth_provider.dart';
+import 'theme/app_theme.dart';
 
 void main() {
-  runApp(
-    const ProviderScope(
-      child: RiderSyncApp(),
-    ),
-  );
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const ProviderScope(child: RiderSyncApp()));
 }
 
 class RiderSyncApp extends ConsumerWidget {
-  const RiderSyncApp({Key? key}) : super(key: key);
-
+  const RiderSyncApp({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isAuth = ref.watch(authStateProvider);
-
+    final authenticated = ref.watch(authStateProvider);
+    final ready = ref.watch(authReadyProvider);
     return MaterialApp(
-      title: 'RiderSync',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        primarySwatch: Colors.grey,
-        scaffoldBackgroundColor: Colors.black,
-        brightness: Brightness.dark,
-      ),
-      home: () {
-        if (isAuth) {
-          return MainNavigationScreen(
-            onLogout: () async {
-              await ref.read(authStateProvider.notifier).logout();
-            },
-          );
-        } else {
-          return SignInScreen(
-            onAuthSuccess: () {},
-          );
-        }
-      }(),
-    );
+        title: 'RiderSync',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.lightTheme,
+        // Changing the navigator key clears protected routes when a session ends.
+        key: ValueKey(authenticated),
+        home: !ready
+            ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+            : authenticated
+                ? MainNavigationScreen(
+                    onLogout: () =>
+                        ref.read(authStateProvider.notifier).logout())
+                : SignInScreen(onAuthSuccess: () {}));
   }
 }

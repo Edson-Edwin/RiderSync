@@ -324,6 +324,8 @@ services:
     restart: unless-stopped
     environment:
       PORT: 8087
+      TRUST_PROXY_HEADERS: "true"
+      KAFKA_BROKER: kafka:29092
       GRAPHHOPPER_URL: http://graphhopper:8989
       JWT_SECRET: ${JWT_SECRET}
       # Go memory limit: hard cap via GOMEMLIMIT (Go 1.19+).
@@ -355,6 +357,8 @@ services:
     restart: unless-stopped
     environment:
       PORT: 8088
+      JWT_SECRET: ${JWT_SECRET}
+      MEDIA_DIR: /app/uploads
       GOMEMLIMIT: "32MiB"
       GOGC: "60"
     deploy:
@@ -364,6 +368,8 @@ services:
           cpus: '0.25'
         reservations:
           memory: 16m
+    volumes:
+      - media_data:/app/uploads
     networks:
       - roadsync_network
     logging:
@@ -480,6 +486,8 @@ services:
     restart: unless-stopped
     environment:
       PORT: 8085
+      JWT_SECRET: ${JWT_SECRET}
+      RIDE_SERVICE_URL: http://ride-service:8082
       GOMEMLIMIT: "32MiB"
       GOGC: "60"
     deploy:
@@ -599,6 +607,7 @@ services:
         max-file: "3"
 
 volumes:
+  media_data:
   postgres_data: null
   redis_data: null
   kafka_data: null

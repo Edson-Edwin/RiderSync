@@ -55,6 +55,7 @@ data/
 *.jpg
 *.svg
 *.md
+!mobile/README.md
 *.puml
 *.txt
 .env.example

@@ -3,7 +3,7 @@ package com.ridersync.rental.service;
 import com.ridersync.rental.domain.OutboxEvent;
 import com.ridersync.rental.repository.OutboxEventRepository;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.core.KafkaOperations;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,9 +15,9 @@ public class OutboxScheduler {
     private static final int BATCH_SIZE = 50;
 
     private final OutboxEventRepository outboxEventRepository;
-    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final KafkaOperations<String, String> kafkaTemplate;
 
-    public OutboxScheduler(OutboxEventRepository outboxEventRepository, KafkaTemplate<String, String> kafkaTemplate) {
+    public OutboxScheduler(OutboxEventRepository outboxEventRepository, KafkaOperations<String, String> kafkaTemplate) {
         this.outboxEventRepository = outboxEventRepository;
         this.kafkaTemplate = kafkaTemplate;
     }
@@ -35,11 +35,21 @@ public class OutboxScheduler {
      */
     @Scheduled(fixedDelay = 5000)
     public void processOutboxEvents() {
-        List<OutboxEvent> events = outboxEventRepository.findAll(PageRequest.of(0, BATCH_SIZE)).getContent();
+        List<OutboxEvent> events = outboxEventRepository.findByOrderByCreatedAtAsc(PageRequest.of(0, BATCH_SIZE));
         for (OutboxEvent event : events) {
             String topic = "rental." + event.getAggregateType() + ".events";
-            kafkaTemplate.send(topic, event.getAggregateId(), event.getPayload());
-            deleteEvent(event);
+            try {
+                kafkaTemplate.send(topic, event.getAggregateId(), event.getPayload())
+                        .get(5, java.util.concurrent.TimeUnit.SECONDS);
+                deleteEvent(event);
+            } catch (Exception e) {
+                // Leave the row pending until delivery is confirmed. A crash
+                // after acknowledgement may cause redelivery, never data loss.
+                if (e instanceof InterruptedException) { Thread.currentThread().interrupt(); }
+                org.slf4j.LoggerFactory.getLogger(OutboxScheduler.class)
+                        .warn("Outbox delivery failed for {}: {}", event.getId(), e.getClass().getSimpleName());
+                break;
+            }
         }
     }
 

@@ -72,16 +72,20 @@ class _PhotoPickerState extends State<PhotoPicker> {
               ),
               const SizedBox(height: 24),
               ListTile(
-                leading: const Icon(Icons.camera_alt_outlined, color: Colors.black),
-                title: const Text('Take Photo', style: TextStyle(fontWeight: FontWeight.w600)),
+                leading:
+                    const Icon(Icons.camera_alt_outlined, color: Colors.black),
+                title: const Text('Take Photo',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 onTap: () {
                   Navigator.pop(context);
                   _pickImage(ImageSource.camera);
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.photo_library_outlined, color: Colors.black),
-                title: const Text('Choose from Gallery', style: TextStyle(fontWeight: FontWeight.w600)),
+                leading: const Icon(Icons.photo_library_outlined,
+                    color: Colors.black),
+                title: const Text('Choose from Gallery',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 onTap: () {
                   Navigator.pop(context);
                   _pickImage(ImageSource.gallery);
@@ -90,7 +94,9 @@ class _PhotoPickerState extends State<PhotoPicker> {
               if (_image != null)
                 ListTile(
                   leading: const Icon(Icons.delete_outline, color: Colors.red),
-                  title: const Text('Remove Photo', style: TextStyle(fontWeight: FontWeight.w600, color: Colors.red)),
+                  title: const Text('Remove Photo',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600, color: Colors.red)),
                   onTap: () {
                     Navigator.pop(context);
                     setState(() {
@@ -128,7 +134,8 @@ class _PhotoPickerState extends State<PhotoPicker> {
                     : null,
               ),
               child: _image == null
-                  ? Icon(Icons.person_outline, size: 60, color: Colors.grey.shade400)
+                  ? Icon(Icons.person_outline,
+                      size: 60, color: Colors.grey.shade400)
                   : null,
             ),
             Positioned(

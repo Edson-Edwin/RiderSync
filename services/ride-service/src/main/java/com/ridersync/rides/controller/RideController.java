@@ -34,8 +34,17 @@ public class RideController {
     public ResponseEntity<List<RideDto.RideResponse>> getAllRides(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Boolean mineOnly,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int limit,
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(defaultValue = "all") String view,
             @AuthenticationPrincipal UUID userId) {
-        return ResponseEntity.ok(rideService.getAllRides(status, mineOnly, userId));
+        return ResponseEntity.ok(rideService.getAllRides(status, mineOnly, userId, page, limit, search, view));
+    }
+
+    @GetMapping("/stats/me")
+    public ResponseEntity<Map<String,Object>> getMyStats(@AuthenticationPrincipal UUID userId) {
+        return ResponseEntity.ok(rideService.getMyStats(userId));
     }
 
     @GetMapping("/{id}")
