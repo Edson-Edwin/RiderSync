@@ -10,6 +10,7 @@ import java.util.UUID;
 @Repository
 public interface OutboxEventRepository extends JpaRepository<OutboxEvent, UUID> {
     List<OutboxEvent> findTop50ByPublishedFalseOrderByCreatedAtAsc();
+    List<OutboxEvent> findTop50ByPublishedFalseAndTopicInOrderByCreatedAtAsc(List<String> topics);
     List<OutboxEvent> findByPublishedFalseAndErrorCountLessThanOrderByCreatedAtAsc(int maxErrors);
     List<OutboxEvent> findByPublishedFalseAndErrorCountGreaterThanEqual(int maxErrors);
 }

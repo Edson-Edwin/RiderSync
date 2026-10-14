@@ -115,7 +115,7 @@
                 <configuration>
                     <argLine>-XX:+EnableDynamicAgentLoading</argLine>
                     <environmentVariables>
-                        <DOCKER_API_VERSION>1.41</DOCKER_API_VERSION>
+                        <DOCKER_API_VERSION>1.44</DOCKER_API_VERSION>
                     </environmentVariables>
                 </configuration>
             </plugin>

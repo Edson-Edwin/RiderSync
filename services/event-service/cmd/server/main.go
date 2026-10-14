@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
@@ -22,6 +23,7 @@ import (
 	"github.com/ridersync/event-service/internal/infrastructure/postgres"
 	"github.com/ridersync/event-service/internal/interfaces/http/handlers"
 	"github.com/ridersync/event-service/internal/interfaces/http/middleware"
+	"github.com/ridersync/event-service/migrations"
 	"github.com/ridersync/event-service/observability"
 )
 
@@ -33,10 +35,13 @@ func main() {
 	// Database connection
 	dbURL := os.Getenv("DB_URL")
 	if dbURL == "" {
+		dbURL = os.Getenv("DATABASE_URL")
+	}
+	if dbURL == "" {
 		dbURL = "postgres://roadsync:roadsync_password@localhost:5433/event_db?sslmode=disable"
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
 	// Configure pgxpool with explicit connection limits.
@@ -48,7 +53,13 @@ func main() {
 		zap.L().Fatal("Failed to parse database URL", zap.Error(err))
 	}
 	poolConfig.MaxConns = 3
-	poolConfig.MinConns = 1
+	poolConfig.MinConns = 0
+	poolConfig.MaxConnIdleTime = 5 * time.Minute
+	schema := os.Getenv("DB_SCHEMA")
+	if schema == "" {
+		schema = "public"
+	}
+	poolConfig.ConnConfig.RuntimeParams["search_path"] = pgx.Identifier{schema}.Sanitize() + ", public"
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
@@ -60,19 +71,40 @@ func main() {
 		zap.L().Fatal("Database ping failed", zap.Error(err))
 	}
 	zap.L().Info("Database connected")
+	if os.Getenv("MIGRATIONS_ENABLED") == "true" {
+		if err := migrations.Apply(ctx, pool, schema); err != nil {
+			zap.L().Fatal("Database migration failed", zap.Error(err))
+		}
+	}
 
 	// Redis connection
 	redisAddr := os.Getenv("REDIS_ADDR")
 	if redisAddr == "" {
 		redisAddr = "localhost:6379"
 	}
-	rdb := redis.NewClient(&redis.Options{Addr: redisAddr})
+	redisOptions := &redis.Options{Addr: redisAddr}
+	if redisURL := os.Getenv("REDIS_URL"); redisURL != "" {
+		redisOptions, err = redis.ParseURL(redisURL)
+		if err != nil {
+			zap.L().Fatal("Invalid REDIS_URL")
+		}
+	}
+	redisOptions.PoolSize = 3
+	redisOptions.MinIdleConns = 0
+	redisOptions.DialTimeout = 5 * time.Second
+	redisOptions.ReadTimeout = 2 * time.Second
+	redisOptions.WriteTimeout = 2 * time.Second
+	rdb := redis.NewClient(redisOptions)
+	defer rdb.Close()
 	if err := rdb.Ping(ctx).Err(); err != nil {
 		zap.L().Warn("Redis unavailable — caching disabled", zap.Error(err))
 	}
 
 	// Kafka Outbox Publisher
 	kafkaBroker := os.Getenv("KAFKA_BROKER")
+	if kafkaBroker == "" {
+		kafkaBroker = os.Getenv("KAFKA_BOOTSTRAP_SERVERS")
+	}
 	if kafkaBroker == "" {
 		kafkaBroker = "localhost:9092"
 	}
@@ -109,6 +141,10 @@ func main() {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery())
+	if origins := os.Getenv("CORS_ORIGINS"); origins != "" {
+		r.Use(middleware.CORS(origins))
+	}
+	r.SetTrustedProxies(nil)
 
 	// CORS is now handled centrally by the NGINX API Gateway
 

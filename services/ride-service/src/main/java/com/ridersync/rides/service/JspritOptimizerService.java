@@ -20,7 +20,6 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 @org.springframework.stereotype.Service
@@ -28,6 +27,10 @@ public class JspritOptimizerService {
 
     private static final Logger log = LoggerFactory.getLogger(JspritOptimizerService.class);
     private final GraphHopperMatrixService matrixService;
+    @org.springframework.beans.factory.annotation.Value("${optimization.iterations:0}")
+    private int iterations;
+    @org.springframework.beans.factory.annotation.Value("${optimization.max-waypoints:25}")
+    private int maxWaypoints = 25;
 
     public JspritOptimizerService(GraphHopperMatrixService matrixService) {
         this.matrixService = matrixService;
@@ -41,36 +44,22 @@ public class JspritOptimizerService {
         if (waypoints == null || waypoints.size() <= 2) {
             return waypoints; // Nothing to optimize
         }
+        if (waypoints.size() > maxWaypoints) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "Route optimization supports at most " + maxWaypoints + " stops");
 
         Waypoint startPoint = waypoints.get(0);
         List<Waypoint> pointsToVisit = waypoints.subList(1, waypoints.size());
 
         // 1. Build the true road cost matrix using concurrent calls and Redis cache
-        VehicleRoutingTransportCostsMatrix.Builder matrixBuilder = VehicleRoutingTransportCostsMatrix.Builder.newInstance(true);
-        List<CompletableFuture<Void>> futures = new ArrayList<>();
-
-        for (Waypoint from : waypoints) {
-            for (Waypoint to : waypoints) {
-                if (from.getId().equals(to.getId())) {
-                    synchronized (matrixBuilder) {
-                        matrixBuilder.addTransportDistance(from.getId().toString(), to.getId().toString(), 0.0);
-                        matrixBuilder.addTransportTime(from.getId().toString(), to.getId().toString(), 0.0);
-                    }
-                    continue;
-                }
-
-                CompletableFuture<Void> future = matrixService.getDistanceAsync(from, to).thenAccept(distance -> {
-                    synchronized (matrixBuilder) {
-                        matrixBuilder.addTransportDistance(from.getId().toString(), to.getId().toString(), distance);
-                        matrixBuilder.addTransportTime(from.getId().toString(), to.getId().toString(), distance / 16.6);
-                    }
-                });
-                futures.add(future);
+        VehicleRoutingTransportCostsMatrix.Builder matrixBuilder = VehicleRoutingTransportCostsMatrix.Builder.newInstance(false);
+        double[][] distances = matrixService.getDistanceMatrix(waypoints);
+        for (int i = 0; i < waypoints.size(); i++) {
+            for (int j = 0; j < waypoints.size(); j++) {
+                String from = waypoints.get(i).getId().toString(), to = waypoints.get(j).getId().toString();
+                matrixBuilder.addTransportDistance(from, to, distances[i][j]);
+                matrixBuilder.addTransportTime(from, to, distances[i][j] / 16.6);
             }
         }
-
-        // Wait for all matrix calculations to complete
-        CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
         VehicleRoutingTransportCostsMatrix costMatrix = matrixBuilder.build();
 
         // 2. Set up Jsprit problem
@@ -102,6 +91,7 @@ public class JspritOptimizerService {
         VehicleRoutingAlgorithm algorithm = Jsprit.Builder.newInstance(problem)
                 .setProperty(Jsprit.Parameter.THREADS, "1")
                 .buildAlgorithm();
+        if (iterations > 0) algorithm.setMaxIterations(iterations);
 
         log.info("Starting Jsprit optimization for {} waypoints using 1 thread", waypoints.size());
         

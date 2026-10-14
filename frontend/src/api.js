@@ -1,3 +1,6 @@
+import { createApiRouter } from './apiRouting';
+const resolveApi = createApiRouter(import.meta.env);
+
 let rawApiUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_URL 
   ? import.meta.env.VITE_API_URL 
   : '/api/v1').replace(/\/+$/, '');
@@ -59,15 +62,17 @@ function onRrefreshed(token) {
  * Resilient API fetch function with exponential backoff, timeout protection, credentials, and JSON parsing.
  */
 export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 300) {
+  const target = resolveApi(endpoint);
   const token = getAuthToken();
   const headers = {
+    Accept: 'application/json',
     ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...options.headers,
   };
 
   const retrySafe = !options.method || ['GET', 'HEAD'].includes(options.method.toUpperCase()) || Boolean(options.headers?.['Idempotency-Key']);
-  const timeoutMs = options.timeout || 10000;
+  const timeoutMs = options.timeout || (target.split ? 240000 : 10000);
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -81,11 +86,9 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
   }
 
   try {
-    const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-    const url = endpoint.startsWith('http') ? endpoint : `${API_BASE}${cleanEndpoint}`;
-    const response = await fetch(url, {
+    const response = await fetch(target.url, {
       ...options,
-      credentials: options.credentials || (API_BASE.startsWith('http') ? 'include' : 'same-origin'),
+      credentials: options.credentials || (target.split ? 'omit' : (API_BASE.startsWith('http') ? 'include' : 'same-origin')),
       headers,
       signal: controller.signal,
     });
@@ -96,6 +99,11 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
     let data = null;
     if (contentType && contentType.includes('application/json')) {
       data = await response.json();
+    }
+    if (response.ok && target.split && contentType?.includes('text/html')) {
+      // A sleeping host can return a startup page before the API is ready.
+      // Do not replay a mutation that might have reached the server.
+      throw new Error('Backend is starting or unavailable. Please retry shortly.');
     }
 
     // Automatic retry on transient server errors (502, 503, 504) and 401 Refresh Logic
@@ -211,12 +219,14 @@ export const AuthAPI = {
     
     // Call without apiFetch to avoid interceptor loop
     const refreshController = new AbortController();
-    const refreshTimeout = setTimeout(() => refreshController.abort(), 10000);
+    const refreshTarget = resolveApi('/auth/refresh');
+    const refreshTimeout = setTimeout(() => refreshController.abort(), refreshTarget.split ? 240000 : 10000);
     let response;
-    try { response = await fetch(`${API_BASE}/auth/refresh`, {
+    try { response = await fetch(refreshTarget.url, {
+        credentials: refreshTarget.split ? 'omit' : 'same-origin',
         signal: refreshController.signal,
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ refresh_token: rToken })
     }); } finally { clearTimeout(refreshTimeout); }
     

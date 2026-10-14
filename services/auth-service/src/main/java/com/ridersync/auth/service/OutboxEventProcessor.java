@@ -19,6 +19,12 @@ public class OutboxEventProcessor {
 
     private final OutboxEventRepository outboxEventRepository;
     private final KafkaOperations<String, Object> kafkaTemplate;
+    private RenderEmailDelivery emailDelivery;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEmailDelivery(RenderEmailDelivery emailDelivery) {
+        this.emailDelivery = emailDelivery;
+    }
 
     public OutboxEventProcessor(OutboxEventRepository outboxEventRepository, KafkaOperations<String, Object> kafkaTemplate) {
         this.outboxEventRepository = outboxEventRepository;
@@ -28,19 +34,31 @@ public class OutboxEventProcessor {
     @Scheduled(fixedDelay = 5000)
     public void processOutboxEvents() {
         // Bound each batch and release the DB connection while waiting for Kafka.
-        List<OutboxEvent> events = outboxEventRepository.findTop50ByPublishedFalseOrderByCreatedAtAsc();
+        List<OutboxEvent> events = new java.util.ArrayList<>();
+        if (emailDelivery != null) {
+            // Email must not be starved by a backlog of unavailable Kafka events.
+            events.addAll(outboxEventRepository.findTop50ByPublishedFalseAndTopicInOrderByCreatedAtAsc(
+                    List.of("otp.requested", "password.reset.requested")));
+        }
+        events.addAll(outboxEventRepository.findTop50ByPublishedFalseOrderByCreatedAtAsc());
         if (events.isEmpty()) {
             return;
         }
 
         logger.info("Found {} unpublished outbox events. Processing...", events.size());
 
+        java.util.Set<java.util.UUID> attempted = new java.util.HashSet<>();
         for (OutboxEvent event : events) {
+            if (Boolean.TRUE.equals(event.getPublished()) || !attempted.add(event.getId())) continue;
             try {
                 // Since the payload is a JSON string, we send it directly
                 // If the receiver expects a specific object structure, we could deserialize it, but string is fine.
-                kafkaTemplate.send(event.getTopic(), event.getId().toString(), event.getPayload())
-                        .get(5, java.util.concurrent.TimeUnit.SECONDS);
+                if (emailDelivery != null && emailDelivery.supports(event.getTopic())) {
+                    emailDelivery.send(event.getId(), event.getTopic(), event.getPayload());
+                } else {
+                    kafkaTemplate.send(event.getTopic(), event.getId().toString(), event.getPayload())
+                            .get(5, java.util.concurrent.TimeUnit.SECONDS);
+                }
                 
                 event.setPublished(true);
                 outboxEventRepository.save(event);

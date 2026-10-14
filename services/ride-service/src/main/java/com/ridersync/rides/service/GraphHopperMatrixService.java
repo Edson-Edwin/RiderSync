@@ -11,7 +11,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 @Service
 @SuppressWarnings("null")
@@ -34,6 +33,25 @@ public class GraphHopperMatrixService {
 
     @jakarta.annotation.PreDestroy
     public void close() { executorService.shutdown(); }
+
+    public double[][] getDistanceMatrix(List<Waypoint> waypoints) {
+        if (graphHopperClient.usesHostedMatrix()) {
+            // A single matrix request avoids N*(N-1) calls and free API quotas.
+            return graphHopperClient.calculateDistanceMatrix(waypoints.stream().map(this::createWpReq).toList());
+        }
+        double[][] distances = new double[waypoints.size()][waypoints.size()];
+        java.util.ArrayList<CompletableFuture<Void>> pending = new java.util.ArrayList<>();
+        for (int i = 0; i < waypoints.size(); i++) {
+            for (int j = 0; j < waypoints.size(); j++) {
+                if (i == j) continue;
+                final int row = i, column = j;
+                pending.add(getDistanceAsync(waypoints.get(i), waypoints.get(j))
+                        .thenAccept(value -> distances[row][column] = value));
+            }
+        }
+        CompletableFuture.allOf(pending.toArray(new CompletableFuture[0])).join();
+        return distances;
+    }
 
     /**
      * Gets the road distance between two waypoints.

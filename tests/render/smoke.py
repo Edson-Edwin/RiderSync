@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Run four real deployment images at 512 MiB / 0.1 CPU with isolated test data.
+
+Docker and network access are required. Email/routing use HTTP fixtures, never
+production credentials. The database, Kafka and Redis are real isolated servers.
+All containers/network created by this script are removed even on failure.
+"""
+import argparse
+import datetime as dt
+import json
+from pathlib import Path
+import re
+import subprocess
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURE = r'''
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+emails = []
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args): pass
+    def do_GET(self):
+        self.send_response(200); self.send_header('Content-Type','application/json'); self.end_headers()
+        self.wfile.write(json.dumps(emails).encode())
+    def do_POST(self):
+        if self.headers.get('Transfer-Encoding','').lower() == 'chunked':
+            chunks=[]
+            while True:
+                size=int(self.rfile.readline().strip().split(b';')[0],16)
+                if size == 0:
+                    self.rfile.readline(); break
+                chunks.append(self.rfile.read(size)); self.rfile.read(2)
+            data=json.loads(b''.join(chunks))
+        else:
+            data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        if self.path == '/email':
+            emails.append(data); reply = {'messageId':'test-accepted'}; status=201
+        elif 'matrix' in self.path:
+            n=len(data['locations']); reply={'distances':[[abs(i-j)*1000 for j in range(n)] for i in range(n)]}; status=200
+        else:
+            reply={'routes':[{'summary':{'distance':25000,'duration':2700}}]}; status=200
+        self.send_response(status); self.send_header('Content-Type','application/json'); self.end_headers()
+        self.wfile.write(json.dumps(reply).encode())
+ThreadingHTTPServer(('0.0.0.0',8080),Handler).serve_forever()
+'''
+
+
+def docker(*args):
+    result = subprocess.run(['docker', *args], check=True, text=True, capture_output=True)
+    return result.stdout.strip()
+
+
+def request(base, path, body=None, token=None, method=None, headers=None):
+    values = {'Content-Type': 'application/json', **(headers or {})}
+    if token:
+        values['Authorization'] = 'Bearer ' + token
+    req = urllib.request.Request(base + path, data=json.dumps(body).encode() if body is not None else None,
+                                 headers=values, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=100) as response:
+            payload = response.read()
+            return response.status, json.loads(payload) if payload else None
+    except urllib.error.HTTPError as error:
+        payload = error.read().decode()
+        try: payload = json.loads(payload)
+        except ValueError: pass
+        return error.code, payload
+
+
+def ok(base, path, body=None, token=None, method=None, headers=None):
+    status, result = request(base, path, body, token, method, headers)
+    if status not in (200, 201, 204):
+        raise AssertionError(f'{method or "GET"} {path}: {status}: {result}')
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--skip-build', action='store_true')
+    args = parser.parse_args()
+    if not args.skip_build:
+        for service, image in [('auth-service','auth'), ('ride-service','rides'), ('rental-service','rentals'), ('event-service','events')]:
+            subprocess.run(['docker', 'build', '-t', f'ridersync-render-{image}:test', str(ROOT/'services'/service)], check=True)
+    prefix = 'rs-render-test-' + uuid.uuid4().hex[:8]
+    containers = []
+    network = docker('network', 'create', prefix)
+
+    def start(name, image, env, public=False, limited=False, command=()):
+        name = prefix + '-' + name
+        values = ['run', '-d', '--name', name, '--network', prefix]
+        if public: values += ['-p', '127.0.0.1::8080']
+        if limited: values += ['--memory', '512m', '--memory-swap', '512m', '--cpus', '0.1']
+        for key, value in env.items(): values += ['-e', f'{key}={value}']
+        docker(*values, image, *command)
+        containers.append(name)
+        if public:
+            port = docker('port', name, '8080/tcp').split(':')[-1]
+            return 'http://127.0.0.1:' + port
+        return name
+
+    try:
+        database = start('db', 'postgis/postgis:15-3.3', {'POSTGRES_USER':'test','POSTGRES_PASSWORD':'test','POSTGRES_DB':'render_test'})
+        redis = start('redis', 'redis:7-alpine', {})
+        kafka = start('kafka', 'confluentinc/cp-kafka:7.4.0', {
+            'KAFKA_NODE_ID':'1', 'KAFKA_BROKER_ID':'1', 'KAFKA_PROCESS_ROLES':'broker,controller',
+            'KAFKA_LISTENER_SECURITY_PROTOCOL_MAP':'CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT',
+            'KAFKA_LISTENERS':'PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093',
+            'KAFKA_ADVERTISED_LISTENERS':f'PLAINTEXT://{prefix}-kafka:9092',
+            'KAFKA_CONTROLLER_LISTENER_NAMES':'CONTROLLER', 'KAFKA_CONTROLLER_QUORUM_VOTERS':f'1@{prefix}-kafka:9093',
+            'KAFKA_INTER_BROKER_LISTENER_NAME':'PLAINTEXT', 'KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR':'1',
+            'KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS':'0', 'CLUSTER_ID':'ciMkDYQFQYCbPAhaWnARAA'})
+        fixture = start('fixture', 'python:3.11-alpine', {}, public=True, command=('python', '-u', '-c', FIXTURE))
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            try:
+                docker('exec', database, 'pg_isready', '-U', 'test', '-d', 'render_test')
+                break
+            except subprocess.CalledProcessError: time.sleep(1)
+        common = {'PORT':'8080', 'JWT_SECRET':'test-only-render-jwt-secret-with-at-least-32-characters',
+            'CORS_ORIGINS':'https://frontend.example', 'KAFKA_BOOTSTRAP_SERVERS':kafka+':9092',
+            'KAFKA_SECURITY_PROTOCOL':'PLAINTEXT', 'KAFKA_SASL_MECHANISM':'SCRAM-SHA-256',
+            'KAFKA_USERNAME':'test', 'KAFKA_PASSWORD':'test', 'KAFKA_CA_PEM':'unused-with-plaintext-test-broker'}
+        java = {**common, 'SPRING_PROFILES_ACTIVE':'render',
+            'SPRING_DATASOURCE_URL':f'jdbc:postgresql://{database}:5432/render_test',
+            'SPRING_DATASOURCE_USERNAME':'test','SPRING_DATASOURCE_PASSWORD':'test',
+            'REDIS_HOST':redis, 'REDIS_PORT':'6379','REDIS_PASSWORD':'','REDIS_SSL':'false',
+            'INTERNAL_API_TOKEN':'test-only-internal-token-with-at-least-32-characters'}
+        auth = start('auth', 'ridersync-render-auth:test', {**java, 'BREVO_API_KEY':'fixture-key', 'EMAIL_FROM':'verified@example.com',
+            'EMAIL_API_URL':f'http://{prefix}-fixture:8080/email'}, public=True, limited=True)
+        rides = start('rides', 'ridersync-render-rides:test', {**java, 'AUTH_SERVICE_URL':f'http://{prefix}-auth:8080',
+            'ROUTING_API_KEY':'fixture-key', 'ROUTING_API_URL':f'http://{prefix}-fixture:8080'}, public=True, limited=True)
+        rentals = start('rentals', 'ridersync-render-rentals:test', java, public=True, limited=True)
+        events = start('events', 'ridersync-render-events:test', {**common,
+            'DB_URL':f'postgresql://test:test@{database}:5432/render_test', 'DB_SCHEMA':'events_schema',
+            'MIGRATIONS_ENABLED':'true', 'REDIS_URL':f'redis://{redis}:6379', 'GOMEMLIMIT':'256MiB'}, public=True, limited=True)
+        for name, base, path in [('auth',auth,'/health'),('rides',rides,'/health'),('rentals',rentals,'/health'),('events',events,'/health/ready')]:
+            deadline = time.monotonic() + 300
+            while True:
+                try:
+                    if request(base, path)[0] == 200: break
+                except (OSError, ValueError): pass
+                if docker('inspect', '--format', '{{.State.Running}}', prefix+'-'+name) != 'true':
+                    raise AssertionError(name + ' exited before becoming healthy')
+                if time.monotonic() >= deadline: raise AssertionError(name + ' never became healthy')
+                time.sleep(2)
+            print(name + ': healthy under 512 MiB / 0.1 CPU', flush=True)
+            status, _ = request(base, '/api/v1/events' if name=='events' else '/api/v1/auth/login' if name=='auth' else '/api/v1/'+('rides' if name=='rides' else 'rent/bikes'),
+                                method='OPTIONS', headers={'Origin':'https://frontend.example','Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'authorization,content-type'})
+            assert status in (200,204), (name, status)
+
+        def mailbox(email, word):
+            deadline = time.monotonic() + 45
+            while time.monotonic() < deadline:
+                for mail in ok(fixture, '/'):
+                    if mail['to'][0]['email']==email and word in mail['subject'].lower(): return mail['textContent']
+                time.sleep(1)
+            raise AssertionError('Email was not acknowledged by the HTTP fixture')
+
+        def register(email):
+            ok(auth, '/api/v1/auth/register', {'email':email,'password':'RenderTest123!','full_name':'Demo Rider'})
+            otp = re.search(r'\b\d{6}\b', mailbox(email, 'verification')).group()
+            return ok(auth, '/api/v1/auth/verify-otp', {'email':email,'otp':otp})
+
+        owner = register('owner@example.com'); rider = register('rider@example.com')
+        token = owner['access_token']; rider_token = rider['access_token']
+        assert ok(auth, '/api/v1/users/me', token=token)['id'] == owner['user']['id']
+        assert request(auth, '/api/v1/internal/users/by-email?email=rider@example.com')[0] == 401
+        ok(auth, '/api/v1/auth/refresh', {'refresh_token':owner['refresh_token']})
+        ok(auth, '/api/v1/auth/password-reset-request', {'email':'rider@example.com'})
+        reset = re.search(r'[0-9a-f-]{36}', mailbox('rider@example.com','reset')).group()
+        ok(auth, '/api/v1/auth/password-reset-confirm', {'token':reset,'new_password':'UpdatedRender123!'})
+        ok(auth, '/api/v1/auth/login', {'email':'rider@example.com','password':'UpdatedRender123!'})
+        print('auth: OTP, login, refresh, password reset and internal access protection passed', flush=True)
+
+        ride = ok(rides, '/api/v1/rides', {'title':'Render smoke ride','privacy':'PUBLIC','waypoints':[
+            {'sequence_order':i+1,'latitude':9+i*0.01,'longitude':76+i*0.01} for i in range(3)]}, token)
+        ride_id = ride['id']
+        assert ride['total_distance_km']==25
+        ok(rides, f'/api/v1/rides/{ride_id}/optimize', {}, token)
+        ok(rides, f'/api/v1/rides/{ride_id}/invite', {'email':'rider@example.com'}, token)
+        assert request(rides, f'/api/v1/rides/{ride_id}', method='DELETE', token=rider_token)[0] == 403
+        print('rides: creation, hosted matrix, cross-service invitation and ownership passed', flush=True)
+
+        ok(rentals, '/api/v1/rent/owner/onboard', {'businessName':'Test Rentals'}, token)
+        agency = ok(rentals, '/api/v1/rent/agencies', {'name':'Test Agency','latitude':9,'longitude':76}, token)
+        listing = ok(rentals, '/api/v1/rent/bikes', {'motorcycleId':str(uuid.uuid4()),'agencyId':agency['id'],
+            'hasRentalPermission':True,'latitude':9,'longitude':76,'dailyPrice':1000,'make':'Test','model':'Bike','year':2025}, token)
+        nearby = ok(rentals, '/api/v1/rent/bikes/nearby?lat=9&lon=76&radius=10000')
+        assert any(item['id'] == listing['id'] for item in nearby), 'PostGIS search did not return the created listing'
+        tomorrow = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=2)
+        booking = {'listingId':listing['id'],'startTime':tomorrow.isoformat(),'endTime':(tomorrow+dt.timedelta(days=1)).isoformat(),'pricingUnit':'DAILY'}
+        ok(rentals, '/api/v1/rent/bookings', booking, rider_token, headers={'Idempotency-Key':str(uuid.uuid4())})
+        assert request(rentals, '/api/v1/rent/bookings', booking, token, headers={'Idempotency-Key':str(uuid.uuid4())})[0] in (400,409)
+        print('rentals: agency, listing, PostGIS nearby search, booking and conflict protection passed', flush=True)
+
+        event = ok(events, '/api/v1/events', {'title':'Render Test Meetup','description':'An integration test community event',
+            'event_type':'MEETUP','start_at':tomorrow.isoformat(),'location_name':'Test location','latitude':9,'longitude':76,'capacity':5}, token)
+        event_id = event['id']
+        ok(events, f'/api/v1/events/{event_id}/rsvp', {}, rider_token)
+        ok(events, f'/api/v1/events/{event_id}/bookmark', {}, rider_token)
+        discovered = ok(events, '/api/v1/events?lat=9&lon=76')
+        assert any(item['id'] == event_id for item in discovered['data']), 'PostGIS discovery did not return the created event'
+        ok(events, f'/api/v1/events/{event_id}/rsvp', token=rider_token, method='DELETE')
+        print('events: fresh migrations, create, PostGIS discovery, RSVP and bookmark passed', flush=True)
+
+        docker('restart', prefix+'-events')
+        # Docker can reassign a randomly published host port after restart.
+        events = 'http://127.0.0.1:' + docker('port', prefix+'-events', '8080/tcp').split(':')[-1]
+        deadline=time.monotonic()+60
+        ready = False
+        while time.monotonic()<deadline:
+            try:
+                if request(events, '/health/ready')[0]==200:
+                    ready = True
+                    break
+            except OSError: pass
+            time.sleep(1)
+        assert ready, 'Events did not become ready after restart'
+        assert ok(events, f'/api/v1/events/{event_id}')['id']==event_id
+        print('events: restart preserved data and did not replay migrations', flush=True)
+        deadline = time.monotonic() + 45
+        pending = ''
+        while time.monotonic() < deadline:
+            pending = docker('exec', database, 'psql', '-U', 'test', '-d', 'render_test', '-Atc',
+                'SELECT (SELECT count(*) FROM auth_schema.outbox_events WHERE published=false) '
+                '+ (SELECT count(*) FROM rental_schema.outbox_events) '
+                '+ (SELECT count(*) FROM events_schema.event_outbox WHERE published_at IS NULL)')
+            if pending == '0': break
+            time.sleep(1)
+        assert pending == '0', 'Kafka outboxes did not drain: '+pending
+        print('Kafka: all three durable outboxes acknowledged delivery', flush=True)
+        print(docker('stats','--no-stream','--format','{{.Name}}: {{.MemUsage}}',*[prefix+'-'+s for s in ['auth','rides','rentals','events']]), flush=True)
+        print('PASS: four Render deployment images verified locally; provider TLS/inbox delivery still require live checks.', flush=True)
+    except Exception:
+        for name in containers:
+            if name.endswith(('-auth','-rides','-rentals','-events','-kafka','-fixture')):
+                log = docker('logs', name)
+                (Path('/tmp')/(name+'.log')).write_text(log)
+                print('Diagnostic log saved: /tmp/'+name+'.log', flush=True)
+        raise
+    finally:
+        for name in reversed(containers):
+            subprocess.run(['docker','rm','-f',name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(['docker','network','rm',network], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+if __name__ == '__main__': main()

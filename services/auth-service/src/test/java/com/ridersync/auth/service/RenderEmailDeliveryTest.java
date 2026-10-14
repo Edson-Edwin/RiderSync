@@ -1,0 +1,39 @@
+package com.ridersync.auth.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestTemplate;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
+
+class RenderEmailDeliveryTest {
+    @Test
+    void sendsOtpOverHttpsAndRetainsFailuresForOutboxRetry() throws Exception {
+        RenderEmailDelivery delivery = new RenderEmailDelivery(new ObjectMapper(), "test-key", "verified@example.com", "https://email.example/send");
+        RestTemplate client = (RestTemplate) ReflectionTestUtils.getField(delivery, "client");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(client).build();
+        UUID id = UUID.randomUUID();
+        server.expect(requestTo("https://email.example/send")).andExpect(method(HttpMethod.POST))
+                .andExpect(header("api-key", "test-key"))
+                .andExpect(jsonPath("$.to[0].email").value("user@example.com"))
+                .andExpect(jsonPath("$.headers.IdempotencyKey").value(id.toString()))
+                .andExpect(jsonPath("$.textContent").value("Your verification code is: 123456\nIt expires in 10 minutes."))
+                .andRespond(withSuccess("{\"messageId\":\"accepted\"}", MediaType.APPLICATION_JSON));
+        delivery.send(id, "otp.requested", "{\"email\":\"user@example.com\",\"otp\":\"123456\"}");
+        server.verify();
+        server.reset();
+        server.expect(requestTo("https://email.example/send"))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).body("sensitive provider response"));
+        Exception failure = assertThrows(IllegalStateException.class, () -> delivery.send(id,
+                "password.reset.requested", "{\"email\":\"user@example.com\",\"resetToken\":\"reset-token\"}"));
+        assertFalse(failure.getMessage().contains("sensitive"));
+        server.verify();
+    }
+}

@@ -1,5 +1,5 @@
 server:
-  port: 8081
+  port: ${PORT:8081}
   error:
     include-message: always
   # Limit Tomcat threads. auth-service is I/O-bound (DB + Redis + Kafka).

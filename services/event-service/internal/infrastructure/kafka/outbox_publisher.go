@@ -3,6 +3,7 @@ package kafka
 import (
 	"context"
 	"log"
+	"os"
 	"time"
 
 	"github.com/confluentinc/confluent-kafka-go/v2/kafka"
@@ -22,7 +23,7 @@ type eventProducer interface {
 }
 
 func NewOutboxPublisher(db *pgxpool.Pool, broker string) (*OutboxPublisher, error) {
-	p, err := kafka.NewProducer(&kafka.ConfigMap{
+	config := kafka.ConfigMap{
 		"bootstrap.servers":            broker,
 		"client.id":                    "event-service-outbox",
 		"acks":                         "all",
@@ -30,7 +31,19 @@ func NewOutboxPublisher(db *pgxpool.Pool, broker string) (*OutboxPublisher, erro
 		"delivery.timeout.ms":          5000,
 		"queue.buffering.max.messages": 100,
 		"queue.buffering.max.kbytes":   1024,
-	})
+	}
+	if protocol := os.Getenv("KAFKA_SECURITY_PROTOCOL"); protocol != "" {
+		config["security.protocol"] = protocol
+	}
+	if mechanism := os.Getenv("KAFKA_SASL_MECHANISM"); mechanism != "" {
+		config["sasl.mechanism"] = mechanism
+		config["sasl.username"] = os.Getenv("KAFKA_USERNAME")
+		config["sasl.password"] = os.Getenv("KAFKA_PASSWORD")
+	}
+	if certificate := os.Getenv("KAFKA_CA_PEM"); certificate != "" {
+		config["ssl.ca.pem"] = certificate
+	}
+	p, err := kafka.NewProducer(&config)
 	if err != nil {
 		return nil, err
 	}
