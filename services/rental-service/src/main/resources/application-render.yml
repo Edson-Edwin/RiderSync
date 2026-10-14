@@ -1,0 +1,59 @@
+# Activate only on Render; local Compose keeps its existing configuration.
+server:
+  address: 0.0.0.0
+  forward-headers-strategy: framework
+  shutdown: graceful
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    hikari:
+      maximum-pool-size: 3
+      minimum-idle: 0
+      connection-timeout: 15000
+      initialization-fail-timeout: 60000
+      keepalive-time: 0
+  flyway:
+    schemas: rental_schema
+    default-schema: rental_schema
+    create-schemas: true
+    init-sqls:
+      - CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA public;
+      - CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT}
+      username: ${REDIS_USERNAME:default}
+      password: ${REDIS_PASSWORD}
+      ssl:
+        enabled: ${REDIS_SSL:true}
+      repositories:
+        enabled: false
+      connect-timeout: 5s
+      timeout: 5s
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+    properties:
+      security.protocol: ${KAFKA_SECURITY_PROTOCOL:SASL_SSL}
+      ssl.truststore.type: PEM
+      ssl.truststore.certificates: ${KAFKA_CA_PEM}
+      sasl.mechanism: ${KAFKA_SASL_MECHANISM:SCRAM-SHA-256}
+      sasl.jaas.config: >-
+        org.apache.kafka.common.security.scram.ScramLoginModule required
+        username="${KAFKA_USERNAME}" password="${KAFKA_PASSWORD}";
+    consumer:
+      properties:
+        max.partition.fetch.bytes: 65536
+        fetch.max.bytes: 262144
+    producer:
+      buffer-memory: 1048576
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        max.block.ms: 5000
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 5000

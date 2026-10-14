@@ -22,11 +22,13 @@ public class AuthServiceClient {
     private static final Logger log = LoggerFactory.getLogger(AuthServiceClient.class);
     private final RestTemplate restTemplate;
     private final String authServiceUrl;
+    @Value("${INTERNAL_API_TOKEN:}")
+    private String internalToken = "";
 
     public AuthServiceClient(@Value("${auth-service.url:http://auth-service:8081}") String authServiceUrl) {
         org.springframework.http.client.SimpleClientHttpRequestFactory factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
-        factory.setReadTimeout(5000);
+        factory.setReadTimeout(240000); // A free Render auth instance can be asleep.
         this.restTemplate = new RestTemplate(factory);
         this.authServiceUrl = authServiceUrl;
     }
@@ -38,7 +40,7 @@ public class AuthServiceClient {
                     .queryParam("email", email)
                     .toUriString();
             
-            ResponseEntity<Map> response = restTemplate.getForEntity(url, Map.class);
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, internalRequest(), Map.class);
             return response.getBody();
         } catch (Exception e) {
             log.error("Error fetching user by email from auth-service", e);
@@ -59,7 +61,7 @@ public class AuthServiceClient {
             ResponseEntity<List<Map<String, Object>>> response = restTemplate.exchange(
                     url,
                     HttpMethod.GET,
-                    null,
+                    internalRequest(),
                     new ParameterizedTypeReference<List<Map<String, Object>>>() {}
             );
             return response.getBody();
@@ -67,5 +69,11 @@ public class AuthServiceClient {
             log.error("Error fetching users batch from auth-service", e);
             return List.of();
         }
+    }
+
+    private org.springframework.http.HttpEntity<Void> internalRequest() {
+        org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+        if (!internalToken.isBlank()) headers.set("X-Service-Token", internalToken);
+        return new org.springframework.http.HttpEntity<>(headers);
     }
 }

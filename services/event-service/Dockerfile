@@ -1,4 +1,4 @@
-FROM golang:1.23-bookworm AS builder
+FROM golang:1.26-bookworm AS builder
 
 WORKDIR /app
 ENV GOTOOLCHAIN=auto
@@ -6,11 +6,11 @@ ENV GOTOOLCHAIN=auto
 RUN apt-get update && apt-get install -y build-essential pkg-config librdkafka-dev
 
 COPY go.mod go.sum ./
-RUN go mod download && go mod tidy
+RUN go mod download || (sleep 2 && GODEBUG=http2client=0 go mod download)
 
 COPY . .
 
-RUN go mod tidy && CGO_ENABLED=1 GOOS=linux go build -ldflags="-s -w" -o event-service ./cmd/server/main.go
+RUN CGO_ENABLED=1 GOOS=linux go build -tags=nomsgpack -ldflags="-s -w" -o event-service ./cmd/server
 
 FROM debian:bookworm-slim
 

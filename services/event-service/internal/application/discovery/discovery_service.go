@@ -44,7 +44,8 @@ func (s *discoveryService) DiscoverEvents(ctxI interface{}, p event.DiscoveryPar
 	}
 
 	// Try Redis cache (skip if user-personalized)
-	if cacheKey != "" && p.UserID.String() == "00000000-0000-0000-0000-000000000000" {
+	cacheable := cacheKey != "" && s.redis != nil && p.UserID.String() == "00000000-0000-0000-0000-000000000000"
+	if cacheable {
 		cached, err := s.redis.Get(ctx, cacheKey).Result()
 		if err == nil && cached != "" {
 			var result event.DiscoveryResult
@@ -84,9 +85,10 @@ func (s *discoveryService) DiscoverEvents(ctxI interface{}, p event.DiscoveryPar
 	}
 
 	// Cache async (only non-personalized results)
-	if cacheKey != "" {
+	if cacheable {
 		go func() {
-			bgCtx := context.Background()
+			bgCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
 			cBytes, _ := json.Marshal(result)
 			s.redis.Set(bgCtx, cacheKey, string(cBytes), 2*time.Minute)
 		}()

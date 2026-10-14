@@ -11,6 +11,26 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    public ResponseEntity<Map<String, String>> handleDatabaseConflict(org.springframework.dao.DataIntegrityViolationException ex) {
+        String state = "";
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.sql.SQLException sql) { state = sql.getSQLState(); break; }
+        }
+        if ("23P01".equals(state)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", "Booking conflicts with an existing reservation"));
+        }
+        if ("23505".equals(state)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", "Resource already exists"));
+        }
+        return ResponseEntity.badRequest().body(Map.of("message", "Invalid resource data"));
+    }
+
+    @ExceptionHandler(SecurityException.class)
+    public ResponseEntity<Map<String, String>> handleForbidden(SecurityException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "You do not have permission to modify this resource"));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> handleIllegalArgumentException(IllegalArgumentException ex) {
         Map<String, String> response = new HashMap<>();

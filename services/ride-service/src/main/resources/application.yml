@@ -1,5 +1,5 @@
 server:
-  port: 8082
+  port: ${PORT:8082}
   # Limit Tomcat threads. ride-service is I/O-bound (DB + GraphHopper HTTP + Redis).
   # Default 200 threads × ~512KB stack = 100MB of thread stacks alone.
   # 20 threads is sufficient; the real bottleneck is GraphHopper response time.
@@ -57,6 +57,9 @@ spring:
 
 graphhopper:
   url: ${GRAPHHOPPER_URL:http://localhost:8989}
+
+auth-service:
+  url: ${AUTH_SERVICE_URL:http://auth-service:8081}
 
 jwt:
   secret: ${JWT_SECRET}

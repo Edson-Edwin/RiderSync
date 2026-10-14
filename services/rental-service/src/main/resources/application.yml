@@ -1,5 +1,5 @@
 server:
-  port: 8080
+  port: ${PORT:8080}
   # Limit Tomcat threads. rental-service handles listing searches + outbox.
   # 20 threads is sufficient for expected concurrent requests.
   tomcat:

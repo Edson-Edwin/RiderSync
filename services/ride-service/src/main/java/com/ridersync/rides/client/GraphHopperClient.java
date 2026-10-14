@@ -17,6 +17,51 @@ public class GraphHopperClient {
     private static final Logger log = LoggerFactory.getLogger(GraphHopperClient.class);
     private final RestTemplate restTemplate;
     private final String graphhopperUrl;
+    @Value("${routing.provider:graphhopper}")
+    private String provider = "graphhopper";
+    @Value("${routing.api-url:https://api.openrouteservice.org}")
+    private String routingApiUrl = "https://api.openrouteservice.org";
+    @Value("${routing.api-key:}")
+    private String routingApiKey = "";
+    @Value("${routing.allow-estimates:true}")
+    private boolean allowEstimates = true;
+
+    public boolean usesHostedMatrix() { return "openrouteservice".equals(provider); }
+
+    private Map<String, Object> hostedRequest(String path, Map<String, Object> body) {
+        if (routingApiKey.isBlank()) throw new IllegalStateException("ROUTING_API_KEY is required");
+        org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+        headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+        headers.set("Authorization", routingApiKey);
+        return restTemplate.postForObject(routingApiUrl + path,
+                new org.springframework.http.HttpEntity<>(body, headers), Map.class);
+    }
+
+    public double[][] calculateDistanceMatrix(List<RideDto.WaypointRequest> waypoints) {
+        try {
+            List<List<Double>> coordinates = waypoints.stream()
+                    .map(w -> List.of(w.getLongitude(), w.getLatitude())).toList();
+            Map<String, Object> response = hostedRequest("/v2/matrix/driving-car",
+                    Map.of("locations", coordinates, "metrics", List.of("distance")));
+            List<List<Number>> distances = (List<List<Number>>) response.get("distances");
+            if (distances.size() != waypoints.size()) throw new IllegalStateException("Invalid routing matrix");
+            double[][] result = new double[distances.size()][distances.size()];
+            for (int i = 0; i < result.length; i++) {
+                if (distances.get(i).size() != result.length) throw new IllegalStateException("Invalid routing matrix");
+                for (int j = 0; j < result.length; j++) {
+                    Number distance = distances.get(i).get(j);
+                    if (distance == null || !Double.isFinite(distance.doubleValue()) || distance.doubleValue() < 0) {
+                        throw new IllegalStateException("No road route between the selected stops");
+                    }
+                    result[i][j] = distance.doubleValue();
+                }
+            }
+            return result;
+        } catch (Exception unavailable) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "Road routing is temporarily unavailable");
+        }
+    }
 
     public GraphHopperClient(@Value("${graphhopper.url:http://localhost:8989}") String graphhopperUrl) {
         org.springframework.http.client.SimpleClientHttpRequestFactory factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
@@ -32,6 +77,16 @@ public class GraphHopperClient {
         }
 
         try {
+            if (usesHostedMatrix()) {
+                List<List<Double>> coordinates = waypoints.stream()
+                        .map(w -> List.of(w.getLongitude(), w.getLatitude())).toList();
+                Map<String, Object> response = hostedRequest("/v2/directions/driving-car",
+                        Map.of("coordinates", coordinates));
+                List<Map<String, Object>> routes = (List<Map<String, Object>>) response.get("routes");
+                Map<String, Object> summary = (Map<String, Object>) routes.get(0).get("summary");
+                return new RouteCalculationResult(((Number) summary.get("distance")).doubleValue() / 1000.0,
+                        ((Number) summary.get("duration")).doubleValue() / 60.0);
+            }
             StringBuilder urlBuilder = new StringBuilder(graphhopperUrl + "/route?profile=car&vehicle=car");
             for (RideDto.WaypointRequest wp : waypoints) {
                 urlBuilder.append("&point=").append(wp.getLatitude()).append(",").append(wp.getLongitude());
@@ -52,8 +107,11 @@ public class GraphHopperClient {
                 }
             }
         } catch (Exception e) {
-            log.warn("Failed to contact GraphHopper routing engine at {}. Falling back to straight-line distance. Error: {}", graphhopperUrl, e.getMessage());
+            log.warn("Road routing provider unavailable ({})", provider);
         }
+
+        if (!allowEstimates) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "Road routing is temporarily unavailable");
 
         // Fallback straight-line distance calculation if GraphHopper container is starting or offline
         double totalDistanceKm = 0.0;
