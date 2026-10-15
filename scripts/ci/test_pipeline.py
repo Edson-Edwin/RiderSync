@@ -50,6 +50,16 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(json.loads(plan([], full=True)['go']), GO)
         self.assertEqual(json.loads(plan([], full=True)['java']), JAVA)
 
+    def test_cloud_runner_and_actions_are_pinned(self):
+        for path in (ROOT / '.github/workflows').glob('*.yml'):
+            workflow = yaml.safe_load(path.read_text())
+            for job in workflow['jobs'].values():
+                if 'runs-on' in job:
+                    self.assertEqual(job['runs-on'], 'ubuntu-24.04')
+                for step in job.get('steps', []):
+                    if 'uses' in step:
+                        self.assertRegex(step['uses'], r'^[\w/-]+@[0-9a-f]{40}$')
+
     def test_change_detection_has_history_without_saved_credentials(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
         checkout = workflow['jobs']['changes']['steps'][0]['with']

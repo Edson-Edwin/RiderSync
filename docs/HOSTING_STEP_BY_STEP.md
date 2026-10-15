@@ -929,7 +929,9 @@ notification worker. Do not advertise undeployed optional features.
 
 ### Cloud-only CI/CD operation
 
-- All Actions jobs use GitHub-hosted Ubuntu runners. Vercel and Render build from
+- All Actions jobs use GitHub-hosted Ubuntu 24.04 runners, explicitly selected to
+  avoid the upcoming `ubuntu-latest` OS migration. Actions use Node 24 runtimes
+  and are pinned to reviewed release commit SHAs. Vercel and Render build from
   GitHub directly; Actions no longer builds or publishes unused GHCR images.
 - `.github/ci-paths.yaml` selects service tests. A frontend-only change runs
   frontend tests and a production build without building backend containers.

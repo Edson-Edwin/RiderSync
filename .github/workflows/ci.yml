@@ -19,7 +19,7 @@ concurrency:
 jobs:
   changes:
     name: Detect Changes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       pull-requests: read
@@ -33,7 +33,7 @@ jobs:
       go: ${{ steps.plan.outputs.go }}
       java: ${{ steps.plan.outputs.java }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
         fetch-depth: 0
@@ -48,7 +48,7 @@ jobs:
           -f branch="$BRANCH" -f status=success -f per_page=50 \
           --jq '[.workflow_runs[] | select(.event != "pull_request")][0].head_sha // empty')
         echo "sha=$base" >> "$GITHUB_OUTPUT"
-    - uses: dorny/paths-filter@v3
+    - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
       id: filter
       with:
         filters: .github/ci-paths.yaml
@@ -64,12 +64,12 @@ jobs:
     name: Test Frontend
     needs: changes
     if: ${{ needs.changes.outputs.frontend == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - uses: actions/setup-node@v4
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: '22'
         cache: npm
@@ -85,16 +85,16 @@ jobs:
     name: Test Go Services
     needs: changes
     if: ${{ needs.changes.outputs.go != '[]' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         service: ${{ fromJSON(needs.changes.outputs.go ) }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - uses: actions/setup-go@v5
+    - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
       with:
         go-version-file: services/${{ matrix.service }}/go.mod
         cache: true
@@ -117,12 +117,12 @@ jobs:
     name: Test Python Services
     needs: changes
     if: ${{ needs.changes.outputs.python == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
       with:
         python-version: '3.11'
         cache: pip
@@ -136,16 +136,16 @@ jobs:
     name: Test Java Services
     needs: changes
     if: ${{ needs.changes.outputs.java != '[]' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         service: ${{ fromJSON(needs.changes.outputs.java ) }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - uses: actions/setup-java@v4
+    - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
       with:
         java-version: '21'
         distribution: temurin
@@ -155,7 +155,7 @@ jobs:
         DOCKER_API_VERSION: '1.44'
       working-directory: services/${{ matrix.service }}
       run: mvn -B -ntp -Dmaven.wagon.http.retryHandler.count=3 verify
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
         name: java-${{ matrix.service }}-reports
@@ -166,24 +166,24 @@ jobs:
     name: Test Realtime Deployment and Recovery
     needs: changes
     if: ${{ needs.changes.outputs.realtime == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
       contents: read
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
       with:
         python-version: '3.11'
-    - uses: docker/setup-buildx-action@v3
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       with:
         buildkitd-config-inline: |
           [worker.oci]
             max-parallelism = 2
     - name: Build cached deployment test images
-      uses: docker/bake-action@v6
+      uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
       with:
         source: .
         files: docker-bake.ci.hcl
@@ -191,7 +191,7 @@ jobs:
         load: true
     - name: Verify deployment images, persistence, broker recovery and TLS gateway
       run: python3 tests/render/realtime_smoke.py --skip-build
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
         name: realtime-smoke-diagnostics
@@ -201,26 +201,26 @@ jobs:
     name: Test Render Catalyst Aiven Integration
     needs: changes
     if: ${{ needs.changes.outputs.hybrid == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
       contents: read
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
       with:
         python-version: '3.11'
     - run: python3 -m pip install PyYAML==6.0.3
     - run: python3 scripts/ci/validate-hybrid.py
-    - uses: docker/setup-buildx-action@v3
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       with:
         buildkitd-config-inline: |
           [worker.oci]
             max-parallelism = 2
     - name: Build cached deployment test images
-      uses: docker/bake-action@v6
+      uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
       with:
         source: .
         files: docker-bake.ci.hcl
@@ -228,7 +228,7 @@ jobs:
         load: true
     - name: Verify business flows, shared GPS, restart and outage recovery
       run: python3 tests/render/smoke.py --hybrid --skip-build
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
         name: hybrid-smoke-diagnostics
@@ -237,13 +237,13 @@ jobs:
   test-pipeline:
     name: Validate CI and Catalyst tooling
     needs: changes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - uses: actions/setup-node@v4
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: '22'
         cache: npm
@@ -268,7 +268,7 @@ jobs:
     - test-hybrid-deployment
     - test-pipeline
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
     - name: Require every selected check to pass
