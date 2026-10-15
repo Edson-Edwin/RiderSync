@@ -30,15 +30,12 @@ credentials, hostnames, ports and domains shown in your accounts.
    has been merged into `main`. Confirm that `render.hybrid.yaml`,
    `deploy/aiven/bootstrap.sql` and the current service code are visible on that
    branch in GitHub. Render reads pushed commits, not local edits.
-2. **Check Kafka compatibility before deploying events.** The current
-   `services/event-service/go.mod` pins `confluent-kafka-go/v2 v2.3.0` and its Docker
-   build uses the bundled library. Aiven requires `librdkafka >= 2.6.1` for
-   Kafka 4.x with SCRAM authentication. If your Aiven cluster is Kafka 4.x,
-   upgrade the events client to a maintained release bundling a compatible
-   library, rebuild, and test a real SASL/SCRAM publish before proceeding.
-   Installing a newer system library alone does not change this static build.
-   This guide does not perform that code upgrade. Do not treat the current
-   events image as verified for Kafka 4.x.
+2. **Verify Kafka authentication after deploying events.** The events service
+   pins `confluent-kafka-go/v2 v2.6.1`, bundling librdkafka 2.6.1, which meets
+   Aiven's Kafka 4 SCRAM minimum. The regression test checks the linked library,
+   because upgrading a system package does not change this static build.
+   Rebuild the image and verify a real SASL/SCRAM publish with your service
+   credentials before considering event delivery operational.
 
 The compatibility requirement comes from
 [Aiven's SASL documentation](https://aiven.io/docs/products/kafka/howto/kafka-sasl-auth).
@@ -794,7 +791,7 @@ sharing the demo with other people.
 | Redis tries `127.0.0.1:6379` | Cloud settings were not applied; check that service's actual environment variables |
 | Valkey authentication/TLS error | Use actual host/port/user/password; `REDIS_SSL=true` for Java and `rediss://` for Go |
 | Kafka connects to the wrong port | Use the SASL endpoint from Aiven, not the client-certificate endpoint |
-| Events fails SCRAM against Kafka 4.x | Resolve the client/library upgrade gate; rebuild and verify publishing |
+| Events fails SCRAM against Kafka 4.x | Check deployed client version, full CA PEM and SASL credentials; verify publishing |
 | Kafka publish is unauthorized | Check service-user topic permissions and exact topic names |
 | Kafka topic creation fails | Free plan permits five topics; check for pre-existing sample or legacy topics |
 | Browser CORS error | Match exact current frontend origin, including scheme; omit trailing slash and wildcard |

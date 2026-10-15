@@ -3,11 +3,11 @@
 For dashboard instructions, exact variable tables and deployment checkpoints, see
 the [full step-by-step hosting guide](HOSTING_STEP_BY_STEP.md).
 
-**Deployment gate:** the current events service pins confluent-kafka-go v2.3.0.
-Aiven Kafka 4.x with SCRAM requires librdkafka 2.6.1 or later. Upgrade the bundled
-client and verify real SASL publishing before deploying against Kafka 4.x; the
-local verification record below does not establish that compatibility. See
-[Aiven's client compatibility note](https://aiven.io/docs/products/kafka/howto/kafka-sasl-auth).
+**Kafka compatibility:** events pins confluent-kafka-go v2.6.1, which bundles
+librdkafka v2.6.1 and meets Aiven's Kafka 4 SCRAM minimum. A regression test checks
+the linked library version. Verify real SASL publishing after deployment;
+local tests do not validate the credentials configured in Aiven and Render.
+See [Aiven's client compatibility note](https://aiven.io/docs/products/kafka/howto/kafka-sasl-auth).
 
 This deployment keeps the Vercel frontend and uses six Render services (auth, rides,
 rentals, events, chat, realtime), one Catalyst AppSail GPS HTTP service, and Aiven
