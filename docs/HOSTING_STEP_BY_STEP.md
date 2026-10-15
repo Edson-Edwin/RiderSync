@@ -392,6 +392,61 @@ After attaching all five files, check auth first, then rides/rentals/events, the
 chat/realtime. Retry a failed deployment after correcting configuration. Avoid
 simultaneously forcing repeated deployments against the small database.
 
+### If only auth, rides, rentals and events exist
+
+The repository already includes chat and realtime in `render.hybrid.yaml`, but
+having that file in GitHub does not create services by itself. If these services
+belong to an existing Blueprint, first review its sync preview for the two missing
+services. If the four services were created manually, create only the two missing
+web services using the settings below.
+
+In Render, select **New → Web Service**, connect `Edson-Edwin/RiderSync`, and use:
+
+| Setting | Chat | Realtime |
+| --- | --- | --- |
+| Name | `ridersync-chat` | `ridersync-realtime` |
+| Branch | `main` | `main` |
+| Runtime | Docker | Docker |
+| Region | Frankfurt | Frankfurt |
+| Instance type | Free | Free |
+| Root Directory | Leave blank | Leave blank |
+| Docker Build Context Directory | `.` | `.` |
+| Dockerfile Path | `./services/chat-service/Dockerfile` | `./services/websocket-service/Dockerfile` |
+| Docker Command | Leave blank | Leave blank |
+| Health Check Path | `/health/ready` | `/health/ready` |
+
+Both Dockerfiles copy the shared `services/platform` package, so do not set the
+Root Directory to an individual service directory.
+
+Add these environment variables to **both** new services:
+
+| Variable | Value |
+| --- | --- |
+| `APP_ENV` | `production` |
+| `GOMEMLIMIT` | `256MiB` |
+| `GOGC` | `60` |
+| `JWT_SECRET` | Exact existing value from Render auth |
+| `CORS_ORIGINS` | Same exact Vercel HTTPS origin(s) as auth |
+| `RIDE_SERVICE_URL` | Actual rides HTTPS origin, currently `https://ridersync-rides.onrender.com` |
+
+For **chat**, also add `DB_URL`: the same Aiven PostgreSQL URI as events, with
+`sslmode=verify-full&sslrootcert=/etc/secrets/postgres-ca.pem`. Attach the
+`postgres-ca.pem` secret file to chat as described above. Chat creates and uses
+`chat_schema`; do not copy the events-only `DB_SCHEMA` setting. The database user
+needs permission to create that schema and its tables.
+
+For **realtime**, also add `REDIS_URL`: the same `rediss://` Aiven Valkey URI used
+by GPS, and set `TELEMETRY_MODE=redis`. This mode does not require Kafka settings.
+Realtime does not require a PostgreSQL URL or PostgreSQL CA file.
+
+Create/deploy each service, then verify that its `/health/ready` returns HTTP 200.
+Set auto-deploy to **After CI Checks Pass** for `main` when available. Copy the
+actual public URLs from Render; do not assume the names above are the URLs.
+
+Finally, add `VITE_CHAT_API_URL` and `VITE_REALTIME_API_URL` to Vercel Production,
+using those HTTPS origins, and redeploy the frontend as described in step 10.
+Adding these variables alone does not create the backend services.
+
 ### Verify the six public URLs
 
 Copy each service's public HTTPS URL from Render; names may have a suffix, so do

@@ -5,8 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestChatPersistenceIntegration(t *testing.T) {
@@ -56,5 +60,40 @@ func TestHostedChatRequiresVerifiedTLSBeforeConnecting(t *testing.T) {
 		if pool, err := openChatDB(context.Background(), uri); err == nil || pool != nil {
 			t.Fatal("hosted unverified database URL accepted")
 		}
+	}
+}
+
+func TestChatStartupReportsMissingCAWithoutCredentials(t *testing.T) {
+	t.Setenv("APP_ENV", "production")
+	uri := "postgres://user:never-log-this@localhost/db?sslmode=verify-full&sslrootcert=" + filepath.Join(t.TempDir(), "missing.pem")
+	pool, err := openChatDB(context.Background(), uri)
+	if pool != nil || err == nil {
+		t.Fatal("expected missing CA failure before connecting")
+	}
+	if !strings.Contains(err.Error(), "TLS file missing") || strings.Contains(err.Error(), "never-log-this") {
+		t.Fatalf("unsafe or unhelpful diagnostic: %v", err)
+	}
+}
+
+func TestChatStartupDiagnosticsExcludeRawErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"authentication", &pgconn.PgError{Code: "28P01", Message: "never-log-this"}, "authentication rejected"},
+		{"permissions", &pgconn.PgError{Code: "42501", Detail: "never-log-this"}, "permission denied"},
+		{"database", &pgconn.PgError{Code: "3D000"}, "database does not exist"},
+		{"connections", &pgconn.PgError{Code: "53300"}, "connection limit reached"},
+		{"timeout", fmt.Errorf("never-log-this: %w", context.DeadlineExceeded), "timed out"},
+		{"unknown", errors.New("postgres://user:never-log-this@host/db"), "database operation failed"},
+		{"untrusted SQLSTATE", &pgconn.PgError{Code: "never-log-this"}, "PostgreSQL rejected"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := chatDBStartupError("test stage", fmt.Errorf("wrapped: %w", tc.err)).Error()
+			if !strings.HasPrefix(got, "test stage: ") || !strings.Contains(got, tc.want) || strings.Contains(got, "never-log-this") {
+				t.Fatalf("unsafe or unhelpful diagnostic: %s", got)
+			}
+		})
 	}
 }

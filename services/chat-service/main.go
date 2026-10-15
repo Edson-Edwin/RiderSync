@@ -63,7 +63,7 @@ func main() {
 		chatDB, err = openChatDB(ctx, uri)
 		cancel()
 		if err != nil {
-			log.Fatal("Chat database initialization failed")
+			log.Fatalf("Chat database initialization failed: %v", err)
 		}
 		defer chatDB.Close()
 	} else if platform.Hosted() {
