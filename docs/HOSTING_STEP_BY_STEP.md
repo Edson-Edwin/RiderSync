@@ -799,7 +799,7 @@ sharing the demo with other people.
 | GPS readiness fails | Check Valkey TLS connectivity and environment values |
 | GPS/chat `503` despite healthy storage | Rides may be sleeping or unavailable; check its logs and membership requests |
 | AppSail upload/start fails | Check CLI account/project, archive path, Linux AMD64 image, `/service` entrypoint, port 9000 and the required environment variables |
-| OTP/reset email missing | Check Brevo sender verification, account activation, API key/quota, delivery logs and auth outbox |
+| OTP/reset email missing | Check Brevo sender verification, account activation, API key/quota, delivery logs and auth outbox; see the checks below |
 | Road routing fails | Check OpenRouteService key, route coordinates and quota |
 | Frontend still calls old hosts | Rebuild the correct Vercel branch/environment after changing variables |
 | Many database connection errors during deploys | Stay within 20 connections; avoid multiple overlapping rollout waves or extra replicas |
@@ -810,6 +810,41 @@ sharing the demo with other people.
 Never solve these errors by disabling JWT authorization or TLS verification.
 Do not repeatedly submit a booking or other mutation when its outcome is unknown;
 check whether it was created before retrying.
+
+### OTP is queued but no email arrives
+
+For this hybrid deployment, Render auth must have `SPRING_PROFILES_ACTIVE=render`,
+`EMAIL_DELIVERY_MODE=direct`, `BREVO_API_KEY`, and `EMAIL_FROM`. The key must permit
+transactional email sending, and the exact sender must be registered and verified
+in Brevo. Keep these credentials on auth, never in Vercel `VITE_` variables.
+
+Check Render auth logs for `Email provider rejected delivery`:
+
+- **HTTP 401:** check the API key and Brevo's Authorized IPs. Use an API key,
+  not an SMTP password.
+- **HTTP 403:** check the key's transactional sending permissions, transactional
+  account activation and any IP restrictions. Account/sender lookup permissions
+  are separate from email sending permissions; a failed account lookup alone
+  does not prove that sending is forbidden.
+- **HTTP 400:** verify `EMAIL_FROM` and inspect Brevo's transactional logs.
+- **HTTP 429:** inspect rate limits; the outbox retains the event for retry.
+
+When Brevo reports an unrecognized IP, inspect the blocked request and authorize
+the appropriate Render auth outbound address/range using the account security
+controls. Do not disable IP protection globally. A developer machine's IP is
+different from Render's outbound IP.
+
+After correcting the provider settings, save/redeploy auth if its environment
+changed and request a **new** OTP. OTPs expire after ten minutes. Expired email
+events are marked processed without sending, so an outbox `published=true` value
+alone is not proof of email delivery. The logs distinguish expired events from
+provider acceptance; provider acceptance still does not prove inbox delivery.
+Verify the new request in Brevo's transactional logs and the recipient's inbox
+or spam folder.
+
+References: [Brevo API keys](https://help.brevo.com/hc/en-us/articles/209467485-Create-and-manage-your-API-keys),
+[authorized IPs](https://help.brevo.com/hc/en-us/articles/5740111683858-Authorize-and-block-IP-addresses-for-API-security),
+and [transactional email sender requirements](https://developers.brevo.com/docs/send-a-transactional-email).
 
 ## 13. Move from a demo to production deliberately
 

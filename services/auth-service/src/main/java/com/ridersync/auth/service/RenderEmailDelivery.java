@@ -19,6 +19,7 @@ import org.springframework.web.client.RestTemplate;
 @Profile("render")
 @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="app.email.delivery-mode", havingValue="direct", matchIfMissing=true)
 public class RenderEmailDelivery {
+    private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(RenderEmailDelivery.class);
     private final ObjectMapper json;
     private final RestTemplate client;
     private final String apiKey;
@@ -45,7 +46,10 @@ public class RenderEmailDelivery {
     public void send(UUID eventId, String topic, String payload) throws Exception {
         JsonNode data = json.readTree(payload);
         String expiry = data.path("expiresAt").asText();
-        if (!expiry.isBlank() && !java.time.Instant.parse(expiry).isAfter(java.time.Instant.now())) return;
+        if (!expiry.isBlank() && !java.time.Instant.parse(expiry).isAfter(java.time.Instant.now())) {
+            logger.warn("Skipping expired auth email event {}; no email sent", eventId);
+            return;
+        }
         String email = data.path("email").asText();
         String credential = data.path("otp.requested".equals(topic) ? "otp" : "resetToken").asText();
         if (email.isBlank() || credential.isBlank()) {
@@ -66,6 +70,7 @@ public class RenderEmailDelivery {
         headers.set("api-key", apiKey);
         try {
             client.postForEntity(endpoint, new HttpEntity<>(request, headers), String.class);
+            logger.info("Email provider accepted auth email event {}; inbox delivery is not yet confirmed", eventId);
         } catch (org.springframework.web.client.RestClientException failure) {
             // Provider response bodies can contain credentials; don't persist them.
             if (failure instanceof org.springframework.web.client.RestClientResponseException rejected) {
@@ -76,9 +81,37 @@ public class RenderEmailDelivery {
                                 && result.path("message").asText().toLowerCase(java.util.Locale.ROOT).contains("idempotency")) return;
                     } catch (com.fasterxml.jackson.core.JsonProcessingException ignored) { }
                 }
-                throw new IllegalStateException("Email provider rejected delivery (HTTP " + rejected.getStatusCode().value() + ")");
+                throw new IllegalStateException("Email provider rejected delivery (HTTP " + rejected.getStatusCode().value()
+                        + "): " + rejectionHint(rejected));
             }
             throw new IllegalStateException("Email provider connection failed (" + failure.getClass().getSimpleName() + ")");
         }
+    }
+
+    // Never log provider response bodies: they can include recipients or credentials.
+    private String rejectionHint(org.springframework.web.client.RestClientResponseException rejected) {
+        String code = "";
+        String message = "";
+        try {
+            JsonNode result = json.readTree(rejected.getResponseBodyAsString());
+            if (result != null) {
+                code = result.path("code").asText();
+                message = result.path("message").asText().toLowerCase(java.util.Locale.ROOT);
+            }
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ignored) { }
+        if (message.contains("ip address") && (message.contains("unrecogn") || message.contains("unauthor"))) {
+            return "Brevo blocked the sending IP; review Authorized IPs for the Render auth service";
+        }
+        if ("permission_denied".equals(code)) {
+            return "Brevo API key lacks permission; check transactional email sending access";
+        }
+        return switch (rejected.getStatusCode().value()) {
+            case 401 -> "Brevo authentication rejected; check BREVO_API_KEY and Authorized IPs";
+            case 403 -> "Brevo access denied; check API key permissions, transactional account activation and Authorized IPs";
+            case 400 -> "Brevo rejected email configuration; check EMAIL_FROM is a verified sender and review transactional logs";
+            case 402 -> "Brevo email credits unavailable; review account quota";
+            case 429 -> "Brevo rate limit reached; delivery will be retried";
+            default -> "check Brevo transactional logs and service availability";
+        };
     }
 }

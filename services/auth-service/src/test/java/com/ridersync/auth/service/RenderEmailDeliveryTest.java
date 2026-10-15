@@ -43,4 +43,26 @@ class RenderEmailDeliveryTest {
         delivery.send(UUID.randomUUID(), "otp.requested", "{\"email\":\"rider@example.com\",\"otp\":\"123456\",\"expiresAt\":\"2000-01-01T00:00:00Z\"}");
         server.verify();
     }
+
+    @Test
+    void providerPermissionAndIpFailuresHaveSafeActionableDiagnostics() {
+        for (String[] scenario : new String[][] {
+                {"permission_denied", "api key secret-value is not authorized for resource smtp", "transactional email sending access"},
+                {"unauthorized", "unrecognised IP address 192.0.2.5 secret-value", "Authorized IPs"},
+                {"unexpected", "private-user@example.com secret-value", "Brevo access denied"}}) {
+            RenderEmailDelivery delivery = new RenderEmailDelivery(new ObjectMapper(), "secret-value", "sender@example.com", "https://email.example/send");
+            MockRestServiceServer server = MockRestServiceServer.bindTo((RestTemplate) ReflectionTestUtils.getField(delivery, "client")).build();
+            server.expect(requestTo("https://email.example/send"))
+                    .andRespond(withStatus(HttpStatus.FORBIDDEN).contentType(MediaType.APPLICATION_JSON)
+                            .body("{\"code\":\"" + scenario[0] + "\",\"message\":\"" + scenario[1] + "\"}"));
+            Exception failure = assertThrows(IllegalStateException.class, () -> delivery.send(UUID.randomUUID(),
+                    "otp.requested", "{\"email\":\"user@example.com\",\"otp\":\"123456\"}"));
+            assertTrue(failure.getMessage().contains(scenario[2]));
+            assertFalse(failure.getMessage().contains("secret-value"));
+            assertFalse(failure.getMessage().contains("192.0.2.5"));
+            assertFalse(failure.getMessage().contains("private-user"));
+            assertNull(failure.getCause());
+            server.verify();
+        }
+    }
 }
