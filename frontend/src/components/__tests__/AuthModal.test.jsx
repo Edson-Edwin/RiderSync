@@ -1,6 +1,6 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import AuthModal from '../AuthModal';
 import { AuthAPI } from '../../api';
 
@@ -13,6 +13,7 @@ vi.mock('../../api', async (importOriginal) => {
       login: vi.fn(),
       register: vi.fn(),
       requestOtp: vi.fn(),
+      resendOtp: vi.fn(),
       verifyOtp: vi.fn(),
     }
   };
@@ -47,6 +48,34 @@ describe('AuthModal Component', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('submits only once while a request is in flight', async () => {
+    let complete;
+    AuthAPI.login.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const { container } = render(<AuthModal isOpen onClose={mockOnClose} onAuthSuccess={mockOnAuthSuccess} />);
+    const form = container.querySelector('form');
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(AuthAPI.login).toHaveBeenCalledTimes(1);
+    await act(async () => complete({ user: { id: 'test' } }));
+  });
+
+  it('waits before resending and clears the superseded code after resend', async () => {
+    vi.useFakeTimers();
+    AuthAPI.register.mockResolvedValueOnce({ message: 'OTP queued' });
+    AuthAPI.resendOtp.mockResolvedValueOnce({ message: 'New OTP queued' });
+    const { container } = render(<AuthModal isOpen onClose={mockOnClose} onAuthSuccess={mockOnAuthSuccess} />);
+    fireEvent.click(screen.getByText('Register Now'));
+    await act(async () => fireEvent.submit(container.querySelector('form')));
+    expect(screen.getByRole('button', { name: /Resend OTP in 60s/ })).toBeDisabled();
+    fireEvent.change(screen.getByPlaceholderText('------'), { target: { value: '123456' } });
+    for (let i = 0; i < 60; i++) await act(async () => vi.advanceTimersByTime(1000));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Resend OTP' })));
+    expect(AuthAPI.resendOtp).toHaveBeenCalledTimes(1);
+    expect(screen.getByPlaceholderText('------')).toHaveValue('');
+    expect(screen.getByText(/New OTP queued/)).toBeInTheDocument();
   });
 
   it('renders modal with hidden style when isOpen is false', () => {

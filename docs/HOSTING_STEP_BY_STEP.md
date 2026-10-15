@@ -846,6 +846,50 @@ References: [Brevo API keys](https://help.brevo.com/hc/en-us/articles/209467485-
 [authorized IPs](https://help.brevo.com/hc/en-us/articles/5740111683858-Authorize-and-block-IP-addresses-for-API-security),
 and [transactional email sender requirements](https://developers.brevo.com/docs/send-a-transactional-email).
 
+### OTP arrives but verification fails
+
+Each registration or resend replaces the active code. Use the newest code and
+avoid resending while an email is on its way. An OPTIONS request followed by a
+POST in browser tools is a CORS preflight followed by the actual request, not two
+OTP submissions.
+
+The auth service now checks queued OTP emails against the active challenge before
+sending, skipping expired, superseded and consumed codes. Pending registration
+data (including the already-hashed password) is stored with the challenge in
+PostgreSQL, so Redis session expiry no longer invalidates a newly resent code.
+Five incorrect guesses lock that challenge until a new code is requested.
+Registration, resend and verification use a per-email transaction lock; concurrent
+verification can consume a code only once. Unverified legacy accounts cannot log
+in before completing verification.
+
+Deploy auth from `main`; Flyway applies `V7__durable_registration_challenges.sql`.
+It adds pending-registration and attempt-count fields and retains only the newest
+challenge where older versions created duplicate email rows. It does not delete
+user accounts. Existing challenges can use their legacy Redis registration data
+during rollout. If that old data already expired, start registration again once
+after deployment. Rebuild Vercel from `main` for the submission guard, resend
+cooldown and cleared input after a code is replaced.
+
+### Deployment audit checkpoint — 15 October 2026
+
+The isolated seven-service deployment test covers registration/email fixtures,
+login, refresh, password reset, rides, rentals, PostGIS event discovery, persistent
+chat, two SSE viewers, GPS restart recovery, membership privacy and Valkey outage
+recovery. It uses test containers and fixture email/routing providers; it does
+not prove cloud inbox delivery or hosted routing-provider availability.
+
+Live auth, rides, rentals, events and realtime health endpoints responded with
+HTTP 200 during the audit. The user-confirmed chat origin is
+`https://ridersync-4o56.onrender.com`; use it for `VITE_CHAT_API_URL`, not the
+example `ridersync-chat.onrender.com`. Its readiness requests timed out during
+this audit and need Render startup logs. Catalyst GPS still returned HTTP 503.
+These are unresolved deployment blockers; do not mark the full deployment ready
+until both are healthy and a new real-user OTP/verification flow succeeds.
+
+The legacy `RiderSync Backend CD` laptop workflow is disabled unless repository
+variable `ENABLE_LOCAL_BACKEND_DEPLOY=true` is explicitly set. Render auto-deploys
+from `main`; this hybrid architecture does not require a self-hosted laptop runner.
+
 ## 13. Move from a demo to production deliberately
 
 A working demo is the first milestone. Before accepting real users:

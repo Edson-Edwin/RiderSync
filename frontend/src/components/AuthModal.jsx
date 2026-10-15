@@ -15,7 +15,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
       const timer = setTimeout(() => setShowGlobe(true), 150);
       return () => clearTimeout(timer);
     } else {
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         setMode('login');
         setEmail('');
         setPassword('');
@@ -25,6 +25,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         setShowGlobe(false); // <--- Add this so it remounts on next open
         setOtpCode('');
         setOtpMessage('');
+        setResendCooldown(0);
         setShowReset(false);
         setResetStep(1);
         setResetEmail('');
@@ -32,6 +33,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         setNewPassword('');
         setResetMsg('');
       }, 300); // wait for fade out animation
+      return () => clearTimeout(timer);
     }
   }, [isOpen]);
 
@@ -47,6 +49,13 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   const [otpCode, setOtpCode] = useState('');
   const [otpMessage, setOtpMessage] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
+  const authRequestPending = React.useRef(false);
+
+  React.useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown(value => Math.max(0, value - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   // Password reset state
   const [showReset, setShowReset] = useState(false);
@@ -96,6 +105,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (authRequestPending.current) return;
+    authRequestPending.current = true;
     setError(null);
     setLoading(true);
     try {
@@ -116,6 +127,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
           phone_number: phoneNumber,
         });
         setMode('otp');
+        setOtpCode('');
+        setResendCooldown(60);
         setOtpMessage(res.message || "Your OTP email is queued for delivery. Enter the code when it arrives.");
       } else if (mode === 'otp') {
         const res = await AuthAPI.verifyOtp(email, otpCode);
@@ -123,7 +136,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         onClose();
       }
     } catch (err) {
-      let friendlyError = err.message;
+      let friendlyError = err?.message || 'Request failed. Please try again.';
       const lowerErr = friendlyError.toLowerCase();
 
       if (lowerErr.includes('bad credentials') || lowerErr.includes('unauthorized') || lowerErr.includes('401') || lowerErr.includes('403')) {
@@ -138,26 +151,25 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
 
       setError(friendlyError);
     } finally {
+      authRequestPending.current = false;
       setLoading(false);
     }
   };
 
   const handleResendOtp = async () => {
+    if (authRequestPending.current || resendCooldown > 0) return;
+    authRequestPending.current = true;
     try {
       setLoading(true);
       setError(null);
       const res = await AuthAPI.resendOtp(email);
       setOtpMessage(res.message);
+      setOtpCode('');
       setResendCooldown(60);
-      const timer = setInterval(() => {
-        setResendCooldown((prev) => {
-          if (prev <= 1) clearInterval(timer);
-          return prev - 1;
-        });
-      }, 1000);
     } catch (err) {
       setError(err.message);
     } finally {
+      authRequestPending.current = false;
       setLoading(false);
     }
   };

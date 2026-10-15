@@ -14,9 +14,28 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
 class RenderEmailDeliveryTest {
+    private final com.ridersync.auth.repository.OtpTokenRepository tokens = org.mockito.Mockito.mock(com.ridersync.auth.repository.OtpTokenRepository.class);
+    private final org.springframework.security.crypto.password.PasswordEncoder passwords = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(4);
+
+    private RenderEmailDelivery delivery(String key, String sender, String endpoint) {
+        var token = new com.ridersync.auth.domain.OtpToken("user@example.com", passwords.encode("123456"), java.time.ZonedDateTime.now().plusMinutes(10));
+        org.mockito.Mockito.when(tokens.findByEmail("user@example.com")).thenReturn(java.util.Optional.of(token));
+        return new RenderEmailDelivery(new ObjectMapper(), key, sender, endpoint, tokens, passwords);
+    }
+
+    @Test
+    void supersededAndConsumedCodesNeverReachTheProvider() throws Exception {
+        RenderEmailDelivery delivery = delivery("key", "sender@example.com", "https://email.example/send");
+        MockRestServiceServer server = MockRestServiceServer.bindTo((RestTemplate) ReflectionTestUtils.getField(delivery, "client")).build();
+        delivery.send(UUID.randomUUID(), "otp.requested", "{\"email\":\"user@example.com\",\"otp\":\"654321\"}");
+        org.mockito.Mockito.when(tokens.findByEmail("user@example.com")).thenReturn(java.util.Optional.empty());
+        delivery.send(UUID.randomUUID(), "otp.requested", "{\"email\":\"user@example.com\",\"otp\":\"123456\"}");
+        server.verify();
+    }
+
     @Test
     void sendsOtpOverHttpsAndRetainsFailuresForOutboxRetry() throws Exception {
-        RenderEmailDelivery delivery = new RenderEmailDelivery(new ObjectMapper(), "test-key", "verified@example.com", "https://email.example/send");
+        RenderEmailDelivery delivery = delivery("test-key", "verified@example.com", "https://email.example/send");
         RestTemplate client = (RestTemplate) ReflectionTestUtils.getField(delivery, "client");
         MockRestServiceServer server = MockRestServiceServer.bindTo(client).build();
         UUID id = UUID.randomUUID();
@@ -38,7 +57,7 @@ class RenderEmailDeliveryTest {
     }
     @Test
     void expiredCredentialsAreNotSent() throws Exception {
-        RenderEmailDelivery delivery = new RenderEmailDelivery(new ObjectMapper(), "key", "sender@example.com", "https://email.example/send");
+        RenderEmailDelivery delivery = delivery("key", "sender@example.com", "https://email.example/send");
         MockRestServiceServer server = MockRestServiceServer.bindTo((RestTemplate) ReflectionTestUtils.getField(delivery, "client")).build();
         delivery.send(UUID.randomUUID(), "otp.requested", "{\"email\":\"rider@example.com\",\"otp\":\"123456\",\"expiresAt\":\"2000-01-01T00:00:00Z\"}");
         server.verify();
@@ -50,7 +69,7 @@ class RenderEmailDeliveryTest {
                 {"permission_denied", "api key secret-value is not authorized for resource smtp", "transactional email sending access"},
                 {"unauthorized", "unrecognised IP address 192.0.2.5 secret-value", "Authorized IPs"},
                 {"unexpected", "private-user@example.com secret-value", "Brevo access denied"}}) {
-            RenderEmailDelivery delivery = new RenderEmailDelivery(new ObjectMapper(), "secret-value", "sender@example.com", "https://email.example/send");
+            RenderEmailDelivery delivery = delivery("secret-value", "sender@example.com", "https://email.example/send");
             MockRestServiceServer server = MockRestServiceServer.bindTo((RestTemplate) ReflectionTestUtils.getField(delivery, "client")).build();
             server.expect(requestTo("https://email.example/send"))
                     .andRespond(withStatus(HttpStatus.FORBIDDEN).contentType(MediaType.APPLICATION_JSON)

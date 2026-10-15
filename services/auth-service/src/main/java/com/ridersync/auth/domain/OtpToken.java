@@ -28,6 +28,12 @@ public class OtpToken {
     @Column(name = "created_at", updatable = false)
     private ZonedDateTime createdAt;
 
+    @Column(name = "pending_registration", columnDefinition = "TEXT")
+    private String pendingRegistration;
+
+    @Column(name = "failed_attempts", nullable = false)
+    private int failedAttempts;
+
     public OtpToken() {}
 
     public OtpToken(String email, String hashedOtp, ZonedDateTime expiresAt) {
@@ -41,6 +47,16 @@ public class OtpToken {
     public String getHashedOtp() { return hashedOtp; }
     public ZonedDateTime getExpiresAt() { return expiresAt; }
     public ZonedDateTime getCreatedAt() { return createdAt; }
+    public String getPendingRegistration() { return pendingRegistration; }
+    public int getFailedAttempts() { return failedAttempts; }
+    public void recordFailedAttempt() { failedAttempts++; }
+
+    public void renew(String hash, ZonedDateTime expiry, String registration) {
+        hashedOtp = hash;
+        expiresAt = expiry;
+        pendingRegistration = registration;
+        failedAttempts = 0;
+    }
 
     public boolean isExpired() {
         return ZonedDateTime.now().isAfter(this.expiresAt);

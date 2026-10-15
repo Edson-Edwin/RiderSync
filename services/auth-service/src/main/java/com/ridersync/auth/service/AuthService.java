@@ -58,6 +58,7 @@ public class AuthService {
 
     @Transactional
     public AuthDto.MessageResponse register(AuthDto.RegisterRequest request, String ipAddress, String userAgent) {
+        otpTokenRepository.lockEmail(request.getEmail());
         if (userRepository.existsByEmail(request.getEmail())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email already registered");
         }
@@ -73,33 +74,24 @@ public class AuthService {
         }
 
         // Generate and save OTP inside the DB transaction
-        otpTokenRepository.deleteByEmail(request.getEmail());
+        OtpToken challenge = otpTokenRepository.findByEmail(request.getEmail())
+                .orElseGet(() -> new OtpToken(request.getEmail(), "", ZonedDateTime.now()));
         String rawOtp = generateOtp();
         String hashedOtp = passwordEncoder.encode(rawOtp);
         ZonedDateTime otpExpiresAt = ZonedDateTime.now().plusMinutes(10);
-        otpTokenRepository.save(new OtpToken(request.getEmail(), hashedOtp, otpExpiresAt));
+        challenge.renew(hashedOtp, otpExpiresAt, pendingUserJson);
+        otpTokenRepository.save(challenge);
 
         // Outbox event for email notification (written to DB — safe under the same transaction)
         OutboxEvent otpEvent = new OutboxEvent("otp.requested", emailPayload(request.getEmail(), "otp", rawOtp, otpExpiresAt));
         outboxEventRepository.save(otpEvent);
 
-        // Defer the Redis write until AFTER the DB transaction commits.
-        // This prevents stale Redis state if the transaction rolls back (e.g., unique constraint violation).
-        final String emailKey = PENDING_USER_PREFIX + request.getEmail();
-        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-            new org.springframework.transaction.support.TransactionSynchronizationAdapter() {
-                @Override
-                public void afterCommit() {
-                    redisTemplate.opsForValue().set(emailKey, pendingUserJson, Duration.ofMinutes(10));
-                }
-            }
-        );
-
         return new AuthDto.MessageResponse("Registration pending. Your OTP email is queued for delivery. Enter the code when it arrives.");
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = OtpRejectedException.class)
     public AuthDto.AuthResponse verifyOtp(String email, String rawOtp, String ipAddress, String userAgent) {
+        otpTokenRepository.lockEmail(email);
         OtpToken token = otpTokenRepository.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "No pending OTP verification found for this email."));
 
@@ -107,11 +99,17 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "OTP has expired. Please request a new one.");
         }
 
+        if (token.getFailedAttempts() >= 5) {
+            throw new OtpRejectedException(HttpStatus.TOO_MANY_REQUESTS, "Too many incorrect codes. Request a new OTP.");
+        }
         if (!passwordEncoder.matches(rawOtp, token.getHashedOtp())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid OTP.");
+            token.recordFailedAttempt();
+            otpTokenRepository.save(token);
+            throw new OtpRejectedException(HttpStatus.BAD_REQUEST, "Invalid OTP. Use the newest code; earlier codes stop working after a resend.");
         }
 
-        String pendingUserJson = redisTemplate.opsForValue().get(PENDING_USER_PREFIX + email);
+        String pendingUserJson = token.getPendingRegistration();
+        if (pendingUserJson == null) pendingUserJson = redisTemplate.opsForValue().get(PENDING_USER_PREFIX + email);
         User user;
 
         if (pendingUserJson == null) {
@@ -136,10 +134,13 @@ public class AuthService {
                         .build();
                 user = userRepository.save(user);
                 
-                OutboxEvent userCreatedEvent = new OutboxEvent("user.created", "{\"userId\":\"" + user.getId() + "\",\"email\":\"" + user.getEmail() + "\",\"fullName\":\"" + user.getFullName() + "\"}");
+                OutboxEvent userCreatedEvent = new OutboxEvent("user.created", objectMapper.createObjectNode()
+                        .put("userId", user.getId().toString()).put("email", user.getEmail())
+                        .put("fullName", user.getFullName()).toString());
                 outboxEventRepository.save(userCreatedEvent);
                 
-                redisTemplate.delete(PENDING_USER_PREFIX + email);
+                // PostgreSQL consumes the registration and OTP in the same transaction.
+                // Legacy Redis entries expire naturally; do not delete before commit.
             } catch (Exception e) {
                 throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Error processing registration data");
             }
@@ -162,8 +163,15 @@ public class AuthService {
 
     @Transactional
     public AuthDto.MessageResponse resendOtp(String email) {
-        String pendingUserJson = redisTemplate.opsForValue().get(PENDING_USER_PREFIX + email);
-        
+        otpTokenRepository.lockEmail(email);
+        if (userRepository.findByEmail(email).map(User::getIsVerified).orElse(false)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email is already verified.");
+        }
+        OtpToken challenge = otpTokenRepository.findByEmail(email)
+                .orElseGet(() -> new OtpToken(email, "", ZonedDateTime.now()));
+        String pendingUserJson = challenge.getPendingRegistration();
+        if (pendingUserJson == null) pendingUserJson = redisTemplate.opsForValue().get(PENDING_USER_PREFIX + email);
+
         if (pendingUserJson == null) {
             User user = userRepository.findByEmail(email)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No pending registration found for this email."));
@@ -172,18 +180,22 @@ public class AuthService {
             }
         }
 
-        // Delete any existing unused OTPs
-        otpTokenRepository.deleteByEmail(email);
+        // Replace the challenge in place while holding the per-email transaction lock.
 
         String rawOtp = generateOtp();
         String hashedOtp = passwordEncoder.encode(rawOtp);
         ZonedDateTime otpExpiresAt = ZonedDateTime.now().plusMinutes(10);
-        otpTokenRepository.save(new OtpToken(email, hashedOtp, otpExpiresAt));
+        challenge.renew(hashedOtp, otpExpiresAt, pendingUserJson);
+        otpTokenRepository.save(challenge);
         
         OutboxEvent outboxEvent = new OutboxEvent("otp.requested", emailPayload(email, "otp", rawOtp, otpExpiresAt));
         outboxEventRepository.save(outboxEvent);
 
         return new AuthDto.MessageResponse("A new OTP email is queued for delivery. Use the latest code when it arrives.");
+    }
+
+    private static final class OtpRejectedException extends ResponseStatusException {
+        OtpRejectedException(HttpStatus status, String reason) { super(status, reason); }
     }
 
     private String emailPayload(String email, String field, String credential, ZonedDateTime expiresAt) {
@@ -206,6 +218,10 @@ public class AuthService {
 
         if (!Boolean.TRUE.equals(user.getIsActive())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account is disabled");
+        }
+
+        if (!Boolean.TRUE.equals(user.getIsVerified())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Verify your email before signing in.");
         }
 
         String token = tokenProvider.generateToken(user.getId(), user.getEmail(), user.getRole());

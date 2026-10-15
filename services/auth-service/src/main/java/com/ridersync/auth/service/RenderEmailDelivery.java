@@ -25,14 +25,20 @@ public class RenderEmailDelivery {
     private final String apiKey;
     private final String sender;
     private final String endpoint;
+    private final com.ridersync.auth.repository.OtpTokenRepository otpTokens;
+    private final org.springframework.security.crypto.password.PasswordEncoder passwords;
 
     public RenderEmailDelivery(ObjectMapper json, @Value("${BREVO_API_KEY}") String apiKey,
             @Value("${EMAIL_FROM}") String sender,
-            @Value("${EMAIL_API_URL:https://api.brevo.com/v3/smtp/email}") String endpoint) {
+            @Value("${EMAIL_API_URL:https://api.brevo.com/v3/smtp/email}") String endpoint,
+            com.ridersync.auth.repository.OtpTokenRepository otpTokens,
+            org.springframework.security.crypto.password.PasswordEncoder passwords) {
         this.json = json;
         this.apiKey = apiKey;
         this.sender = sender;
         this.endpoint = endpoint;
+        this.otpTokens = otpTokens;
+        this.passwords = passwords;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(5000);
         factory.setReadTimeout(10000);
@@ -54,6 +60,14 @@ public class RenderEmailDelivery {
         String credential = data.path("otp.requested".equals(topic) ? "otp" : "resetToken").asText();
         if (email.isBlank() || credential.isBlank()) {
             throw new IllegalArgumentException("Auth email event is missing required fields");
+        }
+        if ("otp.requested".equals(topic)) {
+            var current = otpTokens.findByEmail(email);
+            if (current.isEmpty() || current.get().isExpired() || current.get().getFailedAttempts() >= 5
+                    || !passwords.matches(credential, current.get().getHashedOtp())) {
+                logger.info("Skipping superseded or consumed OTP email event {}; no email sent", eventId);
+                return;
+            }
         }
         String subject = "otp.requested".equals(topic)
                 ? "Your RiderSync verification code" : "RiderSync password reset";
