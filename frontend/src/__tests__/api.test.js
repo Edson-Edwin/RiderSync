@@ -1,14 +1,20 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { apiFetch, setAuthToken, getAuthToken, AuthAPI } from '../api';
+let apiFetch, setAuthToken, AuthAPI;
 
 describe('apiFetch base logic', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    vi.stubEnv('VITE_API_URL', '');
+    vi.resetModules();
+    ({ apiFetch, setAuthToken, AuthAPI } = await import('../api'));
     setAuthToken(null, null);
     global.fetch = vi.fn();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    setAuthToken(null, null);
+    vi.unstubAllEnvs();
+    vi.resetModules();
   });
 
   it('injects authorization header if token exists', async () => {

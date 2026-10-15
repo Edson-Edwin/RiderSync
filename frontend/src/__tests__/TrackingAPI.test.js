@@ -1,11 +1,21 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { TrackingAPI, setAuthToken } from '../api';
+let TrackingAPI, setAuthToken;
 
 const response = (data = {}, status = 200) => ({ ok: status < 400, status, headers: new Headers({ 'content-type': 'application/json' }), json: async () => data });
 
-describe('TrackingAPI', () => {
+describe.each([
+  { mode: 'same-origin', realtime: '', gps: '', rides: '' },
+  { mode: 'split services', realtime: 'https://realtime.example', gps: 'https://gps.example', rides: 'https://rides.example' },
+])('TrackingAPI ($mode)', ({ realtime, gps, rides }) => {
   let sources;
-  beforeEach(() => {
+  beforeEach(async () => {
+    // Deployment environment variables must not change the test's routing fixture.
+    vi.stubEnv('VITE_API_URL', '');
+    vi.stubEnv('VITE_REALTIME_API_URL', realtime);
+    vi.stubEnv('VITE_GPS_API_URL', gps);
+    vi.stubEnv('VITE_RIDE_API_URL', rides);
+    vi.resetModules();
+    ({ TrackingAPI, setAuthToken } = await import('../api'));
     vi.clearAllMocks();
     sources = [];
     global.fetch = vi.fn().mockResolvedValue(response({ success: true }));
@@ -14,13 +24,13 @@ describe('TrackingAPI', () => {
       constructor(url) { this.url = url; this.close = vi.fn(); sources.push(this); }
     };
   });
-  afterEach(() => { vi.useRealTimers(); delete global.fetch; delete global.EventSource; setAuthToken(null); });
+  afterEach(() => { vi.useRealTimers(); delete global.fetch; delete global.EventSource; setAuthToken(null); vi.unstubAllEnvs(); vi.resetModules(); });
 
   it('starts live delivery before history, with normalized GPS fields', async () => {
     await TrackingAPI.postLocation('ride-one', { lat: 12, lng: 77, speed: 20, heading: 90 });
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(fetch).toHaveBeenNthCalledWith(1, '/api/v1/ws/broadcast', expect.objectContaining({ body: expect.stringContaining('"latitude":12') }));
-    expect(fetch).toHaveBeenNthCalledWith(2, '/api/v1/rides/ride-one/locations', expect.objectContaining({ body: expect.stringContaining('"speedKmh":20') }));
+    expect(fetch).toHaveBeenNthCalledWith(1, `${realtime}/api/v1/ws/broadcast`, expect.objectContaining({ body: expect.stringContaining('"latitude":12') }));
+    expect(fetch).toHaveBeenNthCalledWith(2, `${rides}/api/v1/rides/ride-one/locations`, expect.objectContaining({ body: expect.stringContaining('"speedKmh":20') }));
     expect(JSON.parse(fetch.mock.calls[0][1].body)).not.toHaveProperty('user_id');
   });
 
@@ -39,7 +49,7 @@ describe('TrackingAPI', () => {
 
   it('queries nearby riders through GPS with explicit ride membership scope', async () => {
     await TrackingAPI.getNearbyRiders('ride-one', 9, 76, 5000);
-    expect(fetch).toHaveBeenCalledWith('/api/v1/gps/nearby', expect.objectContaining({
+    expect(fetch).toHaveBeenCalledWith(`${gps}/api/v1/gps/nearby`, expect.objectContaining({
       method: 'POST', body: JSON.stringify({ ride_id: 'ride-one', latitude: 9, longitude: 76, radius_km: 5 }),
     }));
     fetch.mockClear();
@@ -49,7 +59,7 @@ describe('TrackingAPI', () => {
 
   it('fetches currently sharing positions instead of historical snapshots', async () => {
     await TrackingAPI.getLiveLocations('ride-one');
-    expect(fetch).toHaveBeenCalledWith('/api/v1/ws/locations?ride_id=ride-one', expect.anything());
+    expect(fetch).toHaveBeenCalledWith(`${realtime}/api/v1/ws/locations?ride_id=ride-one`, expect.anything());
   });
 
   it('reconnects using the current credential and cancels retry on close', async () => {
