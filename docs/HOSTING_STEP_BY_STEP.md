@@ -69,7 +69,7 @@ Create or sign in to:
 - Render, with permission to connect that repository.
 - Aiven, with PostgreSQL, Valkey and Kafka free plans available.
 - Zoho Catalyst, with AppSail enabled and student-credit eligibility confirmed.
-- Docker Hub, for the GPS container image.
+- Docker Engine/Desktop locally, plus Node.js/npm for the Catalyst CLI. No Docker Hub account is required.
 - Brevo, for transactional email.
 - OpenRouteService/HeiGIT, for road routing.
 - Vercel, with access to your existing frontend project.
@@ -425,45 +425,121 @@ changes after CI passes.
 **Checkpoint:** All six deployments are healthy, their actual URLs are recorded,
 and the database has five application schemas.
 
-## 8. Build and push the GPS image to Docker Hub
+## 8. Build a local GPS image archive (no Docker Hub account)
 
-Create a Docker Hub repository named `ridersync-gps` under your account. Use a
-private repository if your account/registry integration supports it and the source
-should remain private. The image must not contain credentials.
+Catalyst supports uploading local container images through its CLI. We will build
+GPS on your machine, save the image as a TAR archive, and upload it directly to
+AppSail. No Docker Hub login, repository or image push is needed.
+[Supported local-image deployment](https://docs.catalyst.zoho.com/en/serverless/help/appsail/custom-runtimes/deploy-from-cli/).
 
-Ensure Docker is running. Use a clean, committed revision so the tag accurately
-identifies the source. From the RiderSync repository root:
+Docker is still required locally. GPS is written in Go; Catalyst's managed ZIP
+runtimes cover Java, Node.js and Python, so this guide keeps the existing Go
+container. Do not select a managed Node.js/Python runtime for the Go source.
+[Managed runtime support](https://docs.catalyst.zoho.com/en/serverless/help/appsail/catalyst-managed-runtimes/key-concepts/).
+
+### 8.1 Check local tools
+
+Start Docker Engine/Desktop, then run:
 
 ~~~sh
-docker login
-GPS_IMAGE_TAG=$(git rev-parse --short HEAD)
-docker build --platform linux/amd64   -f services/gps-service/Dockerfile   -t YOUR_DOCKERHUB_USERNAME/ridersync-gps:$GPS_IMAGE_TAG .
-docker push YOUR_DOCKERHUB_USERNAME/ridersync-gps:$GPS_IMAGE_TAG
+docker version
+node --version
+npm --version
+npm install -g zcatalyst-cli
+catalyst --version
+catalyst login
 ~~~
 
-Replace `YOUR_DOCKERHUB_USERNAME`. The final `.` is necessary: GPS imports shared
-code from `services/platform`, so its Docker build context must be the repository
-root. Use the printed image tag/digest when deploying.
+Complete the Zoho login in your browser using the account that owns your Catalyst
+project. Check that the selected data center matches your project; if your project
+does not appear later, verify the account, organization and data center before
+creating anything new.
+[Catalyst CLI installation and login](https://docs.catalyst.zoho.com/en/getting-started/quick-start-guide/).
 
-If Docker Hub requires a token for registry access, create a scoped access token
-and enter it in Catalyst's registry integration. Keep it out of Git.
+### 8.2 Build and export GPS
 
-**Checkpoint:** Docker Hub shows the uploaded Linux AMD64 image with the expected
-commit tag.
+Use the current committed `main` revision. From the repository root:
 
-## 9. Deploy GPS in Zoho Catalyst AppSail
+~~~sh
+cd /home/edson/Edson/ridersync
+git branch --show-current
+git status --short
+mkdir -p build/catalyst-gps
+GPS_IMAGE_TAG=$(git rev-parse --short HEAD)
+docker build --platform linux/amd64 -f services/gps-service/Dockerfile -t ridersync-gps:$GPS_IMAGE_TAG .
+docker image inspect ridersync-gps:$GPS_IMAGE_TAG --format '{{.Os}}/{{.Architecture}}'
+docker save --output build/catalyst-gps/ridersync-gps.tar ridersync-gps:$GPS_IMAGE_TAG
+ls -lh build/catalyst-gps/ridersync-gps.tar
+~~~
 
-1. Open/create your Catalyst project and select the intended environment.
-2. Go to **Serverless → Compute → AppSail → Deploy from Console**.
-3. Select **Docker Image** and name the service `ridersync-gps`.
-4. Choose **Docker Hub**, supply the image reference from step 8, and select or
-   create its registry integration.
-5. Set memory to **512 MB** and listening port to **9000**.
-6. Keep the image's startup entrypoint. If a startup command is required, use
-   **`/service`**.
-7. Add the environment variables below and deploy.
+The architecture check must print `linux/amd64`. The final `.` in the build command
+is required because GPS imports `services/platform`. The existing Dockerfile builds
+the Go executable and supplies its CA trust store and `/service` entrypoint.
 
-[AppSail Docker deployment](https://docs.catalyst.zoho.com/en/serverless/help/appsail/custom-runtimes/deploy-from-console/).
+Use `docker save`, not `docker export`: the deployment archive needs the image
+metadata and startup configuration. The build can download public base images;
+this procedure removes Docker Hub as the registry hosting your application image.
+
+The `build/` directory is already ignored by Git. Keep credentials in provider
+settings and private worksheets, not in the image or archive.
+
+**Checkpoint:** `build/catalyst-gps/ridersync-gps.tar` exists and contains the
+Linux AMD64 image you just built. No image has been pushed to a registry.
+
+## 9. Upload GPS directly to Catalyst AppSail
+
+### 9.1 Link a local CLI project
+
+Use a separate CLI workspace inside the ignored build directory:
+
+~~~sh
+cd /home/edson/Edson/ridersync/build/catalyst-gps
+pwd
+catalyst init
+~~~
+
+Choose your existing Catalyst organization and project. Initialize **AppSail**
+only; the frontend remains on Vercel. Select **Docker Image → Docker Archive**,
+provide the absolute path to `ridersync-gps.tar` in this directory, and name the
+service **`ridersync-gps`**. The CLI records the association in `catalyst.json`.
+[Project initialization](https://docs.catalyst.zoho.com/en/cli/v1/initialize-resources/initialize-new-project/).
+
+If this directory is already initialized, keep its existing project association.
+Use `catalyst appsail:add` only if GPS has not been added yet. Confirm the target
+project and service before deploying; do not create a duplicate GPS service.
+
+### 9.2 Upload the archive
+
+From the same initialized directory:
+
+~~~sh
+catalyst deploy appsail
+~~~
+
+The CLI uploads the configured local archive to **Development** and reports the
+service endpoint. It does not update Catalyst Production; promotion is covered in
+step 9.4. [CLI deployment environments](https://docs.catalyst.zoho.com/en/cli/v1/deploy-resources/introduction/).
+For an explicit archive deployment from that initialized directory, the equivalent
+standalone command is:
+
+~~~sh
+catalyst deploy appsail --name ridersync-gps --source docker-archive://ridersync-gps.tar --port 9000
+~~~
+
+Use one deployment command, not both. The CLI supports `docker-archive://` sources;
+you do not need to configure a container-registry integration in the console.
+[Custom-runtime CLI options](https://docs.catalyst.zoho.com/en/serverless/help/appsail/custom-runtimes/deploy-from-cli/).
+
+### 9.3 Configure GPS in the console
+
+Open **Catalyst → your project → Serverless → AppSail → ridersync-gps →
+Configurations**. Set memory to **512 MB**, listening port to **9000**, and retain
+the image entrypoint (or use `/service` if a startup override is required).
+
+On a first upload, the process may fail until the required environment variables
+below are saved. Add them to **Development**, the environment receiving the CLI
+upload, apply the changes, and restart/redeploy GPS. Do not publish its URL to
+Vercel until the health checks pass.
 
 | Variable | Value |
 | --- | --- |
@@ -478,9 +554,10 @@ commit tag.
 | `GOGC` | `60` |
 
 Keep these values in AppSail environment settings; do not bake them into the
-Docker image. Catalyst's Development/Production selection is separate from the
-application variable `APP_ENV`. Check the variables in the environment whose URL
-you will use; do not assume they are copied between environments.
+Docker image or put them in the TAR archive. Catalyst's Development/Production
+selection is separate from the application variable `APP_ENV`. Check the variables
+in the environment whose URL you will use; do not assume they are copied between
+environments.
 
 This service honors `X_ZOHO_CATALYST_LISTEN_PORT` when Catalyst injects it. The
 configured listener and application port must agree.
@@ -501,8 +578,31 @@ application timeout.
 GPS needs **no PostgreSQL or Kafka credentials**. It reads shared Valkey state;
 authenticated requests also depend on the rides service for authorization.
 
-**Checkpoint:** GPS readiness succeeds and its URL points to the environment with
-the correct JWT secret, Valkey URL and rides origin.
+### 9.4 Promote the tested service to Production
+
+Setting `APP_ENV=production` enables the application's hosted configuration checks;
+it does not promote the Catalyst project.
+
+When you are ready to enable Catalyst Production:
+
+1. Verify the Development deployment with the health checks above and an
+   authenticated GPS request.
+2. In the Catalyst console, open **Deploy to Production**, or **Settings →
+   Project Settings → Environments**. Review the resources being deployed.
+3. Review billing and your student credit balance before confirming. Catalyst's
+   documented first production deployment requires a payment method and includes
+   all project resources and data; do not assume the student credit changes those
+   requirements. Stop here if you are not ready to enable production billing.
+4. Complete the console deployment, then check all nine GPS variables in the
+   **Production** environment. Correct any missing values and apply/restart as
+   needed. Do not assume Development secrets were copied.
+5. Copy the **Production AppSail HTTPS origin**, repeat the health and authenticated
+   request checks against it, and use that origin for `VITE_GPS_API_URL` in step 10.
+
+[Catalyst initial production deployment](https://docs.catalyst.zoho.com/en/deployment-and-billing/environments/initial-deployment/).
+
+**Checkpoint:** GPS readiness and authenticated requests succeed in the chosen
+environment. For the production frontend, use the verified Production GPS origin.
 
 ## 10. Connect the existing Vercel frontend
 
@@ -603,7 +703,7 @@ sharing the demo with other people.
 | JWT works on Render but not Catalyst | Copy auth's actual signing secret to the correct AppSail environment |
 | GPS readiness fails | Check Valkey TLS connectivity and environment values |
 | GPS/chat `503` despite healthy storage | Rides may be sleeping or unavailable; check its logs and membership requests |
-| AppSail cannot start the image | Check registry credentials, image tag, Linux AMD64 build, `/service` entrypoint and port 9000 |
+| AppSail upload/start fails | Check CLI account/project, archive path, Linux AMD64 image, `/service` entrypoint, port 9000 and the required environment variables |
 | OTP/reset email missing | Check Brevo sender verification, account activation, API key/quota, delivery logs and auth outbox |
 | Road routing fails | Check OpenRouteService key, route coordinates and quota |
 | Frontend still calls old hosts | Rebuild the correct Vercel branch/environment after changing variables |
@@ -654,9 +754,14 @@ notification worker. Do not advertise undeployed optional features.
 ### Updating and rolling back later
 
 For an ordinary release, run CI, push the reviewed commit, let Render deploy the
-changed services, build a new immutable GPS image when GPS/shared code changes,
-update AppSail to that tag, and rebuild Vercel when frontend code or public
-variables change. Re-run the acceptance checks affected by the release.
+changed services, and rebuild Vercel when frontend code or public variables change.
+When GPS/shared code changes, repeat step 8.2 to build a new commit-tagged image
+and replace the local TAR archive, then repeat step 9.2 from the initialized CLI
+workspace. Validate the Development revision, then promote it through the console
+to update Production. Pushing to GitHub alone does not upload a new GPS archive
+to Catalyst.
+Retain previous local images or archived copies for rollback. Re-run the
+acceptance checks affected by the release.
 
 For rollback, retain the previous commit/image references and store environment
 settings in a secret manager. Redeploy the previous compatible version without

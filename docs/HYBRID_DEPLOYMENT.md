@@ -107,21 +107,25 @@ alone does not prove email delivery, broker connectivity, or database permission
 
 ## 3. Deploy GPS to Catalyst AppSail
 
-Build from the repository root (the Go services share `services/platform`):
+Use the local Docker archive workflow in
+[steps 8–9 of the hosting guide](HOSTING_STEP_BY_STEP.md#8-build-a-local-gps-image-archive-no-docker-hub-account).
+It builds the existing GPS Dockerfile, exports the image with `docker save`, and
+uploads that archive with the Catalyst CLI. No Docker Hub account or hosted
+application-image registry is required; Docker is still needed locally.
 
-```sh
-docker build --platform linux/amd64 -f services/gps-service/Dockerfile \
-  -t YOUR_REGISTRY/ridersync-gps:YOUR_COMMIT .
-docker push YOUR_REGISTRY/ridersync-gps:YOUR_COMMIT
-```
+CLI uploads update **Development**. Follow step 9.4 to review billing and promote
+the tested revision to Production through the console, then verify the Production
+variables and URL before connecting the production frontend. `APP_ENV=production`
+does not perform that promotion.
+[CLI deployment environments](https://docs.catalyst.zoho.com/en/cli/v1/deploy-resources/introduction/).
 
-Use a supported registry such as Docker Hub, configure registry access in Catalyst,
-and deploy the immutable version or digest. In AppSail choose Docker Image, start
-with 512 MB, set the listening port to 9000, and keep the image's `/service` entrypoint.
-Enter the values in `deploy/catalyst/.env.example`. Set `APP_ENV=production` and
-`TELEMETRY_MODE=redis`. Copy the **same** JWT secret generated on Render auth, the
-same Aiven Valkey URL, the exact frontend CORS origin, and rides' public HTTPS origin.
-The container honors `X_ZOHO_CATALYST_LISTEN_PORT` ahead of `PORT`.
+The guide covers CLI installation, project association, the Linux AMD64 build,
+archive upload, and console configuration. Keep memory at 512 MB, port at 9000,
+and the `/service` entrypoint. Enter the values from
+`deploy/catalyst/.env.example` in the correct AppSail environment. Set
+`APP_ENV=production`, `TELEMETRY_MODE=redis`, the same JWT secret as Render auth,
+the shared Aiven Valkey URL, frontend CORS origin and rides HTTPS origin.
+The service honors `X_ZOHO_CATALYST_LISTEN_PORT` ahead of `PORT`.
 
 No Kafka credentials or PostgreSQL connection are needed here. The service opens
 its listening port without a blocking Redis startup ping; requests have a 25-second
@@ -129,7 +133,7 @@ application deadline below AppSail's documented 30-second deadline. Check `/heal
 and `/health/ready`, then make authenticated reads and repeat after inactivity.
 
 [AppSail configuration](https://docs.catalyst.zoho.com/en/serverless/help/appsail/appsail-configurations/)
-and [Docker deployment](https://docs.catalyst.zoho.com/en/serverless/help/appsail/custom-runtimes/deploy-from-console/).
+and [local archive deployment](https://docs.catalyst.zoho.com/en/serverless/help/appsail/custom-runtimes/deploy-from-cli/).
 
 ## 4. Configure Vercel
 
