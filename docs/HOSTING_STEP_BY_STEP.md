@@ -591,6 +591,7 @@ sharing the demo with other people.
 | Render cannot find the Blueprint | Confirm the file is pushed to `main`; use `render.hybrid.yaml` as the custom path |
 | Java/Go reports missing `postgres-ca.pem` | Attach the PostgreSQL CA secret file to that individual service, then redeploy |
 | PostgreSQL TLS verification fails | Check database hostname and matching CA; keep `sslmode=verify-full` |
+| Events migration 001 fails with `relation "spatial_ref_sys" does not exist` despite PostGIS being installed | Deploy the latest `main`. The runner provisions extensions in `public` and skips redundant unqualified extension statements in migration 001. Historical checksums stay unchanged; do not drop schemas or disable migrations to retry. |
 | Database password works in Java but fails in Go | Percent-encode only URI credentials in `DB_URL`; keep Java password raw |
 | Redis tries `127.0.0.1:6379` | Cloud settings were not applied; check that service's actual environment variables |
 | Valkey authentication/TLS error | Use actual host/port/user/password; `REDIS_SSL=true` for Java and `rediss://` for Go |

@@ -15,6 +15,10 @@ import (
 //go:embed *.up.sql
 var files embed.FS
 
+const legacyExtensionPrelude = `CREATE EXTENSION IF NOT EXISTS postgis;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";`
+
 // Apply initializes a fresh schema and records each migration atomically.
 // A session lock serializes concurrent deployments; a checksum catches edits.
 func Apply(ctx context.Context, pool *pgxpool.Pool, schema string) error {
@@ -74,6 +78,13 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, schema string) error {
 		// Legacy SQL 003 includes its own BEGIN/COMMIT. The runner owns the
 		// transaction so schema changes and the history record commit together.
 		sql := strings.TrimSpace(string(body))
+		if name == "001_initial_schema.up.sql" {
+			// Extensions were already provisioned explicitly in public above.
+			// On Aiven, repeating unqualified CREATE EXTENSION with the app
+			// schema first can fail to resolve public.spatial_ref_sys.
+			// Keep the embedded file/checksum unchanged for existing deployments.
+			sql = strings.TrimSpace(strings.TrimPrefix(sql, legacyExtensionPrelude))
+		}
 		sql = strings.TrimSpace(strings.TrimPrefix(sql, "BEGIN;"))
 		sql = strings.TrimSpace(strings.TrimSuffix(sql, "COMMIT;"))
 		if _, err = tx.Exec(ctx, sql); err == nil {

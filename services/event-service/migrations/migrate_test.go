@@ -32,6 +32,24 @@ func TestFreshSchemaMigrationAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
+	// Managed providers can fail unqualified extension declarations with an
+	// app schema first, even after an "already exists" skip notice.
+	// Reject the legacy unqualified declarations to exercise that failure.
+	if _, err := pool.Exec(ctx, `
+		CREATE FUNCTION public.require_explicit_extension_schema() RETURNS event_trigger
+		LANGUAGE plpgsql AS $$
+		BEGIN
+			IF current_query() ~ 'CREATE EXTENSION IF NOT EXISTS (postgis|pg_trgm|"uuid-ossp");' THEN
+				RAISE EXCEPTION 'extension schema must be explicit';
+			END IF;
+		END;
+		$$;
+		CREATE EVENT TRIGGER require_explicit_extension_schema
+		ON ddl_command_end WHEN TAG IN ('CREATE EXTENSION')
+		EXECUTE FUNCTION public.require_explicit_extension_schema();
+	`); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2; i++ {
 		if err := Apply(ctx, pool, "events_schema"); err != nil {
 			t.Fatal(err)
