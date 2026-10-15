@@ -956,9 +956,13 @@ notification worker. Do not advertise undeployed optional features.
 - The Render templates contain service-specific `buildFilter` paths and
   `autoDeployTrigger: checksPass`. Existing manually created services must have
   **Settings → Build & Deploy → Auto-Deploy → After CI Checks Pass** and matching
-  build filters applied in Render. Editing a YAML template alone does not update
+  build filters applied in Render. All six existing services were verified on
+  15 October 2026 to use this setting, and Blueprint sync `a3730e2` applied all six
+  filters. Editing a YAML template alone does not update
   a service that is not linked to that Blueprint. For an existing Blueprint, review
   and sync its diff. Keep the Vercel Git integration for frontend deployments.
+  `frontend/vercel.json` runs `npm test && npm run build`, so Vercel cannot publish
+  a build whose frontend tests fail even if its Git build starts before Actions.
 
 A passing CI run verifies isolated fixtures, not live inbox delivery or the
 currently failing Catalyst startup. Deployment health failures stay visible; the
