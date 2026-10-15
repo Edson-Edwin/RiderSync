@@ -50,10 +50,11 @@ public class OutboxEventProcessor {
         java.util.Set<java.util.UUID> attempted = new java.util.HashSet<>();
         for (OutboxEvent event : events) {
             if (Boolean.TRUE.equals(event.getPublished()) || !attempted.add(event.getId())) continue;
+            boolean directEmail = emailDelivery != null && emailDelivery.supports(event.getTopic());
             try {
                 // Since the payload is a JSON string, we send it directly
                 // If the receiver expects a specific object structure, we could deserialize it, but string is fine.
-                if (emailDelivery != null && emailDelivery.supports(event.getTopic())) {
+                if (directEmail) {
                     emailDelivery.send(event.getId(), event.getTopic(), event.getPayload());
                 } else {
                     kafkaTemplate.send(event.getTopic(), event.getId().toString(), event.getPayload())
@@ -70,9 +71,15 @@ public class OutboxEventProcessor {
                 
                 // Keep failed events pending. Broker outages must not silently
                 // exhaust a retry count and permanently abandon delivery.
-                if (e instanceof InterruptedException) { Thread.currentThread().interrupt(); }
-                
-                // We stop processing further events in this batch to maintain order
+                if (e instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+
+                // Email requests are independent. One rejected recipient must not
+                // block the remaining emails or Kafka events in this batch.
+                if (directEmail) continue;
+                // Preserve ordering for Kafka events when a broker send fails.
                 break;
             }
         }

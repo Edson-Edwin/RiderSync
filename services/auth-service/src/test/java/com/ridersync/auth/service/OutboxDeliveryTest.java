@@ -12,6 +12,50 @@ import static org.mockito.ArgumentMatchers.*;
 
 class OutboxDeliveryTest {
     @Test
+    void rejectedEmailDoesNotBlockOtherRequestsOrDuplicateAttempts() throws Exception {
+        OutboxEventRepository repository = mock(OutboxEventRepository.class);
+        @SuppressWarnings("unchecked") KafkaOperations<String,Object> kafka = mock(KafkaOperations.class);
+        RenderEmailDelivery mail = mock(RenderEmailDelivery.class);
+        when(mail.supports("otp.requested")).thenReturn(true);
+        OutboxEvent first = new OutboxEvent("otp.requested", "{}");
+        OutboxEvent second = new OutboxEvent("otp.requested", "{}");
+        org.springframework.test.util.ReflectionTestUtils.setField(first, "id", java.util.UUID.randomUUID());
+        org.springframework.test.util.ReflectionTestUtils.setField(second, "id", java.util.UUID.randomUUID());
+        when(repository.findTop50ByPublishedFalseAndTopicInOrderByCreatedAtAsc(anyList())).thenReturn(List.of(first, second));
+        when(repository.findTop50ByPublishedFalseOrderByCreatedAtAsc()).thenReturn(List.of(first, second));
+        doThrow(new IllegalStateException("provider rejected recipient")).when(mail).send(first.getId(), first.getTopic(), first.getPayload());
+        OutboxEventProcessor processor = new OutboxEventProcessor(repository, kafka);
+        processor.setEmailDelivery(mail);
+
+        processor.processOutboxEvents();
+
+        assertFalse(first.getPublished());
+        assertEquals(1, first.getErrorCount());
+        assertTrue(second.getPublished());
+        verify(mail, times(1)).send(first.getId(), first.getTopic(), first.getPayload());
+        verify(mail, times(1)).send(second.getId(), second.getTopic(), second.getPayload());
+        verifyNoInteractions(kafka);
+    }
+
+    @Test
+    void brokerFailureStillStopsLaterKafkaEvents() {
+        OutboxEventRepository repository = mock(OutboxEventRepository.class);
+        @SuppressWarnings("unchecked") KafkaOperations<String,Object> kafka = mock(KafkaOperations.class);
+        OutboxEvent first = new OutboxEvent("user.created", "{}");
+        OutboxEvent second = new OutboxEvent("user.updated", "{}");
+        org.springframework.test.util.ReflectionTestUtils.setField(first, "id", java.util.UUID.randomUUID());
+        org.springframework.test.util.ReflectionTestUtils.setField(second, "id", java.util.UUID.randomUUID());
+        when(repository.findTop50ByPublishedFalseOrderByCreatedAtAsc()).thenReturn(List.of(first, second));
+        when(kafka.send(anyString(), anyString(), any())).thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker offline")));
+
+        new OutboxEventProcessor(repository, kafka).processOutboxEvents();
+
+        assertFalse(first.getPublished());
+        assertFalse(second.getPublished());
+        verify(kafka, never()).send(eq("user.updated"), anyString(), any());
+    }
+
+    @Test
     void kafkaBacklogCannotStarveRenderOtpDelivery() throws Exception {
         OutboxEventRepository repository = mock(OutboxEventRepository.class);
         @SuppressWarnings("unchecked") KafkaOperations<String,Object> kafka = mock(KafkaOperations.class);

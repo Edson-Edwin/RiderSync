@@ -99,7 +99,7 @@ export default function OwnerAuthView() {
         navigate('/rental-owner/dashboard', { replace: true });
       } else {
         const res = await AuthAPI.register({ email, password, full_name: fullName, phone_number: phoneNumber });
-        setOtpMsg(res.message || "OTP sent to your email.");
+        setOtpMsg(res.message || "Your OTP email is queued for delivery. Enter the code when it arrives.");
         setStep(2);
       }
     } catch (err) {

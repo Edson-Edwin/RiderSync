@@ -95,7 +95,7 @@ public class AuthService {
             }
         );
 
-        return new AuthDto.MessageResponse("Registration successful. Please verify your email with the OTP sent.");
+        return new AuthDto.MessageResponse("Registration pending. Your OTP email is queued for delivery. Enter the code when it arrives.");
     }
 
     @Transactional
@@ -183,7 +183,7 @@ public class AuthService {
         OutboxEvent outboxEvent = new OutboxEvent("otp.requested", emailPayload(email, "otp", rawOtp, otpExpiresAt));
         outboxEventRepository.save(outboxEvent);
 
-        return new AuthDto.MessageResponse("A new OTP has been sent to your email.");
+        return new AuthDto.MessageResponse("A new OTP email is queued for delivery. Use the latest code when it arrives.");
     }
 
     private String emailPayload(String email, String field, String credential, ZonedDateTime expiresAt) {

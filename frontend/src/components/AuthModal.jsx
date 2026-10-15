@@ -116,7 +116,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
           phone_number: phoneNumber,
         });
         setMode('otp');
-        setOtpMessage(res.message || "An OTP has been sent to your email.");
+        setOtpMessage(res.message || "Your OTP email is queued for delivery. Enter the code when it arrives.");
       } else if (mode === 'otp') {
         const res = await AuthAPI.verifyOtp(email, otpCode);
         onAuthSuccess(res.user, true);
