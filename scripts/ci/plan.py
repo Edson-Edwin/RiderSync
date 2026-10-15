@@ -9,15 +9,18 @@ JAVA = ['auth-service', 'rental-service', 'ride-service']
 FLAGS = ['frontend', 'python', 'hybrid', 'realtime', 'catalyst']
 
 
-def plan(matches, full=False):
+def plan(matches, full=False, gps_pending=False):
     selected = set(GO + JAVA + FLAGS if full else matches)
+    if gps_pending:
+        selected.add('catalyst')
     return {**{key: str(key in selected).lower() for key in FLAGS},
             'go': json.dumps([key for key in GO if key in selected]),
             'java': json.dumps([key for key in JAVA if key in selected])}
 
 
 if __name__ == '__main__':
-    values = plan(json.loads(os.environ['MATCHED_FILTERS']), os.environ.get('FULL_RUN') == 'true')
+    values = plan(json.loads(os.environ['MATCHED_FILTERS']), os.environ.get('FULL_RUN') == 'true',
+                  os.environ.get('GPS_PENDING') == 'true')
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
         for key, value in values.items():
             output.write(f'{key}={value}\n')

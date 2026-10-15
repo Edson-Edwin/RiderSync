@@ -947,6 +947,10 @@ notification worker. Do not advertise undeployed optional features.
 - PR/branch runs cancel obsolete runs. Main runs finish without interruption to
   protect active uploads; only the latest pending main run is retained. Catalyst
   checks main again immediately before upload and skips superseded revisions.
+  GPS change detection compares against its last healthy release artifact, so a
+  newer frontend/docs push cannot lose a GPS deployment that was skipped. Until
+  the first healthy release (or if its 90-day checkpoint expires), main pushes
+  retry GPS when enabled. Failed health checks never create a release checkpoint.
 - **CI Ready** fails if any selected test failed or was cancelled. Select this
   stable check if configuring branch protection; no branch-protection policy has
   been changed automatically. Failed Java and integration jobs retain diagnostics

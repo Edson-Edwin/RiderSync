@@ -17,6 +17,13 @@ def selected(path):
 
 
 class PipelineTests(unittest.TestCase):
+    def test_new_frontend_push_does_not_lose_pending_gps_release(self):
+        result = plan(['frontend'], gps_pending=True)
+        self.assertEqual(result['catalyst'], 'true')
+        self.assertEqual(result['go'], '[]')
+        self.assertEqual(result['java'], '[]')
+        self.assertEqual(plan(['frontend'])['catalyst'], 'false')
+
     def test_frontend_does_not_build_backend(self):
         result = selected('frontend/src/components/AuthModal.jsx')
         self.assertEqual(result['frontend'], 'true')

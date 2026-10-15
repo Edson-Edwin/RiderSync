@@ -48,16 +48,30 @@ jobs:
           -f branch="$BRANCH" -f status=success -f per_page=50 \
           --jq '[.workflow_runs[] | select(.event != "pull_request")][0].head_sha // empty')
         echo "sha=$base" >> "$GITHUB_OUTPUT"
+        if [ "$BRANCH" = 'main' ]; then
+          gps=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
+            -f name=catalyst-gps-release -f per_page=100 \
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")] | sort_by(.created_at) | last | .workflow_run.head_sha // empty')
+          echo "gps=$gps" >> "$GITHUB_OUTPUT"
+        fi
     - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
       id: filter
       with:
         filters: .github/ci-paths.yaml
         base: ${{ steps.base.outputs.sha || github.ref }}
+    - name: Detect GPS changes since its last healthy release
+      id: gps-filter
+      if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+      with:
+        filters: .github/ci-paths.yaml
+        base: ${{ steps.base.outputs.gps || github.ref }}
     - name: Select affected test jobs
       id: plan
       env:
         MATCHED_FILTERS: ${{ steps.filter.outputs.changes }}
         FULL_RUN: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && steps.base.outputs.sha == '') }}
+        GPS_PENDING: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && (steps.base.outputs.gps == '' || steps.gps-filter.outputs.catalyst == 'true') }}
       run: python3 scripts/ci/plan.py
     timeout-minutes: 5
   test-frontend:
@@ -383,3 +397,13 @@ jobs:
         echo "GPS Development upload and health checks passed for commit $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
         echo 'Production promotion remains a separate console operation. Authenticated end-to-end checks are described in the hosting guide.' >> "$GITHUB_STEP_SUMMARY"
       if: ${{ steps.revision.outputs.current == 'true' }}
+    - name: Save healthy GPS release marker
+      if: ${{ steps.revision.outputs.current == 'true' }}
+      run: echo "$GITHUB_SHA" > build/catalyst-gps/release.txt
+    - name: Retain healthy GPS release checkpoint
+      if: ${{ steps.revision.outputs.current == 'true' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: catalyst-gps-release
+        path: build/catalyst-gps/release.txt
+        retention-days: 90
