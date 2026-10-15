@@ -106,6 +106,8 @@ func main() {
 	if err := telemetry.Flush(shutdownCtx); err != nil {
 		log.Printf("[WARN] Shutdown leaves %d telemetry updates undelivered: %v", telemetry.Status().Pending, err)
 	}
-	_ = telemetry.writer.Close()
+	if telemetry.writer != nil {
+		_ = telemetry.writer.Close()
+	}
 	hub.Close()
 }

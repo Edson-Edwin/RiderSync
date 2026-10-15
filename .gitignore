@@ -27,7 +27,13 @@ mobile/.flutter-plugins
 
 # Environment & Secrets
 .env
+.env.*
+!.env.example
+!.env.*.example
 *.env.local
+secrets/
+*.pem
+*.key
 
 # IDEs & Local tooling
 .vscode/
@@ -59,7 +65,6 @@ data/
 !docs/RENDER_FREE_DEPLOYMENT.md
 *.puml
 *.txt
-.env.example
 frontend/coverage/
 frontend/playwright-report/
 frontend/test-results/
@@ -68,3 +73,6 @@ backup/
 *.out
 
 !docs/RENDER_PRODUCTION_DEPLOYMENT.md
+
+!docs/HYBRID_DEPLOYMENT.md
+!docs/HOSTING_STEP_BY_STEP.md

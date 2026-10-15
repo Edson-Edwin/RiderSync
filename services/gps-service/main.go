@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -22,15 +23,7 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-type LocationUpdate struct {
-	UserID    string    `json:"user_id"`
-	RideID    string    `json:"ride_id"`
-	Latitude  float64   `json:"latitude"`
-	Longitude float64   `json:"longitude"`
-	SpeedKmh  float64   `json:"speed_kmh"`
-	Heading   float64   `json:"heading"`
-	Timestamp time.Time `json:"timestamp"`
-}
+type LocationUpdate = platform.GPSLocation
 
 type NearbyRidersRequest struct {
 	RideID    string  `json:"ride_id"`
@@ -78,11 +71,6 @@ func newGPSStore(redisAddr string) *GPSStore {
 			log.Fatal(err)
 		}
 		rdb := redis.NewClient(options)
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		if err := rdb.Ping(ctx).Err(); err != nil {
-			log.Printf("Redis temporarily unavailable; retaining client for recovery")
-		}
 		s.redisClient = rdb
 	}
 	// Start a background goroutine that evicts stale riders from in-memory
@@ -170,13 +158,7 @@ func (s *GPSStore) SaveLocation(ctx context.Context, update LocationUpdate) erro
 		return nil
 	}
 
-	payload, err := json.Marshal(update)
-	if err != nil {
-		return fmt.Errorf("marshal location payload: %w", err)
-	}
-
-	_, err = saveGPSLocation.Run(ctx, s.redisClient, []string{"rider:" + update.UserID + ":loc", "riders:geo", "ride:" + update.RideID + ":riders", "rider:" + update.UserID + ":ts"}, update.Timestamp.UnixMicro(), payload, update.Longitude, update.Latitude, update.UserID).Result()
-	return err
+	return platform.SaveGPSLocation(ctx, s.redisClient, update)
 }
 
 func (s *GPSStore) GetNearby(ctx context.Context, lat, lon, radiusKm float64) []LocationUpdate {
@@ -284,9 +266,13 @@ func main() {
 	rootCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	defer store.Close()
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8083"
+	port := platform.Env("X_ZOHO_CATALYST_LISTEN_PORT", platform.Env("PORT", "8083"))
+	mode, err := platform.TelemetryMode()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if os.Getenv("X_ZOHO_CATALYST_LISTEN_PORT") != "" && mode != "redis" {
+		log.Fatal("Catalyst GPS requires TELEMETRY_MODE=redis")
 	}
 
 	jwtSecret = os.Getenv("JWT_SECRET")
@@ -326,12 +312,17 @@ func main() {
 		w.Write([]byte(`{"status":"UP"}`))
 	})
 	consumerDone := make(chan struct{})
-	go func() { defer close(consumerDone); startKafkaConsumer(rootCtx) }()
+	go func() {
+		defer close(consumerDone)
+		if mode == "kafka" {
+			startKafkaConsumer(rootCtx)
+		}
+	}()
 
 	log.Printf("Starting GPS Microservice on port %s...", port)
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           platform.CORS(http.DefaultServeMux),
+		Handler:           platform.CORS(http.TimeoutHandler(http.DefaultServeMux, 25*time.Second, "Request timed out")),
 		ReadHeaderTimeout: 5 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return rootCtx },
 		ReadTimeout:       10 * time.Second,
@@ -415,21 +406,41 @@ func handleNearbyQuery(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		// Default query params
+		var err error
+		req.Latitude, err = strconv.ParseFloat(r.URL.Query().Get("latitude"), 64)
+		if err != nil {
+			http.Error(w, "latitude required", 400)
+			return
+		}
+		req.Longitude, err = strconv.ParseFloat(r.URL.Query().Get("longitude"), 64)
+		if err != nil {
+			http.Error(w, "longitude required", 400)
+			return
+		}
 		req.RadiusKm = 10.0
 		req.RideID = r.URL.Query().Get("ride_id")
 	}
 
 	if req.RadiusKm <= 0 {
 		req.RadiusKm = 10.0
-		req.RideID = r.URL.Query().Get("ride_id")
 	}
-	if math.Abs(req.Latitude) > 90 || math.Abs(req.Longitude) > 180 {
+	if math.IsNaN(req.Latitude) || math.IsNaN(req.Longitude) || math.Abs(req.Latitude) > 90 || math.Abs(req.Longitude) > 180 {
 		http.Error(w, "Invalid coordinates", http.StatusBadRequest)
 		return
 	}
 
-	nearby := store.GetNearby(r.Context(), req.Latitude, req.Longitude, math.Min(req.RadiusKm, 50))
+	nearby, err := store.readRidePositions(r.Context(), req.RideID)
+	if err != nil {
+		http.Error(w, "Location storage unavailable", 503)
+		return
+	}
+	inRadius := nearby[:0]
+	for _, loc := range nearby {
+		if haversineKm(req.Latitude, req.Longitude, loc.Latitude, loc.Longitude) <= math.Min(req.RadiusKm, 50) {
+			inRadius = append(inRadius, loc)
+		}
+	}
+	nearby = inRadius
 	if req.RideID != "" {
 		filtered := make([]LocationUpdate, 0, len(nearby))
 		for _, loc := range nearby {
@@ -455,7 +466,11 @@ func handleRidePositions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rideRiders := store.GetRidePositions(r.Context(), rideID)
+	rideRiders, err := store.readRidePositions(r.Context(), rideID)
+	if err != nil {
+		http.Error(w, "Location storage unavailable", 503)
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -500,6 +515,10 @@ func handleCheckOffRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if math.Abs(req.Latitude) > 90 || math.Abs(req.Longitude) > 180 {
+		http.Error(w, "Invalid coordinates", 400)
+		return
+	}
 	if req.ThresholdMeters <= 0 {
 		req.ThresholdMeters = 100
 	}
@@ -571,17 +590,6 @@ func handleCheckOffRoute(w http.ResponseWriter, r *http.Request) {
 		wp1 := waypoints[i]
 		wp2 := waypoints[i+1]
 
-		// AABB Early Exit Optimization (Bounding Box + padding)
-		pad := 0.01 // ~1km padding
-		minLat := math.Min(wp1.Latitude, wp2.Latitude) - pad
-		maxLat := math.Max(wp1.Latitude, wp2.Latitude) + pad
-		minLon := math.Min(wp1.Longitude, wp2.Longitude) - pad
-		maxLon := math.Max(wp1.Longitude, wp2.Longitude) + pad
-
-		if req.Latitude < minLat || req.Latitude > maxLat || req.Longitude < minLon || req.Longitude > maxLon {
-			continue
-		}
-
 		dist := pointToSegmentDistMeters(req.Latitude, req.Longitude, wp1.Latitude, wp1.Longitude, wp2.Latitude, wp2.Longitude)
 		if dist < minDist {
 			minDist = dist
@@ -628,14 +636,3 @@ func pointToSegmentDistMeters(lat, lon, lat1, lon1, lat2, lon2 float64) float64 
 	dy := y - projY
 	return math.Sqrt(dx*dx + dy*dy)
 }
-
-var saveGPSLocation = redis.NewScript(`
-local old=tonumber(redis.call('GET',KEYS[4]) or '0')
-if old>tonumber(ARGV[1]) then return 0 end
-redis.call('SET',KEYS[4],ARGV[1],'EX',300)
-redis.call('SET',KEYS[1],ARGV[2],'EX',300)
-if math.abs(tonumber(ARGV[4]))<=85.05112878 then
- redis.call('GEOADD',KEYS[2],ARGV[3],ARGV[4],ARGV[5])
-else redis.call('ZREM',KEYS[2],ARGV[5]) end
-redis.call('SADD',KEYS[3],ARGV[5]);redis.call('EXPIRE',KEYS[3],86400)
-return 1`)

@@ -28,7 +28,7 @@ public class AuthServiceClient {
     public AuthServiceClient(@Value("${auth-service.url:http://auth-service:8081}") String authServiceUrl) {
         org.springframework.http.client.SimpleClientHttpRequestFactory factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
-        factory.setReadTimeout(240000); // A free Render auth instance can be asleep.
+        factory.setReadTimeout(5000); // Bound downstream failure; clients retry after a cold start.
         this.restTemplate = new RestTemplate(factory);
         this.authServiceUrl = authServiceUrl;
     }

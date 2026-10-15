@@ -44,6 +44,9 @@ func newTelemetryPublisher(writer telemetryWriter, capacity int) *telemetryPubli
 }
 
 func (p *telemetryPublisher) Enqueue(msg LocationBroadcast) error {
+	if p.writer == nil {
+		return nil
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	key := locationKey{msg.RideID, msg.UserID}

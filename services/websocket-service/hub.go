@@ -163,6 +163,17 @@ func (h *Hub) Close() {
 }
 
 func (h *Hub) Broadcast(ctx context.Context, msg LocationBroadcast) error {
+	if platform.Env("TELEMETRY_MODE", "kafka") == "redis" {
+		saveCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		err := platform.SaveGPSLocation(saveCtx, h.redisClient, platform.GPSLocation{
+			UserID: msg.UserID, RideID: msg.RideID, Latitude: msg.Latitude, Longitude: msg.Longitude,
+			SpeedKmh: msg.SpeedKmh, Heading: msg.Heading, Timestamp: msg.Timestamp,
+		})
+		cancel()
+		if err != nil {
+			return fmt.Errorf("GPS storage unavailable: %w", err)
+		}
+	}
 	payload, err := json.Marshal(msg)
 	if err != nil {
 		return fmt.Errorf("marshal location broadcast: %w", err)

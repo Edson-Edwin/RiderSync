@@ -1,0 +1,696 @@
+# RiderSync: full hosting walkthrough
+
+This guide deploys the existing Vercel frontend with the following backend:
+
+| Component | Provider | Resource |
+| --- | --- | --- |
+| Authentication and email delivery | Render | `ridersync-auth` |
+| Rides and hosted road routing | Render | `ridersync-rides` |
+| Rentals | Render | `ridersync-rentals` |
+| Events | Render | `ridersync-events` |
+| Persistent chat | Render | `ridersync-chat` |
+| WebSocket/SSE realtime | Render | `ridersync-realtime` |
+| GPS HTTP endpoints | Zoho Catalyst AppSail | `ridersync-gps` |
+| PostgreSQL with PostGIS | Aiven | One database, five application schemas |
+| Valkey | Aiven | Shared cache and temporary location state |
+| Kafka | Aiven | Five business-event topics |
+| Frontend | Vercel | Your existing project |
+
+**Start with the demo configuration.** The paid configuration is prepared for later;
+nothing in this guide has been deployed on your behalf. Your Catalyst student
+credit does not pay Render or Aiven bills.
+
+Instructions were checked against the repository and provider documentation on
+2026-10-15. Dashboard labels and plan availability can change. Use the actual
+credentials, hostnames, ports and domains shown in your accounts.
+
+## Before you begin: two deployment gates
+
+1. **The hosting changes must be on GitHub.** At the time this guide was written,
+   the hybrid configuration and related code changes were still local and
+   uncommitted. Render cannot deploy local files. Review the changes, commit them
+   to `microservices` and push before creating the Blueprint. Confirm that
+   `render.hybrid.yaml`, `deploy/aiven/bootstrap.sql` and the updated service code
+   are visible on that branch in GitHub.
+2. **Check Kafka compatibility before deploying events.** The current
+   `services/event-service/go.mod` pins `confluent-kafka-go/v2 v2.3.0` and its Docker
+   build uses the bundled library. Aiven requires `librdkafka >= 2.6.1` for
+   Kafka 4.x with SCRAM authentication. If your Aiven cluster is Kafka 4.x,
+   upgrade the events client to a maintained release bundling a compatible
+   library, rebuild, and test a real SASL/SCRAM publish before proceeding.
+   Installing a newer system library alone does not change this static build.
+   This guide does not perform that code upgrade. Do not treat the current
+   events image as verified for Kafka 4.x.
+
+The compatibility requirement comes from
+[Aiven's SASL documentation](https://aiven.io/docs/products/kafka/howto/kafka-sasl-auth).
+An older broker is not a long-term substitute for maintaining the client.
+
+## 1. Choose the deployment mode and region
+
+For your initial demo, use **`render.hybrid.yaml`**. It creates six free Render
+web services. Keep **`render.hybrid.production.yaml`** for a later, explicitly
+approved paid rollout. Do not create both Blueprints: they describe the same
+service names. The older `render.yaml` and `render.production.yaml` describe a
+different topology.
+
+Free Render services sleep after 15 minutes without inbound traffic. The workspace
+shares 750 free running hours per month. Six services running all day would need
+about 4,320 hours in a 30-day month, so free hosting is suitable for intermittent
+demos, not continuous delivery. Outbound bandwidth and build usage also have
+limits; monitor the billing page. [Render free-service limits](https://render.com/docs/free).
+
+The templates currently select `frankfurt`. Before first deployment, choose an
+available Render region near the Aiven region and your Catalyst data center.
+If changing it, update all six entries in both hybrid YAML files, then commit and
+push. Account/data-center choices may restrict which regions are available.
+
+Create or sign in to:
+
+- GitHub, with the RiderSync repository and `microservices` branch.
+- Render, with permission to connect that repository.
+- Aiven, with PostgreSQL, Valkey and Kafka free plans available.
+- Zoho Catalyst, with AppSail enabled and student-credit eligibility confirmed.
+- Docker Hub, for the GPS container image.
+- Brevo, for transactional email.
+- OpenRouteService/HeiGIT, for road routing.
+- Vercel, with access to your existing frontend project.
+
+Keep one stable frontend origin, such as `https://YOUR_PROJECT.vercel.app`.
+If using a custom domain, use the domain visitors actually open.
+
+**Checkpoint:** Know your frontend origin, chosen regions and selected free plans.
+Do not accidentally select a temporary paid trial when you want the permanent
+free tier. Check the Catalyst credit expiry and usage controls in your account.
+
+## 2. Prepare your local worksheet
+
+Run from the repository root:
+
+~~~sh
+cd /home/edson/Edson/ridersync
+git branch --show-current
+git status --short
+~~~
+
+The branch should be `microservices`. Review and push the intended application
+changes before proceeding; never include real secrets in the commit.
+
+Optionally create a private worksheet, only if it does not already exist:
+
+~~~sh
+cp -n .env.hybrid.example .env.hybrid
+~~~
+
+`.env.hybrid` is ignored by Git. It is a reference sheet, **not automatically
+loaded by Render, Java, Go or Catalyst**. Enter the values in the appropriate
+provider dashboards. Do not replace your local development `.env` with cloud
+settings.
+
+Useful repository files:
+
+| File | Purpose |
+| --- | --- |
+| [render.hybrid.yaml](../render.hybrid.yaml) | Six free Render services |
+| [render.hybrid.production.yaml](../render.hybrid.production.yaml) | Six paid always-on services |
+| [.env.hybrid.example](../.env.hybrid.example) | Backend configuration worksheet |
+| [deploy/catalyst/.env.example](../deploy/catalyst/.env.example) | GPS AppSail variables |
+| [frontend/.env.example](../frontend/.env.example) | Public frontend API origins |
+| [deploy/aiven/bootstrap.sql](../deploy/aiven/bootstrap.sql) | PostgreSQL extensions |
+| [deploy/aiven/topics.json](../deploy/aiven/topics.json) | Exact Kafka topic inventory |
+
+**Checkpoint:** The remote branch contains the deployment files, and credentials
+are stored privately. A `.env.example` file should contain placeholders only.
+
+## 3. Create Aiven PostgreSQL and enable PostGIS
+
+### 3.1 Create the database service
+
+1. Open the [Aiven console](https://console.aiven.io/), select/create your project,
+   and create a PostgreSQL service.
+2. Select the free plan if available and a nearby region. A suggested name is
+   `ridersync-postgres`.
+3. Wait until the service is running.
+4. Open its connection information. Record the **host**, **port**, **database**,
+   **username** and **password**. Examples below use `defaultdb` and `avnadmin`;
+   replace them if Aiven shows different values.
+5. Download the PostgreSQL CA certificate. Save it locally as
+   `secrets/postgres-ca.pem` inside this repository. Create `secrets` first.
+   The directory is ignored by Git.
+
+Use the public TLS endpoint because Render and Catalyst are separate providers.
+If you configure network allowlists, they must permit the actual clients that
+connect; localhost and Docker service names cannot work across providers.
+
+The free PostgreSQL plan currently has a 20-connection limit, limited storage and
+no SLA. Keep one instance per application service initially.
+[Aiven PostgreSQL free tier](https://aiven.io/docs/products/postgresql/concepts/pg-free-tier).
+
+### 3.2 Initialize a new empty database
+
+Install the PostgreSQL client (`psql`) locally if it is not installed. From the
+repository root, replace the uppercase placeholders below:
+
+~~~sh
+psql "host=YOUR_PG_HOST port=YOUR_PG_PORT dbname=defaultdb user=avnadmin sslmode=verify-full sslrootcert=secrets/postgres-ca.pem"   -W -v ON_ERROR_STOP=1 -f deploy/aiven/bootstrap.sql
+~~~
+
+Enter the database password at the prompt. The script enables `postgis`,
+`btree_gist`, `pg_trgm` and `uuid-ossp`. It does not create demo users.
+
+**Run this bootstrap procedure against a new empty database.** For an existing
+database, take a backup, test restoration and review migrations before changing it.
+Do not import `DB/init-db.sql` from the local Docker setup.
+
+Verify the extensions:
+
+~~~sh
+psql "host=YOUR_PG_HOST port=YOUR_PG_PORT dbname=defaultdb user=avnadmin sslmode=verify-full sslrootcert=secrets/postgres-ca.pem"   -W -c "SELECT extname, extversion FROM pg_extension WHERE extname IN ('postgis', 'btree_gist', 'pg_trgm', 'uuid-ossp');"
+~~~
+
+Expect four rows. Aiven supports installing allowed extensions through SQL.
+[Managing PostgreSQL extensions](https://aiven.io/docs/products/postgresql/howto/manage-extensions).
+
+### 3.3 Prepare the two database connection formats
+
+Java services use this URL and separate credentials:
+
+~~~dotenv
+SPRING_DATASOURCE_URL=jdbc:postgresql://YOUR_PG_HOST:YOUR_PG_PORT/defaultdb?sslmode=verify-full&sslrootcert=/etc/secrets/postgres-ca.pem
+SPRING_DATASOURCE_USERNAME=avnadmin
+SPRING_DATASOURCE_PASSWORD=YOUR_RAW_PASSWORD
+~~~
+
+Events and chat use a Go connection URI:
+
+~~~dotenv
+DB_URL=postgres://avnadmin:URL_ENCODED_PASSWORD@YOUR_PG_HOST:YOUR_PG_PORT/defaultdb?sslmode=verify-full&sslrootcert=/etc/secrets/postgres-ca.pem
+~~~
+
+Only the username/password embedded inside a URI need percent-encoding. For
+example, `@` becomes `%40` and `#` becomes `%23`. Do not encode the whole URL.
+For a password with special characters, generate the encoded value locally:
+
+~~~sh
+python3 -c 'from getpass import getpass; from urllib.parse import quote; print(quote(getpass("Password to URL-encode: "), safe=""))'
+~~~
+
+The output is still a secret. Put it into the URI privately. Keep the unencoded
+password in `SPRING_DATASOURCE_PASSWORD`.
+
+The five applications share one database but create separate schemas:
+`auth_schema`, `rides_schema`, `rental_schema`, `events_schema` and `chat_schema`.
+Their migrations run at startup.
+
+**Checkpoint:** The extension query succeeds with TLS verification enabled, and
+both connection formats point to the same database.
+
+## 4. Create Aiven Valkey
+
+1. Create a Valkey service on the free plan, for example `ridersync-valkey`.
+2. Wait for it to become available.
+3. Copy its TLS hostname, port, username and password from connection information.
+4. Fill these values in your worksheet:
+
+~~~dotenv
+REDIS_HOST=YOUR_VALKEY_HOST
+REDIS_PORT=YOUR_VALKEY_PORT
+REDIS_USERNAME=default
+REDIS_PASSWORD=YOUR_RAW_VALKEY_PASSWORD
+REDIS_SSL=true
+REDIS_URL=rediss://default:URL_ENCODED_PASSWORD@YOUR_VALKEY_HOST:YOUR_VALKEY_PORT/0
+~~~
+
+Use Aiven's actual port, not an assumed `6379`. Use `rediss://` for the URL.
+The same Valkey service must be used by Render realtime and Catalyst GPS.
+
+The Blueprint currently fixes `REDIS_USERNAME=default` in auth, rides and rentals.
+If Aiven provides a different username, update those three values in **both**
+hybrid YAML files and push the change. Update the username in `REDIS_URL` too.
+A dashboard-only override can be overwritten by the next Blueprint sync.
+
+Valkey stores temporary live state. It is not the persistent chat database.
+Its free tier can be powered off after inactivity and does not include an SLA.
+[Aiven Valkey free tier](https://aiven.io/docs/products/valkey/concepts/valkey-free-tier).
+
+**Checkpoint:** Both the split Java credentials and the Go `rediss://` URL refer
+to this same live Valkey instance.
+
+## 5. Create Aiven Kafka and the five topics
+
+1. Create a free Kafka service, for example `ridersync-kafka`.
+2. Record its Kafka version and resolve the client compatibility gate at the
+   beginning of this guide if it runs Kafka 4.x.
+3. In connection information, select SASL authentication. If unavailable, enable
+   `kafka_authentication_methods.sasl` in **Service settings → Advanced
+   configuration**.
+4. Record the SASL endpoint, service username/password and CA certificate.
+   Certificate-authentication and SASL endpoints can have different ports.
+5. Use these settings:
+
+~~~dotenv
+KAFKA_BOOTSTRAP_SERVERS=YOUR_KAFKA_HOST:YOUR_SASL_PORT
+KAFKA_SECURITY_PROTOCOL=SASL_SSL
+KAFKA_SASL_MECHANISM=SCRAM-SHA-256
+KAFKA_USERNAME=YOUR_KAFKA_USER
+KAFKA_PASSWORD=YOUR_KAFKA_PASSWORD
+KAFKA_CA_PEM=PASTE_THE_FULL_CA_PEM_IN_RENDER
+~~~
+
+In Render, paste the PEM value with actual line breaks, including its
+`BEGIN CERTIFICATE` and `END CERTIFICATE` lines. Do not paste a filename or
+literal `\n` characters into `KAFKA_CA_PEM`.
+
+In the Kafka Topics section, create exactly these topics with two partitions each:
+
+| Topic | Producer |
+| --- | --- |
+| `user.created` | Auth |
+| `ride.events` | Rides |
+| `rental.listing.events` | Rentals |
+| `rental.booking.events` | Rentals |
+| `events.integration` | Events |
+
+Use the replication setting supported by the selected plan. Do not import all
+topics from your local Docker stack. This topology does not need Kafka topics for
+GPS telemetry or email. Remove sample topics only if they contain no data you need.
+
+Check that the chosen Kafka user has permissions to publish to these topics.
+If introducing consumers, grant their topic/group permissions as well. Do not
+disable authentication to solve authorization failures.
+
+The free tier permits five topics with two partitions each and has fixed retention
+and throughput limits. It can power off after inactivity.
+[Aiven Kafka free tier](https://aiven.io/docs/products/kafka/free-tier/kafka-free-tier).
+
+**Checkpoint:** All five topics exist, SASL connection details are recorded, and
+the events client is compatible with the broker version. Readiness endpoints
+alone will not prove that events reach Kafka.
+
+## 6. Set up email and road routing
+
+### Brevo
+
+1. In Brevo, add the sender address you want RiderSync to use.
+2. Complete sender verification and any required domain/transactional-sending
+   activation steps shown by Brevo.
+3. Create an API key for transactional email.
+4. Set `BREVO_API_KEY` to that API key and `EMAIL_FROM` to the verified email
+   address, such as `noreply@yourdomain.example`. Use the address alone.
+5. Keep `EMAIL_DELIVERY_MODE=direct`, already set by the Blueprint.
+
+The auth service queues email in its database and delivers through Brevo HTTPS.
+It does not need a separate notification worker for OTP/password-reset delivery.
+When auth sleeps on a free plan, background retries pause until it wakes.
+A successful API response is not proof that the recipient received the email.
+
+Official instructions: [create a sender](https://help.brevo.com/hc/en-us/articles/208836149-Create-a-new-sender-From-name-and-From-email)
+and [create an API key](https://help.brevo.com/hc/en-us/articles/209467485-Create-and-manage-your-API-keys).
+
+### OpenRouteService
+
+Create an account through the [HeiGIT API portal](https://api.heigit.org/) and obtain
+an OpenRouteService API key. Put it in `ROUTING_API_KEY` for rides. Check your
+account's request limits before testing heavily.
+
+You do not need to host GraphHopper for this configuration. The Render rides
+profile already selects hosted road routing.
+
+**Checkpoint:** Your sender is verified, transactional sending is enabled, and you
+have a routing API key.
+
+## 7. Create the six Render services from one Blueprint
+
+1. Open Render and choose **New → Blueprint**.
+2. Connect your RiderSync GitHub repository.
+3. Select branch **`microservices`**.
+4. Set **Blueprint Path** to **`render.hybrid.yaml`**.
+5. Give the Blueprint a recognizable name, such as `ridersync-hybrid-demo`.
+6. Review the preview. Expect exactly six web services, all on the free plan.
+   No Render database, GPS service, GraphHopper or Nginx gateway is required.
+7. Fill the prompted values using the table below.
+8. Select **Deploy Blueprint** after checking the displayed plans.
+
+[Render Blueprint setup](https://render.com/docs/infrastructure-as-code).
+
+### Values you supply
+
+| Render service | Variable | Value/source |
+| --- | --- | --- |
+| Auth | `CORS_ORIGINS` | Your exact Vercel HTTPS origin |
+| Auth | `SPRING_DATASOURCE_URL` | JDBC URL from step 3 |
+| Auth | `SPRING_DATASOURCE_USERNAME` | PostgreSQL username |
+| Auth | `SPRING_DATASOURCE_PASSWORD` | Raw PostgreSQL password |
+| Auth | `REDIS_HOST` | Valkey hostname |
+| Auth | `REDIS_PORT` | Valkey TLS port |
+| Auth | `REDIS_PASSWORD` | Raw Valkey password |
+| Auth | `KAFKA_BOOTSTRAP_SERVERS` | Kafka SASL host:port |
+| Auth | `KAFKA_USERNAME` | Kafka service username |
+| Auth | `KAFKA_PASSWORD` | Kafka password |
+| Auth | `KAFKA_CA_PEM` | Full Kafka CA certificate, with real line breaks |
+| Auth | `BREVO_API_KEY` | Brevo API key |
+| Auth | `EMAIL_FROM` | Verified sender address |
+| Rides | `ROUTING_API_KEY` | OpenRouteService API key |
+| Events | `DB_URL` | PostgreSQL URI from step 3 |
+| Events | `REDIS_URL` | Valkey TLS URI from step 4 |
+
+Enter values in the UI without surrounding shell quotes.
+
+For CORS, use `https://YOUR_PROJECT.vercel.app`, without a trailing slash, path or
+wildcard. For two approved origins, use a comma-separated list. A changing Vercel
+preview URL must be explicitly allowed if you want to test from that URL.
+
+The Blueprint generates `JWT_SECRET` and `INTERNAL_API_TOKEN` on auth, shares the
+appropriate values across services, and sets service-to-service URLs. Preserve
+these generated values across updates. Do not independently generate a different
+JWT secret for each service.
+
+### Attach the database CA to five services
+
+The Blueprint does not attach your PostgreSQL CA automatically. The initial
+deploy may fail while the file is missing.
+
+For each of **auth, rides, rentals, events and chat**:
+
+1. Open the service in Render.
+2. Open **Environment → Secret Files → Add Secret File**.
+3. Use filename **`postgres-ca.pem`**.
+4. Paste the downloaded PostgreSQL CA contents.
+5. Save and deploy.
+
+The file is mounted at **`/etc/secrets/postgres-ca.pem`**, which is the exact path
+in both database URL formats. The CA file on auth is not automatically mounted
+on the other services. Realtime does not need this file.
+[Render secret-file setup](https://render.com/docs/configure-environment-variables).
+
+After attaching all five files, check auth first, then rides/rentals/events, then
+chat/realtime. Retry a failed deployment after correcting configuration. Avoid
+simultaneously forcing repeated deployments against the small database.
+
+### Verify the six public URLs
+
+Copy each service's public HTTPS URL from Render; names may have a suffix, so do
+not assume the examples below match your account.
+
+| Service | Health path | Store its public origin for |
+| --- | --- | --- |
+| Auth | `/health` | Vercel |
+| Rides | `/health` | Vercel and Catalyst |
+| Rentals | `/health` | Vercel |
+| Events | `/health/ready` | Vercel |
+| Chat | `/health/ready` | Vercel |
+| Realtime | `/health/ready` | Vercel |
+
+Example:
+
+~~~sh
+curl --fail-with-body --max-time 240 https://YOUR_AUTH_SERVICE.onrender.com/health
+curl --fail-with-body --max-time 240 https://YOUR_EVENTS_SERVICE.onrender.com/health/ready
+~~~
+
+Wait for a successful deployment and application response, not just Render's
+temporary startup HTML page. Inspect logs for migrations, TLS failures, broker
+errors and memory restarts. A green health check does not verify every dependency.
+
+The templates use `autoDeployTrigger: checksPass` for code deploys. Blueprint
+configuration auto-sync is a separate setting. For controlled configuration
+changes, set the Blueprint's **Auto Sync** to **No** and manually sync reviewed
+changes after CI passes.
+
+**Checkpoint:** All six deployments are healthy, their actual URLs are recorded,
+and the database has five application schemas.
+
+## 8. Build and push the GPS image to Docker Hub
+
+Create a Docker Hub repository named `ridersync-gps` under your account. Use a
+private repository if your account/registry integration supports it and the source
+should remain private. The image must not contain credentials.
+
+Ensure Docker is running. Use a clean, committed revision so the tag accurately
+identifies the source. From the RiderSync repository root:
+
+~~~sh
+docker login
+GPS_IMAGE_TAG=$(git rev-parse --short HEAD)
+docker build --platform linux/amd64   -f services/gps-service/Dockerfile   -t YOUR_DOCKERHUB_USERNAME/ridersync-gps:$GPS_IMAGE_TAG .
+docker push YOUR_DOCKERHUB_USERNAME/ridersync-gps:$GPS_IMAGE_TAG
+~~~
+
+Replace `YOUR_DOCKERHUB_USERNAME`. The final `.` is necessary: GPS imports shared
+code from `services/platform`, so its Docker build context must be the repository
+root. Use the printed image tag/digest when deploying.
+
+If Docker Hub requires a token for registry access, create a scoped access token
+and enter it in Catalyst's registry integration. Keep it out of Git.
+
+**Checkpoint:** Docker Hub shows the uploaded Linux AMD64 image with the expected
+commit tag.
+
+## 9. Deploy GPS in Zoho Catalyst AppSail
+
+1. Open/create your Catalyst project and select the intended environment.
+2. Go to **Serverless → Compute → AppSail → Deploy from Console**.
+3. Select **Docker Image** and name the service `ridersync-gps`.
+4. Choose **Docker Hub**, supply the image reference from step 8, and select or
+   create its registry integration.
+5. Set memory to **512 MB** and listening port to **9000**.
+6. Keep the image's startup entrypoint. If a startup command is required, use
+   **`/service`**.
+7. Add the environment variables below and deploy.
+
+[AppSail Docker deployment](https://docs.catalyst.zoho.com/en/serverless/help/appsail/custom-runtimes/deploy-from-console/).
+
+| Variable | Value |
+| --- | --- |
+| `APP_ENV` | `production` |
+| `TELEMETRY_MODE` | `redis` |
+| `PORT` | `9000` |
+| `JWT_SECRET` | Copy the **same generated value** from Render auth |
+| `CORS_ORIGINS` | Same exact frontend origin as Render |
+| `RIDE_SERVICE_URL` | Actual Render rides HTTPS origin |
+| `REDIS_URL` | Same Aiven TLS URI used by Render realtime |
+| `GOMEMLIMIT` | `256MiB` |
+| `GOGC` | `60` |
+
+Keep these values in AppSail environment settings; do not bake them into the
+Docker image. Catalyst's Development/Production selection is separate from the
+application variable `APP_ENV`. Check the variables in the environment whose URL
+you will use; do not assume they are copied between environments.
+
+This service honors `X_ZOHO_CATALYST_LISTEN_PORT` when Catalyst injects it. The
+configured listener and application port must agree.
+[AppSail configuration](https://docs.catalyst.zoho.com/en/serverless/help/appsail/appsail-configurations/).
+
+Copy the generated public AppSail HTTPS origin and test:
+
+~~~sh
+curl --fail-with-body --max-time 60 https://YOUR_APPSAIL_HOST/health
+curl --fail-with-body --max-time 60 https://YOUR_APPSAIL_HOST/health/ready
+~~~
+
+AppSail handles short GPS HTTP requests. Keep WebSocket/SSE on Render: AppSail's
+documented request deadline is 30 seconds, and this GPS service uses a 25-second
+application timeout.
+[AppSail execution behavior](https://docs.catalyst.zoho.com/en/serverless/help/appsail/appsail-basics/).
+
+GPS needs **no PostgreSQL or Kafka credentials**. It reads shared Valkey state;
+authenticated requests also depend on the rides service for authorization.
+
+**Checkpoint:** GPS readiness succeeds and its URL points to the environment with
+the correct JWT secret, Valkey URL and rides origin.
+
+## 10. Connect the existing Vercel frontend
+
+Open your Vercel project, then **Settings → Environment Variables**. Add the
+following in the environment you will deploy, normally Production:
+
+| Variable | Value |
+| --- | --- |
+| `VITE_AUTH_API_URL` | Actual Render auth HTTPS origin |
+| `VITE_RIDE_API_URL` | Actual Render rides HTTPS origin |
+| `VITE_RENTAL_API_URL` | Actual Render rentals HTTPS origin |
+| `VITE_EVENT_API_URL` | Actual Render events HTTPS origin |
+| `VITE_CHAT_API_URL` | Actual Render chat HTTPS origin |
+| `VITE_REALTIME_API_URL` | Actual Render realtime HTTPS origin |
+| `VITE_GPS_API_URL` | Actual Catalyst GPS HTTPS origin |
+
+Use origins such as `https://ridersync-auth-EXAMPLE.onrender.com`, without endpoint
+paths. The frontend constructs the API paths. Leave `VITE_API_URL` unset/empty for
+this direct-service setup. `VITE_WS_URL` is unused.
+
+All `VITE_` values are included in browser code. **Never put JWT signing secrets,
+database URLs, Kafka passwords or Brevo keys in these variables.**
+
+Redeploy the frontend after saving. The frontend deployment must include the
+updated per-service routing code from this branch. If your Vercel Production
+branch is different, merge the reviewed changes into it or intentionally configure
+the appropriate branch before rebuilding.
+
+If checking build settings, this frontend uses Vite: repository root directory
+`frontend`, build command `npm run build` and output directory `dist`. Preserve
+other working project settings.
+
+Open the deployed site and its browser Network tab. Confirm requests go to the
+expected Render/Catalyst hosts. If requests still go to old URLs, verify variable
+scope and the source commit, then create a new deployment.
+[Vercel environment variables](https://vercel.com/docs/environment-variables).
+
+No Nginx gateway is needed for these web routes. Mobile clients expecting one API
+origin need their own service routing or a separately deployed gateway.
+
+**Checkpoint:** The current Vercel build sends each API request to the right host,
+and CORS allows the actual domain you are visiting.
+
+## 11. Run the acceptance checks in order
+
+Use two test accounts you control and real email addresses. Keep browser Network
+and provider logs available without sharing passwords or bearer tokens.
+
+| Test | Steps | Pass condition |
+| --- | --- | --- |
+| Registration | Register, receive OTP, verify, sign in | Real email arrives; authenticated requests succeed |
+| Session | Refresh/reopen the page, then sign out | Session behaves correctly; logout clears client credentials |
+| Password reset | Request reset, complete it, sign in with new password | Real email arrives and the new password works |
+| Rides | Create a ride with valid route points, view it, join with second account and approve membership where required | Route is returned; both authorized users see expected data |
+| Privacy | Try the private ride/chat/tracking from a non-member | Access is denied |
+| Rentals | Create a listing, book dates, attempt an overlapping booking | Data persists; conflicting booking is rejected |
+| Events | Create/view an event and RSVP | Event and attendance persist after refresh |
+| Chat | Send from each account, refresh both browsers | Message history persists with no duplicate sends after retries |
+| GPS | Allow location access on HTTPS; share on one account and view from the other | Authorized viewer receives updated positions |
+| Stop sharing | Stop, refresh, then reconnect | Old positions do not reappear as current sharing |
+| Reconnect | Keep a stream open 30+ minutes; briefly disconnect network | UI recovers without exposing another ride's positions |
+| Cold start | Let demo services become idle, then repeat sign-in and tracking | UI handles startup delays; retry succeeds after dependencies wake |
+| Kafka | Perform business actions and inspect topic activity/outbox processing | All four producers publish; pending work drains while services are awake |
+
+The browser tracking client uses SSE; the realtime backend also supports
+WebSockets. Test the browser's actual stream rather than assuming an open socket
+proves the UI works.
+
+On free Render, a sleeping rides service can temporarily make chat/GPS membership
+checks fail with `503`. Retry after rides wakes. Do not bypass authorization.
+
+Latest GPS state expires after five minutes, and realtime display state after two
+minutes. Locations are temporary live sharing, not stored route history. Chat is
+persistent in PostgreSQL. Valkey loss clears live locations until new updates arrive.
+
+The local hybrid test suite used email and routing fixtures. It did not verify
+your real Brevo inbox delivery, Aiven TLS/SASL settings or provider cold starts.
+
+**Checkpoint:** Record the deployed commit and mark each test passed before
+sharing the demo with other people.
+
+## 12. Troubleshoot by symptom
+
+| Symptom | Check and correction |
+| --- | --- |
+| Render cannot find the Blueprint | Confirm the file is pushed to `microservices`; use `render.hybrid.yaml` as the custom path |
+| Java/Go reports missing `postgres-ca.pem` | Attach the PostgreSQL CA secret file to that individual service, then redeploy |
+| PostgreSQL TLS verification fails | Check database hostname and matching CA; keep `sslmode=verify-full` |
+| Database password works in Java but fails in Go | Percent-encode only URI credentials in `DB_URL`; keep Java password raw |
+| Redis tries `127.0.0.1:6379` | Cloud settings were not applied; check that service's actual environment variables |
+| Valkey authentication/TLS error | Use actual host/port/user/password; `REDIS_SSL=true` for Java and `rediss://` for Go |
+| Kafka connects to the wrong port | Use the SASL endpoint from Aiven, not the client-certificate endpoint |
+| Events fails SCRAM against Kafka 4.x | Resolve the client/library upgrade gate; rebuild and verify publishing |
+| Kafka publish is unauthorized | Check service-user topic permissions and exact topic names |
+| Kafka topic creation fails | Free plan permits five topics; check for pre-existing sample or legacy topics |
+| Browser CORS error | Match exact current frontend origin, including scheme; omit trailing slash and wildcard |
+| JWT works on Render but not Catalyst | Copy auth's actual signing secret to the correct AppSail environment |
+| GPS readiness fails | Check Valkey TLS connectivity and environment values |
+| GPS/chat `503` despite healthy storage | Rides may be sleeping or unavailable; check its logs and membership requests |
+| AppSail cannot start the image | Check registry credentials, image tag, Linux AMD64 build, `/service` entrypoint and port 9000 |
+| OTP/reset email missing | Check Brevo sender verification, account activation, API key/quota, delivery logs and auth outbox |
+| Road routing fails | Check OpenRouteService key, route coordinates and quota |
+| Frontend still calls old hosts | Rebuild the correct Vercel branch/environment after changing variables |
+| Many database connection errors during deploys | Stay within 20 connections; avoid multiple overlapping rollout waves or extra replicas |
+| Aiven worked yesterday but now times out | Check whether the free service was powered off and manually start it |
+| Free Render services are suspended | Check shared runtime, bandwidth and other usage limits |
+| Images/media upload fails | This topology has no media service/object storage; deploy that feature before enabling it |
+
+Never solve these errors by disabling JWT authorization or TLS verification.
+Do not repeatedly submit a booking or other mutation when its outcome is unknown;
+check whether it was created before retrying.
+
+## 13. Move from a demo to production deliberately
+
+A working demo is the first milestone. Before accepting real users:
+
+1. Resolve the Kafka client compatibility issue and pass actual-provider staging
+   tests, including a broker outage/recovery exercise.
+2. Approve the current provider costs. The paid Render file uses six
+   `0.5c-512mb` instances, one per service; inspect Render's current quote.
+3. Promote the **existing** Blueprint in place. Update its managed configuration
+   to the reviewed production settings, preserving names, secrets and URLs.
+   Do not create a second Blueprint over the same six resources.
+4. Select datastore plans with the storage, backups and availability your users
+   require. Always-on Render alone does not give free Aiven databases an SLA.
+5. Restore a PostgreSQL backup into a separate database and verify application
+   data. A backup that has never been restored is not a verified recovery plan.
+6. Configure monitoring for HTTP errors, restarts, memory, database storage and
+   connections, Valkey memory/evictions, Kafka lag/storage, pending outbox age,
+   email failures, routing quota and Catalyst credit balance.
+7. Load-test representative rides, chat and tracking. Do not derive supported
+   user counts from a health check or the small local concurrency regression.
+8. Review access controls, data retention and service-specific database
+   credentials. The demo Blueprint shares database credentials; production
+   isolation needs a deliberate credentials/permissions change.
+9. Keep one instance per service until database budgets, stream distribution and
+   consumer/outbox concurrency have been verified for additional replicas.
+
+Configured database pool maxima total 14 connections (3+3+3+3+2). Rolling
+deployments and administrative connections can temporarily increase that number;
+a full second replica set would exceed the free database's 20-connection limit.
+
+This seven-service deployment covers the listed core APIs. Media/object storage,
+AI and standalone routing/geocoding services are outside it. OTP/password-reset
+email is configured, but this guide does not deploy a separate general
+notification worker. Do not advertise undeployed optional features.
+
+### Updating and rolling back later
+
+For an ordinary release, run CI, push the reviewed commit, let Render deploy the
+changed services, build a new immutable GPS image when GPS/shared code changes,
+update AppSail to that tag, and rebuild Vercel when frontend code or public
+variables change. Re-run the acceptance checks affected by the release.
+
+For rollback, retain the previous commit/image references and store environment
+settings in a secret manager. Redeploy the previous compatible version without
+deleting databases. Check schema backward compatibility before rolling code back;
+do not automatically reverse database migrations.
+
+## 14. Local verification reference
+
+For developers validating changes before deployment, the repository includes:
+
+~~~sh
+python3 scripts/ci/validate-hybrid.py
+python3 tests/render/smoke.py --hybrid
+python3 tests/render/realtime_smoke.py
+(cd services/gps-service && GOWORK=off go test -race ./...)
+(cd services/websocket-service && GOWORK=off go test -race ./...)
+(cd services/ride-service && mvn test)
+~~~
+
+These require the relevant toolchains, Docker, Python with PyYAML, and Java 21.
+They are local regression checks, not commands to run inside a free Render
+service. The hybrid suite builds the seven images and uses isolated local
+PostgreSQL/PostGIS, Redis-protocol storage, Kafka and provider fixtures.
+
+The [technical deployment notes](HYBRID_DEPLOYMENT.md) contain the previous local
+verification record and more detail about failure behavior. That record does not
+establish that the current events client works with Aiven Kafka 4.x.
+
+## Completion checklist
+
+- [ ] Latest hosting code/configuration is committed and pushed.
+- [ ] Kafka client is compatible with the actual Aiven broker and publishes successfully.
+- [ ] PostgreSQL extensions are installed and all five application schemas migrate.
+- [ ] Five Render services have the PostgreSQL CA secret file.
+- [ ] Valkey TLS credentials are correct across Render and Catalyst.
+- [ ] Exactly five business Kafka topics exist.
+- [ ] Real Brevo email delivery and OpenRouteService routing succeed.
+- [ ] Six Render services and Catalyst GPS pass their health checks.
+- [ ] All services use the same JWT signing secret.
+- [ ] Vercel has seven correct public origins and has been rebuilt.
+- [ ] Two-user business, privacy, chat, tracking and cold-start checks pass.
+- [ ] Usage limits and Catalyst credit balance are monitored.
+- [ ] Optional undeployed features are not presented as available.

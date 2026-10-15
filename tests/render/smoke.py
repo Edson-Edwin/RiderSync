@@ -81,10 +81,14 @@ def ok(base, path, body=None, token=None, method=None, headers=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--skip-build', action='store_true')
+    parser.add_argument('--hybrid', action='store_true', help='Also verify chat, realtime and Catalyst GPS with real auth/ride membership')
     args = parser.parse_args()
     if not args.skip_build:
         for service, image in [('auth-service','auth'), ('ride-service','rides'), ('rental-service','rentals'), ('event-service','events')]:
             subprocess.run(['docker', 'build', '-t', f'ridersync-render-{image}:test', str(ROOT/'services'/service)], check=True)
+    if args.hybrid and not args.skip_build:
+        for service, name in [('chat-service','chat'),('gps-service','gps'),('websocket-service','realtime')]:
+            subprocess.run(['docker','build','-t',f'ridersync-render-{name}:test','-f',str(ROOT/'services'/service/'Dockerfile'),str(ROOT)],check=True)
     prefix = 'rs-render-test-' + uuid.uuid4().hex[:8]
     containers = []
     network = docker('network', 'create', prefix)
@@ -228,16 +232,22 @@ def main():
             pending = docker('exec', database, 'psql', '-U', 'test', '-d', 'render_test', '-Atc',
                 'SELECT (SELECT count(*) FROM auth_schema.outbox_events WHERE published=false) '
                 '+ (SELECT count(*) FROM rental_schema.outbox_events) '
+                '+ (SELECT count(*) FROM rides_schema.ride_outbox) '
                 '+ (SELECT count(*) FROM events_schema.event_outbox WHERE published_at IS NULL)')
             if pending == '0': break
             time.sleep(1)
         assert pending == '0', 'Kafka outboxes did not drain: '+pending
-        print('Kafka: all three durable outboxes acknowledged delivery', flush=True)
+        print('Kafka: all four durable outboxes acknowledged delivery', flush=True)
+        if args.hybrid:
+            from hybrid_checks import verify
+            # Invited but not accepted rider must not read private realtime data.
+            verify(start, prefix, common, database, redis, rides, token, rider_token, ride_id, owner['user']['id'])
+
         print(docker('stats','--no-stream','--format','{{.Name}}: {{.MemUsage}}',*[prefix+'-'+s for s in ['auth','rides','rentals','events']]), flush=True)
         print('PASS: four Render deployment images verified locally; provider TLS/inbox delivery still require live checks.', flush=True)
     except Exception:
         for name in containers:
-            if name.endswith(('-auth','-rides','-rentals','-events','-kafka','-fixture')):
+            if name.endswith(('-auth','-rides','-rentals','-events','-kafka','-fixture','-chat','-gps','-realtime')):
                 log = docker('logs', name)
                 (Path('/tmp')/(name+'.log')).write_text(log)
                 print('Diagnostic log saved: /tmp/'+name+'.log', flush=True)

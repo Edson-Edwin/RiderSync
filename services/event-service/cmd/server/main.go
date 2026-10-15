@@ -30,7 +30,10 @@ import (
 func main() {
 	observability.InitLogger()
 	defer observability.Sync()
-	zap.L().Info("Starting Event Service (RiderSync FAANG Platform)...")
+	if err := validateHostedConfig(); err != nil {
+		zap.L().Fatal("Invalid hosted configuration", zap.Error(err))
+	}
+	zap.L().Info("Starting Event Service")
 
 	// Database connection
 	dbURL := os.Getenv("DB_URL")

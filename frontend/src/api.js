@@ -454,8 +454,15 @@ export const TrackingAPI = {
     });
   },
 
-  getNearbyRiders: async (lat, lon, radiusMeters = 5000) => {
-    return await apiFetch(`/tracking/nearby-riders?lat=${lat}&lon=${lon}&radius_meters=${radiusMeters}`);
+  getNearbyRiders: async (rideId, lat, lon, radiusMeters = 5000) => {
+    if (!rideId) throw new Error('Ride is required for nearby riders');
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(radiusMeters) || radiusMeters <= 0) {
+      throw new Error('Valid coordinates and radius are required');
+    }
+    return await apiFetch('/gps/nearby', {
+      method: 'POST',
+      body: JSON.stringify({ ride_id: rideId, latitude: lat, longitude: lon, radius_km: radiusMeters / 1000 }),
+    });
   },
 
   postLocation: async (rideId, locationData, options = {}) => {
@@ -584,7 +591,7 @@ export const queryKeys = {
   rides: (filters) => ['rides', filters || {}],
   rideDetails: (id) => ['rides', id],
   liveLocations: (rideId) => ['tracking', 'locations', rideId],
-  nearbyRiders: (lat, lon, radius) => ['tracking', 'nearby', { lat, lon, radius }],
+  nearbyRiders: (rideId, lat, lon, radius) => ['tracking', 'nearby', rideId, { lat, lon, radius }],
   garage: ['garage', 'motorcycles'],
   emergencyContacts: ['user', 'emergencyContacts'],
   adminUsers: ['admin', 'users'],
@@ -649,11 +656,11 @@ export function useLiveLocationsQuery(rideId, options = {}) {
   });
 }
 
-export function useNearbyRidersQuery(lat, lon, radiusMeters = 5000, options = {}) {
+export function useNearbyRidersQuery(rideId, lat, lon, radiusMeters = 5000, options = {}) {
   return useQuery({
-    queryKey: queryKeys.nearbyRiders(lat, lon, radiusMeters),
-    queryFn: () => TrackingAPI.getNearbyRiders(lat, lon, radiusMeters),
-    enabled: lat != null && lon != null,
+    queryKey: queryKeys.nearbyRiders(rideId, lat, lon, radiusMeters),
+    queryFn: () => TrackingAPI.getNearbyRiders(rideId, lat, lon, radiusMeters),
+    enabled: Boolean(rideId) && lat != null && lon != null,
     ...options,
   });
 }
