@@ -107,11 +107,14 @@ alone does not prove email delivery, broker connectivity, or database permission
 
 ## 3. Deploy GPS to Catalyst AppSail
 
-Use the local Docker archive workflow in
-[steps 8–9 of the hosting guide](HOSTING_STEP_BY_STEP.md#8-build-a-local-gps-image-archive-no-docker-hub-account).
-It builds the existing GPS Dockerfile, exports the image with `docker save`, and
-uploads that archive with the Catalyst CLI. No Docker Hub account or hosted
-application-image registry is required; Docker is still needed locally.
+Use the GitHub Actions workflow in
+[steps 8–9 of the hosting guide](HOSTING_STEP_BY_STEP.md#8-connect-github-main-to-catalyst-gps-deployment).
+`.github/workflows/catalyst-gps.yml` tests GPS/platform, builds the exact `main`
+commit and uploads its Docker archive directly to Catalyst Development. Configure
+the `catalyst-development` environment, `CATALYST_TOKEN` secret and repository
+variables listed in the guide, then enable `CATALYST_GPS_ENABLED`. No Docker Hub
+account or local Docker build is required. The first upload needs console runtime
+configuration and the generated URL before final health verification can pass.
 
 CLI uploads update **Development**. Follow step 9.4 to review billing and promote
 the tested revision to Production through the console, then verify the Production
@@ -119,9 +122,10 @@ variables and URL before connecting the production frontend. `APP_ENV=production
 does not perform that promotion.
 [CLI deployment environments](https://docs.catalyst.zoho.com/en/cli/v1/deploy-resources/introduction/).
 
-The guide covers CLI installation, project association, the Linux AMD64 build,
-archive upload, and console configuration. Keep memory at 512 MB, port at 9000,
-and the `/service` entrypoint. Enter the values from
+The guide covers token creation, GitHub settings, first deployment and console configuration. Keep memory at 512 MB, port at 9000,
+and the `/service` entrypoint. Disable Catalyst Authentication for GPS so the
+application can validate RiderSync JWTs. The pinned CLI adapter preserves this
+console setting and sets 512 MB on subsequent uploads. Enter the values from
 `deploy/catalyst/.env.example` in the correct AppSail environment. Set
 `APP_ENV=production`, `TELEMETRY_MODE=redis`, the same JWT secret as Render auth,
 the shared Aiven Valkey URL, frontend CORS origin and rides HTTPS origin.

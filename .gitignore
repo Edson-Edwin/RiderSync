@@ -76,3 +76,6 @@ backup/
 
 !docs/HYBRID_DEPLOYMENT.md
 !docs/HOSTING_STEP_BY_STEP.md
+
+# Catalyst CLI diagnostics can contain account/deployment details.
+**/catalyst-debug.log

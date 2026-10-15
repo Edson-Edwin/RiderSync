@@ -1,0 +1,11 @@
+{
+  "name": "ridersync-catalyst-deploy",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node cli.test.cjs"
+  },
+  "dependencies": {
+    "zcatalyst-cli": "1.28.0"
+  }
+}

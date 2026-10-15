@@ -69,7 +69,7 @@ Create or sign in to:
 - Render, with permission to connect that repository.
 - Aiven, with PostgreSQL, Valkey and Kafka free plans available.
 - Zoho Catalyst, with AppSail enabled and student-credit eligibility confirmed.
-- Docker Engine/Desktop locally, plus Node.js/npm for the Catalyst CLI. No Docker Hub account is required.
+- GitHub Actions enabled. Node.js/npm locally is needed to generate the Catalyst CLI token; GitHub builds the GPS image. No Docker Hub account is required.
 - Brevo, for transactional email.
 - OpenRouteService/HeiGIT, for road routing.
 - Vercel, with access to your existing frontend project.
@@ -425,116 +425,126 @@ changes after CI passes.
 **Checkpoint:** All six deployments are healthy, their actual URLs are recorded,
 and the database has five application schemas.
 
-## 8. Build a local GPS image archive (no Docker Hub account)
+## 8. Connect GitHub main to Catalyst GPS deployment
 
-Catalyst supports uploading local container images through its CLI. We will build
-GPS on your machine, save the image as a TAR archive, and upload it directly to
-AppSail. No Docker Hub login, repository or image push is needed.
-[Supported local-image deployment](https://docs.catalyst.zoho.com/en/serverless/help/appsail/custom-runtimes/deploy-from-cli/).
+The repository now includes `.github/workflows/catalyst-gps.yml` (**Catalyst GPS**).
+It tests GPS and the shared Go platform, builds the committed `main` revision as a
+Linux AMD64 container, and uploads a Docker archive directly to AppSail. GitHub
+Actions runs Docker for you; no Docker Hub account or application-image registry
+is required. The archive mechanism is supported by the
+[Catalyst CLI](https://docs.catalyst.zoho.com/en/serverless/help/appsail/custom-runtimes/deploy-from-cli/).
 
-Docker is still required locally. GPS is written in Go; Catalyst's managed ZIP
-runtimes cover Java, Node.js and Python, so this guide keeps the existing Go
-container. Do not select a managed Node.js/Python runtime for the Go source.
-[Managed runtime support](https://docs.catalyst.zoho.com/en/serverless/help/appsail/catalyst-managed-runtimes/key-concepts/).
+This is GitHub Actions CI/CD. You do not need to connect Catalyst Pipelines or
+select GitHub as a container registry. Keep the existing Go Dockerfile; do not
+select a managed Node.js or Python runtime for Go source.
 
-### 8.1 Check local tools
+### 8.1 Push the workflow to main
 
-Start Docker Engine/Desktop, then run:
+Ensure the following files are committed and pushed to your GitHub `main` branch:
 
-~~~sh
-docker version
-node --version
-npm --version
-npm install -g zcatalyst-cli
-catalyst --version
-catalyst login
-~~~
+- `.github/workflows/catalyst-gps.yml`
+- `deploy/catalyst/ci/` (including the dependency lockfile)
+- `services/gps-service/` and `services/platform/`
 
-Complete the Zoho login in your browser using the account that owns your Catalyst
-project. Check that the selected data center matches your project; if your project
-does not appear later, verify the account, organization and data center before
-creating anything new.
-[Catalyst CLI installation and login](https://docs.catalyst.zoho.com/en/getting-started/quick-start-guide/).
+Open **GitHub → RiderSync → Actions → Catalyst GPS**. Tests run for relevant
+pull requests and pushes to `main`. Deployment runs only from `main`, after this
+workflow's GPS/platform and deployment-tool tests pass. Other application services
+continue to use their existing CI and hosting configuration.
 
-### 8.2 Build and export GPS
+### 8.2 Create the GitHub deployment environment
 
-Use the current committed `main` revision. From the repository root:
+In **GitHub → repository Settings → Environments**, create
+**`catalyst-development`**. Limit its deployment branches to **`main`** where your
+GitHub plan supports environment protection. Do not enter runtime database or JWT
+credentials in the workflow file.
 
-~~~sh
-cd /home/edson/Edson/ridersync
-git branch --show-current
-git status --short
-mkdir -p build/catalyst-gps
-GPS_IMAGE_TAG=$(git rev-parse --short HEAD)
-docker build --platform linux/amd64 -f services/gps-service/Dockerfile -t ridersync-gps:$GPS_IMAGE_TAG .
-docker image inspect ridersync-gps:$GPS_IMAGE_TAG --format '{{.Os}}/{{.Architecture}}'
-docker save --output build/catalyst-gps/ridersync-gps.tar ridersync-gps:$GPS_IMAGE_TAG
-ls -lh build/catalyst-gps/ridersync-gps.tar
-~~~
+In **Settings → Secrets and variables → Actions → Variables**, add these
+**repository variables** (especially the enable switch, which is evaluated before
+the deployment environment is entered):
 
-The architecture check must print `linux/amd64`. The final `.` in the build command
-is required because GPS imports `services/platform`. The existing Dockerfile builds
-the Go executable and supplies its CA trust store and `/service` entrypoint.
+| Name | Value |
+| --- | --- |
+| `CATALYST_GPS_ENABLED` | Start with `false`; change to `true` after the token and project settings below are ready |
+| `CATALYST_PROJECT_ID` | Project ID from Catalyst project settings |
+| `CATALYST_ORG_ID` | Organization ID from Catalyst settings/CLI project association |
+| `CATALYST_DC` | `in` for your `console.catalyst.zoho.in` account |
+| `CATALYST_GPS_URL` | Generated GPS HTTPS origin, without a path; fill this after the first upload |
 
-Use `docker save`, not `docker export`: the deployment archive needs the image
-metadata and startup configuration. The build can download public base images;
-this procedure removes Docker Hub as the registry hosting your application image.
+The console previously opened for this setup was **Project-Rainfall**, project ID
+`86563000000013024`, organization ID `60091907359`. Confirm this is the intended
+project before copying those IDs. Creating GPS there does not rename the project.
 
-The `build/` directory is already ignored by Git. Keep credentials in provider
-settings and private worksheets, not in the image or archive.
+### 8.3 Generate a Catalyst deployment token
 
-**Checkpoint:** `build/catalyst-gps/ridersync-gps.tar` exists and contains the
-Linux AMD64 image you just built. No image has been pushed to a registry.
-
-## 9. Upload GPS directly to Catalyst AppSail
-
-### 9.1 Link a local CLI project
-
-Use a separate CLI workspace inside the ignored build directory:
+On your own computer, from the repository root:
 
 ~~~sh
-cd /home/edson/Edson/ridersync/build/catalyst-gps
-pwd
-catalyst init
+npm ci --prefix deploy/catalyst/ci
+./deploy/catalyst/ci/node_modules/.bin/catalyst login --dc in
+./deploy/catalyst/ci/node_modules/.bin/catalyst token:generate --dc in
 ~~~
 
-Choose your existing Catalyst organization and project. Initialize **AppSail**
-only; the frontend remains on Vercel. Select **Docker Image → Docker Archive**,
-provide the absolute path to `ridersync-gps.tar` in this directory, and name the
-service **`ridersync-gps`**. The CLI records the association in `catalyst.json`.
-[Project initialization](https://docs.catalyst.zoho.com/en/cli/v1/initialize-resources/initialize-new-project/).
+Complete Zoho sign-in and review the official CLI consent screen. Copy the
+resulting token directly into **GitHub → Settings → Environments →
+catalyst-development → Environment secrets**, named **`CATALYST_TOKEN`**.
+Do not paste it into chat, commit it, or use it as a normal repository variable.
+Use an account with access to the selected Catalyst project. Revoke and replace
+this token if exposed; update the GitHub secret after rotation.
 
-If this directory is already initialized, keep its existing project association.
-Use `catalyst appsail:add` only if GPS has not been added yet. Confirm the target
-project and service before deploying; do not create a duplicate GPS service.
+The token is available only to deployment settings validation and the upload step.
+GPS runtime secrets stay in AppSail; tests and image builds receive no token.
+The workflow pins CLI version `1.28.0` and its dependencies through the lockfile.
 
-### 9.2 Upload the archive
+## 9. Deploy GPS from GitHub Actions
 
-From the same initialized directory:
+### 9.1 First upload from main
 
-~~~sh
-catalyst deploy appsail
-~~~
+1. Set repository variable `CATALYST_GPS_ENABLED` to `true`.
+2. Open **Actions → Catalyst GPS → Run workflow**.
+3. Select branch **`main`** and run it.
+4. Wait for the test job and the **Upload GPS to Catalyst Development** step.
+5. Open **Catalyst → your project → Serverless → AppSail → ridersync-gps**.
+6. Copy its generated HTTPS origin into GitHub variable `CATALYST_GPS_URL`.
+7. Complete the runtime configuration in step 9.3, then rerun the workflow.
 
-The CLI uploads the configured local archive to **Development** and reports the
-service endpoint. It does not update Catalyst Production; promotion is covered in
-step 9.4. [CLI deployment environments](https://docs.catalyst.zoho.com/en/cli/v1/deploy-resources/introduction/).
-For an explicit archive deployment from that initialized directory, the equivalent
-standalone command is:
+For initial provisioning, the first run can upload the service but fail its final
+verification because its URL or runtime variables have not yet been configured.
+Treat that as incomplete setup. If the upload itself fails, inspect that step's
+error before continuing. A green deployment requires both `/health` and
+`/health/ready` to return the expected JSON, with no login redirect.
 
-~~~sh
-catalyst deploy appsail --name ridersync-gps --source docker-archive://ridersync-gps.tar --port 9000
-~~~
+### 9.2 How subsequent deployments work
 
-Use one deployment command, not both. The CLI supports `docker-archive://` sources;
-you do not need to configure a container-registry integration in the console.
-[Custom-runtime CLI options](https://docs.catalyst.zoho.com/en/serverless/help/appsail/custom-runtimes/deploy-from-cli/).
+Push GPS, shared platform, Catalyst deployment files, or relevant build changes to
+`main`. The workflow tests, builds, uploads and verifies automatically. Documentation
+only changes do not deploy GPS. Use **Run workflow → main** to redeploy after
+changing AppSail environment variables or to retry a failed deployment.
+
+Deployments are serialized; an older queued revision is rejected if `main` has
+advanced before upload. Pull requests cannot access deployment credentials.
+The workflow does not upload `.env` files or distribute runtime secrets.
+
+CLI uploads update **Catalyst Development** only; they do not promote the project
+to Production. See step 9.4 for the separate, optional production operation.
+[CLI deployment environments](https://docs.catalyst.zoho.com/en/cli/v1/deploy-resources/introduction/).
+
+**CLI compatibility detail:** version 1.28.0 defaults standalone custom-image
+uploads to 2048 MB, while its configured-target path hardcodes Catalyst
+Authentication on. `deploy/catalyst/ci/cli.cjs` is a small, version-checked adapter
+that sets 512 MB for `ridersync-gps` and omits the authentication setting to preserve
+its console value. Tests exercise the installed CLI's target builder. Review this
+adapter and verify settings after any CLI upgrade; it depends on CLI internals.
 
 ### 9.3 Configure GPS in the console
 
 Open **Catalyst → your project → Serverless → AppSail → ridersync-gps →
 Configurations**. Set memory to **512 MB**, listening port to **9000**, and retain
 the image entrypoint (or use `/service` if a startup override is required).
+
+Disable **Catalyst Authentication** for this GPS AppSail service: RiderSync uses
+its own JWT validation and ride-membership authorization. Keeping platform login
+enabled would intercept requests from Vercel. Leave the application JWT checks
+enabled, and verify an unauthenticated GPS request is rejected.
 
 On a first upload, the process may fail until the required environment variables
 below are saved. Add them to **Development**, the environment receiving the CLI
@@ -755,13 +765,12 @@ notification worker. Do not advertise undeployed optional features.
 
 For an ordinary release, run CI, push the reviewed commit, let Render deploy the
 changed services, and rebuild Vercel when frontend code or public variables change.
-When GPS/shared code changes, repeat step 8.2 to build a new commit-tagged image
-and replace the local TAR archive, then repeat step 9.2 from the initialized CLI
-workspace. Validate the Development revision, then promote it through the console
-to update Production. Pushing to GitHub alone does not upload a new GPS archive
-to Catalyst.
-Retain previous local images or archived copies for rollback. Re-run the
-acceptance checks affected by the release.
+When GPS/shared code changes on `main`, the **Catalyst GPS** workflow tests and
+uploads the commit automatically once enabled. Validate the Development revision,
+then optionally promote through the console to update Production. Re-run the
+acceptance checks affected by the release. For a code rollback, revert the relevant
+commit on `main` and let the same tested workflow deploy the resulting revision;
+the workflow deliberately refuses deploying an old branch or superseded SHA.
 
 For rollback, retain the previous commit/image references and store environment
 settings in a secret manager. Redeploy the previous compatible version without
