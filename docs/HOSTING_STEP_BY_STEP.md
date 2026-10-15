@@ -26,12 +26,10 @@ credentials, hostnames, ports and domains shown in your accounts.
 
 ## Before you begin: two deployment gates
 
-1. **The hosting changes must be on GitHub.** At the time this guide was written,
-   the hybrid configuration and related code changes were still local and
-   uncommitted. Render cannot deploy local files. Review the changes, commit them
-   to `microservices` and push before creating the Blueprint. Confirm that
-   `render.hybrid.yaml`, `deploy/aiven/bootstrap.sql` and the updated service code
-   are visible on that branch in GitHub.
+1. **Deploy the hosting changes from GitHub `main`.** The hybrid hosting work
+   has been merged into `main`. Confirm that `render.hybrid.yaml`,
+   `deploy/aiven/bootstrap.sql` and the current service code are visible on that
+   branch in GitHub. Render reads pushed commits, not local edits.
 2. **Check Kafka compatibility before deploying events.** The current
    `services/event-service/go.mod` pins `confluent-kafka-go/v2 v2.3.0` and its Docker
    build uses the bundled library. Aiven requires `librdkafka >= 2.6.1` for
@@ -67,7 +65,7 @@ push. Account/data-center choices may restrict which regions are available.
 
 Create or sign in to:
 
-- GitHub, with the RiderSync repository and `microservices` branch.
+- GitHub, with the RiderSync repository and `main` branch.
 - Render, with permission to connect that repository.
 - Aiven, with PostgreSQL, Valkey and Kafka free plans available.
 - Zoho Catalyst, with AppSail enabled and student-credit eligibility confirmed.
@@ -93,7 +91,7 @@ git branch --show-current
 git status --short
 ~~~
 
-The branch should be `microservices`. Review and push the intended application
+The branch should be `main`. Review and push the intended application
 changes before proceeding; never include real secrets in the commit.
 
 Optionally create a private worksheet, only if it does not already exist:
@@ -323,13 +321,20 @@ have a routing API key.
 
 1. Open Render and choose **New → Blueprint**.
 2. Connect your RiderSync GitHub repository.
-3. Select branch **`microservices`**.
+3. Select branch **`main`**.
 4. Set **Blueprint Path** to **`render.hybrid.yaml`**.
 5. Give the Blueprint a recognizable name, such as `ridersync-hybrid-demo`.
 6. Review the preview. Expect exactly six web services, all on the free plan.
    No Render database, GPS service, GraphHopper or Nginx gateway is required.
 7. Fill the prompted values using the table below.
 8. Select **Deploy Blueprint** after checking the displayed plans.
+
+Both the Blueprint's linked branch and each service's source branch must be
+`main`. The hybrid YAML files already set `branch: main` for all six services.
+Use the custom path `render.hybrid.yaml`; leaving the default `render.yaml`
+selects the older deployment configuration. If you already created this Blueprint,
+update its linked branch/path and sync the existing Blueprint instead of creating
+a duplicate.
 
 [Render Blueprint setup](https://render.com/docs/infrastructure-as-code).
 
@@ -583,7 +588,7 @@ sharing the demo with other people.
 
 | Symptom | Check and correction |
 | --- | --- |
-| Render cannot find the Blueprint | Confirm the file is pushed to `microservices`; use `render.hybrid.yaml` as the custom path |
+| Render cannot find the Blueprint | Confirm the file is pushed to `main`; use `render.hybrid.yaml` as the custom path |
 | Java/Go reports missing `postgres-ca.pem` | Attach the PostgreSQL CA secret file to that individual service, then redeploy |
 | PostgreSQL TLS verification fails | Check database hostname and matching CA; keep `sslmode=verify-full` |
 | Database password works in Java but fails in Go | Percent-encode only URI credentials in `DB_URL`; keep Java password raw |

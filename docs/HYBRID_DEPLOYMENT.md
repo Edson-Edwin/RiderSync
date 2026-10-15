@@ -86,7 +86,7 @@ outbox rows are deleted; monitor pending count and oldest age on all four outbox
 
 ## 2. Deploy Render
 
-Connect the repository and branch `microservices`, choose New > Blueprint, and
+Connect the repository and branch `main`, choose New > Blueprint, and
 specify the chosen hybrid YAML path. Review the service list and plan before Apply.
 Enter prompted values using `.env.hybrid.example` as the reference. Render generates
 `JWT_SECRET` and `INTERNAL_API_TOKEN` on auth; references share them automatically.

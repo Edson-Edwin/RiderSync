@@ -7,7 +7,7 @@ services:
   autoDeployTrigger: checksPass
   plan: 0.5c-512mb
   region: frankfurt
-  branch: microservices
+  branch: main
   dockerfilePath: ./services/auth-service/Dockerfile
   dockerContext: ./services/auth-service
   healthCheckPath: /health
@@ -61,7 +61,7 @@ services:
   autoDeployTrigger: checksPass
   plan: 0.5c-512mb
   region: frankfurt
-  branch: microservices
+  branch: main
   dockerfilePath: ./services/ride-service/Dockerfile
   dockerContext: ./services/ride-service
   healthCheckPath: /health
@@ -157,7 +157,7 @@ services:
   autoDeployTrigger: checksPass
   plan: 0.5c-512mb
   region: frankfurt
-  branch: microservices
+  branch: main
   dockerfilePath: ./services/rental-service/Dockerfile
   dockerContext: ./services/rental-service
   healthCheckPath: /health
@@ -239,7 +239,7 @@ services:
   autoDeployTrigger: checksPass
   plan: 0.5c-512mb
   region: frankfurt
-  branch: microservices
+  branch: main
   dockerfilePath: ./services/event-service/Dockerfile
   dockerContext: ./services/event-service
   healthCheckPath: /health/ready
@@ -299,7 +299,7 @@ services:
   autoDeployTrigger: checksPass
   plan: 0.5c-512mb
   region: frankfurt
-  branch: microservices
+  branch: main
   dockerfilePath: ./services/chat-service/Dockerfile
   dockerContext: .
   envVars:
@@ -337,7 +337,7 @@ services:
   autoDeployTrigger: checksPass
   plan: 0.5c-512mb
   region: frankfurt
-  branch: microservices
+  branch: main
   dockerfilePath: ./services/websocket-service/Dockerfile
   dockerContext: .
   envVars:
