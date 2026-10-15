@@ -50,6 +50,12 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(json.loads(plan([], full=True)['go']), GO)
         self.assertEqual(json.loads(plan([], full=True)['java']), JAVA)
 
+    def test_change_detection_has_history_without_saved_credentials(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
+        checkout = workflow['jobs']['changes']['steps'][0]['with']
+        self.assertEqual(checkout['fetch-depth'], 0)
+        self.assertFalse(checkout['persist-credentials'])
+
     def test_no_laptop_or_registry_publish_in_workflows(self):
         for path in (ROOT / '.github/workflows').glob('*.yml'):
             text = path.read_text()
