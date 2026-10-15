@@ -482,8 +482,8 @@ and the database has five application schemas.
 
 ## 8. Connect GitHub main to Catalyst GPS deployment
 
-**RiderSync CI** calls `.github/workflows/catalyst-gps.yml` after its **CI Ready**
-gate passes. It builds the committed `main` revision as a
+**RiderSync CI** runs its **Deploy GPS** job after the **CI Ready** gate passes.
+Both jobs are in `.github/workflows/ci.yml`. It builds the committed `main` revision as a
 Linux AMD64 container, and uploads a Docker archive directly to AppSail. GitHub
 Actions runs Docker for you; no Docker Hub account or application-image registry
 is required. The archive mechanism is supported by the
@@ -527,14 +527,14 @@ steps below also explain how to reproduce it for a new account/project.
 
 Ensure the following files are committed and pushed to your GitHub `main` branch:
 
-- `.github/workflows/ci.yml`, `.github/workflows/catalyst-gps.yml`, `.github/ci-paths.yaml`
+- `.github/workflows/ci.yml`, `.github/ci-paths.yaml`
 - `scripts/ci/` and `docker-bake.ci.hcl`
 - `deploy/catalyst/ci/` (including the dependency lockfile)
 - `services/gps-service/` and `services/platform/`
 
 Open **GitHub → RiderSync → Actions → RiderSync CI**. Pull requests and pushes
 run the selected service tests and integration suites. The **CI Ready** gate must
-pass before the reusable **Deploy GPS** job runs, and deployment is restricted to
+pass before the **Deploy GPS** job runs, and deployment is restricted to
 `main`. GPS/platform tests run once in the main pipeline, not in a second workflow.
 
 ### 8.2 Create the GitHub deployment environment
@@ -577,7 +577,9 @@ Do not paste it into chat, commit it, or use it as a normal repository variable.
 Use an account with access to the selected Catalyst project. Revoke and replace
 this token if exposed; update the GitHub secret after rotation.
 
-The token is available only to deployment settings validation and the upload step.
+The token stays in the `catalyst-development` environment and is referenced only
+by deployment settings validation and the upload step. It is not passed through
+a reusable-workflow secret boundary.
 GPS runtime secrets stay in AppSail; tests and image builds receive no token.
 The workflow pins CLI version `1.28.0` and its dependencies through the lockfile.
 
@@ -588,7 +590,7 @@ The workflow pins CLI version `1.28.0` and its dependencies through the lockfile
 1. Set repository variable `CATALYST_GPS_ENABLED` to `true`.
 2. Open **Actions → RiderSync CI → Run workflow**.
 3. Select branch **`main`** and run it.
-4. Wait for **CI Ready**, then **Deploy GPS / deploy** and its **Upload GPS to Catalyst Development** step.
+4. Wait for **CI Ready**, then **Deploy GPS** and its **Upload GPS to Catalyst Development** step.
 5. Open **Catalyst → your project → Serverless → AppSail → ridersync-gps**.
 6. Copy its generated HTTPS origin into GitHub variable `CATALYST_GPS_URL`.
 7. Complete the runtime configuration in step 9.3, then rerun the workflow.
@@ -967,7 +969,7 @@ pipeline does not silently mark those releases successful.
 For an ordinary release, run CI, push the reviewed commit, let Render deploy the
 changed services, and rebuild Vercel when frontend code or public variables change.
 When GPS/shared code changes on `main`, **RiderSync CI** tests the changes and
-calls **Deploy GPS** automatically once enabled. Validate the Development revision,
+runs **Deploy GPS** automatically once enabled. Validate the Development revision,
 then optionally promote through the console to update Production. Re-run the
 acceptance checks affected by the release. For a code rollback, revert the relevant
 commit on `main` and let the same tested workflow deploy the resulting revision;

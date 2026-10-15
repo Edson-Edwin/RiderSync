@@ -114,8 +114,8 @@ before connecting the frontend.
 
 Use the GitHub Actions workflow in
 [steps 8–9 of the hosting guide](HOSTING_STEP_BY_STEP.md#8-connect-github-main-to-catalyst-gps-deployment).
-**RiderSync CI** tests affected services and calls `.github/workflows/catalyst-gps.yml`
-only after **CI Ready** passes. The reusable job builds the exact `main` commit
+**RiderSync CI** tests affected services, then runs **Deploy GPS** in
+`.github/workflows/ci.yml` only after **CI Ready** passes. The job builds the exact `main` commit
 and uploads its Docker archive directly to Catalyst Development. Configure
 the `catalyst-development` environment, `CATALYST_TOKEN` secret and repository
 variables listed in the guide, then enable `CATALYST_GPS_ENABLED`. No Docker Hub

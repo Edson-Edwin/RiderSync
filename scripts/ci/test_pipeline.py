@@ -52,9 +52,20 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(json.loads(plan([], full=True)['go']), GO)
         self.assertEqual(json.loads(plan([], full=True)['java']), JAVA)
 
+    def test_catalyst_token_stays_in_the_deployment_environment(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
+        deploy = workflow['jobs']['deploy-gps']
+        self.assertEqual(deploy['environment'], 'catalyst-development')
+        self.assertNotIn('secrets', deploy)
+        self.assertIn('ci-ready', deploy['needs'])
+        for job_name, job in workflow['jobs'].items():
+            if job_name != 'deploy-gps':
+                self.assertNotIn('secrets.CATALYST_TOKEN', str(job))
+        self.assertFalse((ROOT / '.github/workflows/catalyst-gps.yml').exists())
+
     def test_catalyst_packaging_creates_valid_project_json(self):
-        workflow = yaml.safe_load((ROOT / '.github/workflows/catalyst-gps.yml').read_text())
-        step = next(step for step in workflow['jobs']['deploy']['steps']
+        workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
+        step = next(step for step in workflow['jobs']['deploy-gps']['steps']
                     if step.get('name') == 'Package the tested revision')
         write_json = next(line for line in step['run'].splitlines() if line.startswith('printf '))
         with tempfile.TemporaryDirectory() as directory:
