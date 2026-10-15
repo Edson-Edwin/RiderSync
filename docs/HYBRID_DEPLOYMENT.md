@@ -107,6 +107,11 @@ alone does not prove email delivery, broker connectivity, or database permission
 
 ## 3. Deploy GPS to Catalyst AppSail
 
+Current account status: CI/CD and the Development service are configured, but
+Catalyst startup still returns HTTP 503. See the hosting guide’s
+[current setup and diagnostics](HOSTING_STEP_BY_STEP.md#current-account-setup-15-october-2026)
+before connecting the frontend.
+
 Use the GitHub Actions workflow in
 [steps 8–9 of the hosting guide](HOSTING_STEP_BY_STEP.md#8-connect-github-main-to-catalyst-gps-deployment).
 `.github/workflows/catalyst-gps.yml` tests GPS/platform, builds the exact `main`

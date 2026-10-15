@@ -17,8 +17,8 @@ This guide deploys the existing Vercel frontend with the following backend:
 | Frontend | Vercel | Your existing project |
 
 **Start with the demo configuration.** The paid configuration is prepared for later;
-nothing in this guide has been deployed on your behalf. Your Catalyst student
-credit does not pay Render or Aiven bills.
+see step 8 for the current GPS deployment status. Your Catalyst student credit
+does not pay Render or Aiven bills.
 
 Instructions were checked against the repository and provider documentation on
 2026-10-15. Dashboard labels and plan availability can change. Use the actual
@@ -437,6 +437,36 @@ is required. The archive mechanism is supported by the
 This is GitHub Actions CI/CD. You do not need to connect Catalyst Pipelines or
 select GitHub as a container registry. Keep the existing Go Dockerfile; do not
 select a managed Node.js or Python runtime for Go source.
+
+### Current account setup (15 October 2026)
+
+The GitHub environment `catalyst-development`, its `main` branch restriction,
+Catalyst token secret and repository variables have been configured. Automatic
+GPS deployment is enabled. The AppSail service is `ridersync-gps` in
+Project-Rainfall, with Development origin:
+
+`https://ridersync-gps-50046874687.development.catalystappsail.in`
+
+**Startup remains unresolved:** the
+[GitHub deployment run](https://github.com/Edson-Edwin/RiderSync/actions/runs/38760468189)
+passed its tests and uploaded the container, but failed live health verification.
+Catalyst returned HTTP 503 with “Execution failed. Please check the startup command
+or port.” Its console reported no running instances and no indexed application
+logs at the time of investigation. Do not connect the frontend to this URL until
+both health endpoints pass.
+
+Verified remote configuration: 512 MB, port 9000, startup command `/service`,
+Catalyst Authentication disabled in favor of RiderSync JWT checks, and all nine
+runtime variables from step 9.3. The same standard container and private runtime
+settings passed local `/health` and `/health/ready` checks (200), and rejected an
+unauthenticated GPS request (401). The cloud failure's root cause is not yet
+confirmed. Review newly indexed Catalyst application/startup logs or obtain
+provider diagnostics for service ID `86563000000020001`; include timestamps and
+the error, never JWT or Valkey credentials. Once resolved, rerun **Catalyst GPS**
+from `main` and require a green deployment before using the endpoint.
+
+Production promotion has not been performed. Existing setup should be reused;
+steps below also explain how to reproduce it for a new account/project.
 
 ### 8.1 Push the workflow to main
 
