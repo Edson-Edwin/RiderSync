@@ -2,6 +2,8 @@ import fnmatch
 import json
 from pathlib import Path
 import unittest
+import subprocess
+import tempfile
 import yaml
 from plan import plan, GO, JAVA
 
@@ -49,6 +51,17 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(selected('docs/HOSTING_STEP_BY_STEP.md'), plan([]))
         self.assertEqual(json.loads(plan([], full=True)['go']), GO)
         self.assertEqual(json.loads(plan([], full=True)['java']), JAVA)
+
+    def test_catalyst_packaging_creates_valid_project_json(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/catalyst-gps.yml').read_text())
+        step = next(step for step in workflow['jobs']['deploy']['steps']
+                    if step.get('name') == 'Package the tested revision')
+        write_json = next(line for line in step['run'].splitlines() if line.startswith('printf '))
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'build/catalyst-gps'
+            target.mkdir(parents=True)
+            subprocess.run(['bash', '-euc', write_json], cwd=directory, check=True)
+            self.assertEqual(json.loads((target / 'catalyst.json').read_text()), {})
 
     def test_cloud_runner_and_actions_are_pinned(self):
         for path in (ROOT / '.github/workflows').glob('*.yml'):
