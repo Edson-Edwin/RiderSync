@@ -1,0 +1,147 @@
+# Shared dependencies deliberately select every affected service.
+frontend:
+- .github/**
+- scripts/ci/**
+- docker-bake.ci.hcl
+- .dockerignore
+- frontend/**
+python:
+- .github/**
+- scripts/ci/**
+- docker-bake.ci.hcl
+- .dockerignore
+- services/ai-service/**
+hybrid:
+- .github/**
+- scripts/ci/**
+- docker-bake.ci.hcl
+- .dockerignore
+- services/auth-service/**
+- services/rental-service/**
+- services/ride-service/**
+- services/platform/**
+- services/event-service/**
+- services/chat-service/**
+- services/gps-service/**
+- services/websocket-service/**
+- tests/render/**
+- deploy/**
+- render*.yaml
+- .env.hybrid.example
+realtime:
+- .github/**
+- scripts/ci/**
+- docker-bake.ci.hcl
+- .dockerignore
+- services/platform/**
+- services/chat-service/**
+- services/gps-service/**
+- services/websocket-service/**
+- services/notification-service/**
+- gateway/**
+- tests/render/**
+- deploy/**
+- render*.yaml
+catalyst:
+- .github/**
+- scripts/ci/**
+- docker-bake.ci.hcl
+- .dockerignore
+- services/gps-service/**
+- services/platform/**
+- deploy/catalyst/**
+- go.work
+- go.work.sum
+platform:
+- .github/**
+- scripts/ci/**
+- docker-bake.ci.hcl
+- .dockerignore
+- services/platform/**
+- services/platform/**
+- go.work
+- go.work.sum
+chat-service:
+- .github/**
+- scripts/ci/**
+- docker-bake.ci.hcl
+- .dockerignore
+- services/chat-service/**
+- services/platform/**
+- go.work
+- go.work.sum
+event-service:
+- .github/**
+- scripts/ci/**
+- docker-bake.ci.hcl
+- .dockerignore
+- services/event-service/**
+- services/platform/**
+- go.work
+- go.work.sum
+gps-service:
+- .github/**
+- scripts/ci/**
+- docker-bake.ci.hcl
+- .dockerignore
+- services/gps-service/**
+- services/platform/**
+- go.work
+- go.work.sum
+media-service:
+- .github/**
+- scripts/ci/**
+- docker-bake.ci.hcl
+- .dockerignore
+- services/media-service/**
+- services/platform/**
+- go.work
+- go.work.sum
+notification-service:
+- .github/**
+- scripts/ci/**
+- docker-bake.ci.hcl
+- .dockerignore
+- services/notification-service/**
+- services/platform/**
+- go.work
+- go.work.sum
+routing-service:
+- .github/**
+- scripts/ci/**
+- docker-bake.ci.hcl
+- .dockerignore
+- services/routing-service/**
+- services/platform/**
+- go.work
+- go.work.sum
+websocket-service:
+- .github/**
+- scripts/ci/**
+- docker-bake.ci.hcl
+- .dockerignore
+- services/websocket-service/**
+- services/platform/**
+- go.work
+- go.work.sum
+auth-service:
+- .github/**
+- scripts/ci/**
+- docker-bake.ci.hcl
+- .dockerignore
+- services/auth-service/**
+- pom.xml
+rental-service:
+- .github/**
+- scripts/ci/**
+- docker-bake.ci.hcl
+- .dockerignore
+- services/rental-service/**
+- pom.xml
+ride-service:
+- .github/**
+- scripts/ci/**
+- docker-bake.ci.hcl
+- .dockerignore
+- services/ride-service/**
+- pom.xml

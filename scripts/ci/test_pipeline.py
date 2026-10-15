@@ -1,0 +1,72 @@
+import fnmatch
+import json
+from pathlib import Path
+import unittest
+import yaml
+from plan import plan, GO, JAVA
+
+ROOT = Path(__file__).resolve().parents[2]
+FILTERS = yaml.safe_load((ROOT / '.github/ci-paths.yaml').read_text())
+
+
+def selected(path):
+    return plan([key for key, patterns in FILTERS.items()
+                 if any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)])
+
+
+class PipelineTests(unittest.TestCase):
+    def test_frontend_does_not_build_backend(self):
+        result = selected('frontend/src/components/AuthModal.jsx')
+        self.assertEqual(result['frontend'], 'true')
+        self.assertEqual(result['go'], '[]')
+        self.assertEqual(result['java'], '[]')
+        self.assertEqual(result['hybrid'], 'false')
+        self.assertEqual(result['catalyst'], 'false')
+
+    def test_auth_change_tests_auth_and_hybrid(self):
+        result = selected('services/auth-service/src/main/AuthService.java')
+        self.assertEqual(json.loads(result['java']), ['auth-service'])
+        self.assertEqual(result['hybrid'], 'true')
+        self.assertEqual(result['go'], '[]')
+        self.assertEqual(result['catalyst'], 'false')
+
+    def test_shared_go_change_covers_dependents(self):
+        result = selected('services/platform/kafka.go')
+        self.assertEqual(json.loads(result['go']), GO)
+        for key in ['hybrid', 'realtime', 'catalyst']:
+            self.assertEqual(result[key], 'true')
+
+    def test_workflow_and_build_config_changes_get_full_validation(self):
+        for path in ['.github/workflows/ci.yml', '.github/ci-paths.yaml',
+                     'scripts/ci/download-go-modules.sh', 'docker-bake.ci.hcl']:
+            result = selected(path)
+            self.assertEqual(json.loads(result['go']), GO)
+            self.assertEqual(json.loads(result['java']), JAVA)
+            self.assertEqual(result['frontend'], 'true')
+            self.assertEqual(result['hybrid'], 'true')
+
+    def test_docs_skip_expensive_jobs_and_manual_runs_test_all(self):
+        self.assertEqual(selected('docs/HOSTING_STEP_BY_STEP.md'), plan([]))
+        self.assertEqual(json.loads(plan([], full=True)['go']), GO)
+        self.assertEqual(json.loads(plan([], full=True)['java']), JAVA)
+
+    def test_no_laptop_or_registry_publish_in_workflows(self):
+        for path in (ROOT / '.github/workflows').glob('*.yml'):
+            text = path.read_text()
+            for forbidden in ['runs-on: self-hosted', '/opt/ridersync', 'packages: write', 'docker compose']:
+                self.assertNotIn(forbidden, text, str(path))
+        self.assertFalse((ROOT / '.github/workflows/cd.yml').exists())
+
+    def test_render_filters_cover_service_and_shared_code(self):
+        for filename in ['render.hybrid.yaml', 'render.hybrid.production.yaml']:
+            for service in yaml.safe_load((ROOT / filename).read_text())['services']:
+                self.assertEqual(service['autoDeployTrigger'], 'checksPass')
+                directory = service['dockerfilePath'].split('/')[2]
+                paths = service['buildFilter']['paths']
+                self.assertIn('services/' + directory + '/**', paths)
+                if service['dockerContext'] == '.':
+                    self.assertIn('services/platform/**', paths)
+
+
+if __name__ == '__main__':
+    unittest.main()

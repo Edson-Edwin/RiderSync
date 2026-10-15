@@ -5,6 +5,11 @@ services:
   name: ridersync-auth
   runtime: docker
   autoDeployTrigger: checksPass
+  buildFilter:
+    paths:
+    - services/auth-service/**
+    - render.hybrid.production.yaml
+    ignoredPaths: []
   plan: 0.5c-512mb
   region: frankfurt
   branch: main
@@ -59,6 +64,11 @@ services:
   name: ridersync-rides
   runtime: docker
   autoDeployTrigger: checksPass
+  buildFilter:
+    paths:
+    - services/ride-service/**
+    - render.hybrid.production.yaml
+    ignoredPaths: []
   plan: 0.5c-512mb
   region: frankfurt
   branch: main
@@ -155,6 +165,11 @@ services:
   name: ridersync-rentals
   runtime: docker
   autoDeployTrigger: checksPass
+  buildFilter:
+    paths:
+    - services/rental-service/**
+    - render.hybrid.production.yaml
+    ignoredPaths: []
   plan: 0.5c-512mb
   region: frankfurt
   branch: main
@@ -237,6 +252,11 @@ services:
   name: ridersync-events
   runtime: docker
   autoDeployTrigger: checksPass
+  buildFilter:
+    paths:
+    - services/event-service/**
+    - render.hybrid.production.yaml
+    ignoredPaths: []
   plan: 0.5c-512mb
   region: frankfurt
   branch: main
@@ -297,6 +317,14 @@ services:
   name: ridersync-chat
   runtime: docker
   autoDeployTrigger: checksPass
+  buildFilter:
+    paths:
+    - services/chat-service/**
+    - render.hybrid.production.yaml
+    - services/platform/**
+    - scripts/ci/download-go-modules.sh
+    - .dockerignore
+    ignoredPaths: []
   plan: 0.5c-512mb
   region: frankfurt
   branch: main
@@ -335,6 +363,14 @@ services:
   name: ridersync-realtime
   runtime: docker
   autoDeployTrigger: checksPass
+  buildFilter:
+    paths:
+    - services/websocket-service/**
+    - render.hybrid.production.yaml
+    - services/platform/**
+    - scripts/ci/download-go-modules.sh
+    - .dockerignore
+    ignoredPaths: []
   plan: 0.5c-512mb
   region: frankfurt
   branch: main

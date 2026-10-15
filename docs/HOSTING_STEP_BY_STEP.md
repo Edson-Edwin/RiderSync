@@ -482,8 +482,8 @@ and the database has five application schemas.
 
 ## 8. Connect GitHub main to Catalyst GPS deployment
 
-The repository now includes `.github/workflows/catalyst-gps.yml` (**Catalyst GPS**).
-It tests GPS and the shared Go platform, builds the committed `main` revision as a
+**RiderSync CI** calls `.github/workflows/catalyst-gps.yml` after its **CI Ready**
+gate passes. It builds the committed `main` revision as a
 Linux AMD64 container, and uploads a Docker archive directly to AppSail. GitHub
 Actions runs Docker for you; no Docker Hub account or application-image registry
 is required. The archive mechanism is supported by the
@@ -517,7 +517,7 @@ settings passed local `/health` and `/health/ready` checks (200), and rejected a
 unauthenticated GPS request (401). The cloud failure's root cause is not yet
 confirmed. Review newly indexed Catalyst application/startup logs or obtain
 provider diagnostics for service ID `86563000000020001`; include timestamps and
-the error, never JWT or Valkey credentials. Once resolved, rerun **Catalyst GPS**
+the error, never JWT or Valkey credentials. Once resolved, rerun **RiderSync CI**
 from `main` and require a green deployment before using the endpoint.
 
 Production promotion has not been performed. Existing setup should be reused;
@@ -527,14 +527,15 @@ steps below also explain how to reproduce it for a new account/project.
 
 Ensure the following files are committed and pushed to your GitHub `main` branch:
 
-- `.github/workflows/catalyst-gps.yml`
+- `.github/workflows/ci.yml`, `.github/workflows/catalyst-gps.yml`, `.github/ci-paths.yaml`
+- `scripts/ci/` and `docker-bake.ci.hcl`
 - `deploy/catalyst/ci/` (including the dependency lockfile)
 - `services/gps-service/` and `services/platform/`
 
-Open **GitHub → RiderSync → Actions → Catalyst GPS**. Tests run for relevant
-pull requests and pushes to `main`. Deployment runs only from `main`, after this
-workflow's GPS/platform and deployment-tool tests pass. Other application services
-continue to use their existing CI and hosting configuration.
+Open **GitHub → RiderSync → Actions → RiderSync CI**. Pull requests and pushes
+run the selected service tests and integration suites. The **CI Ready** gate must
+pass before the reusable **Deploy GPS** job runs, and deployment is restricted to
+`main`. GPS/platform tests run once in the main pipeline, not in a second workflow.
 
 ### 8.2 Create the GitHub deployment environment
 
@@ -585,9 +586,9 @@ The workflow pins CLI version `1.28.0` and its dependencies through the lockfile
 ### 9.1 First upload from main
 
 1. Set repository variable `CATALYST_GPS_ENABLED` to `true`.
-2. Open **Actions → Catalyst GPS → Run workflow**.
+2. Open **Actions → RiderSync CI → Run workflow**.
 3. Select branch **`main`** and run it.
-4. Wait for the test job and the **Upload GPS to Catalyst Development** step.
+4. Wait for **CI Ready**, then **Deploy GPS / deploy** and its **Upload GPS to Catalyst Development** step.
 5. Open **Catalyst → your project → Serverless → AppSail → ridersync-gps**.
 6. Copy its generated HTTPS origin into GitHub variable `CATALYST_GPS_URL`.
 7. Complete the runtime configuration in step 9.3, then rerun the workflow.
@@ -605,7 +606,7 @@ Push GPS, shared platform, Catalyst deployment files, or relevant build changes 
 only changes do not deploy GPS. Use **Run workflow → main** to redeploy after
 changing AppSail environment variables or to retry a failed deployment.
 
-Deployments are serialized; an older queued revision is rejected if `main` has
+Deployments are serialized; an older queued revision is skipped if `main` has
 advanced before upload. Pull requests cannot access deployment credentials.
 The workflow does not upload `.env` files or distribute runtime secrets.
 
@@ -886,9 +887,10 @@ this audit and need Render startup logs. Catalyst GPS still returned HTTP 503.
 These are unresolved deployment blockers; do not mark the full deployment ready
 until both are healthy and a new real-user OTP/verification flow succeeds.
 
-The legacy `RiderSync Backend CD` laptop workflow is disabled unless repository
-variable `ENABLE_LOCAL_BACKEND_DEPLOY=true` is explicitly set. Render auto-deploys
-from `main`; this hybrid architecture does not require a self-hosted laptop runner.
+The legacy `RiderSync Backend CD` laptop workflow has been deleted and the
+`ridersync-production-fed` runner removed from GitHub. There is no Fedora,
+`/opt/ridersync`, rsync or self-hosted runner dependency in CI/CD. Local development
+Compose files remain available for development; CI does not deploy them.
 
 ## 13. Move from a demo to production deliberately
 
@@ -925,12 +927,45 @@ AI and standalone routing/geocoding services are outside it. OTP/password-reset
 email is configured, but this guide does not deploy a separate general
 notification worker. Do not advertise undeployed optional features.
 
+### Cloud-only CI/CD operation
+
+- All Actions jobs use GitHub-hosted Ubuntu runners. Vercel and Render build from
+  GitHub directly; Actions no longer builds or publishes unused GHCR images.
+- `.github/ci-paths.yaml` selects service tests. A frontend-only change runs
+  frontend tests and a production build without building backend containers.
+  Shared Go code selects dependent services. CI/tooling changes select all suites.
+- Pushes compare against the last successful CI run on the same branch, so a
+  skipped queued run cannot hide untested changes. With no successful baseline,
+  all suites run. Documentation-only changes still validate pipeline configuration.
+- Maven, npm, pip and Go dependencies are cached. Docker Bake caches each test
+  image separately in GitHub Actions; tests still execute on every selected run.
+  A cache export failure is nonfatal; build or test failures remain fatal.
+- PR/branch runs cancel obsolete runs. Main runs finish without interruption to
+  protect active uploads; only the latest pending main run is retained. Catalyst
+  checks main again immediately before upload and skips superseded revisions.
+- **CI Ready** fails if any selected test failed or was cancelled. Select this
+  stable check if configuring branch protection; no branch-protection policy has
+  been changed automatically. Failed Java and integration jobs retain diagnostics
+  for three days. Every job has a timeout.
+- For a full validation and GPS retry, use **Actions → RiderSync CI → Run workflow
+  → main**. Production promotion and paid plans are still separate decisions.
+- The Render templates contain service-specific `buildFilter` paths and
+  `autoDeployTrigger: checksPass`. Existing manually created services must have
+  **Settings → Build & Deploy → Auto-Deploy → After CI Checks Pass** and matching
+  build filters applied in Render. Editing a YAML template alone does not update
+  a service that is not linked to that Blueprint. For an existing Blueprint, review
+  and sync its diff. Keep the Vercel Git integration for frontend deployments.
+
+A passing CI run verifies isolated fixtures, not live inbox delivery or the
+currently failing Catalyst startup. Deployment health failures stay visible; the
+pipeline does not silently mark those releases successful.
+
 ### Updating and rolling back later
 
 For an ordinary release, run CI, push the reviewed commit, let Render deploy the
 changed services, and rebuild Vercel when frontend code or public variables change.
-When GPS/shared code changes on `main`, the **Catalyst GPS** workflow tests and
-uploads the commit automatically once enabled. Validate the Development revision,
+When GPS/shared code changes on `main`, **RiderSync CI** tests the changes and
+calls **Deploy GPS** automatically once enabled. Validate the Development revision,
 then optionally promote through the console to update Production. Re-run the
 acceptance checks affected by the release. For a code rollback, revert the relevant
 commit on `main` and let the same tested workflow deploy the resulting revision;
