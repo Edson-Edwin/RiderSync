@@ -17,6 +17,16 @@ def selected(path):
 
 
 class PipelineTests(unittest.TestCase):
+    def test_pending_gps_release_survives_skipped_unrelated_tests(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
+        condition = workflow['jobs']['deploy-gps']['if']
+        # GitHub's implicit success() propagates skipped transitive needs.
+        # Override that behavior, while explicitly rejecting a failed CI gate.
+        self.assertIn('always()', condition)
+        self.assertIn("needs.ci-ready.result == 'success'", condition)
+        self.assertIn("needs.changes.result == 'success'", condition)
+        self.assertIn("needs.changes.outputs.catalyst == 'true'", condition)
+
     def test_new_frontend_push_does_not_lose_pending_gps_release(self):
         result = plan(['frontend'], gps_pending=True)
         self.assertEqual(result['catalyst'], 'true')

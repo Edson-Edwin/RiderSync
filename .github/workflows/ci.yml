@@ -300,7 +300,7 @@ jobs:
   deploy-gps:
     name: Deploy GPS
     needs: [changes, ci-ready]
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.changes.outputs.catalyst == 'true' && vars.CATALYST_GPS_ENABLED == 'true' }}
+    if: ${{ always() && needs.ci-ready.result == 'success' && needs.changes.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.changes.outputs.catalyst == 'true' && vars.CATALYST_GPS_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     environment: catalyst-development
