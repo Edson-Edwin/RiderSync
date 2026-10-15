@@ -37,6 +37,16 @@ describe('TrackingAPI', () => {
     await expect(TrackingAPI.postLocation('ride-one', { latitude: 9, longitude: 76 })).rejects.toThrow('Live unavailable');
   });
 
+  it('queries nearby riders through GPS with explicit ride membership scope', async () => {
+    await TrackingAPI.getNearbyRiders('ride-one', 9, 76, 5000);
+    expect(fetch).toHaveBeenCalledWith('/api/v1/gps/nearby', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ ride_id: 'ride-one', latitude: 9, longitude: 76, radius_km: 5 }),
+    }));
+    fetch.mockClear();
+    await expect(TrackingAPI.getNearbyRiders('', 9, 76)).rejects.toThrow('Ride is required');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('fetches currently sharing positions instead of historical snapshots', async () => {
     await TrackingAPI.getLiveLocations('ride-one');
     expect(fetch).toHaveBeenCalledWith('/api/v1/ws/locations?ride_id=ride-one', expect.anything());

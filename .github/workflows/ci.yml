@@ -28,6 +28,7 @@ jobs:
           filters: |
             realtime:
               - '.github/workflows/ci.yml'
+              - '.env.hybrid.example'
               - 'services/platform/**'
               - 'services/chat-service/**'
               - 'services/gps-service/**'
@@ -35,6 +36,10 @@ jobs:
               - 'services/notification-service/**'
               - 'gateway/**'
               - 'tests/render/realtime_smoke.py'
+              - 'tests/render/hybrid_checks.py'
+              - 'deploy/**'
+              - 'render.hybrid*.yaml'
+              - 'scripts/ci/validate-hybrid.py'
               - 'tests/render/smoke.py'
               - 'render.production.yaml'
               - '.dockerignore'
@@ -119,7 +124,7 @@ jobs:
         env:
           GOWORK: 'off'
           DOCKER_API_VERSION: '1.44'
-        run: go test -tags=nomsgpack ./...
+        run: go test -race -tags=nomsgpack ./...
 
   test-python:
     name: Test Python Services
@@ -209,6 +214,30 @@ jobs:
         with:
           name: realtime-smoke-diagnostics
           path: /tmp/rs-realtime-test-*.log
+          retention-days: 3
+
+  test-hybrid-deployment:
+    name: Test Render Catalyst Aiven Integration
+    needs: changes
+    if: ${{ needs.changes.outputs.realtime == 'true' || needs.changes.outputs.java == 'true' || needs.changes.outputs.go == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python3 -m pip install PyYAML==6.0.3
+      - run: python3 scripts/ci/validate-hybrid.py
+      - name: Verify business flows, shared GPS, restart and outage recovery
+        run: python3 tests/render/smoke.py --hybrid
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: hybrid-smoke-diagnostics
+          path: /tmp/rs-render-test-*.log
           retention-days: 3
 
   docker-build:

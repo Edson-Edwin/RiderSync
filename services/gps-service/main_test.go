@@ -186,6 +186,7 @@ func TestDistributedMultiPodGPS(t *testing.T) {
 	// Pod 1 ingests Rider 2 in Delhi (28.6139, 77.2090)
 	err = pod1Store.SaveLocation(ctx, LocationUpdate{
 		UserID:    rider2ID,
+		RideID:    "another-ride",
 		Latitude:  28.6139,
 		Longitude: 77.2090,
 		SpeedKmh:  30.0,

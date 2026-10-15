@@ -104,6 +104,8 @@ func RedisOptions(address string) (*redis.Options, error) {
 	if Hosted() && (raw == "" || options.TLSConfig == nil) {
 		return nil, fmt.Errorf("hosted Redis requires a rediss:// URL")
 	}
+	options.ContextTimeoutEnabled = true
+	options.MaxRetries = 1
 	options.PoolSize = 4
 	options.MinIdleConns = 0
 	options.DialTimeout = 5 * time.Second

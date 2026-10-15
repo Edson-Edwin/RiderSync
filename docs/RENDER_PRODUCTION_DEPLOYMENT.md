@@ -1,3 +1,5 @@
+> For Render + Catalyst GPS + Aiven, use [HYBRID_DEPLOYMENT.md](HYBRID_DEPLOYMENT.md) and the `render.hybrid*.yaml` blueprints. This document describes the older topology.
+
 # RiderSync always-on Render deployment
 
 This is a deployment candidate, not evidence that a live environment has passed

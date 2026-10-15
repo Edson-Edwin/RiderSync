@@ -1,0 +1,11 @@
+{
+  "topics": [
+    "user.created",
+    "ride.events",
+    "rental.listing.events",
+    "rental.booking.events",
+    "events.integration"
+  ],
+  "partitions_per_topic": 2,
+  "notes": "Use broker-supported replication factor; provision explicitly. No telemetry or email topics in hybrid mode."
+}

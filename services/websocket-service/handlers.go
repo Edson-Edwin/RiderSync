@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/ridersync/platform"
 	"io"
 	"log"
 	"net/http"
@@ -47,13 +48,13 @@ func handleBroadcastIngest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	broadcastErr := hub.Broadcast(r.Context(), msg)
-	if errors.Is(broadcastErr, errLocationCapacity) {
-		http.Error(w, "Live tracking capacity reached", http.StatusServiceUnavailable)
+	if errors.Is(broadcastErr, errLocationCapacity) || (broadcastErr != nil && platform.Env("TELEMETRY_MODE", "kafka") == "redis") {
+		http.Error(w, "Live tracking temporarily unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	telemetryErr := telemetry.Enqueue(msg)
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "broadcasted", "ride_id": msg.RideID, "user_id": msg.UserID, "distributed": hub.redisClient != nil && broadcastErr == nil, "telemetry_queued": telemetryErr == nil})
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "broadcasted", "ride_id": msg.RideID, "user_id": msg.UserID, "distributed": hub.redisClient != nil && broadcastErr == nil, "telemetry_queued": telemetry.writer != nil && telemetryErr == nil, "gps_persisted": platform.Env("TELEMETRY_MODE", "kafka") == "redis" && broadcastErr == nil})
 }
 
 func handleLiveLocations(w http.ResponseWriter, r *http.Request) {

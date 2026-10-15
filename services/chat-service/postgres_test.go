@@ -49,3 +49,12 @@ func TestChatPersistenceIntegration(t *testing.T) {
 		t.Fatalf("restart lost messages: %v %v", messages, err)
 	}
 }
+
+func TestHostedChatRequiresVerifiedTLSBeforeConnecting(t *testing.T) {
+	t.Setenv("APP_ENV", "production")
+	for _, uri := range []string{"postgres://user:pass@localhost/db?sslmode=disable", "postgres://user:pass@localhost/db?sslmode=require", "postgres://user:pass@localhost/db?sslmode=prefer"} {
+		if pool, err := openChatDB(context.Background(), uri); err == nil || pool != nil {
+			t.Fatal("hosted unverified database URL accepted")
+		}
+	}
+}

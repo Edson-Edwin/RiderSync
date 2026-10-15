@@ -21,7 +21,7 @@ func TestConcurrentMembershipDoesNotShareUserAuthorization(t *testing.T) {
 		case <-ready:
 		case <-time.After(time.Second):
 		}
-		json.NewEncoder(w).Encode([]map[string]string{{"user_id": "member", "status": "ACCEPTED"}})
+		json.NewEncoder(w).Encode(map[string]interface{}{"member": r.Header.Get("Authorization") == "Bearer member", "status": "ACCEPTED"})
 	}))
 	defer server.Close()
 	t.Setenv("RIDE_SERVICE_URL", server.URL)
@@ -30,8 +30,12 @@ func TestConcurrentMembershipDoesNotShareUserAuthorization(t *testing.T) {
 	defer func() { hub = oldHub }()
 	member := make(chan error, 1)
 	outsider := make(chan error, 1)
-	go func() { member <- verifyRideMembership(context.Background(), "member", "concurrency-security") }()
-	go func() { outsider <- verifyRideMembership(context.Background(), "outsider", "concurrency-security") }()
+	go func() {
+		member <- verifyRideMembership(withBearerToken(context.Background(), "member"), "member", "concurrency-security")
+	}()
+	go func() {
+		outsider <- verifyRideMembership(withBearerToken(context.Background(), "outsider"), "outsider", "concurrency-security")
+	}()
 	if err := <-member; err != nil {
 		t.Fatal(err)
 	}

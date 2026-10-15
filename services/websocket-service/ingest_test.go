@@ -22,7 +22,7 @@ func TestHandleWebSocketIngest(t *testing.T) {
 	// Mock Membership server
 	memberServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode([]map[string]string{{"userId": userID, "status": "ACCEPTED"}})
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"member": true, "status": "ACCEPTED"})
 	}))
 	defer memberServer.Close()
 	os.Setenv("RIDE_SERVICE_URL", memberServer.URL)

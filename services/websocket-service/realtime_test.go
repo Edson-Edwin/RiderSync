@@ -195,7 +195,7 @@ func TestTelemetryValidationRejectsNonFiniteFutureAndMalformedValues(t *testing.
 func newRealtimeTestServer(t *testing.T) (*httptest.Server, string) {
 	t.Helper()
 	membership := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode([]map[string]string{{"user_id": "one", "status": "ACCEPTED"}})
+		json.NewEncoder(w).Encode(map[string]interface{}{"member": true, "status": "ACCEPTED"})
 	}))
 	t.Cleanup(membership.Close)
 	t.Setenv("RIDE_SERVICE_URL", membership.URL)
@@ -319,11 +319,7 @@ func TestFreshMembershipCheckBypassesAcceptedCache(t *testing.T) {
 	var accepted atomic.Bool
 	accepted.Store(true)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		people := []map[string]string{}
-		if accepted.Load() {
-			people = append(people, map[string]string{"user_id": "one", "status": "ACCEPTED"})
-		}
-		_ = json.NewEncoder(w).Encode(people)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"member": accepted.Load(), "status": "ACCEPTED"})
 	}))
 	defer server.Close()
 	t.Setenv("RIDE_SERVICE_URL", server.URL)

@@ -97,30 +97,9 @@ func checkRideMembership(ctx context.Context, userID string, rideID string, useC
 		return errMembershipDenied
 	}
 
-	// 2. Check L2 Cache (Redis)
-	if useCache && hub != nil && hub.redisClient != nil {
-		pipe := hub.redisClient.Pipeline()
-		cachedKey := "ride:" + rideID + ":participants:cached"
-		membersKey := "ride:" + rideID + ":participants"
-
-		existsCmd := pipe.Exists(ctx, cachedKey)
-		isMemberCmd := pipe.SIsMember(ctx, membersKey, userID)
-		_, err := pipe.Exec(ctx)
-
-		// If cached key exists, then our set of participants is valid and loaded
-		if err == nil && existsCmd.Val() > 0 {
-			isMember := isMemberCmd.Val()
-			localMemberCache.Set(cacheKey, isMember, 5*time.Second)
-			if isMember {
-				return nil
-			}
-			return errMembershipDenied
-		}
-	}
-
-	// 3. Singleflight & HTTP Call (Only 1 goroutine executes this per rideID)
+	// 3. Singleflight & HTTP Call (Coalesce only the same caller and ride)
 	result, err, _ := rideMembershipGroup.Do(fmt.Sprintf("%t:%s", useCache, cacheKey), func() (interface{}, error) {
-		endpoint := fmt.Sprintf("%s/api/v1/rides/%s/participants", baseURL, url.PathEscape(rideID))
+		endpoint := fmt.Sprintf("%s/api/v1/rides/%s/membership", baseURL, url.PathEscape(rideID))
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 		if err != nil {
 			return false, fmt.Errorf("create membership request: %w", err)
@@ -141,50 +120,14 @@ func checkRideMembership(ctx context.Context, userID string, rideID string, useC
 			return false, fmt.Errorf("ride membership verification failed: %s", http.StatusText(resp.StatusCode))
 		}
 
-		var participants []struct {
-			UserID    string `json:"user_id"`
-			UserIDAlt string `json:"userId"`
-			Status    string `json:"status"`
+		var membership struct {
+			Member bool   `json:"member"`
+			Status string `json:"status"`
 		}
-		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-
-		if err := json.Unmarshal(bodyBytes, &participants); err != nil {
-			log.Printf("decode ride participants error: %v", err)
-			return false, fmt.Errorf("decode ride participants: %w", err)
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&membership); err != nil {
+			return false, fmt.Errorf("decode ride membership: %w", err)
 		}
-
-		var memberIDs []interface{}
-		isMember := false
-		for _, p := range participants {
-			pID := strings.TrimSpace(p.UserID)
-			if pID == "" {
-				pID = strings.TrimSpace(p.UserIDAlt)
-			}
-			if pID != "" && strings.EqualFold(p.Status, "ACCEPTED") {
-				memberIDs = append(memberIDs, pID)
-				if strings.EqualFold(pID, strings.TrimSpace(userID)) {
-					isMember = true
-				}
-			}
-		}
-
-		// Populate L2 Cache via background context (so we don't tie up request ctx)
-		if hub != nil && hub.redisClient != nil {
-			bgCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			pipe := hub.redisClient.TxPipeline()
-			membersKey := "ride:" + rideID + ":participants"
-			pipe.Del(bgCtx, membersKey)
-			if len(memberIDs) > 0 {
-				pipe.SAdd(bgCtx, membersKey, memberIDs...)
-			}
-			pipe.Set(bgCtx, "ride:"+rideID+":participants:cached", "1", 15*time.Second)
-			pipe.Expire(bgCtx, membersKey, 15*time.Second)
-			_, pErr := pipe.Exec(bgCtx)
-			if pErr != nil {
-				log.Printf("redis pipeline exec error (populating L2 cache): %v", pErr)
-			}
-		}
+		isMember := membership.Member && strings.EqualFold(membership.Status, "ACCEPTED")
 
 		return isMember, nil
 	})

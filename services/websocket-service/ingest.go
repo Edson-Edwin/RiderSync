@@ -38,7 +38,18 @@ func makeTelemetryWriter() *kafka.Writer {
 	}
 }
 
-var telemetry = newTelemetryPublisher(makeTelemetryWriter(), 1024)
+func configuredTelemetry() *telemetryPublisher {
+	mode, err := platform.TelemetryMode()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if mode == "redis" {
+		return newTelemetryPublisher(nil, 0)
+	}
+	return newTelemetryPublisher(makeTelemetryWriter(), 1024)
+}
+
+var telemetry = configuredTelemetry()
 
 func websocketReadDeadline(expires time.Time) time.Time {
 	deadline := time.Now().Add(90 * time.Second)
@@ -149,6 +160,10 @@ func handleWebSocketIngest(w http.ResponseWriter, r *http.Request) {
 		// Broadcast internally and to Redis
 		if err := hub.Broadcast(r.Context(), msg); err != nil {
 			log.Printf("[WARN] Hub broadcast error: %v", err)
+			if platform.Env("TELEMETRY_MODE", "kafka") == "redis" {
+				_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseTryAgainLater, "shared location storage unavailable"), time.Now().Add(time.Second))
+				return
+			}
 		}
 
 		// Broker delivery is acknowledged by a bounded worker, independently of

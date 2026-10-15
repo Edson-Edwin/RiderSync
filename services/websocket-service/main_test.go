@@ -46,12 +46,12 @@ func TestBroadcastIngest_ValidMemberBroadcast(t *testing.T) {
 	userID := "d3e1c8c0-5f5d-47c6-b13c-9f5da850a9d1"
 
 	memberServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/rides/"+rideID+"/participants" {
+		if r.URL.Path != "/api/v1/rides/"+rideID+"/membership" {
 			http.Error(w, "unexpected path", http.StatusNotFound)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode([]map[string]string{{"userId": userID, "status": "ACCEPTED"}})
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"member": r.Header.Get("Authorization") != "Bearer outsider", "status": "ACCEPTED"})
 	}))
 	defer memberServer.Close()
 
@@ -114,11 +114,10 @@ func TestBroadcastIngest_ValidMemberBroadcast(t *testing.T) {
 func TestBroadcastIngest_RejectsNonMember(t *testing.T) {
 	rideID := "ride-456"
 	userID := "user-allowed"
-	otherUser := "user-blocked"
 
 	memberServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode([]map[string]string{{"userId": otherUser}})
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"member": false, "status": "REJECTED"})
 	}))
 	defer memberServer.Close()
 
@@ -381,12 +380,12 @@ func TestVerifyRideMembership(t *testing.T) {
 	userID := "user-mock"
 
 	memberServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/rides/"+rideID+"/participants" {
+		if r.URL.Path != "/api/v1/rides/"+rideID+"/membership" {
 			http.Error(w, "unexpected path", http.StatusNotFound)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode([]map[string]string{{"userId": userID, "status": "ACCEPTED"}})
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"member": r.Header.Get("Authorization") != "Bearer outsider", "status": "ACCEPTED"})
 	}))
 	defer memberServer.Close()
 
@@ -404,7 +403,7 @@ func TestVerifyRideMembership(t *testing.T) {
 		t.Errorf("expected no error from cache, got %v", err)
 	}
 
-	err = verifyRideMembership(ctx, "other-user", rideID)
+	err = verifyRideMembership(withBearerToken(ctx, "outsider"), "other-user", rideID)
 	if err == nil {
 		t.Errorf("expected error for non-member")
 	}

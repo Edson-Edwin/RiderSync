@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -15,6 +16,12 @@ import (
 var chatDB *pgxpool.Pool
 
 func openChatDB(ctx context.Context, uri string) (*pgxpool.Pool, error) {
+	if platform.Hosted() {
+		parsed, err := url.Parse(uri)
+		if err != nil || parsed.Query().Get("sslmode") != "verify-full" {
+			return nil, fmt.Errorf("hosted chat database requires sslmode=verify-full")
+		}
+	}
 	cfg, err := pgxpool.ParseConfig(uri)
 	if err != nil {
 		return nil, fmt.Errorf("invalid chat database configuration")
