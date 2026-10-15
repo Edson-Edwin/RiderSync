@@ -1,14 +1,14 @@
 // Compatibility adapter for the pinned CLI: standalone custom-runtime uploads
-// otherwise reset memory to 2048 MB. Do not use the configured-target path:
-// CLI 1.28.0 hardcodes catalyst_auth=true there, overriding RiderSync JWT auth.
+// otherwise reset memory to 2048 MB. The configured-target path hardcodes
+// catalyst_auth=true, which intercepts RiderSync JWT requests with Zoho login.
 function configureTarget(target) {
   if (target.runtime !== 'custom' || target.name !== 'ridersync-gps' ||
       !target.source.startsWith('docker-archive://')) {
     throw new Error('Only the ridersync-gps Docker archive is supported');
   }
   target.config.memory = 512;
-  // Omit catalyst_auth so a redeploy preserves the console authentication setting.
-  delete target.config.catalyst_auth;
+  // RiderSync validates its own JWTs and ride membership on every GPS request.
+  target.config.catalyst_auth = false;
   return target;
 }
 function requireDeployment(targets) {

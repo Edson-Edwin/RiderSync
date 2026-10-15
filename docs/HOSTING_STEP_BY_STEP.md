@@ -531,8 +531,8 @@ to Production. See step 9.4 for the separate, optional production operation.
 **CLI compatibility detail:** version 1.28.0 defaults standalone custom-image
 uploads to 2048 MB, while its configured-target path hardcodes Catalyst
 Authentication on. `deploy/catalyst/ci/cli.cjs` is a small, version-checked adapter
-that sets 512 MB for `ridersync-gps` and omits the authentication setting to preserve
-its console value. Tests exercise the installed CLI's target builder. Review this
+that sets 512 MB for `ridersync-gps` and disables Catalyst Authentication so
+requests reach RiderSync JWT validation. Tests exercise the installed CLI's target builder. Review this
 adapter and verify settings after any CLI upgrade; it depends on CLI internals.
 
 ### 9.3 Configure GPS in the console
@@ -541,7 +541,7 @@ Open **Catalyst → your project → Serverless → AppSail → ridersync-gps �
 Configurations**. Set memory to **512 MB**, listening port to **9000**, and retain
 the image entrypoint (or use `/service` if a startup override is required).
 
-Disable **Catalyst Authentication** for this GPS AppSail service: RiderSync uses
+The workflow disables **Catalyst Authentication** for this GPS AppSail service: RiderSync uses
 its own JWT validation and ride-membership authorization. Keeping platform login
 enabled would intercept requests from Vercel. Leave the application JWT checks
 enabled, and verify an unauthenticated GPS request is rejected.

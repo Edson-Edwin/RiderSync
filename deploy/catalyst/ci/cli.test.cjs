@@ -7,7 +7,7 @@ const runtime = require('zcatalyst-cli/lib/runtime-store').default;
 const options = require('zcatalyst-cli/lib/util_modules/option');
 const utils = require('zcatalyst-cli/lib/deploy/features/appsail/utils');
 
-test('pinned CLI target adapter sets 512 MB and preserves remote auth and secrets', async () => {
+test('pinned CLI target adapter sets 512 MB and selects RiderSync authentication without embedding secrets', async () => {
   assert.equal(pkg.version, '1.28.0');
   runtime.set('project.id', '123');
   runtime.set('cwd', '/tmp');
@@ -18,7 +18,7 @@ test('pinned CLI target adapter sets 512 MB and preserves remote auth and secret
     assert.equal(target.config.memory, 512);
     assert.equal(target.config.port.http, 9000);
     assert.equal(target.source, 'docker-archive:///tmp/gps.tar');
-    assert.equal(Object.hasOwn(target.config, 'catalyst_auth'), false);
+    assert.equal(target.config.catalyst_auth, false);
     assert.equal(Object.hasOwn(target.config, 'env_variables'), false);
   } finally { options.getOptionValue = previous; }
 });
@@ -38,7 +38,7 @@ test('zero deployments cannot be reported as successful', () => {
   assert.equal(requireDeployment([{name:'ridersync-gps', url:'https://gps.example'}]).length, 1);
 });
 
-test('pinned CLI sends 512 MB and port without overwriting auth or runtime secrets', async () => {
+test('pinned CLI sends 512 MB and port with RiderSync auth and without runtime secrets', async () => {
   const API = require('zcatalyst-cli/lib/internal/api').default;
   const AppSail = require('zcatalyst-cli/lib/endpoints/lib/appsail').default;
   const previous = API.prototype.put;
@@ -53,7 +53,7 @@ test('pinned CLI sends 512 MB and port without overwriting auth or runtime secre
       config:{port:{http:9000}}
     }), 'archive-id');
     assert.equal(captured.memory, 512);
-    assert.deepEqual(JSON.parse(captured.configuration), {port:9000});
+    assert.deepEqual(JSON.parse(captured.configuration), {catalyst_auth:false, port:9000});
     assert.equal(captured.platform, 'custom_runtime');
   } finally { API.prototype.put = previous; }
 });

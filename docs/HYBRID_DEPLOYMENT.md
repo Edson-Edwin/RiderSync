@@ -123,9 +123,8 @@ does not perform that promotion.
 [CLI deployment environments](https://docs.catalyst.zoho.com/en/cli/v1/deploy-resources/introduction/).
 
 The guide covers token creation, GitHub settings, first deployment and console configuration. Keep memory at 512 MB, port at 9000,
-and the `/service` entrypoint. Disable Catalyst Authentication for GPS so the
-application can validate RiderSync JWTs. The pinned CLI adapter preserves this
-console setting and sets 512 MB on subsequent uploads. Enter the values from
+and the `/service` entrypoint. The pinned CLI adapter disables Catalyst Authentication so GPS can validate
+RiderSync JWTs, and sets 512 MB on each upload. Enter the values from
 `deploy/catalyst/.env.example` in the correct AppSail environment. Set
 `APP_ENV=production`, `TELEMETRY_MODE=redis`, the same JWT secret as Render auth,
 the shared Aiven Valkey URL, frontend CORS origin and rides HTTPS origin.
