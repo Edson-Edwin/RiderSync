@@ -1075,23 +1075,41 @@ fixture-based browser suite. The older manual full-flow browser script is opt-in
 with `RIDERSYNC_LIVE_E2E=1` because it needs a local gateway and controlled OTP
 fixtures; the hybrid container suite separately tests real service interactions.
 
-**Cloud blockers remain separate from these passing local checks:**
+**Rollout verified on 17 October 2026:**
 
-- The deployed frontend was missing `VITE_CHAT_API_URL`. Set it to the actual
-  confirmed origin `https://ridersync-4o56.onrender.com` and rebuild Vercel. Its
-  readiness requests also timed out; inspect that service's Render startup logs.
-- Catalyst GPS returned 503 before these source changes. Its saved configuration
-  already has port 9000, startup `/service`, 512 MiB and the required variable
-  names. The console showed zero running instances; upload success does not
-  establish runtime health. The application log viewer did not yield startup
-  logs during this investigation. Diagnose the failing instance with Catalyst
-  runtime/support logs before calling tracking production-ready.
-- The previous main run (`38781761013`) passed CI Ready and failed only the GPS
-  deployment readiness check. The health gate remains enabled and a later main
-  push will retry it until a healthy GPS release is recorded.
-- Real inbox delivery, production datastore/provider availability and a complete
-  authenticated cloud ride/tracking session still require live verification.
-  Local fixture tests do not establish those external outcomes.
+- Both application commits (`9571035` and `d56b3eb`) passed every GitHub Actions
+  job, including the real GPS upload and live readiness gate. The current code
+  run is [39047818934](https://github.com/Edson-Edwin/RiderSync/actions/runs/39047818934).
+  The earlier GPS 503 is resolved; `/health` and `/health/ready` now return 200.
+  GPS still uses the Catalyst **Development** environment; this verification did
+  not promote it to Catalyst Production.
+- Vercel Production now has `VITE_CHAT_API_URL` set to the confirmed origin
+  `https://ridersync-4o56.onrender.com`. Its subsequent rebuild
+  [DWQneSacgjiRFr9JUXFMLteZPMZ1](https://vercel.com/vscodeide/rider-sync/DWQneSacgjiRFr9JUXFMLteZPMZ1)
+  is Ready on `d56b3eb`, assigned to `ridersync.edsonedwinninan.online`.
+  The public JavaScript bundle contains the correct chat and rides origins.
+- Render confirmed successful, Live deployments of auth, rides, rentals and
+  events on `d56b3eb`. The unchanged chat and realtime services were also checked.
+  All seven backend health/readiness endpoints returned 200. Auth initially
+  returned a transient 520 and returned 200 on the follow-up request.
+- The hosted rides geocoding endpoint returned five place results. Geocoding,
+  chat and events returned CORS headers for the actual frontend domain. An
+  anonymous route POST returned 401, confirming that the deployed endpoint
+  retains its authentication boundary.
+
+**Limits that still need attention:**
+
+- Free Render instances continue to sleep. Auth, rides and rentals startup logs
+  show roughly 85–90 seconds of application startup; always-on instances are
+  needed to eliminate recurring cold starts. No plan or billing changes were
+  made during this rollout.
+- Real inbox delivery and a complete authenticated cloud ride/routing/tracking
+  session still need verification with a normal account. Local service and
+  browser fixtures do not establish these external outcomes. Health endpoints
+  establish availability at the check time, not a production SLA.
+- Paid event checkout remains explicitly unavailable until a verified payment
+  integration exists. This release does not make every optional feature ready
+  for commercial use.
 
 The subsequent Render log inspection confirmed an auth startup taking 86.314
 seconds, followed by a graceful idle shutdown. This is direct evidence that
