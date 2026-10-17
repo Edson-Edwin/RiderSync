@@ -5,7 +5,15 @@ const json = (data, status = 200) => ({ ok: status < 400, status,
   headers: new Headers({ 'content-type': 'application/json' }), json: async () => data });
 
 describe('production API wiring and session boundaries', () => {
-  beforeEach(() => { vi.resetModules(); localStorage.clear(); vi.stubGlobal('fetch', vi.fn()); });
+  beforeEach(() => {
+    vi.resetModules();
+    localStorage.clear();
+    vi.stubGlobal('fetch', vi.fn());
+    // Vercel supplies real service URLs even while running tests. Keep fixture
+    // requests deterministic and exercise split hosting explicitly below.
+    for (const service of ['API', 'AUTH_API', 'RIDE_API', 'RENTAL_API', 'EVENT_API', 'GPS_API', 'REALTIME_API', 'CHAT_API', 'ROUTING_API', 'GEOCODING_API', 'MEDIA_API'])
+      vi.stubEnv(`VITE_${service}_URL`, '');
+  });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
   it('uses the existing rides host for maps and preserves explicit overrides', () => {
@@ -23,14 +31,15 @@ describe('production API wiring and session boundaries', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('persists invitations through the implemented endpoints', async () => {
+  it.each(['', 'https://rides.example'])('persists invitations through the implemented endpoints with origin %s', async (origin) => {
+    vi.stubEnv('VITE_RIDE_API_URL', origin);
     fetch.mockResolvedValue(json([]));
     const { RidesAPI } = await import('../api');
     await RidesAPI.invite('ride-one', { invitee_email: 'rider@example.com' });
     await RidesAPI.listMyInvitations();
     await RidesAPI.respondToInvitation({ rideId: 'ride-one', userId: 'rider-one' }, 'accepted');
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-      '/api/v1/rides/ride-one/invite', '/api/v1/rides/invitations/me', '/api/v1/rides/ride-one/participants/rider-one/accept',
+      `${origin}/api/v1/rides/ride-one/invite`, `${origin}/api/v1/rides/invitations/me`, `${origin}/api/v1/rides/ride-one/participants/rider-one/accept`,
     ]);
     expect(fetch.mock.calls[0][1].method).toBe('POST');
     expect(fetch.mock.calls[2][1].method).toBe('POST');

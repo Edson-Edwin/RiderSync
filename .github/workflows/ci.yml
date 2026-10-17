@@ -94,6 +94,15 @@ jobs:
       run: npm audit --audit-level=high
     - working-directory: ./frontend
       run: npm run test
+      env:
+        VITE_API_URL: https://gateway.example
+        VITE_AUTH_API_URL: https://auth.example
+        VITE_RIDE_API_URL: https://rides.example
+        VITE_RENTAL_API_URL: https://rentals.example
+        VITE_EVENT_API_URL: https://events.example
+        VITE_GPS_API_URL: https://gps.example
+        VITE_REALTIME_API_URL: https://realtime.example
+        VITE_CHAT_API_URL: https://chat.example
     - working-directory: ./frontend
       run: npm run build
     - working-directory: ./frontend

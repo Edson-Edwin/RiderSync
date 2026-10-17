@@ -1092,3 +1092,17 @@ fixtures; the hybrid container suite separately tests real service interactions.
 - Real inbox delivery, production datastore/provider availability and a complete
   authenticated cloud ride/tracking session still require live verification.
   Local fixture tests do not establish those external outcomes.
+
+The subsequent Render log inspection confirmed an auth startup taking 86.314
+seconds, followed by a graceful idle shutdown. This is direct evidence that
+short client deadlines alone cannot resolve Free-instance wake-up latency.
+Render's `checksPass` mode requires every detected GitHub check to pass; a failed
+Vercel or GPS check can therefore prevent otherwise-tested backend changes from
+deploying. Keep those failures visible and verify the actual deployed revision.
+See [Render's deployment rules](https://render.com/docs/deploys).
+
+The first Vercel build of this patch correctly stopped on a regression test that
+assumed same-origin invitation URLs. Test fixtures now isolate Vite environment
+variables and cover both same-origin and split-service invitations. CI runs the
+124-test frontend suite with production-style service origins to prevent this
+environment difference from being missed again.
