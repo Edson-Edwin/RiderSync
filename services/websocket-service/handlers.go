@@ -14,6 +14,17 @@ import (
 	"time"
 )
 
+func handleClock(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	// Time is public (as with HTTP Date); GPS reads/writes still authenticate.
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(map[string]string{"server_time": time.Now().UTC().Format("2006-01-02T15:04:05.000Z")})
+}
+
 func handleBroadcastIngest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)

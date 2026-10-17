@@ -201,4 +201,20 @@ describe('useLiveRiders', () => {
     unmount();
   });
 
+  it('keeps a fresh remote rider visible when the viewer clock is ten minutes ahead', async () => {
+    vi.useFakeTimers();
+    const serverTime = new Date('2026-10-17T17:00:00Z');
+    vi.setSystemTime(new Date(serverTime.getTime() + 600000));
+    const mapRef = { current: {} };
+    TrackingAPI.createWebSocket.mockReturnValue({ close: vi.fn() });
+    TrackingAPI.getLiveLocations.mockResolvedValue([{ user_id: 'user2', latitude: 9, longitude: 76, timestamp: serverTime.toISOString() }]);
+    const { result, unmount } = renderHook(() => useLiveRiders({ id: 'ride-123' }, mapRef, true));
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current.otherRiderCount).toBe(1);
+    await act(async () => vi.advanceTimersByTimeAsync(15000));
+    expect(result.current.otherRiderCount).toBe(1);
+    expect(maplibregl.Marker.mock.results[0].value.remove).not.toHaveBeenCalled();
+    unmount();
+  });
+
 });

@@ -1,5 +1,7 @@
 import { createApiRouter } from './apiRouting';
+import { createRealtimeClock } from './lib/realtimeClock';
 const resolveApi = createApiRouter(import.meta.env);
+const realtimeClock = createRealtimeClock(options => apiFetch('/ws/clock', options));
 
 let rawApiUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_URL 
   ? import.meta.env.VITE_API_URL 
@@ -419,7 +421,7 @@ export const TrackingAPI = {
       latitude, longitude,
       speed_kmh: locationData.speed_kmh ?? locationData.speed ?? 0,
       heading: locationData.heading ?? 0,
-      timestamp: locationData.timestamp ?? new Date().toISOString(),
+      timestamp: await realtimeClock.timestampFor(locationData.timestamp, options),
     };
     // Live visibility must not wait for history storage or depend on its success.
     const live = apiFetch('/ws/broadcast', {
@@ -489,7 +491,7 @@ export const TrackingAPI = {
   },
 
   broadcastStop: (rideId) => {
-    const timestamp = new Date().toISOString();
+    const timestamp = realtimeClock.now();
     return apiFetch('/ws/broadcast', {
       method: 'POST',
       // Repeated stop events are idempotent. Their original timestamp ensures

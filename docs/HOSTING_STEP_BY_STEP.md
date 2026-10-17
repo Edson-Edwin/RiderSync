@@ -1142,3 +1142,16 @@ tracking. Two separate Chromium sessions test both opening orders, movement and
 stop sharing while the streaming endpoint is unavailable. These fixtures do not
 establish that a particular phone is currently uploading successfully; use the
 map's sharing status to distinguish that from a receiving connection failure.
+
+The production one-way visibility investigation identified a `400 stale location
+payload` rejection on the other rider's upload. GPS payloads previously used the
+device wall clock, while realtime rejects timestamps older than two minutes or
+more than five seconds in the future. The sender now synchronizes against
+`GET /api/v1/ws/clock` on the realtime service and advances that time with a
+monotonic clock. Event age and stop-event ordering are preserved. Marker expiry
+also uses elapsed time so an incorrect viewer clock cannot hide fresh riders.
+Server freshness validation remains enabled. The public clock endpoint exposes
+only server time and disables caching; location reads and writes still require
+authenticated, accepted membership. Updated clients tolerate a 404/405 clock
+endpoint during a rolling deployment and synchronize on the next heartbeat once
+the new realtime release is live.

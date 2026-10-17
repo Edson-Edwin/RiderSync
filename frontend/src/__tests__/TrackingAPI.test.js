@@ -3,6 +3,13 @@ let TrackingAPI, setAuthToken;
 
 const response = (data = {}, status = 200) => ({ ok: status < 400, status, headers: new Headers({ 'content-type': 'application/json' }), json: async () => data });
 
+// This suite isolates transport/session behavior; realtimeClock.test.js and the
+// two-browser suite exercise the actual server-clock synchronization.
+vi.mock('../lib/realtimeClock', () => ({ createRealtimeClock: () => ({
+  timestampFor: async timestamp => timestamp ?? new Date().toISOString(),
+  now: () => new Date().toISOString(),
+}) }));
+
 describe.each([
   { mode: 'same-origin', realtime: '', gps: '', rides: '' },
   { mode: 'split services', realtime: 'https://realtime.example', gps: 'https://gps.example', rides: 'https://rides.example' },

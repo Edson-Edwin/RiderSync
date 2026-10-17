@@ -95,7 +95,9 @@ def main():
   status,history=request(chat,'/api/v1/chat/messages?ride_id=ride-one',token=auth);assert status==200 and history['count']==1 and history['messages'][0]['id']==first['id']
   print('PASS: chat persistence, restart, deduplication and conflicting retry',flush=True)
   assert request(gps,'/api/v1/gps/ride/ride-one')[0]==401
-  loc={'ride_id':'ride-one','user_id':'rider','latitude':12.9,'longitude':77.6,'timestamp':dt.datetime.now(dt.timezone.utc).isoformat()}
+  clock_status,clock=request(realtime,'/api/v1/ws/clock')
+  assert clock_status==200 and abs((dt.datetime.fromisoformat(clock['server_time'].replace('Z','+00:00'))-dt.datetime.now(dt.timezone.utc)).total_seconds())<5
+  loc={'ride_id':'ride-one','user_id':'rider','latitude':12.9,'longitude':77.6,'timestamp':clock['server_time']}
   status,result=request(realtime,'/api/v1/ws/broadcast',loc,auth);assert status==200,(status,result)
   for _ in range(30):
    status,positions=request(gps,'/api/v1/gps/ride/ride-one',token=auth)

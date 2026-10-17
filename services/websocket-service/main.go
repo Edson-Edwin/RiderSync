@@ -85,6 +85,7 @@ func main() {
 	mux.HandleFunc("/api/v1/ws/broadcast", handleBroadcastIngest)
 	mux.HandleFunc("/api/v1/ws/ingest", handleWebSocketIngest)
 	mux.HandleFunc("/api/v1/ws/locations", handleLiveLocations)
+	mux.HandleFunc("/api/v1/ws/clock", handleClock)
 	mux.HandleFunc("/ws/tracking", handleSSETrackingStream)
 	server := &http.Server{Addr: net.JoinHostPort(os.Getenv("BIND_ADDRESS"), cfg.Port), Handler: platform.CORS(mux), ReadHeaderTimeout: cfg.ReadTimeout, ReadTimeout: cfg.ReadTimeout, WriteTimeout: cfg.WriteTimeout, IdleTimeout: cfg.IdleTimeout, BaseContext: func(net.Listener) context.Context { return rootCtx }}
 	stopped := make(chan error, 1)

@@ -31,6 +31,20 @@ describe('production API wiring and session boundaries', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('uploads current GPS using server time when the device clock is ten minutes behind', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const serverTime = '2026-10-17T17:00:00Z';
+    vi.setSystemTime(new Date(Date.parse(serverTime) - 600000));
+    vi.stubEnv('VITE_REALTIME_API_URL', 'https://live.example');
+    fetch.mockImplementation(async url => json(url.endsWith('/ws/clock') ? { server_time: serverTime } : { status: 'broadcasted' }));
+    const { TrackingAPI } = await import('../api');
+    await TrackingAPI.postLocation('ride-one', { latitude: 9, longitude: 76, timestamp: new Date().toISOString() });
+    expect(fetch.mock.calls[0][0]).toBe('https://live.example/api/v1/ws/clock');
+    const broadcast = fetch.mock.calls.find(([url]) => url.endsWith('/ws/broadcast'));
+    expect(Math.abs(Date.parse(JSON.parse(broadcast[1].body).timestamp) - Date.parse(serverTime))).toBeLessThan(50);
+    expect(JSON.parse(broadcast[1].body).ride_id).toBe('ride-one');
+  });
+
   it.each(['', 'https://rides.example'])('persists invitations through the implemented endpoints with origin %s', async (origin) => {
     vi.stubEnv('VITE_RIDE_API_URL', origin);
     fetch.mockResolvedValue(json([]));

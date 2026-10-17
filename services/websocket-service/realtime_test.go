@@ -207,10 +207,47 @@ func newRealtimeTestServer(t *testing.T) (*httptest.Server, string) {
 	mux.HandleFunc("/api/v1/ws/broadcast", handleBroadcastIngest)
 	mux.HandleFunc("/api/v1/ws/ingest", handleWebSocketIngest)
 	mux.HandleFunc("/api/v1/ws/locations", handleLiveLocations)
+	mux.HandleFunc("/api/v1/ws/clock", handleClock)
 	mux.HandleFunc("/ws/tracking", handleSSETrackingStream)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	return server, makeTestToken(t, "one")
+}
+
+func TestClockSynchronizesSkewedClientsWithoutAcceptingStaleFrames(t *testing.T) {
+	server, token := newRealtimeTestServer(t)
+	resp, err := http.Get(server.URL + "/api/v1/ws/clock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var clock struct {
+		ServerTime time.Time `json:"server_time"`
+	}
+	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&clock) != nil || time.Since(clock.ServerTime) < 0 || time.Since(clock.ServerTime) > time.Second || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatal("clock response must contain fresh, uncached server time")
+	}
+	for _, correction := range []bool{false, true} {
+		stamp := clock.ServerTime.Add(-10 * time.Minute)
+		if correction {
+			stamp = clock.ServerTime
+		}
+		body, _ := json.Marshal(LocationBroadcast{RideID: "realtime-ride", Latitude: 9, Longitude: 76, Timestamp: stamp})
+		req, _ := http.NewRequest(http.MethodPost, server.URL+"/api/v1/ws/broadcast", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		result, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result.Body.Close()
+		want := http.StatusBadRequest
+		if correction {
+			want = http.StatusOK
+		}
+		if result.StatusCode != want {
+			t.Fatalf("corrected=%t status=%d want=%d", correction, result.StatusCode, want)
+		}
+	}
 }
 
 func TestSharingAppearsForLateViewerWithoutKafkaAndStops(t *testing.T) {

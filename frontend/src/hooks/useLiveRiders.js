@@ -115,11 +115,11 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     const state = { timestamp, latitude: lat, longitude: lon, speed: Number(loc.speed_kmh ?? loc.speedKmh ?? loc.speed) || 0, heading: Number(loc.heading) || 0 };
     if (previous && (timestamp < previous.timestamp || (timestamp === previous.timestamp && (previous.speed === -1 || (liveRiderMarkersRef.current[userId] && state.latitude === previous.latitude && state.longitude === previous.longitude && state.speed === previous.speed && state.heading === previous.heading))))) return;
     lastTimestampRef.current[userId] = state;
-    lastReceivedRef.current[userId] = Date.now();
+    lastReceivedRef.current[userId] = performance.now();
     if (state.speed === -1) {
       liveRiderMarkersRef.current[userId]?.remove();
       delete liveRiderMarkersRef.current[userId];
-      lastUpdatedRef.current[userId] = timestamp;
+      lastUpdatedRef.current[userId] = performance.now();
       updateRiderCount();
       return;
     }
@@ -166,7 +166,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       marker.getPopup().setHTML(popupHtml);
     }
     
-    lastUpdatedRef.current[userId] = timestamp;
+    lastUpdatedRef.current[userId] = performance.now();
     updateRiderCount();
   }, [getRiderInfo, getRiderColor, getMarkerHtml, updateRiderCount]);
   
@@ -194,7 +194,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     const fetchLiveLocations = async () => {
       if (disposed || fetching || document.visibilityState === 'hidden') return;
       fetching = true;
-      const startedAt = Date.now();
+      const startedAt = performance.now();
       try {
         const locs = await TrackingAPI.getLiveLocations(rideId, { signal: controller.signal, timeout: 8000 });
         if (!disposed && locs && Array.isArray(locs) && mapRef.current) {
@@ -266,7 +266,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     
     // Match the backend freshness window; stale positions are not live riders.
     const staleInterval = setInterval(() => {
-      const now = Date.now();
+      const now = performance.now();
       Object.keys(lastUpdatedRef.current).forEach(userId => {
         if (now - lastUpdatedRef.current[userId] > 2 * 60 * 1000) {
           const marker = liveRiderMarkersRef.current[userId];
@@ -310,7 +310,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     const heading = Number(telemetry.heading) || 0;
     const speed = Number(telemetry.speed) || 0;
     
-    lastUpdatedRef.current[userId] = Date.now();
+    lastUpdatedRef.current[userId] = performance.now();
 
     const lat = Number(telemetry.lat);
     const lon = Number(telemetry.lon);

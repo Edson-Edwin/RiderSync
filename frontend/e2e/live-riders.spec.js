@@ -7,7 +7,7 @@ const participants = [
 ];
 
 for (const order of [['leader-one', 'rider-two'], ['rider-two', 'leader-one']]) {
-  test(`both riders see each other with a failed stream: ${order.join(' then ')}`, async ({ browser }) => {
+  test(`both riders see each other with a failed stream and a wrong device clock: ${order.join(' then ')}`, async ({ browser }) => {
     test.setTimeout(60000);
     const locations = new Map();
     const contexts = [];
@@ -31,9 +31,12 @@ for (const order of [['leader-one', 'rider-two'], ['rider-two', 'leader-one']]) 
             route_geometry: { type: 'LineString', coordinates: [[76.26, 9.93], [76.3, 10.0]] },
           } });
           if (path.endsWith('/participants')) return route.fulfill({ json: participants });
+          if (path === '/api/v1/ws/clock') return route.fulfill({ json: { server_time: new Date().toISOString() } });
           if (path === '/api/v1/ws/locations') return route.fulfill({ json: [...locations.values()] });
           if (path === '/api/v1/ws/broadcast') {
             const data = route.request().postDataJSON();
+            const age = Date.now() - Date.parse(data.timestamp);
+            if (age > 120000 || age < -5000) return route.fulfill({ status: 400, contentType: 'text/plain', body: age > 120000 ? 'stale location payload' : 'future location timestamp' });
             if (data.speed_kmh === -1) locations.delete(id);
             else locations.set(id, { ...data, user_id: id });
             return route.fulfill({ json: { status: 'broadcasted' } });
@@ -41,6 +44,7 @@ for (const order of [['leader-one', 'rider-two'], ['rider-two', 'leader-one']]) 
           return route.fulfill({ json: {} });
         });
         const page = await context.newPage();
+        if (index === 1) await page.clock.setSystemTime(Date.now() + (order[0] === 'leader-one' ? -600000 : 600000));
         pages.push(page);
         await page.goto(`/maps/${rideId}`);
         await expect(page.getByText('Your location is shared with this ride', { exact: true })).toBeVisible();
