@@ -7,6 +7,8 @@ export const LiveTrackingProvider = ({ children }) => {
   const [isTracking, setIsTracking] = useState(false);
   const [trackingRideId, setTrackingRideId] = useState(null);
   const [myLatestLocation, setMyLatestLocation] = useState(null);
+  const [sharingStatus, setSharingStatus] = useState('idle');
+  const [sharingError, setSharingError] = useState('');
   const sessionRef = useRef(null);
 
   const releaseSession = useCallback((session) => {
@@ -24,6 +26,8 @@ export const LiveTrackingProvider = ({ children }) => {
     setIsTracking(false);
     setTrackingRideId(null);
     setMyLatestLocation(null);
+    setSharingStatus('idle');
+    setSharingError('');
     if (session && session.rideId !== 'solo') {
       try { await TrackingAPI.broadcastStop(session.rideId); }
       catch (error) { console.warn('Failed to notify ride that sharing stopped', error.message); }
@@ -41,10 +45,20 @@ export const LiveTrackingProvider = ({ children }) => {
         session.pending = null;
         try {
           await TrackingAPI.postLocation(session.rideId, latest, { signal: session.abort.signal });
+          if (sessionRef.current === session) { setSharingStatus('sharing'); setSharingError(''); }
         } catch (error) {
           if (sessionRef.current !== session) return;
           console.warn('Live location send failed', error.message);
-          if (/Session expired|Unauthorized|403|401/.test(error.message)) { await stopTracking(); return; }
+          setSharingStatus('reconnecting');
+          setSharingError('Your GPS is visible on this device, but sharing failed. Retrying automatically.');
+          if ([401, 403].includes(error.status) || /Session expired|Unauthorized|403|401/.test(error.message)) {
+            await stopTracking();
+            if (!sessionRef.current) {
+              setSharingStatus('error');
+              setSharingError('Location sharing requires an active session and accepted ride membership.');
+            }
+            return;
+          }
         }
       }
     } finally { session.sending = false; }
@@ -59,12 +73,14 @@ export const LiveTrackingProvider = ({ children }) => {
     setIsTracking(true);
     setTrackingRideId(rideId);
     setMyLatestLocation(null);
+    setSharingStatus(rideId === 'solo' ? 'local' : 'locating');
+    setSharingError('');
     session.heartbeat = setInterval(() => {
-      if (sessionRef.current === session && session.last) {
-        void sendLatest(session, { ...session.last, timestamp: new Date().toISOString() });
-      }
+      if (sessionRef.current !== session) return;
+      if (session.last) void sendLatest(session, { ...session.last, timestamp: new Date().toISOString() });
+      else session.requestFix?.();
     }, 15000);
-    session.watch = navigator.geolocation.watchPosition((position) => {
+    const receivePosition = (position) => {
       if (sessionRef.current !== session) return;
       const latitude = position.coords.latitude;
       const longitude = position.coords.longitude;
@@ -81,11 +97,28 @@ export const LiveTrackingProvider = ({ children }) => {
       session.last = { latitude, longitude, speed_kmh: speed, heading, timestamp: new Date().toISOString() };
       setMyLatestLocation({ lat: latitude, lon: longitude, speed, heading });
       void sendLatest(session, session.last);
-    }, (error) => {
+    };
+    const locationError = (error) => {
       if (sessionRef.current !== session) return;
       console.warn('GPS error', error.message);
+      setSharingStatus('locating');
+      setSharingError('Waiting for a GPS fix. Keep this page open and location enabled.');
       if (error.code === 1) { void stopTracking(); alert('Enable location permission to share your position.'); }
-    }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+    };
+    const gpsOptions = { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 };
+    // A map's one-off local marker does not publish anything. Obtain an initial
+    // fix here too, so sharing does not wait for a watchPosition change event.
+    session.requestFix = () => {
+      if (session.fixPending || !navigator.geolocation.getCurrentPosition) return;
+      session.fixPending = true;
+      navigator.geolocation.getCurrentPosition(
+        position => { session.fixPending = false; receivePosition(position); },
+        error => { session.fixPending = false; locationError(error); },
+        gpsOptions,
+      );
+    };
+    session.watch = navigator.geolocation.watchPosition(receivePosition, locationError, gpsOptions);
+    session.requestFix();
   }, [stopTracking, sendLatest]);
 
   useEffect(() => {
@@ -94,6 +127,16 @@ export const LiveTrackingProvider = ({ children }) => {
     return () => window.removeEventListener('ridersync:logout', logout);
   }, [stopTracking]);
 
+  useEffect(() => {
+    const resume = () => { if (document.visibilityState !== 'hidden') sessionRef.current?.requestFix(); };
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
+    return () => {
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('online', resume);
+    };
+  }, []);
+
   useEffect(() => () => {
     const session = sessionRef.current;
     sessionRef.current = null;
@@ -101,7 +144,7 @@ export const LiveTrackingProvider = ({ children }) => {
     if (session && session.rideId !== 'solo') void TrackingAPI.broadcastStop(session.rideId).catch(() => {});
   }, [releaseSession]);
 
-  return <LiveTrackingContext.Provider value={{ isTracking, trackingRideId, myLatestLocation, startTracking, stopTracking }}>{children}</LiveTrackingContext.Provider>;
+  return <LiveTrackingContext.Provider value={{ isTracking, trackingRideId, myLatestLocation, sharingStatus, sharingError, startTracking, stopTracking }}>{children}</LiveTrackingContext.Provider>;
 };
 
 export const useLiveTracking = () => useContext(LiveTrackingContext);

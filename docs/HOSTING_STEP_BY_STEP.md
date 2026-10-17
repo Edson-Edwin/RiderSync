@@ -1124,3 +1124,21 @@ assumed same-origin invitation URLs. Test fixtures now isolate Vite environment
 variables and cover both same-origin and split-service invitations. CI runs the
 124-test frontend suite with production-style service origins to prevent this
 environment difference from being missed again.
+
+### When only one rider is visible
+
+A local GPS marker and a running browser location watcher do not prove that a
+location reached the ride's realtime service. The map now shows upload success
+separately from local GPS, the count of other live riders, and connection errors.
+It requests an initial GPS fix, retries failed uploads, refreshes snapshots every
+ten seconds independently of SSE, and refreshes when the page returns to the
+foreground or the connection returns. Other riders use a different color from
+the green self marker; **Show riders** fits the received positions into view.
+
+Both riders must open the same `/maps/<ride-id>` URL, have
+accepted membership, permit browser location access and keep their browser able
+to obtain GPS fixes. Background browser suspension cannot provide continuous
+tracking. Two separate Chromium sessions test both opening orders, movement and
+stop sharing while the streaming endpoint is unavailable. These fixtures do not
+establish that a particular phone is currently uploading successfully; use the
+map's sharing status to distinguish that from a receiving connection failure.

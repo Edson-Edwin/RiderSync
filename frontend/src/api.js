@@ -384,8 +384,8 @@ export const RidesAPI = {
 };
 
 export const TrackingAPI = {
-  getLiveLocations: async (rideId) => {
-    return await apiFetch(`/ws/locations?ride_id=${encodeURIComponent(rideId)}`);
+  getLiveLocations: async (rideId, options = {}) => {
+    return await apiFetch(`/ws/locations?ride_id=${encodeURIComponent(rideId)}`, options);
   },
 
   checkOffRoute: async (rideId, latitude, longitude, thresholdMeters = 100) => {

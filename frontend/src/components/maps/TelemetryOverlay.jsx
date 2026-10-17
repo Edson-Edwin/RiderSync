@@ -23,6 +23,12 @@ const TelemetryOverlay = React.memo(({
   activePoiCategory,
   fetchNearbyOsmPois,
   isLiveGpsTracking,
+  hasRide,
+  otherRiderCount = 0,
+  connectionStatus,
+  connectionError,
+  sharingStatus,
+  sharingError,
   fitAllRiders,
   toggleLiveGpsTracking,
   is3D,
@@ -34,6 +40,19 @@ const TelemetryOverlay = React.memo(({
 }) => {
   return (
     <>
+      {hasRide && (
+        <div role="status" style={{ position: 'absolute', bottom: isNavigating ? '8rem' : '1.25rem', left: '1rem', zIndex: 1150, maxWidth: 'min(360px, calc(100vw - 90px))', padding: '0.75rem 1rem', borderRadius: '14px', background: 'rgba(255,255,255,0.96)', color: '#0f172a', boxShadow: '0 4px 16px rgba(0,0,0,0.15)', fontSize: '0.8rem' }}>
+          <button onClick={fitAllRiders} style={{ border: 'none', background: 'none', padding: 0, color: '#0a5c53', cursor: 'pointer', fontWeight: 800 }}>
+            {otherRiderCount ? `${otherRiderCount} other rider${otherRiderCount === 1 ? '' : 's'} live · Show riders` : 'No other live riders yet'}
+          </button>
+          <div style={{ marginTop: 4 }}>
+            {connectionError || (connectionStatus === 'live' ? 'Receiving live rider updates' : connectionStatus === 'refreshing' ? 'Refreshing rider positions every 10 seconds' : 'Connecting to rider updates…')}
+          </div>
+          <div style={{ marginTop: 4, color: sharingError ? '#b45309' : '#475569' }}>
+            {sharingError || (sharingStatus === 'sharing' ? 'Your location is shared with this ride' : isLiveGpsTracking ? 'Waiting to share your GPS location…' : 'Your location sharing is off')}
+          </div>
+        </div>
+      )}
       {/* POI Category Chips */}
       {!isNavigating && !rideDraft && (
         <div style={{ position: 'absolute', top: '1rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1150, width: '92%', maxWidth: '580px' }}>
@@ -184,7 +203,7 @@ const TelemetryOverlay = React.memo(({
       {!isNavigating && (
         <div className="fab-dock">
           <button
-            className={`fab-circle-btn ${isLiveGpsTracking ? 'primary' : ''}`}
+            className={`fab-circle-btn ${isLiveGpsTracking && (!hasRide || sharingStatus === 'sharing') ? 'primary' : ''}`}
             onClick={toggleLiveGpsTracking}
             title="My GPS Location"
           >

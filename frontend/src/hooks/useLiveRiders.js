@@ -1,12 +1,11 @@
 import { escapeHtml, safeImageUrl } from '../lib/safeHtml';
-import { useEffect, useRef, useCallback } from 'react';
+import { useEffect, useRef, useCallback, useState } from 'react';
 import { TrackingAPI } from '../api';
 import * as maplibregl from 'maplibre-gl';
 import { useAuth } from '../context/AuthContext';
 
 // Distinct colors for each rider marker
 const RIDER_COLORS = [
-  '#10b981', // emerald
   '#3b82f6', // blue
   '#f59e0b', // amber
   '#ef4444', // red
@@ -24,7 +23,16 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
   const colorIndexRef = useRef(0);
   const lastUpdatedRef = useRef({});
   const lastTimestampRef = useRef({});
+  const lastReceivedRef = useRef({});
+  const [otherRiderCount, setOtherRiderCount] = useState(0);
+  const [connectionStatus, setConnectionStatus] = useState('connecting');
+  const [connectionError, setConnectionError] = useState('');
   const { user } = useAuth();
+  const userRef = useRef(user);
+  userRef.current = user;
+  const updateRiderCount = useCallback(() => {
+    setOtherRiderCount(Object.keys(liveRiderMarkersRef.current).filter(id => id !== String(user?.id) && id !== 'my-live-gps').length);
+  }, [user?.id]);
   
   const rideToLoadRef = useRef(rideToLoad);
   useEffect(() => {
@@ -40,9 +48,10 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       riderColorMapRef.current[uidStr] = RIDER_COLORS[(colorIndexRef.current++) % RIDER_COLORS.length];
     }
     return riderColorMapRef.current[uidStr];
-  }, [user]);
+  }, [user?.id]);
 
   const getRiderInfo = useCallback((userId) => {
+    const user = userRef.current;
     let displayName = 'Rider';
     let profilePictureUrl = null;
     let isMe = false;
@@ -61,7 +70,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     }
 
     return { displayName, profilePictureUrl, isMe };
-  }, [user]);
+  }, [user?.id]);
 
   const getProfileElement = useCallback((userId) => {
     const { displayName, profilePictureUrl: rawPictureUrl } = getRiderInfo(userId);
@@ -96,7 +105,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     if (!map || !loc) return;
     const rawUserId = loc.user_id || loc.userId;
     if (!rawUserId || loc.latitude == null || loc.longitude == null) return;
-    if (loc.ride_id && loc.ride_id !== rideToLoadRef.current?.id) return;
+    if ((loc.ride_id || loc.rideId) && String(loc.ride_id || loc.rideId) !== String(rideToLoadRef.current?.id)) return;
     const userId = String(rawUserId);
     const timestamp = Date.parse(loc.timestamp || loc.recorded_at || '') || Date.now();
     const previous = lastTimestampRef.current[userId];
@@ -104,12 +113,14 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     const lon = Number(loc.longitude);
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
     const state = { timestamp, latitude: lat, longitude: lon, speed: Number(loc.speed_kmh ?? loc.speedKmh ?? loc.speed) || 0, heading: Number(loc.heading) || 0 };
-    if (previous && (timestamp < previous.timestamp || (timestamp === previous.timestamp && (previous.speed === -1 || (state.latitude === previous.latitude && state.longitude === previous.longitude && state.speed === previous.speed && state.heading === previous.heading))))) return;
+    if (previous && (timestamp < previous.timestamp || (timestamp === previous.timestamp && (previous.speed === -1 || (liveRiderMarkersRef.current[userId] && state.latitude === previous.latitude && state.longitude === previous.longitude && state.speed === previous.speed && state.heading === previous.heading))))) return;
     lastTimestampRef.current[userId] = state;
-    if (loc.speed_kmh === -1) {
+    lastReceivedRef.current[userId] = Date.now();
+    if (state.speed === -1) {
       liveRiderMarkersRef.current[userId]?.remove();
       delete liveRiderMarkersRef.current[userId];
       lastUpdatedRef.current[userId] = timestamp;
+      updateRiderCount();
       return;
     }
     const heading = Number(loc.heading) || 0;
@@ -133,6 +144,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     if (!marker) {
       const wrapper = document.createElement('div');
       wrapper.className = 'gmaps-rider-wrapper';
+      wrapper.dataset.riderId = userId;
       wrapper.innerHTML = getMarkerHtml(heading, userId);
       marker = new maplibregl.Marker({ element: wrapper })
         .setLngLat([lon, lat])
@@ -155,7 +167,8 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     }
     
     lastUpdatedRef.current[userId] = timestamp;
-  }, [getRiderInfo, getRiderColor, getMarkerHtml]);
+    updateRiderCount();
+  }, [getRiderInfo, getRiderColor, getMarkerHtml, updateRiderCount]);
   
   const rideId = rideToLoad?.id;
 
@@ -165,21 +178,48 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     liveRiderMarkersRef.current = {};
     lastUpdatedRef.current = {};
     lastTimestampRef.current = {};
+    lastReceivedRef.current = {};
+    setOtherRiderCount(0);
+    setConnectionStatus('connecting');
+    setConnectionError('');
     let disposed = false;
 
     if (!rideId || !mapLoaded) return;
 
-    // 1. Fetch only fresh positions from riders currently sharing in this ride.
+    const controller = new AbortController();
+    let fetching = false;
+    let streamOpen = false;
+    // Reconcile independently of SSE: proxies, a sleeping service or a browser
+    // resuming from the background must not leave this viewer permanently blind.
     const fetchLiveLocations = async () => {
+      if (disposed || fetching || document.visibilityState === 'hidden') return;
+      fetching = true;
+      const startedAt = Date.now();
       try {
-        const locs = await TrackingAPI.getLiveLocations(rideId);
+        const locs = await TrackingAPI.getLiveLocations(rideId, { signal: controller.signal, timeout: 8000 });
         if (!disposed && locs && Array.isArray(locs) && mapRef.current) {
+          const present = new Set(locs.map(loc => String(loc.user_id || loc.userId)));
           locs.forEach((loc) => {
             renderRiderMarkerOnMap(mapRef.current, loc);
           });
+          Object.keys(liveRiderMarkersRef.current).forEach(id => {
+            if (id === String(user?.id) || id === 'my-live-gps' || present.has(id)) return;
+            // A stream update arriving during this request is newer than the snapshot.
+            if (lastReceivedRef.current[id] >= startedAt) return;
+            liveRiderMarkersRef.current[id].remove();
+            delete liveRiderMarkersRef.current[id];
+          });
+          updateRiderCount();
+          setConnectionStatus(streamOpen ? 'live' : 'refreshing');
+          setConnectionError('');
         }
       } catch (err) {
-        console.warn('Initial live telemetry fetch:', err.message);
+        if (!disposed) {
+          setConnectionStatus('reconnecting');
+          setConnectionError(err.status === 403 ? 'Accepted ride membership is required to see riders.' : 'Rider updates are delayed. Retrying automatically.');
+        }
+      } finally {
+        fetching = false;
       }
     };
 
@@ -189,22 +229,40 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     let eventSource = null;
     try {
       eventSource = TrackingAPI.createWebSocket(rideId);
+      eventSource.onopen = () => {
+        if (disposed) return;
+        streamOpen = true;
+        setConnectionStatus('live');
+        setConnectionError('');
+        void fetchLiveLocations();
+      };
       
       eventSource.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          if (!disposed && data && mapRef.current) renderRiderMarkerOnMap(mapRef.current, data);
+          if (!disposed && data && mapRef.current) {
+            renderRiderMarkerOnMap(mapRef.current, data);
+            setConnectionStatus('live');
+            setConnectionError('');
+          }
         } catch (e) {
           console.warn("Failed to parse SSE location data", e);
         }
       };
 
       eventSource.onerror = (err) => {
-        console.warn("SSE connection error", err);
+        if (disposed) return;
+        streamOpen = false;
+        setConnectionStatus('reconnecting');
+        void fetchLiveLocations();
       };
     } catch (err) {
       console.warn('Failed to setup SSE stream:', err.message);
     }
+    const refreshInterval = setInterval(fetchLiveLocations, 10000);
+    const refreshOnResume = () => { if (document.visibilityState !== 'hidden') void fetchLiveLocations(); };
+    document.addEventListener('visibilitychange', refreshOnResume);
+    window.addEventListener('online', refreshOnResume);
     
     // Match the backend freshness window; stale positions are not live riders.
     const staleInterval = setInterval(() => {
@@ -218,13 +276,19 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
           }
           delete lastUpdatedRef.current[userId];
           delete lastTimestampRef.current[userId];
+          delete lastReceivedRef.current[userId];
           delete riderColorMapRef.current[userId];
         }
       });
+      updateRiderCount();
     }, 15000);
 
     return () => {
       disposed = true;
+      controller.abort();
+      clearInterval(refreshInterval);
+      document.removeEventListener('visibilitychange', refreshOnResume);
+      window.removeEventListener('online', refreshOnResume);
       if (eventSource) {
         eventSource.close();
       }
@@ -233,12 +297,14 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       riderColorMapRef.current = {};
       lastUpdatedRef.current = {};
       lastTimestampRef.current = {};
+      lastReceivedRef.current = {};
       colorIndexRef.current = 0;
       clearInterval(staleInterval);
     };
-  }, [rideId, mapRef, renderRiderMarkerOnMap, mapLoaded]);
+  }, [rideId, mapRef, renderRiderMarkerOnMap, mapLoaded, user?.id, updateRiderCount]);
 
   const renderGoogleMapsTorchMarker = useCallback((map, telemetry) => {
+    if (!map || !telemetry || telemetry.lat == null || telemetry.lon == null || !Number.isFinite(Number(telemetry.lat)) || !Number.isFinite(Number(telemetry.lon)) || Math.abs(Number(telemetry.lat)) > 90 || Math.abs(Number(telemetry.lon)) > 180) return;
     const userId = user?.id ? String(user.id) : 'my-live-gps';
     let marker = liveRiderMarkersRef.current[userId];
     const heading = Number(telemetry.heading) || 0;
@@ -252,6 +318,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     if (!marker) {
       const wrapper = document.createElement('div');
       wrapper.className = 'gmaps-rider-wrapper';
+      wrapper.dataset.riderId = userId;
       wrapper.innerHTML = getMarkerHtml(heading, userId);
 
       marker = new maplibregl.Marker({ element: wrapper })
@@ -282,7 +349,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       if (beam) beam.style.transform = `rotate(${heading}deg)`;
       if (ring) ring.style.transform = `rotate(${heading}deg)`;
     }
-  }, [getMarkerHtml, user]);
+  }, [getMarkerHtml, user?.id]);
 
 
   const fitAllRiders = useCallback(() => {
@@ -300,6 +367,9 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
 
   return {
     fitAllRiders,
-    renderGoogleMapsTorchMarker
+    renderGoogleMapsTorchMarker,
+    otherRiderCount,
+    connectionStatus,
+    connectionError,
   };
 }

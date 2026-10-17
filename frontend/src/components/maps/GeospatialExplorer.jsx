@@ -45,12 +45,12 @@ export default function GeospatialExplorer({
     { id: '2', name: '', lat: null, lon: null }
   ]);
 
-  const { isTracking, startTracking, stopTracking, myLatestLocation, trackingRideId } = useLiveTracking();
+  const { isTracking, startTracking, stopTracking, myLatestLocation, trackingRideId, sharingStatus, sharingError } = useLiveTracking();
   const myTelemetryRef = useRef(null);
   const [showInstructionsList, setShowInstructionsList] = useState(false);
 
   const { calculating, routeResult, error, handleCalculateRoute, renderRouteOnMap } = useMapRouting();
-  const { renderGoogleMapsTorchMarker, fitAllRiders } = useLiveRiders(rideToLoad, mapRef, mapLoaded);
+  const { renderGoogleMapsTorchMarker, fitAllRiders, otherRiderCount, connectionStatus, connectionError } = useLiveRiders(rideToLoad, mapRef, mapLoaded);
 
   const {
     activeQuery, setActiveQuery, searchResults, setSearchResults,
@@ -200,14 +200,14 @@ export default function GeospatialExplorer({
     }
   }, [myLatestLocation, isNavigating, renderGoogleMapsTorchMarker, rideToLoad?.id, trackingRideId]);
 
-  const autoStartedTracking = useRef(false);
+  const autoStartedTracking = useRef(null);
 
   useEffect(() => {
-    if (mapLoaded && rideToLoad?.id && !autoStartedTracking.current) {
+    if (mapLoaded && rideToLoad?.id && autoStartedTracking.current !== rideToLoad.id) {
       if (!isTracking || trackingRideId !== rideToLoad.id) {
         startTracking(rideToLoad.id);
       }
-      autoStartedTracking.current = true;
+      autoStartedTracking.current = rideToLoad.id;
     }
   }, [mapLoaded, rideToLoad, isTracking, trackingRideId, startTracking]);
 
@@ -218,7 +218,7 @@ export default function GeospatialExplorer({
     } else {
       if (rideToLoad?.id) {
         startTracking(rideToLoad.id);
-        autoStartedTracking.current = true;
+        autoStartedTracking.current = rideToLoad.id;
       } else {
         startTracking("solo");
       }
@@ -521,6 +521,12 @@ export default function GeospatialExplorer({
         activePoiCategory={activePoiCategory}
         fetchNearbyOsmPois={fetchNearbyOsmPois}
         isLiveGpsTracking={isTracking}
+        hasRide={Boolean(rideToLoad?.id)}
+        otherRiderCount={otherRiderCount}
+        connectionStatus={connectionStatus}
+        connectionError={connectionError}
+        sharingStatus={sharingStatus}
+        sharingError={sharingError}
         fitAllRiders={fitAllRiders}
         toggleLiveGpsTracking={toggleLiveGpsTracking}
         is3D={is3D}

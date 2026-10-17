@@ -12,7 +12,7 @@ describe('ride location sharing', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
-    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition: vi.fn(() => 0), clearWatch: vi.fn() } });
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition: vi.fn(() => 0), getCurrentPosition: vi.fn(), clearWatch: vi.fn() } });
     TrackingAPI.postLocation.mockResolvedValue({});
     TrackingAPI.broadcastStop.mockResolvedValue({});
   });
@@ -72,6 +72,48 @@ describe('ride location sharing', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
     expect(TrackingAPI.postLocation).not.toHaveBeenCalled();
     unmount();
+  });
+
+  it('publishes the initial GPS fix even if the position watcher never emits', async () => {
+    const { result, unmount } = renderHook(useLiveTracking, { wrapper });
+    act(() => result.current.startTracking('ride-one'));
+    expect(result.current.sharingStatus).toBe('locating');
+    const firstFix = navigator.geolocation.getCurrentPosition.mock.calls[0][0];
+    await act(async () => firstFix(position(9)));
+    expect(TrackingAPI.postLocation).toHaveBeenCalledOnce();
+    expect(result.current.sharingStatus).toBe('sharing');
+    unmount();
+  });
+
+  it('reports failed uploads instead of showing GPS sharing as successful and recovers on heartbeat', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    TrackingAPI.postLocation.mockRejectedValueOnce(new Error('Network unavailable')).mockResolvedValue({});
+    const { result, unmount } = renderHook(useLiveTracking, { wrapper });
+    act(() => result.current.startTracking('ride-one'));
+    await act(async () => navigator.geolocation.watchPosition.mock.calls[0][0](position(9)));
+    expect(result.current.isTracking).toBe(true);
+    expect(result.current.sharingStatus).toBe('reconnecting');
+    expect(result.current.sharingError).toContain('sharing failed');
+    await act(async () => vi.advanceTimersByTimeAsync(15000));
+    expect(result.current.sharingStatus).toBe('sharing');
+    expect(result.current.sharingError).toBe('');
+    unmount();
+    vi.restoreAllMocks();
+  });
+
+  it('retries an initial GPS timeout without overlapping one-off location requests', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { result, unmount } = renderHook(useLiveTracking, { wrapper });
+    act(() => result.current.startTracking('ride-one'));
+    await act(async () => vi.advanceTimersByTimeAsync(15000));
+    expect(navigator.geolocation.getCurrentPosition).toHaveBeenCalledTimes(1);
+    act(() => navigator.geolocation.getCurrentPosition.mock.calls[0][1]({ code: 3, message: 'Timeout' }));
+    await act(async () => vi.advanceTimersByTimeAsync(15000));
+    expect(navigator.geolocation.getCurrentPosition).toHaveBeenCalledTimes(2);
+    await act(async () => navigator.geolocation.getCurrentPosition.mock.calls[1][0](position(9)));
+    expect(result.current.sharingStatus).toBe('sharing');
+    unmount();
+    vi.restoreAllMocks();
   });
 
 });

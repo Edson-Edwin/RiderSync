@@ -1,8 +1,9 @@
-import { renderHook, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { renderHook, waitFor, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import useLiveRiders from '../useLiveRiders';
 import { TrackingAPI } from '../../api';
 import * as maplibregl from 'maplibre-gl';
+import { useAuth } from '../../context/AuthContext';
 
 vi.mock('../../api', () => ({
   TrackingAPI: {
@@ -40,7 +41,9 @@ vi.mock('maplibre-gl', () => {
 describe('useLiveRiders', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useAuth.mockReturnValue({ user: { id: 'user1' } });
   });
+  afterEach(() => vi.useRealTimers());
 
   it('should not do anything if rideToLoad is missing', () => {
     const mapRef = { current: {} };
@@ -71,7 +74,7 @@ describe('useLiveRiders', () => {
 
     // Wait for initial fetch
     await waitFor(() => {
-      expect(TrackingAPI.getLiveLocations).toHaveBeenCalledWith('ride-123');
+      expect(TrackingAPI.getLiveLocations).toHaveBeenCalledWith('ride-123', expect.objectContaining({ signal: expect.any(AbortSignal), timeout: 8000 }));
     });
 
     // Check if maplibregl.Marker was created for the initial location
@@ -83,7 +86,7 @@ describe('useLiveRiders', () => {
 
     // Simulate an incoming SSE message
     const newLocation = { user_id: 'user2', latitude: 12.1, longitude: 77.1, heading: 45, speed: 60 };
-    mockEventSource.onmessage({ data: JSON.stringify(newLocation) });
+    act(() => mockEventSource.onmessage({ data: JSON.stringify(newLocation) }));
 
     // Expect a second marker to be created for the new user
     expect(maplibregl.Marker).toHaveBeenCalledTimes(2);
@@ -96,7 +99,8 @@ describe('useLiveRiders', () => {
     const stream = { close: vi.fn() };
     TrackingAPI.createWebSocket.mockReturnValue(stream);
     TrackingAPI.getLiveLocations.mockResolvedValue([]);
-    const { unmount } = renderHook(() => useLiveRiders({ id: 'ride-123' }, { current: {} }, true));
+    const mapRef = { current: {} };
+    const { unmount } = renderHook(() => useLiveRiders({ id: 'ride-123' }, mapRef, true));
     await waitFor(() => expect(stream.onmessage).toBeDefined());
     const send = data => stream.onmessage({ data: JSON.stringify({ ride_id: 'ride-123', user_id: 'user2', latitude: 9, longitude: 76, ...data }) });
     send({ timestamp: '2026-10-14T10:00:00Z' });
@@ -112,11 +116,89 @@ describe('useLiveRiders', () => {
     let resolve;
     TrackingAPI.getLiveLocations.mockReturnValue(new Promise(done => { resolve = done; }));
     TrackingAPI.createWebSocket.mockReturnValue({ close: vi.fn() });
-    const { unmount } = renderHook(() => useLiveRiders({ id: 'ride-123' }, { current: {} }, true));
+    const mapRef = { current: {} };
+    const { unmount } = renderHook(() => useLiveRiders({ id: 'ride-123' }, mapRef, true));
     unmount();
     resolve([{ user_id: 'user2', latitude: 9, longitude: 76 }]);
     await Promise.resolve();
     expect(maplibregl.Marker).not.toHaveBeenCalled();
+  });
+
+  it.each(['user1', 'user2'])('shows the other rider to %s regardless of who opened the map first', async viewer => {
+    useAuth.mockReturnValue({ user: { id: viewer } });
+    const stream = { close: vi.fn() };
+    TrackingAPI.createWebSocket.mockReturnValue(stream);
+    TrackingAPI.getLiveLocations.mockResolvedValue(['user1', 'user2'].map(user_id => ({ user_id, latitude: 9, longitude: 76, timestamp: new Date().toISOString() })));
+    const mapRef = { current: {} };
+    const { result, unmount } = renderHook(() => useLiveRiders({ id: 'ride-123' }, mapRef, true));
+    await waitFor(() => expect(result.current.otherRiderCount).toBe(1));
+    expect(maplibregl.Marker).toHaveBeenCalledTimes(2);
+    unmount();
+  });
+
+  it('recovers the other rider when initial fetch and SSE fail without reloading', async () => {
+    vi.useFakeTimers();
+    const stream = { close: vi.fn() };
+    const mapRef = { current: {} };
+    TrackingAPI.createWebSocket.mockReturnValue(stream);
+    TrackingAPI.getLiveLocations.mockRejectedValueOnce(new Error('Service sleeping')).mockResolvedValue([{ user_id: 'user2', latitude: 9, longitude: 76 }]);
+    const { result, unmount } = renderHook(() => useLiveRiders({ id: 'ride-123' }, mapRef, true));
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current.connectionStatus).toBe('reconnecting');
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    expect(result.current.otherRiderCount).toBe(1);
+    expect(result.current.connectionStatus).toBe('refreshing');
+    const signal = TrackingAPI.getLiveLocations.mock.calls[0][1].signal;
+    unmount();
+    expect(signal.aborted).toBe(true);
+    expect(stream.close).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('refreshes on return to the foreground and removes a rider no longer sharing', async () => {
+    const stream = { close: vi.fn() };
+    const mapRef = { current: {} };
+    TrackingAPI.createWebSocket.mockReturnValue(stream);
+    TrackingAPI.getLiveLocations.mockResolvedValueOnce([{ user_id: 'user2', latitude: 9, longitude: 76 }]).mockResolvedValue([]);
+    const { result, unmount } = renderHook(() => useLiveRiders({ id: 'ride-123' }, mapRef, true));
+    await waitFor(() => expect(result.current.otherRiderCount).toBe(1));
+    const marker = maplibregl.Marker.mock.results[0].value;
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(marker.remove).toHaveBeenCalled();
+    expect(result.current.otherRiderCount).toBe(0);
+    unmount();
+  });
+
+  it('does not erase a newer streamed rider when an older empty snapshot arrives', async () => {
+    let complete;
+    const stream = { close: vi.fn() };
+    const mapRef = { current: {} };
+    TrackingAPI.createWebSocket.mockReturnValue(stream);
+    TrackingAPI.getLiveLocations.mockReturnValue(new Promise(resolve => { complete = resolve; }));
+    const { result, unmount } = renderHook(() => useLiveRiders({ id: 'ride-123' }, mapRef, true));
+    act(() => stream.onmessage({ data: JSON.stringify({ user_id: 'user2', latitude: 9, longitude: 76 }) }));
+    await act(async () => complete([]));
+    expect(result.current.otherRiderCount).toBe(1);
+    expect(maplibregl.Marker.mock.results[0].value.remove).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('does not overlap snapshot requests and refreshes with a current participant name without reconnecting', async () => {
+    vi.useFakeTimers();
+    let complete;
+    const mapRef = { current: {} };
+    const stream = { close: vi.fn() };
+    TrackingAPI.createWebSocket.mockReturnValue(stream);
+    TrackingAPI.getLiveLocations.mockReturnValue(new Promise(resolve => { complete = resolve; }));
+    const { rerender, unmount } = renderHook(({ participants }) => useLiveRiders({ id: 'ride-123', participants }, mapRef, true), { initialProps: { participants: [] } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+    expect(TrackingAPI.getLiveLocations).toHaveBeenCalledTimes(1);
+    useAuth.mockReturnValue({ user: { id: 'user1', fullName: 'Updated self' } });
+    rerender({ participants: [{ userId: 'user2', fullName: 'Other Rider' }] });
+    await act(async () => complete([{ user_id: 'user2', latitude: 9, longitude: 76 }]));
+    expect(TrackingAPI.createWebSocket).toHaveBeenCalledTimes(1);
+    expect(maplibregl.Marker.mock.calls[0][0].element.textContent).toContain('Other Rider');
+    unmount();
   });
 
 });
