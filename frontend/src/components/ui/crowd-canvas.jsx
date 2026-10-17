@@ -13,6 +13,10 @@ export const CrowdCanvas = ({ src, rows = 15, cols = 7 }) => {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    let disposed = false;
+    let visible = true;
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
     const config = {
       src,
       rows,
@@ -163,7 +167,8 @@ export const CrowdCanvas = ({ src, rows = 15, cols = 7 }) => {
     };
 
     const initCrowd = () => {
-      while (availablePeeps.length) {
+      const limit = reducedMotion ? 12 : (canvas.clientWidth < 768 ? 24 : 48);
+      while (availablePeeps.length && crowd.length < limit) {
         addPeepToCrowd().walk.progress(Math.random());
       }
     };
@@ -195,10 +200,10 @@ export const CrowdCanvas = ({ src, rows = 15, cols = 7 }) => {
     };
 
     const render = () => {
-      if (!canvas) return;
+      if (!canvas || !visible || document.hidden) return;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.save();
-      ctx.scale(devicePixelRatio, devicePixelRatio);
+      ctx.scale(pixelRatio, pixelRatio);
 
       crowd.forEach((peep) => {
         peep.render(ctx);
@@ -211,8 +216,8 @@ export const CrowdCanvas = ({ src, rows = 15, cols = 7 }) => {
       if (!canvas) return;
       stage.width = canvas.clientWidth;
       stage.height = canvas.clientHeight;
-      canvas.width = stage.width * devicePixelRatio;
-      canvas.height = stage.height * devicePixelRatio;
+      canvas.width = stage.width * pixelRatio;
+      canvas.height = stage.height * pixelRatio;
 
       crowd.forEach((peep) => {
         if (peep.walk) peep.walk.kill();
@@ -225,9 +230,18 @@ export const CrowdCanvas = ({ src, rows = 15, cols = 7 }) => {
       initCrowd();
     };
 
+    const visibility = () => { crowd.forEach(peep => peep.walk?.paused(!visible || document.hidden || reducedMotion)); };
+    const observer = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(entries => {
+      visible = entries[0]?.isIntersecting ?? false;
+      visibility();
+    }) : null;
+    observer?.observe(canvas);
+    document.addEventListener('visibilitychange', visibility);
     const init = () => {
+      if (disposed) return;
       createPeeps();
       resize();
+      visibility();
       gsap.ticker.add(render);
     };
 
@@ -238,6 +252,10 @@ export const CrowdCanvas = ({ src, rows = 15, cols = 7 }) => {
     window.addEventListener("resize", handleResize);
 
     return () => {
+      disposed = true;
+      img.onload = null;
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener("resize", handleResize);
       gsap.ticker.remove(render);
       crowd.forEach((peep) => {

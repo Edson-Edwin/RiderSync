@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -31,10 +32,10 @@ func NewDiscoveryHandler(service DiscoveryServiceInterface) *DiscoveryHandler {
 // Query params: lat, lon, radius_km, search, category, sort, date_start, date_end, cursor, limit
 func (h *DiscoveryHandler) Discover(c *gin.Context) {
 	params := event.DiscoveryParams{
-		RadiusKm:   50,
-		Limit:      20,
-		Sort:       event.SortDateAsc,
-		UserID:     middleware.GetAuthenticatedUserID(c),
+		RadiusKm: 50,
+		Limit:    20,
+		Sort:     event.SortDateAsc,
+		UserID:   middleware.GetAuthenticatedUserID(c),
 	}
 
 	// Parse location (optional)
@@ -95,6 +96,10 @@ func (h *DiscoveryHandler) Discover(c *gin.Context) {
 	params.Cursor = c.Query("cursor")
 
 	result, err := h.service.DiscoverEvents(c.Request.Context(), params)
+	if errors.Is(err, event.ErrInvalidCursor) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

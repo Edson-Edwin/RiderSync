@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -22,9 +23,12 @@ func NewDiscoveryRepository(db *pgxpool.Pool) event.DiscoveryRepository {
 }
 
 type CursorData struct {
-	StartAt  time.Time `json:"s"`
-	Distance float64   `json:"d"`
-	ID       string    `json:"i"`
+	StartAt    time.Time        `json:"s"`
+	Distance   float64          `json:"d"`
+	ID         string           `json:"i"`
+	Sort       event.SortOption `json:"sort"`
+	CreatedAt  time.Time        `json:"created"`
+	Popularity int              `json:"count"`
 }
 
 func (r *discoveryRepository) SearchNearby(ctx context.Context, p event.DiscoveryParams) ([]event.DiscoveredEvent, error) {
@@ -101,44 +105,70 @@ func (r *discoveryRepository) SearchNearby(ctx context.Context, p event.Discover
 		argIdx++
 	}
 
-	// Cursor-based pagination
+	// Each cursor uses precisely the same fields and directions as its ORDER BY.
+	sort := p.Sort
+	if sort == "" {
+		sort = event.SortDateAsc
+	}
+	if !p.HasLocation && (sort == event.SortDistanceAsc || sort == event.SortDistanceDsc) {
+		sort = event.SortDateAsc
+	}
 	if p.Cursor != "" {
+		var cd CursorData
 		decoded, err := base64.StdEncoding.DecodeString(p.Cursor)
-		if err == nil {
-			var cd CursorData
-			if json.Unmarshal(decoded, &cd) == nil {
-				query += fmt.Sprintf(`
-				  AND (e.start_at > $%d OR
-				       (e.start_at = $%d AND e.id::text > $%d)
-				  )`, argIdx, argIdx, argIdx+1)
-				args = append(args, cd.StartAt, cd.ID)
-				argIdx += 2
+		if err != nil || json.Unmarshal(decoded, &cd) != nil || cd.Sort != sort || cd.StartAt.IsZero() || math.IsNaN(cd.Distance) || math.IsInf(cd.Distance, 0) {
+			return nil, event.ErrInvalidCursor
+		}
+		id, err := uuid.Parse(cd.ID)
+		if err != nil {
+			return nil, event.ErrInvalidCursor
+		}
+		t, d, identifier := fmt.Sprintf("$%d", argIdx), fmt.Sprintf("$%d", argIdx+1), fmt.Sprintf("$%d", argIdx+2)
+		switch sort {
+		case event.SortDateAsc:
+			query += fmt.Sprintf(" AND (e.start_at,e.id) > (%s,%s)", t, d)
+			args = append(args, cd.StartAt, id)
+			argIdx += 2
+		case event.SortDateDesc:
+			query += fmt.Sprintf(" AND (e.start_at < %s OR (e.start_at = %s AND e.id > %s))", t, t, d)
+			args = append(args, cd.StartAt, id)
+			argIdx += 2
+		case event.SortDistanceAsc:
+			query += fmt.Sprintf(" AND (%s,e.start_at,e.id) > (%s,%s,%s)", distanceExpr, t, d, identifier)
+			args = append(args, cd.Distance, cd.StartAt, id)
+			argIdx += 3
+		case event.SortDistanceDsc:
+			query += fmt.Sprintf(" AND (%s < %s OR (%s = %s AND (e.start_at,e.id) > (%s,%s)))", distanceExpr, t, distanceExpr, t, d, identifier)
+			args = append(args, cd.Distance, cd.StartAt, id)
+			argIdx += 3
+		case event.SortNewest:
+			if cd.CreatedAt.IsZero() {
+				return nil, event.ErrInvalidCursor
 			}
+			query += fmt.Sprintf(" AND (e.created_at < %s OR (e.created_at = %s AND e.id > %s))", t, t, d)
+			args = append(args, cd.CreatedAt, id)
+			argIdx += 2
+		case event.SortPopular:
+			query += fmt.Sprintf(" AND (e.attendee_count < %s OR (e.attendee_count = %s AND (e.start_at,e.id) > (%s,%s)))", t, t, d, identifier)
+			args = append(args, cd.Popularity, cd.StartAt, id)
+			argIdx += 3
+		default:
+			return nil, event.ErrInvalidCursor
 		}
 	}
-
-	// Sorting
-	switch p.Sort {
+	switch sort {
 	case event.SortDateDesc:
-		query += " ORDER BY e.start_at DESC, distance_meters ASC, e.id ASC"
+		query += " ORDER BY e.start_at DESC,e.id ASC"
 	case event.SortDistanceAsc:
-		if p.HasLocation {
-			query += " ORDER BY distance_meters ASC, e.start_at ASC, e.id ASC"
-		} else {
-			query += " ORDER BY e.start_at ASC, e.id ASC"
-		}
+		query += " ORDER BY distance_meters ASC,e.start_at ASC,e.id ASC"
 	case event.SortDistanceDsc:
-		if p.HasLocation {
-			query += " ORDER BY distance_meters DESC, e.start_at ASC, e.id ASC"
-		} else {
-			query += " ORDER BY e.start_at ASC, e.id ASC"
-		}
+		query += " ORDER BY distance_meters DESC,e.start_at ASC,e.id ASC"
 	case event.SortNewest:
-		query += " ORDER BY e.created_at DESC, e.id ASC"
+		query += " ORDER BY e.created_at DESC,e.id ASC"
 	case event.SortPopular:
-		query += " ORDER BY e.attendee_count DESC, e.start_at ASC, e.id ASC"
-	default: // date_asc (default)
-		query += " ORDER BY e.start_at ASC, distance_meters ASC, e.id ASC"
+		query += " ORDER BY e.attendee_count DESC,e.start_at ASC,e.id ASC"
+	default:
+		query += " ORDER BY e.start_at ASC,e.id ASC"
 	}
 
 	// Limit (fetch one extra to determine hasMore)
@@ -174,7 +204,7 @@ func (r *discoveryRepository) SearchNearby(ctx context.Context, p event.Discover
 		events = append(events, e)
 	}
 
-	return events, nil
+	return events, rows.Err()
 }
 
 func (r *discoveryRepository) GetStats(ctx context.Context, lat, lon float64, radiusKm int) (event.StatsResult, error) {

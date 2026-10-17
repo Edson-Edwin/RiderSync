@@ -23,6 +23,7 @@ public class AdminRideController {
 
     @GetMapping("/growth")
     public ResponseEntity<List<DailyCount>> getRideGrowth(@RequestParam(defaultValue = "7") int days) {
+        if (days < 1 || days > 366) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Days must be between 1 and 366");
         ZonedDateTime startDate = ZonedDateTime.now().minusDays(days);
         return ResponseEntity.ok(rideRepository.getRideGrowthStats(startDate));
     }

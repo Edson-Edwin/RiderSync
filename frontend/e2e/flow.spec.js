@@ -1,6 +1,6 @@
 import { test, expect, request as playwrightRequest } from '@playwright/test';
 
-const BASE_URL = 'http://localhost:3001';
+const BASE_URL = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3000';
 // The backend gateway (Vite proxy target / nginx gateway)
 const GATEWAY_URL = 'http://localhost:8001';
 const randomId = Date.now().toString(36);
@@ -29,6 +29,7 @@ async function backendPost(token, path, body) {
 }
 
 test.describe('Full E2E Flow', () => {
+  test.skip(!process.env.RIDERSYNC_LIVE_E2E, 'Requires a running local gateway, fixture email/OTP, and seeded services. Set RIDERSYNC_LIVE_E2E=1 to run.');
   test('Complete Flow', async ({ page }) => {
     test.setTimeout(300000);
 

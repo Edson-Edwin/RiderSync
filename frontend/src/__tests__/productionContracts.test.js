@@ -1,0 +1,87 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApiRouter } from '../apiRouting';
+
+const json = (data, status = 200) => ({ ok: status < 400, status,
+  headers: new Headers({ 'content-type': 'application/json' }), json: async () => data });
+
+describe('production API wiring and session boundaries', () => {
+  beforeEach(() => { vi.resetModules(); localStorage.clear(); vi.stubGlobal('fetch', vi.fn()); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+  it('uses the existing rides host for maps and preserves explicit overrides', () => {
+    const route = createApiRouter({ VITE_RIDE_API_URL: 'https://rides.example' });
+    expect(route('/routing/calculate-route').url).toBe('https://rides.example/api/v1/routing/calculate-route');
+    expect(route('/geocoding/search?q=Kochi').url).toBe('https://rides.example/api/v1/geocoding/search?q=Kochi');
+    const separate = createApiRouter({ VITE_RIDE_API_URL: 'https://rides.example', VITE_ROUTING_API_URL: 'https://maps.example' });
+    expect(separate('/geocoding/reverse?lat=0&lon=0').url).toBe('https://maps.example/api/v1/geocoding/reverse?lat=0&lon=0');
+  });
+
+  it('rejects the frontend HTML fallback as an API failure', async () => {
+    fetch.mockResolvedValue({ ok: true, status: 200, headers: new Headers({ 'content-type': 'text/html' }) });
+    const { apiFetch } = await import('../api');
+    await expect(apiFetch('/geocoding/search?q=Kochi')).rejects.toThrow('API address is not configured');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('persists invitations through the implemented endpoints', async () => {
+    fetch.mockResolvedValue(json([]));
+    const { RidesAPI } = await import('../api');
+    await RidesAPI.invite('ride-one', { invitee_email: 'rider@example.com' });
+    await RidesAPI.listMyInvitations();
+    await RidesAPI.respondToInvitation({ rideId: 'ride-one', userId: 'rider-one' }, 'accepted');
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/rides/ride-one/invite', '/api/v1/rides/invitations/me', '/api/v1/rides/ride-one/participants/rider-one/accept',
+    ]);
+    expect(fetch.mock.calls[0][1].method).toBe('POST');
+    expect(fetch.mock.calls[2][1].method).toBe('POST');
+  });
+
+  it('clears local credentials immediately and an old logout cannot erase a new login', async () => {
+    let finish;
+    fetch.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const { AuthAPI, setAuthToken, getAuthToken } = await import('../api');
+    setAuthToken('old-access', 'old-refresh');
+    const logout = AuthAPI.logout();
+    expect(getAuthToken()).toBeNull();
+    expect(localStorage.getItem('ridersync_refresh_token')).toBeNull();
+    setAuthToken('new-access', 'new-refresh');
+    finish(json({}));
+    await logout;
+    expect(getAuthToken()).toBe('new-access');
+    expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer old-access');
+  });
+
+  it('preserves refresh credentials when authentication is temporarily unavailable', async () => {
+    const { apiFetch, setAuthToken, getRefreshToken } = await import('../api');
+    setAuthToken('expired', 'retained-refresh');
+    fetch.mockResolvedValueOnce(json({}, 401)).mockResolvedValueOnce(json({}, 503));
+    await expect(apiFetch('/users/me')).rejects.toMatchObject({ status: 503 });
+    expect(getRefreshToken()).toBe('retained-refresh');
+  });
+
+  it('an old refresh cannot overwrite a newer session', async () => {
+    let finish;
+    fetch.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const { AuthAPI, setAuthToken, getAuthToken } = await import('../api');
+    setAuthToken('old-access', 'old-refresh');
+    const refresh = AuthAPI.refresh();
+    setAuthToken('new-access', 'new-refresh');
+    finish(json({ access_token: 'stale-access', refresh_token: 'stale-refresh' }));
+    await expect(refresh).rejects.toThrow('session changed');
+    expect(getAuthToken()).toBe('new-access');
+  });
+
+  it('keeps response-body parsing inside the request deadline', async () => {
+    vi.useFakeTimers();
+    fetch.mockImplementation(async (_, options) => ({ ok: true, status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: () => new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))),
+    }));
+    const { apiFetch } = await import('../api');
+    const request = apiFetch('/rides', { timeout: 50 });
+    const assertion = expect(request).rejects.toThrow('taking too long');
+    await vi.advanceTimersByTimeAsync(51);
+    await assertion;
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});

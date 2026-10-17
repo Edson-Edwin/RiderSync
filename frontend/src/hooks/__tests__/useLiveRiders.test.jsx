@@ -2,7 +2,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useLiveRiders from '../useLiveRiders';
 import { TrackingAPI } from '../../api';
-import maplibregl from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
 
 vi.mock('../../api', () => ({
   TrackingAPI: {
@@ -32,10 +32,8 @@ vi.mock('maplibre-gl', () => {
   });
   
   return {
-    default: {
-      Marker: MockMarker,
-      Popup: MockPopup
-    }
+    Marker: MockMarker,
+    Popup: MockPopup
   };
 });
 

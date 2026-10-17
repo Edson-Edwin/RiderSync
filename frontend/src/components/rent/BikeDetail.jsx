@@ -133,7 +133,7 @@ function BookingForm({ listing, onSuccess }) {
       <div style={{ textAlign: 'center', padding: '32px 24px' }}>
         <CheckCircle size={48} color="#10b981" style={{ margin: '0 auto 16px' }} />
         <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '1.2rem', fontWeight: 800, marginBottom: '8px' }}>
-          Booking Confirmed!
+          Booking Requested!
         </h3>
         <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '20px' }}>
           Your booking is <strong>{bookingResult.status}</strong>. The owner will confirm shortly.

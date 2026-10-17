@@ -208,8 +208,9 @@ public class AuthService {
         return String.valueOf(otp);
     }
 
+    @Transactional
     public AuthDto.AuthResponse login(AuthDto.LoginRequest request, String ipAddress, String userAgent) {
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = userRepository.findByEmailForUpdate(request.getEmail())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials"));
 
         if (!passwordEncoder.matches(request.getPassword(), user.getHashedPassword())) {
@@ -236,6 +237,7 @@ public class AuthService {
                 .build();
     }
 
+    @Transactional
     public AuthDto.TokenResponse tokenFormLogin(String username, String password) {
         AuthDto.LoginRequest request = new AuthDto.LoginRequest(username, password);
         AuthDto.AuthResponse response = login(request, "unknown", "unknown");
@@ -281,11 +283,12 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expired or already used token");
         }
 
-        User user = userRepository.findById(resetToken.getUserId())
+        User user = userRepository.findForUpdate(resetToken.getUserId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
 
         user.changePassword(passwordEncoder.encode(newPassword));
         userRepository.save(user);
+        revokeRefreshSessions(user.getId());
 
         resetToken.setUsed(true);
         resetTokenRepository.save(resetToken);
@@ -301,13 +304,16 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh token expired");
         }
 
-        User user = userRepository.findById(refreshToken.getUserId())
+        User user = userRepository.findForUpdate(refreshToken.getUserId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
 
         if (!Boolean.TRUE.equals(user.getIsActive())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account is disabled");
         }
 
+        // Serialize rotation with password changes/logout, then recheck consumption.
+        refreshToken = refreshTokenRepository.findByToken(request.getRefreshToken())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid refresh token"));
         // Device Fingerprinting Check
         if (refreshToken.getIpAddress() != null && !refreshToken.getIpAddress().equals(ipAddress)) {
             // Log security warning: Potential token hijack from different IP
@@ -329,7 +335,16 @@ public class AuthService {
                 .build();
     }
 
+    @Transactional
+    public void revokeRefreshSessions(UUID userId) {
+        refreshTokenRepository.deleteByUserId(userId);
+    }
+
+    @Transactional
     public void logout(String accessToken) {
+        UUID userId = tokenProvider.getUserIdFromToken(accessToken);
+        userRepository.findForUpdate(userId);
+        revokeRefreshSessions(userId);
         long remainingTime = tokenProvider.getRemainingExpirationMs(accessToken);
         tokenBlacklistService.blacklistToken(accessToken, remainingTime);
     }

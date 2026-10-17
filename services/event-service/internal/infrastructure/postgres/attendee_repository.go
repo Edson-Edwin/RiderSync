@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -21,7 +22,7 @@ func NewAttendeeRepository(db *pgxpool.Pool) attendee.Repository {
 // RSVPTx handles the RSVP concurrency lock
 func (r *attendeeRepository) RSVPTx(ctx context.Context, eventID, userID uuid.UUID) (attendee.Status, error) {
 	var finalStatus attendee.Status
-	
+
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return "", err
@@ -31,7 +32,11 @@ func (r *attendeeRepository) RSVPTx(ctx context.Context, eventID, userID uuid.UU
 	// 1. Lock the Event Row
 	var capacity *int
 	var currentCount int
-	err = tx.QueryRow(ctx, "SELECT capacity, attendee_count FROM events WHERE id = $1 FOR UPDATE", eventID).Scan(&capacity, &currentCount)
+	var status, visibility string
+	var startAt time.Time
+	var paid bool
+	var creator uuid.UUID
+	err = tx.QueryRow(ctx, "SELECT capacity, attendee_count, status, visibility, start_at, COALESCE(is_paid,false), creator_id FROM events WHERE id = $1 FOR UPDATE", eventID).Scan(&capacity, &currentCount, &status, &visibility, &startAt, &paid, &creator)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", errors.New("event not found")
@@ -39,6 +44,15 @@ func (r *attendeeRepository) RSVPTx(ctx context.Context, eventID, userID uuid.UU
 		return "", err
 	}
 
+	if status != "PUBLISHED" || !startAt.After(time.Now()) {
+		return "", errors.New("event is not accepting registrations")
+	}
+	if paid {
+		return "", errors.New("paid events require confirmed payment; checkout is currently unavailable")
+	}
+	if visibility == "PRIVATE" && creator != userID {
+		return "", errors.New("private event registration requires an organizer invitation")
+	}
 	// 2. Check existing RSVP
 	var existingStatus string
 	err = tx.QueryRow(ctx, "SELECT status FROM event_attendees WHERE event_id = $1 AND user_id = $2", eventID, userID).Scan(&existingStatus)

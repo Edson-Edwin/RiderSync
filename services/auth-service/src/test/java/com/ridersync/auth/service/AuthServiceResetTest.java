@@ -31,6 +31,9 @@ import static org.mockito.Mockito.*;
 class AuthServiceResetTest {
 
     @Mock
+    private com.ridersync.auth.repository.RefreshTokenRepository refreshTokenRepository;
+
+    @Mock
     private UserRepository userRepository;
 
     @Mock
@@ -111,7 +114,7 @@ class AuthServiceResetTest {
                 .build();
 
         when(resetTokenRepository.findByToken("valid-token")).thenReturn(Optional.of(token));
-        when(userRepository.findById(testUser.getId())).thenReturn(Optional.of(testUser));
+        when(userRepository.findForUpdate(testUser.getId())).thenReturn(Optional.of(testUser));
         when(passwordEncoder.encode("new-password")).thenReturn("hashed-new-password");
 
         authService.confirmPasswordReset("valid-token", "new-password");
@@ -120,6 +123,7 @@ class AuthServiceResetTest {
         assertThat(token.getUsed()).isTrue();
 
         verify(userRepository).save(testUser);
+        verify(refreshTokenRepository).deleteByUserId(testUser.getId());
         verify(resetTokenRepository).save(token);
     }
 

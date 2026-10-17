@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/mmcloughlin/geohash"
 	"github.com/redis/go-redis/v9"
 	"github.com/ridersync/event-service/internal/domain/event"
 	"github.com/ridersync/event-service/internal/infrastructure/postgres"
@@ -36,11 +35,7 @@ func (s *discoveryService) DiscoverEvents(ctxI interface{}, p event.DiscoveryPar
 	// Build cache key
 	var cacheKey string
 	if p.HasLocation {
-		gh := geohash.EncodeWithPrecision(p.Latitude, p.Longitude, 5)
-		filters := fmt.Sprintf("%d|%s|%s|%s|%d|%s", p.RadiusKm, p.SearchTerm, p.Category, string(p.Sort), p.Limit, p.Cursor)
-		filterHash := fmt.Sprintf("%x", sha256.Sum256([]byte(filters)))[:8]
-		timeBucket := time.Now().Unix() / 300
-		cacheKey = fmt.Sprintf("events:geo:%s:%d:%s", gh, timeBucket, filterHash)
+		cacheKey = discoveryCacheKey(p)
 	}
 
 	// Try Redis cache (skip if user-personalized)
@@ -76,9 +71,15 @@ func (s *discoveryService) DiscoverEvents(ctxI interface{}, p event.DiscoveryPar
 	if len(events) > 0 {
 		last := events[len(events)-1]
 		cd := postgres.CursorData{
-			StartAt:  last.StartAt,
-			Distance: last.DistanceMeters,
-			ID:       last.ID.String(),
+			StartAt:    last.StartAt,
+			Distance:   last.DistanceMeters,
+			ID:         last.ID.String(),
+			Sort:       p.Sort,
+			CreatedAt:  last.CreatedAt,
+			Popularity: last.AttendeeCount,
+		}
+		if cd.Sort == "" || (!p.HasLocation && (cd.Sort == event.SortDistanceAsc || cd.Sort == event.SortDistanceDsc)) {
+			cd.Sort = event.SortDateAsc
 		}
 		cJson, _ := json.Marshal(cd)
 		result.NextCursor = base64.StdEncoding.EncodeToString(cJson)
@@ -103,4 +104,9 @@ func (s *discoveryService) GetStats(lat, lon float64, radiusKm int, c *gin.Conte
 
 func (s *discoveryService) GetPopularLocations(lat, lon float64, radiusKm, limit int, c *gin.Context) ([]event.PopularLocation, error) {
 	return s.repo.GetPopularLocations(c.Request.Context(), lat, lon, radiusKm, limit)
+}
+
+func discoveryCacheKey(p event.DiscoveryParams) string {
+	filters, _ := json.Marshal(p)
+	return fmt.Sprintf("events:v2:%x", sha256.Sum256(filters))
 }

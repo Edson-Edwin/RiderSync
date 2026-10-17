@@ -119,6 +119,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     queryKey: ['rides', 'browse', user?.id, ridePage, debouncedSearch, listTab],
     queryFn: () => RidesAPI.list({ page: ridePage, limit: ridePageSize, search: debouncedSearch, view: listTab === 'upcoming' ? 'upcoming' : 'all' }),
     gcTime: 60000,
+    staleTime: 30000,
     enabled: !!user
   });
 
@@ -126,15 +127,17 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     queryKey: ['my_rides', user?.id, ridePage, debouncedSearch, listTab],
     queryFn: () => RidesAPI.list({ mineOnly: true, page: ridePage, limit: ridePageSize, search: debouncedSearch, view: listTab === 'history' ? 'history' : 'all' }),
     gcTime: 60000,
+    staleTime: 30000,
     enabled: !!user
   });
 
   const { data: myStats } = useQuery({ queryKey: ['rides', 'stats', user?.id], queryFn: RidesAPI.stats, enabled: !!user, staleTime: 30000 });
 
   const { data: invitations = [] } = useQuery({
-    queryKey: ['invitations'],
+    queryKey: ['invitations', user?.id],
     queryFn: RidesAPI.listMyInvitations,
-    enabled: !!user
+    staleTime: 30000,
+    enabled: !!user && activeTab === 'invitations'
   });
 
   useEffect(() => {
@@ -146,8 +149,12 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   // Load ride from URL param on mount/change
   useEffect(() => {
     if (rideIdFromUrl && user) {
-      handleSelectRide(rideIdFromUrl);
+      void loadRideDetails(rideIdFromUrl);
+    } else {
+      ++detailsRequest.current;
+      setSelectedRide(null);
     }
+    return () => { ++detailsRequest.current; };
   }, [rideIdFromUrl, user]);
 
   useEffect(() => {
@@ -164,8 +171,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
         setSelectedRide(null);
         navigate('/rides', { replace: true });
       }
-      queryClient.invalidateQueries(['rides']);
-      queryClient.invalidateQueries(['my_rides']);
+      queryClient.invalidateQueries({ queryKey: ['rides'] });
+      queryClient.invalidateQueries({ queryKey: ['my_rides'] });
     },
     onError: (err) => setError(err.message || 'Failed to delete ride'),
   });
@@ -182,12 +189,15 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   });
 
   const respondInvitationMutation = useMutation({
-    mutationFn: ({ invitationId, status }) => RidesAPI.respondToInvitation(invitationId, status),
+    mutationFn: ({ invitationId, status }) => {
+      const invitation = invitations.find(item => item.id === invitationId);
+      return RidesAPI.respondToInvitation({ rideId: invitation.ride_id, userId: user.id }, status);
+    },
     onSuccess: (_, variables) => {
       setSuccessMsg(`Invitation ${variables.status}!`);
-      queryClient.invalidateQueries(['invitations']);
-      queryClient.invalidateQueries(['rides']);
-      queryClient.invalidateQueries(['my_rides']);
+      queryClient.invalidateQueries({ queryKey: ['invitations'] });
+      queryClient.invalidateQueries({ queryKey: ['rides'] });
+      queryClient.invalidateQueries({ queryKey: ['my_rides'] });
     },
     onError: (err) => setError(err.message || 'Failed to respond to invitation'),
   });
@@ -196,8 +206,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     mutationFn: (rideId) => RidesAPI.join(rideId),
     onSuccess: (_, rideId) => {
       setSuccessMsg('You joined this ride successfully!');
-      queryClient.invalidateQueries(['rides']);
-      queryClient.invalidateQueries(['my_rides']);
+      queryClient.invalidateQueries({ queryKey: ['rides'] });
+      queryClient.invalidateQueries({ queryKey: ['my_rides'] });
       handleSelectRide(rideId);
     },
     onError: (err) => setError(err.message || 'Failed to join ride'),
@@ -207,46 +217,37 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     mutationFn: (rideId) => RidesAPI.leave(rideId),
     onSuccess: (_, rideId) => {
       setSuccessMsg('You exited this ride.');
-      queryClient.invalidateQueries(['rides']);
-      queryClient.invalidateQueries(['my_rides']);
+      queryClient.invalidateQueries({ queryKey: ['rides'] });
+      queryClient.invalidateQueries({ queryKey: ['my_rides'] });
       setSelectedRide(null);
       navigate('/rides');
     },
     onError: (err) => setError(err.message || 'Failed to exit ride'),
   });
 
-  const handleSelectRide = async (rideId) => {
+  const detailsRequest = React.useRef(0);
+  const loadRideDetails = async (rideId) => {
+    const request = ++detailsRequest.current;
+    setSelectedRide(null);
+    setLiveLocations([]);
     setError('');
-    // Push ride ID into URL for deep-link / refresh support
-    if (window.location.pathname !== `/rides/${rideId}`) {
-      navigate(`/rides/${rideId}`, { replace: false });
-    }
     try {
-      const ride = await RidesAPI.get(rideId);
-      try {
-        const participants = await RidesAPI.listParticipants(rideId);
-        ride.participants = participants;
-      } catch (err) {
-        console.warn('Failed to fetch participants:', err.message);
-      }
+      const ride = await queryClient.fetchQuery({ queryKey: ['rides', 'detail', user.id, rideId], queryFn: () => RidesAPI.get(rideId), staleTime: 30000 });
+      if (request !== detailsRequest.current) return;
       setSelectedRide(ride);
-      try {
-        const locs = await TrackingAPI.getLiveLocations(rideId);
-        setLiveLocations(locs || []);
-      } catch (err) {
-        console.warn('Failed to fetch live locations:', err.message);
-        setLiveLocations([]);
-      }
-    } catch (err) {
-      const msg = err.message || 'Failed to load ride details';
-      if (msg.includes('404')) {
-        setError('Ride not found. It may have been deleted.');
-      } else {
-        setError(msg);
-      }
+      // Optional panels must not delay opening the ride.
+      void queryClient.fetchQuery({ queryKey: ['rides', 'participants', user.id, rideId], queryFn: () => RidesAPI.listParticipants(rideId), staleTime: 30000 })
+        .then(participants => { if (request === detailsRequest.current) setSelectedRide(current => current?.id === ride.id ? { ...current, participants } : current); }).catch(() => {});
+      void TrackingAPI.getLiveLocations(rideId).then(locations => { if (request === detailsRequest.current) setLiveLocations(locations || []); }).catch(() => {});
+    } catch (error) {
+      if (request !== detailsRequest.current) return;
+      setError(error.message || 'Failed to load ride details');
       setSelectedRide(null);
-      navigate('/rides', { replace: true });
     }
+  };
+  const handleSelectRide = (rideId) => {
+    if (window.location.pathname !== `/rides/${rideId}`) navigate(`/rides/${rideId}`);
+    else void loadRideDetails(rideId);
   };
 
   const handleDeleteRide = (rideId, e) => {
@@ -257,8 +258,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
 
   const handleRideCreated = (createdRide) => {
     setSuccessMsg(`Group Ride "${createdRide.title}" created successfully!`);
-    queryClient.invalidateQueries(['rides']);
-    queryClient.invalidateQueries(['my_rides']);
+    queryClient.invalidateQueries({ queryKey: ['rides'] });
+    queryClient.invalidateQueries({ queryKey: ['my_rides'] });
     setActiveTab('browse');
     setSelectedRide(createdRide);
   };
@@ -462,8 +463,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
               initialJoinCode={initialJoinCode}
               onJoinSuccess={(ride) => {
                 setSuccessMsg(`Joined "${ride.title || 'ride'}" successfully.`);
-                queryClient.invalidateQueries(['rides']);
-                queryClient.invalidateQueries(['my_rides']);
+                queryClient.invalidateQueries({ queryKey: ['rides'] });
+                queryClient.invalidateQueries({ queryKey: ['my_rides'] });
                 setSelectedRide(ride);
                 setShowJoinModal(false);
               }}

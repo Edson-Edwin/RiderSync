@@ -65,6 +65,10 @@ func (r *eventRepository) FindByID(ctx context.Context, id uuid.UUID, userID uui
 			EXISTS(SELECT 1 FROM event_attendees ea WHERE ea.event_id = e.id AND ea.user_id = $2 AND ea.status = 'GOING') AS is_joined,
 			EXISTS(SELECT 1 FROM event_bookmarks eb WHERE eb.event_id = e.id AND eb.user_id = $2) AS is_bookmarked
 		FROM events e WHERE e.id = $1 AND e.status != 'DELETED'
+          AND (e.creator_id = $2 OR (e.status IN ('PUBLISHED','ONGOING','COMPLETED','CANCELLED')
+            AND (e.visibility IN ('PUBLIC','UNLISTED') OR EXISTS (
+              SELECT 1 FROM event_attendees a WHERE a.event_id=e.id AND a.user_id=$2 AND a.status IN ('GOING','WAITLISTED')
+            ))))
 	`
 	var e event.Event
 	err := r.db.QueryRow(ctx, query, id, userID).Scan(

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { AuthAPI, UserAPI } from '../api';
 
 const AuthContext = createContext(null);
@@ -8,9 +8,14 @@ export const AuthProvider = ({ children }) => {
   const queryClient = useQueryClient();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState(null);
+  const authRequest = useRef(0);
   const [showAuthModal, setShowAuthModal] = useState(false);
 
   const checkAuth = async () => {
+    const requestId = ++authRequest.current;
+    setLoading(true);
+    setAuthError(null);
     const token = AuthAPI.getToken();
     if (!token) {
       setLoading(false);
@@ -21,27 +26,40 @@ export const AuthProvider = ({ children }) => {
     }
     try {
       const profile = await UserAPI.getProfile();
-      setUser(profile);
+      if (requestId === authRequest.current) setUser(profile);
     } catch (err) {
-      console.warn('Session expired or backend offline:', err.message);
-      AuthAPI.logout();
-      setUser(null);
+      if (requestId !== authRequest.current) return;
+      if ([401, 403].includes(err.status)) {
+        void AuthAPI.logout();
+        setUser(null);
+      } else {
+        setAuthError(err.message || 'Unable to verify your session. Please retry.');
+      }
     } finally {
-      setLoading(false);
+      if (requestId === authRequest.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    checkAuth();
+    void checkAuth();
+    const expired = () => { ++authRequest.current; setUser(null); setLoading(false); setAuthError(null); queryClient.clear(); };
+    window.addEventListener('ridersync:logout', expired);
+    return () => { ++authRequest.current; window.removeEventListener('ridersync:logout', expired); };
   }, []);
 
   const handleLogout = () => {
+    ++authRequest.current;
+    setLoading(false);
+    setAuthError(null);
     queryClient.clear();
     AuthAPI.logout();
     setUser(null);
   };
 
   const handleAuthSuccess = (authenticatedUser) => {
+    ++authRequest.current;
+    setLoading(false);
+    setAuthError(null);
     setUser(authenticatedUser);
   };
 
@@ -49,6 +67,7 @@ export const AuthProvider = ({ children }) => {
     user,
     setUser,
     loading,
+    authError,
     showAuthModal,
     setShowAuthModal,
     handleLogout,

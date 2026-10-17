@@ -1,12 +1,12 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import path from 'path';
+import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
   server: {
@@ -39,11 +39,12 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vendor-react': ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query'],
-          'vendor-map': ['maplibre-gl'],
-          'vendor-motion': ['framer-motion', 'gsap'],
-          'vendor-3d': ['three']
+        manualChunks(id) {
+          if (!id.includes('/node_modules/')) return;
+          if (/\/(react|react-dom|react-router|react-router-dom|scheduler|@tanstack)\//.test(id)) return 'vendor-react';
+          if (id.includes('/maplibre-gl/')) return 'vendor-map';
+          if (/\/(framer-motion|motion-dom|motion-utils|gsap)\//.test(id)) return 'vendor-motion';
+          if (id.includes('/three/')) return 'vendor-3d';
         }
       }
     }

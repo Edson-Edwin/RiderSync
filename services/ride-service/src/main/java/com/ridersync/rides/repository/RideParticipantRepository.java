@@ -14,5 +14,8 @@ public interface RideParticipantRepository extends JpaRepository<RideParticipant
     long countByRideId(UUID rideId);
     List<RideParticipant> findByUserId(UUID userId);
     Optional<RideParticipant> findByRideIdAndUserId(UUID rideId, UUID userId);
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("SELECT p FROM RideParticipant p WHERE p.rideId = :rideId AND p.userId = :userId")
+    Optional<RideParticipant> findForUpdate(@org.springframework.data.repository.query.Param("rideId") UUID rideId, @org.springframework.data.repository.query.Param("userId") UUID userId);
     void deleteByRideIdAndUserId(UUID rideId, UUID userId);
 }

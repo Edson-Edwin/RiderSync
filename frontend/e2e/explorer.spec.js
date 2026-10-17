@@ -1,54 +1,67 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('Explorer Flow', () => {
-  test.beforeEach(async ({ page }) => {
-    // 1. Inject mock auth token to bypass the auth wall
-    await page.addInitScript(() => {
-      localStorage.setItem('ridersync_token', 'mock-valid-token');
-    });
+const user = { id: 'mock-user-123', email: 'test@example.com', fullName: 'Test Rider', role: 'USER' };
 
-    // 2. Mock the backend profile API so AuthContext doesn't log us out
-    await page.route('**/api/v1/users/me', async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          id: 'mock-user-123',
-          email: 'test@example.com',
-          fullName: 'Test Rider',
-          role: 'user'
-        })
-      });
-    });
-
-    // 3. Mock nearby riders API for the Map component to prevent proxy errors
-    await page.route('**/api/v1/tracking/nearby-riders**', async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify([
-          { id: 'rider-1', name: 'Alice', latitude: 37.7749, longitude: -122.4194 },
-          { id: 'rider-2', name: 'Bob', latitude: 37.7750, longitude: -122.4180 }
-        ])
-      });
-    });
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ridersync_token', 'mock-valid-token'));
+  await page.route('**/api/v1/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    await route.fulfill({ json: path === '/api/v1/users/me' ? user : path === '/api/v1/rent/owner/status' ? {} : [] });
   });
-
-  test('User can navigate to Explorer and view map features', async ({ page }) => {
-    // Navigate directly to the explorer dashboard
-    await page.goto('/maps');
-
-    // Wait for the page title to ensure load
-    await expect(page).toHaveTitle(/RiderSync/);
-
-    // Verify the Geospatial Explorer header or components are visible
-    // Based on the typical layout, we'll look for specific buttons or texts
-    await expect(page.getByText('Route Planner')).toBeVisible();
-
-    // Verify the "Live Radar" or map canvas is visible
-    // We can look for the actual MapLibre container class if text doesn't exist
-    const mapContainer = page.locator('.maplibregl-map').first();
-    // Use fallback if map hasn't loaded fully or class is different
-    // await expect(mapContainer).toBeVisible({ timeout: 10000 });
+  // Exercise the real WebGL map with a deterministic style, without a tile provider dependency.
+  await page.route('https://basemaps.cartocdn.com/**', route => route.fulfill({ json: {
+    version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#eef5f3' } }],
+  } }));
+  await page.route('**/api/v1/geocoding/search**', route => {
+    const start = new URL(route.request().url()).searchParams.get('q')?.includes('Kochi');
+    return route.fulfill({ json: { results: [{ name: start ? 'Kochi fixture' : 'Thrissur fixture', latitude: start ? 9.93 : 10.52, longitude: start ? 76.26 : 76.21 }] } });
   });
+});
+
+async function selectStops(page) {
+  await page.goto('/maps');
+  await expect(page.getByText('Route Planner', { exact: true })).toBeVisible();
+  await expect(page.locator('.maplibregl-canvas')).toBeVisible();
+  await page.getByPlaceholder('Choose starting point...').fill('Kochi');
+  await page.getByText('Kochi fixture', { exact: true }).click();
+  await page.getByPlaceholder('Choose destination...').fill('Thrissur');
+  await page.getByText('Thrissur fixture', { exact: true }).click();
+}
+
+test('calculates a road route from searched stops', async ({ page }) => {
+  const mapErrors = [];
+  page.on('pageerror', error => mapErrors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error' && /worker failed/i.test(message.text())) mapErrors.push(message.text()); });
+  let requestBody;
+  await page.route('**/api/v1/routing/calculate-route', route => {
+    requestBody = route.request().postDataJSON();
+    return route.fulfill({ json: { geometry: { type: 'LineString', coordinates: [[76.26, 9.93], [76.25, 10.2], [76.21, 10.52]] },
+      distance_meters: 75000, duration_seconds: 5400, eta_formatted: '1 hrs 30 mins', instructions: [{ text: 'Head north' }] } });
+  });
+  await selectStops(page);
+  await expect(page.getByText('75.0 km • 1 hrs 30 mins', { exact: true })).toBeVisible();
+  expect(requestBody.waypoints).toEqual([{ latitude: 9.93, longitude: 76.26 }, { latitude: 10.52, longitude: 76.21 }]);
+  await expect(page.getByRole('button', { name: /start ride navigation/i })).toBeEnabled();
+  expect(mapErrors).toEqual([]);
+});
+
+test('shows routing failure without inventing a route', async ({ page }) => {
+  await page.route('**/api/v1/routing/calculate-route', route => route.fulfill({ status: 503, json: { message: 'Map provider is unavailable' } }));
+  await selectStops(page);
+  await expect(page.getByRole('alert')).toContainText('Map provider is unavailable');
+  await expect(page.getByRole('button', { name: /start ride navigation/i })).toBeDisabled();
+});
+
+test('public home renders while the saved session is still being checked', async ({ page }) => {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/v1/users/me', async route => {
+    await pending;
+    await route.fulfill({ json: user });
+  });
+  try {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByText('Checking your session…', { exact: true })).toHaveCount(0);
+  } finally { release(); }
 });

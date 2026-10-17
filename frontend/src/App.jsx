@@ -1,7 +1,7 @@
 import React, { useEffect, Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, Link } from 'react-router-dom';
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LiveTrackingProvider } from './context/LiveTrackingContext';
 import Navbar from './components/Navbar';
@@ -82,39 +82,19 @@ function RidesRouteWrapper(props) {
 function MapRouteWrapper(props) {
   const { rideId } = useParams();
   const { rideToLoad, setRideToLoad, ...rest } = props;
-
-  useEffect(() => {
-    // If we already have the ride loaded but it's missing waypoints (empty array or undefined), patch it.
-    if (rideToLoad && String(rideToLoad.id) === String(rideId)) {
-      if (!rideToLoad.waypoints || rideToLoad.waypoints.length === 0) {
-        setRideToLoad({
-          ...rideToLoad,
-          waypoints: [
-            { id: 1, name: rideToLoad.start_location_name || 'Start', latitude: rideToLoad.start_lat || 8.8932, longitude: rideToLoad.start_lon || 76.5864 },
-            { id: 2, name: rideToLoad.end_location_name || 'Destination', latitude: rideToLoad.end_lat || 11.6854, longitude: rideToLoad.end_lon || 76.1320 }
-          ]
-        });
-      }
-      return;
-    }
-
-    if (rideId && (!rideToLoad || String(rideToLoad.id) !== String(rideId))) {
-      RidesAPI.get(rideId).then(ride => {
-        if (!ride.waypoints || ride.waypoints.length === 0) {
-          ride.waypoints = [
-            { id: 1, name: ride.start_location_name || 'Start', latitude: ride.start_lat || 8.8932, longitude: ride.start_lon || 76.5864 },
-            { id: 2, name: ride.end_location_name || 'Destination', latitude: ride.end_lat || 11.6854, longitude: ride.end_lon || 76.1320 }
-          ];
-        }
-        RidesAPI.listParticipants(rideId).then(participants => {
-          ride.participants = participants;
-          setRideToLoad(ride);
-        }).catch(() => setRideToLoad(ride));
-      }).catch(err => console.error('Failed to load ride for map:', err));
-    }
-  }, [rideId, rideToLoad, setRideToLoad]);
-
-  return <GeospatialExplorer {...rest} rideToLoad={rideToLoad} />;
+  const initial = rideToLoad && String(rideToLoad.id) === rideId ? rideToLoad : undefined;
+  const { data: ride, error, refetch } = useQuery({
+    queryKey: ['rides', 'map', rideId], queryFn: () => RidesAPI.get(rideId), enabled: Boolean(rideId),
+    initialData: initial, staleTime: 30000,
+  });
+  const { data: participants } = useQuery({
+    queryKey: ['rides', 'map-participants', rideId], queryFn: () => RidesAPI.listParticipants(rideId),
+    enabled: Boolean(ride?.id), staleTime: 30000,
+  });
+  useEffect(() => { if (ride) setRideToLoad(ride); }, [ride, setRideToLoad]);
+  if (error) return <div role="alert"><p>{error.message}</p><button onClick={() => refetch()}>Retry ride</button></div>;
+  const selected = rideId ? ride : rideToLoad;
+  return <GeospatialExplorer {...rest} rideToLoad={selected ? { ...selected, participants: participants || selected.participants } : null} />;
 }
 
 class MapErrorBoundary extends React.Component {
@@ -140,13 +120,14 @@ class MapErrorBoundary extends React.Component {
 
 // Protected Route Wrapper
 const ProtectedRoute = ({ children, requireAdmin = false }) => {
-  const { user, setShowAuthModal } = useAuth();
+  const { user, loading, authError, checkAuth, setShowAuthModal } = useAuth();
 
   React.useEffect(() => {
-    if (!user) {
-      setShowAuthModal(true);
-    }
-  }, [user, setShowAuthModal]);
+    if (!loading && !authError && !user) setShowAuthModal(true);
+  }, [user, loading, authError, setShowAuthModal]);
+
+  if (loading) return <div role="status" className="page-container-responsive">Checking your session…</div>;
+  if (authError && !user) return <div role="alert" className="page-container-responsive"><p>{authError}</p><button onClick={checkAuth}>Retry connection</button></div>;
 
   if (!user) {
     return <Navigate to="/" replace />;
@@ -166,17 +147,6 @@ function InnerApp() {
   // Selected ride states for Map View
   const [selectedRideForMap, setSelectedRideForMap] = React.useState(null);
   const [rideDraft, setRideDraft] = React.useState(null);
-
-  if (loading) {
-    return (
-      <div style={{ display: 'flex', minHeight: '100vh', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-teal)' }}>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: '3rem' }}>⚡</div>
-          <p style={{ marginTop: '1rem', fontWeight: '700', fontFamily: 'var(--font-display)', letterSpacing: '0.05em' }}>INITIALIZING RIDERSYNC PLATFORM...</p>
-        </div>
-      </div>
-    );
-  }
 
   // Determine if we should hide footer (if current route is /maps)
   const isMapRoute = window.location.pathname.startsWith('/maps');
@@ -492,6 +462,8 @@ function InnerApp() {
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      staleTime: 30000,
+      gcTime: 5 * 60 * 1000,
       refetchOnWindowFocus: false,
       retry: 1,
     },

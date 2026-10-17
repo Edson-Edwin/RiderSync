@@ -61,4 +61,17 @@ describe('ride location sharing', () => {
     expect(signal.aborted).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
+  it('stops GPS and heartbeats synchronously when the session ends', async () => {
+    const { result, unmount } = renderHook(useLiveTracking, { wrapper });
+    act(() => result.current.startTracking('ride-one'));
+    const update = navigator.geolocation.watchPosition.mock.calls[0][0];
+    act(() => window.dispatchEvent(new Event('ridersync:logout')));
+    expect(result.current.isTracking).toBe(false);
+    expect(navigator.geolocation.clearWatch).toHaveBeenCalledWith(0);
+    act(() => update(position(12)));
+    await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+    expect(TrackingAPI.postLocation).not.toHaveBeenCalled();
+    unmount();
+  });
+
 });

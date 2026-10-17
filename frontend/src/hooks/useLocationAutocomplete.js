@@ -4,6 +4,7 @@ import { apiFetch } from '../api';
 export default function useLocationAutocomplete(myTelemetry, mapRef) {
   const [activeQuery, setActiveQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
+  const [searchError, setSearchError] = useState(null);
   const [searching, setSearching] = useState(false);
   const [activeInputIndex, setActiveInputIndex] = useState(null);
 
@@ -11,6 +12,7 @@ export default function useLocationAutocomplete(myTelemetry, mapRef) {
     const q = activeQuery ? activeQuery.trim() : '';
     if (!q || q.length < 1) {
       setSearchResults([]);
+      setSearchError(null);
       setSearching(false);
       return;
     }
@@ -19,6 +21,7 @@ export default function useLocationAutocomplete(myTelemetry, mapRef) {
 
     const timer = setTimeout(async () => {
       setSearching(true);
+      setSearchError(null);
       try {
         let latParam = '';
         if (myTelemetry && myTelemetry.current && myTelemetry.current.lat) {
@@ -35,8 +38,9 @@ export default function useLocationAutocomplete(myTelemetry, mapRef) {
           setSearchResults(res.results || []);
         }
       } catch (err) {
-        if (err.name !== 'AbortError' && !err.message?.includes('aborted') && !err.message?.includes('timed out')) {
-          console.warn('Geocoding search error:', err.message);
+        if (!abortController.signal.aborted && err.name !== 'AbortError') {
+          setSearchError(err.message || 'Location search is unavailable. Please retry.');
+          setSearchResults([]);
         }
       } finally {
         if (!abortController.signal.aborted) {
@@ -57,6 +61,7 @@ export default function useLocationAutocomplete(myTelemetry, mapRef) {
     searchResults,
     setSearchResults,
     searching,
+    searchError,
     activeInputIndex,
     setActiveInputIndex
   };

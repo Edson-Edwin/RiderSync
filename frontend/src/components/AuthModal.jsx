@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { X, Eye, EyeOff } from 'lucide-react';
 import { AuthAPI } from '../api';
-import Globe from './ui/Globe';
+const Globe = React.lazy(() => import('./ui/Globe'));
 import { TextLoop } from './core/text-loop';
 
 const GLOBE_DOTS = { color: "#0a0a0a", size: 5, density: 8, allDots: false };
@@ -339,12 +339,14 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                     transition={{ duration: 1 }}
                     style={{ width: '100%', height: '100%' }}
                   >
-                    <Globe
-                      dots={GLOBE_DOTS}
-                      oceanColor="#ffffff"
-                      outlineColor="#e5e7eb"
-                      showGrid={false}
-                    />
+                    <React.Suspense fallback={null}>
+                      <Globe
+                        dots={GLOBE_DOTS}
+                        oceanColor="#ffffff"
+                        outlineColor="#e5e7eb"
+                        showGrid={false}
+                      />
+                    </React.Suspense>
                   </motion.div>
                 )}
               </div>

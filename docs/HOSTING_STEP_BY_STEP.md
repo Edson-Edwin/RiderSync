@@ -1022,3 +1022,73 @@ establish that the current events client works with Aiven Kafka 4.x.
 - [ ] Two-user business, privacy, chat, tracking and cold-start checks pass.
 - [ ] Usage limits and Catalyst credit balance are monitored.
 - [ ] Optional undeployed features are not presented as available.
+
+### Production performance and routing fixes — 17 October 2026
+
+The audit found both hosting delays and application defects. The deployed Vercel
+bundle had no map-service override: place searches received the SPA HTML page and
+route POSTs returned 405. Map requests now default to `VITE_RIDE_API_URL`. Deploy
+the updated **ride-service and frontend together**. The ride service implements
+`/api/v1/routing/calculate-route`, `/api/v1/geocoding/search` and
+`/api/v1/geocoding/reverse`, using the existing Render profile's OpenRouteService
+provider, `ROUTING_API_URL=https://api.openrouteservice.org`, and server-only
+`ROUTING_API_KEY`. Do not put the provider key in Vercel variables. An independent
+live request with the locally configured key returned a valid road LineString.
+This verifies that credential, not the environment currently saved on Render.
+
+The optional `GEOCODING_API_URL` on rides defaults to `https://photon.komoot.io`.
+Search and reverse requests are bounded, cached and rate limited. For sustained
+production traffic, configure a geocoding endpoint with capacity and terms that
+cover the application's usage. Failed routing returns an error; it never returns
+a straight line as a road route. The frontend bundles matching MapLibre JS, CSS
+and its worker, and prevents starting navigation without a successful route.
+
+Public pages now render without waiting for a saved session to load. API calls
+have a 20-second total deadline, transient authentication failures preserve the
+session, logout stops local tracking immediately, ride details open before their
+optional panels, query invalidations use TanStack v5 filters, and event filter
+requests cancel stale responses. Heavy login artwork is lazy loaded and the home
+animation does less work. None of these changes can keep Free Render instances
+awake: repeated live health requests for several services exceeded 45 seconds.
+Always-on hosting for auth/rides and the services needed by the active flow is
+the infrastructure remedy for recurring wake-up delays; plan/price changes need
+an explicit spending decision.
+
+Security and correctness fixes cover private/draft event access, RSVP lifecycle
+and paid-entry enforcement, sort-specific event cursors and date/location cache
+keys, admin analytics authorization, rejected ride invitations, real invitation
+API calls, and consistent rental billing (round partial units up; one billing
+month is 30 days). Password reset, password change and logout now revoke all of
+that user's refresh sessions under a user-row lock. Logout therefore signs out
+other devices when their access tokens expire. Other services validate existing
+access JWTs until their configured expiry (currently ten minutes); this release
+does not promise immediate cross-service access-token revocation. Paid event
+checkout is unavailable until a verified payment integration is implemented;
+the UI and API no longer report a fake successful purchase.
+
+Before committing, verification included all frontend unit tests and a production
+build, zero reported npm vulnerabilities, real Chromium checks for route success
+and failure/public loading/ride creation, Java verification (including the
+previously disabled concurrent booking test), event PostgreSQL policy/pagination
+checks, and both container smoke suites. CI now includes the dependency audit and
+fixture-based browser suite. The older manual full-flow browser script is opt-in
+with `RIDERSYNC_LIVE_E2E=1` because it needs a local gateway and controlled OTP
+fixtures; the hybrid container suite separately tests real service interactions.
+
+**Cloud blockers remain separate from these passing local checks:**
+
+- The deployed frontend was missing `VITE_CHAT_API_URL`. Set it to the actual
+  confirmed origin `https://ridersync-4o56.onrender.com` and rebuild Vercel. Its
+  readiness requests also timed out; inspect that service's Render startup logs.
+- Catalyst GPS returned 503 before these source changes. Its saved configuration
+  already has port 9000, startup `/service`, 512 MiB and the required variable
+  names. The console showed zero running instances; upload success does not
+  establish runtime health. The application log viewer did not yield startup
+  logs during this investigation. Diagnose the failing instance with Catalyst
+  runtime/support logs before calling tracking production-ready.
+- The previous main run (`38781761013`) passed CI Ready and failed only the GPS
+  deployment readiness check. The health gate remains enabled and a later main
+  push will retry it until a healthy GPS release is recorded.
+- Real inbox delivery, production datastore/provider availability and a complete
+  authenticated cloud ride/tracking session still require live verification.
+  Local fixture tests do not establish those external outcomes.

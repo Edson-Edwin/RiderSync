@@ -95,4 +95,11 @@ public class RideExposureIntegrationTest {
         assertThat(response.getBody()).contains("Public Ride");
         assertThat(response.getBody()).doesNotContain("NOLEAK58");
     }
+    @Test void adminAnalyticsRejectAnonymousAndOrdinaryRiders() {
+        assertThat(restTemplate.getForEntity("/api/v1/rides/admin/analytics/growth",String.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        var headers=new org.springframework.http.HttpHeaders();
+        headers.setBearerAuth(io.jsonwebtoken.Jwts.builder().subject(UUID.randomUUID().toString()).claim("role","ROLE_USER").expiration(new java.util.Date(System.currentTimeMillis()+60000)).signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor("test-only-ride-secret-at-least-32-characters".getBytes(java.nio.charset.StandardCharsets.UTF_8))).compact());
+        assertThat(restTemplate.exchange("/api/v1/rides/admin/analytics/growth",org.springframework.http.HttpMethod.GET,new org.springframework.http.HttpEntity<>(headers),String.class).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
 }

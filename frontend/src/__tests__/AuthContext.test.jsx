@@ -1,0 +1,28 @@
+import React from 'react';
+import { renderHook, act, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { AuthProvider, useAuth } from '../context/AuthContext';
+import { AuthAPI, UserAPI } from '../api';
+
+vi.mock('../api', () => ({ AuthAPI: { getToken: vi.fn(), logout: vi.fn() }, UserAPI: { getProfile: vi.fn() } }));
+const wrapper = ({ children }) => <QueryClientProvider client={new QueryClient()}><AuthProvider>{children}</AuthProvider></QueryClientProvider>;
+beforeEach(() => { vi.clearAllMocks(); AuthAPI.getToken.mockReturnValue('saved-token'); });
+
+it('keeps a saved session when the profile service fails', async () => {
+  UserAPI.getProfile.mockRejectedValue({ status: 503, message: 'Service unavailable' });
+  const { result } = renderHook(useAuth, { wrapper });
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.authError).toBe('Service unavailable');
+  expect(AuthAPI.logout).not.toHaveBeenCalled();
+});
+
+it('ignores a pending profile response after logout', async () => {
+  let finish;
+  UserAPI.getProfile.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const { result } = renderHook(useAuth, { wrapper });
+  act(() => result.current.handleLogout());
+  await act(async () => { finish({ id: 'old-user' }); });
+  expect(result.current.user).toBeNull();
+  expect(result.current.loading).toBe(false);
+});

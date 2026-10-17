@@ -3,9 +3,10 @@ package discovery
 import (
 	"context"
 	"errors"
-	"testing"
 	"net/http"
 	"net/http/httptest"
+	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -102,7 +103,7 @@ func TestDiscoveryService_GetStats(t *testing.T) {
 		},
 	}
 	svc := NewDiscoveryService(mock, nil)
-	
+
 	res, err := svc.GetStats(1.0, 1.0, 10, c)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -124,12 +125,28 @@ func TestDiscoveryService_GetPopularLocations(t *testing.T) {
 		},
 	}
 	svc := NewDiscoveryService(mock, nil)
-	
+
 	res, err := svc.GetPopularLocations(1.0, 1.0, 10, 5, c)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(res) != 1 {
 		t.Errorf("expected 1, got %d", len(res))
+	}
+}
+
+func TestCacheSeparatesDateWindowsAndExactLocations(t *testing.T) {
+	today := time.Date(2026, 10, 17, 0, 0, 0, 0, time.UTC)
+	tomorrow := today.Add(24 * time.Hour)
+	p := event.DiscoveryParams{HasLocation: true, Latitude: 9.9, Longitude: 76.2, StartDate: &today, EndDate: &tomorrow, Limit: 20}
+	original := discoveryCacheKey(p)
+	p.EndDate = nil
+	if original == discoveryCacheKey(p) {
+		t.Fatal("date filters must not share cached results")
+	}
+	p.EndDate = &tomorrow
+	p.Latitude += .001
+	if original == discoveryCacheKey(p) {
+		t.Fatal("distinct query centers must not share distances or boundary results")
 	}
 }

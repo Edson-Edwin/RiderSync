@@ -63,6 +63,16 @@ type Event struct {
 
 // Validate checks business rules for the Event
 func (e *Event) Validate() error {
+	switch e.Status {
+	case "", StatusDraft, StatusPublished, StatusOngoing, StatusCompleted, StatusCancelled, StatusDeleted:
+	default:
+		return errors.New("invalid event status")
+	}
+	switch e.Visibility {
+	case "", VisibilityPublic, VisibilityPrivate, VisibilityUnlisted:
+	default:
+		return errors.New("invalid visibility")
+	}
 	if e.Title == "" {
 		return errors.New("title is required")
 	}

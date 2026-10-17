@@ -1,7 +1,11 @@
 import { escapeHtml } from '../../lib/safeHtml';
 import React, { useEffect, useRef } from 'react';
-import maplibregl from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { apiFetch } from '../../api';
+
+// Bundle the worker and its shared modules instead of relying on a node_modules-relative URL.
+maplibregl.setWorkerUrl(workerUrl);
 
 const MapCanvas = React.memo(({
   mapStyle,

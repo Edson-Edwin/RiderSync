@@ -1,6 +1,6 @@
 import { escapeHtml } from '../../lib/safeHtml';
 import React, { useState, useEffect, useRef } from 'react';
-import maplibregl from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
 import { apiFetch, RidesAPI, TrackingAPI } from '../../api';
 import { CheckCircle2, X } from 'lucide-react';
 
@@ -54,7 +54,7 @@ export default function GeospatialExplorer({
 
   const {
     activeQuery, setActiveQuery, searchResults, setSearchResults,
-    searching, activeInputIndex, setActiveInputIndex
+    searching, searchError, activeInputIndex, setActiveInputIndex
   } = useLocationAutocomplete(myTelemetryRef, mapRef);
 
   useEffect(() => {
@@ -63,18 +63,8 @@ export default function GeospatialExplorer({
         let parsedLat = wp.latitude !== undefined ? parseFloat(wp.latitude) : (wp.lat !== undefined ? parseFloat(wp.lat) : null);
         let parsedLon = wp.longitude !== undefined ? parseFloat(wp.longitude) : (wp.lng !== undefined ? parseFloat(wp.lng) : (wp.lon !== undefined ? parseFloat(wp.lon) : null));
 
-        // Only provide a fallback if it's the very first or last waypoint and they are completely missing,
-        // otherwise leave as null so the map doesn't stack markers incorrectly.
-        if (isNaN(parsedLat) || !parsedLat) {
-          if (idx === 0) parsedLat = 8.8932;
-          else if (idx === rideToLoad.waypoints.length - 1) parsedLat = 11.6854;
-          else parsedLat = null;
-        }
-        if (isNaN(parsedLon) || !parsedLon) {
-          if (idx === 0) parsedLon = 76.5864;
-          else if (idx === rideToLoad.waypoints.length - 1) parsedLon = 76.1320;
-          else parsedLon = null;
-        }
+        if (!Number.isFinite(parsedLat) || Math.abs(parsedLat) > 90) parsedLat = null;
+        if (!Number.isFinite(parsedLon) || Math.abs(parsedLon) > 180) parsedLon = null;
 
         return {
           id: String(idx + 1),
@@ -107,9 +97,12 @@ export default function GeospatialExplorer({
           handleCalculateRoute(mapRef.current, loadedWps, isNavigating);
         }
 
-        const bounds = new maplibregl.LngLatBounds();
-        loadedWps.forEach((w) => bounds.extend([w.lon, w.lat]));
-        mapRef.current.fitBounds(bounds, { padding: 80, maxZoom: 14 });
+        const validStops = loadedWps.filter(w => w.lat !== null && w.lon !== null);
+        if (validStops.length) {
+          const bounds = new maplibregl.LngLatBounds();
+          validStops.forEach((w) => bounds.extend([w.lon, w.lat]));
+          mapRef.current.fitBounds(bounds, { padding: 80, maxZoom: 14 });
+        }
       }
     }
   }, [rideToLoad, mapLoaded]);
@@ -557,6 +550,8 @@ export default function GeospatialExplorer({
           handleAddStopover={handleAddStopover}
           handleCalculateRoute={handleRoutePanelCalculate}
           calculating={calculating}
+          error={error || searchError}
+          searching={searching}
           handleStartNavigation={handleStartNavigation}
         />
       )}

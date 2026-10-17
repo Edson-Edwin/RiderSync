@@ -79,12 +79,7 @@ export default function EventDetail() {
     setRsvpLoading(true);
     try {
       if (event.is_paid && !event.is_joined) {
-        // Mock checkout process
-        await apiFetch(`/events/${id}/tickets/checkout`, {
-          method: 'POST'
-        });
-        showNotification('Ticket purchased successfully! 🎉 Check My Tickets.');
-        setTimeout(() => navigate('/my-tickets'), 2000);
+        showNotification('Paid checkout is not available yet. No payment has been taken.', 'error');
       } else if (event.is_joined) {
         await eventsApi.cancelRsvp(id);
         showNotification('You have left this event.');

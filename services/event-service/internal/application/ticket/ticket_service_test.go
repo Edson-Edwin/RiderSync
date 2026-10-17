@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/ridersync/event-service/internal/domain/ticket"
 	domainEvent "github.com/ridersync/event-service/internal/domain/event"
+	"github.com/ridersync/event-service/internal/domain/ticket"
 )
 
 type mockTicketRepo struct {
@@ -49,9 +49,10 @@ type mockEventRepo struct {
 	FindByIDFunc func(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*domainEvent.Event, error)
 	// mock other methods as nil
 }
+
 func (m *mockEventRepo) Create(ctx context.Context, e *domainEvent.Event) error { return nil }
 func (m *mockEventRepo) Update(ctx context.Context, e *domainEvent.Event) error { return nil }
-func (m *mockEventRepo) Delete(ctx context.Context, id uuid.UUID) error { return nil }
+func (m *mockEventRepo) Delete(ctx context.Context, id uuid.UUID) error         { return nil }
 
 func (m *mockEventRepo) FindByID(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*domainEvent.Event, error) {
 	if m.FindByIDFunc != nil {
@@ -59,7 +60,6 @@ func (m *mockEventRepo) FindByID(ctx context.Context, id uuid.UUID, userID uuid.
 	}
 	return nil, nil
 }
-
 
 func TestTicketService_Checkout(t *testing.T) {
 	ctx := context.Background()
@@ -74,7 +74,7 @@ func TestTicketService_Checkout(t *testing.T) {
 		wantErr   bool
 	}{
 		{
-			name: "success",
+			name: "paid checkout remains disabled until payment is implemented",
 			eventMock: &mockEventRepo{
 				FindByIDFunc: func(ctx context.Context, id, userID uuid.UUID) (*domainEvent.Event, error) {
 					return &domainEvent.Event{
@@ -86,23 +86,24 @@ func TestTicketService_Checkout(t *testing.T) {
 			},
 			tickMock: &mockTicketRepo{
 				CreateFunc: func(ti *ticket.Ticket) error {
+					t.Fatal("unpaid checkout must not create a ticket")
 					return nil
 				},
 			},
-			wantErr: false,
+			wantErr: true,
 		},
 		{
 			name: "not paid event",
 			eventMock: &mockEventRepo{
 				FindByIDFunc: func(ctx context.Context, id, userID uuid.UUID) (*domainEvent.Event, error) {
 					return &domainEvent.Event{
-						ID:       id,
-						IsPaid:   false,
+						ID:     id,
+						IsPaid: false,
 					}, nil
 				},
 			},
 			tickMock: &mockTicketRepo{},
-			wantErr: true,
+			wantErr:  true,
 		},
 		{
 			name: "event not found",
@@ -112,7 +113,7 @@ func TestTicketService_Checkout(t *testing.T) {
 				},
 			},
 			tickMock: &mockTicketRepo{},
-			wantErr: true,
+			wantErr:  true,
 		},
 		{
 			name: "event sold out",
@@ -128,7 +129,7 @@ func TestTicketService_Checkout(t *testing.T) {
 				},
 			},
 			tickMock: &mockTicketRepo{},
-			wantErr: true,
+			wantErr:  true,
 		},
 	}
 

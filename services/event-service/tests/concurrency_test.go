@@ -28,6 +28,7 @@ func TestRSVPConcurrency(t *testing.T) {
 		postgrescontainer.WithInitScripts(
 			filepath.Join("..", "migrations", "001_initial_schema.up.sql"),
 			filepath.Join("..", "migrations", "002_events_enhancement.up.sql"),
+			filepath.Join("..", "migrations", "003_add_ticketing.up.sql"),
 		),
 		testcontainers.WithWaitStrategy(
 			wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(10*time.Second),
@@ -67,16 +68,16 @@ func TestRSVPConcurrency(t *testing.T) {
 			NOW() + INTERVAL '1 day', ST_SetSRID(ST_MakePoint(0,0), 4326)::geography, $4, 0
 		)
 	`, eventID, uuid.New(), catID, capacity)
-	
+
 	if err != nil {
 		t.Fatalf("Failed to insert test event: %v", err)
 	}
-	
+
 	defer pool.Exec(ctx, "DELETE FROM events WHERE id = $1", eventID)
 
 	// 2. Concurrency Test: 100 goroutines attempt to RSVP simultaneously
 	repo := postgres.NewAttendeeRepository(pool)
-	
+
 	workers := 100
 	var wg sync.WaitGroup
 	wg.Add(workers)
@@ -85,7 +86,7 @@ func TestRSVPConcurrency(t *testing.T) {
 	errorsChan := make(chan error, workers)
 
 	t.Log("Firing 100 simultaneous RSVP requests...")
-	
+
 	for i := 0; i < workers; i++ {
 		go func() {
 			defer wg.Done()

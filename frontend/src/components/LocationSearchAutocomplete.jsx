@@ -1,4 +1,6 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
+
+import { RoutingAPI } from '../api';
 
 export default function LocationSearchAutocomplete({ onSelect, onCancel }) {
   const [query, setQuery] = useState('');
@@ -6,10 +8,15 @@ export default function LocationSearchAutocomplete({ onSelect, onCancel }) {
   const [loading, setLoading] = useState(false);
   const [hoveredIndex, setHoveredIndex] = useState(-1);
   const timeoutRef = useRef(null);
+  const requestRef = useRef(null);
+  useEffect(() => () => { clearTimeout(timeoutRef.current); requestRef.current?.abort(); }, []);
 
   const handleInputChange = (e) => {
     const val = e.target.value;
     setQuery(val);
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
 
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
@@ -22,16 +29,12 @@ export default function LocationSearchAutocomplete({ onSelect, onCancel }) {
     setLoading(true);
     timeoutRef.current = setTimeout(async () => {
       try {
-        const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(val)}&limit=5&addressdetails=1`,
-          { headers: { 'Accept-Language': 'en' } }
-        );
-        const data = await res.json();
-        setSuggestions(data);
+        const res = await RoutingAPI.geocode(val, { signal: controller.signal });
+        if (!controller.signal.aborted) setSuggestions((res?.results || []).map(place => ({ ...place, display_name: place.name, lat: place.latitude, lon: place.longitude })));
       } catch (err) {
-        console.error('Geocoding error:', err);
+        if (!controller.signal.aborted) setSuggestions([]);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }, 400);
   };

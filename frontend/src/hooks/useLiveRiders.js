@@ -1,7 +1,7 @@
 import { escapeHtml, safeImageUrl } from '../lib/safeHtml';
 import { useEffect, useRef, useCallback } from 'react';
 import { TrackingAPI } from '../api';
-import maplibregl from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
 import { useAuth } from '../context/AuthContext';
 
 // Distinct colors for each rider marker

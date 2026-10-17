@@ -398,7 +398,13 @@ export default function EventsFeed() {
   const [popularLoading, setPopularLoading] = useState(false);
 
   // Load events from scratch
+  const eventRequest = useRef({ generation: 0, controller: null });
+  useEffect(() => () => { eventRequest.current.controller?.abort(); }, []);
   const loadEvents = useCallback(async (reset = true, cursorOverride = '') => {
+    eventRequest.current.controller?.abort();
+    const controller = new AbortController();
+    const generation = ++eventRequest.current.generation;
+    eventRequest.current.controller = controller;
     if (reset) {
       setLoading(true);
       setEvents([]);
@@ -414,7 +420,8 @@ export default function EventsFeed() {
         params.cursor = cursorOverride;
       }
 
-      const res = await eventsApi.discover(params);
+      const res = await eventsApi.discover(params, { signal: controller.signal });
+      if (controller.signal.aborted || generation !== eventRequest.current.generation) return;
       const newEvents = res?.data || [];
 
       if (reset) {
@@ -425,10 +432,9 @@ export default function EventsFeed() {
       setCursor(res?.next_cursor || '');
       setHasMore(res?.has_more || false);
     } catch (err) {
-      setError('Failed to load events. Please try again.');
+      if (!controller.signal.aborted && generation === eventRequest.current.generation) setError(err.message || 'Failed to load events. Please try again.');
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (generation === eventRequest.current.generation) { setLoading(false); setLoadingMore(false); }
     }
   }, [
     activeLocation?.latitude, activeLocation?.longitude, radiusKm, sortBy,

@@ -15,6 +15,7 @@ let inMemoryToken = null;
 let inMemoryRefreshToken = null;
 
 export function setAuthToken(token, refreshToken = null) {
+  if (!token && inMemoryToken) window.dispatchEvent(new Event('ridersync:logout'));
   inMemoryToken = token;
   if (token) {
     localStorage.setItem('ridersync_token', token);
@@ -46,123 +47,86 @@ export function getRefreshToken() {
   return inMemoryRefreshToken;
 }
 
-let isRefreshing = false;
-let refreshSubscribers = [];
-
-function subscribeTokenRefresh(cb) {
-  refreshSubscribers.push(cb);
+export class APIError extends Error {
+  constructor(message, status = 0) { super(message); this.name = 'APIError'; this.status = status; }
 }
+let pendingRefresh = null;
 
-function onRrefreshed(token) {
-  refreshSubscribers.map(cb => cb(token));
-  refreshSubscribers = [];
-}
-
-/**
- * Resilient API fetch function with exponential backoff, timeout protection, credentials, and JSON parsing.
- */
+/** One total deadline covers response bodies, backoff and safe retries. */
 export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 300) {
   const target = resolveApi(endpoint);
   const token = getAuthToken();
+  const timeoutMs = options.timeout || 20000;
+  const deadline = options._deadline || Date.now() + timeoutMs;
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new APIError('The service is taking too long. Please retry shortly.');
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), remaining);
+  const abortFromCaller = () => controller.abort();
+  if (options.signal?.aborted) controller.abort();
+  else options.signal?.addEventListener('abort', abortFromCaller, { once: true });
   const headers = {
     Accept: 'application/json',
     ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...options.headers,
   };
-
   const retrySafe = !options.method || ['GET', 'HEAD'].includes(options.method.toUpperCase()) || Boolean(options.headers?.['Idempotency-Key']);
-  const timeoutMs = options.timeout || (target.split ? 240000 : 10000);
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-  const abortFromCaller = () => controller.abort();
-  if (options.signal) {
-    if (options.signal.aborted) {
-      controller.abort();
-    } else {
-      options.signal.addEventListener('abort', abortFromCaller, { once: true });
-    }
-  }
-
+  const again = async (nextRetries = retries, nextDelay = delayMs, refreshed = false) => {
+    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    return apiFetch(endpoint, { ...options, _deadline: deadline, _retry: options._retry || refreshed }, nextRetries, nextDelay);
+  };
   try {
     const response = await fetch(target.url, {
-      ...options,
-      credentials: options.credentials || (target.split ? 'omit' : (API_BASE.startsWith('http') ? 'include' : 'same-origin')),
-      headers,
-      signal: controller.signal,
+      ...options, credentials: options.credentials || (target.split ? 'omit' : (API_BASE.startsWith('http') ? 'include' : 'same-origin')),
+      headers, signal: controller.signal,
     });
-
-    clearTimeout(timeoutId);
-
-    const contentType = response.headers.get('content-type');
+    const contentType = response.headers?.get('content-type') || '';
     let data = null;
-    if (contentType && contentType.includes('application/json')) {
-      data = await response.json();
+    if (contentType.includes('application/json')) data = await response.json();
+    if (response.ok && contentType.includes('text/html')) {
+      throw new APIError('Backend is starting or the API address is not configured. Please retry shortly.');
     }
-    if (response.ok && target.split && contentType?.includes('text/html')) {
-      // A sleeping host can return a startup page before the API is ready.
-      // Do not replay a mutation that might have reached the server.
-      throw new Error('Backend is starting or unavailable. Please retry shortly.');
+    if (response.status === 401 && !options._retry && !['/auth/login', '/auth/refresh'].includes(endpoint)) {
+      if (token !== getAuthToken() && getAuthToken()) return again(retries, delayMs, true);
+      const refreshToken = getRefreshToken();
+      if (!pendingRefresh || pendingRefresh.token !== refreshToken) {
+        const refresh = { token: refreshToken };
+        refresh.promise = AuthAPI.refresh().finally(() => { if (pendingRefresh === refresh) pendingRefresh = null; });
+        pendingRefresh = refresh;
+      }
+      try {
+        let abort;
+        try {
+          if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+          await Promise.race([pendingRefresh.promise, new Promise((_, reject) => {
+            abort = () => reject(new DOMException('Aborted', 'AbortError'));
+            controller.signal.addEventListener('abort', abort, { once: true });
+          })]);
+        } finally { if (abort) controller.signal.removeEventListener('abort', abort); }
+      } catch (error) {
+        if ([400, 401, 403].includes(error.status) && getRefreshToken() === refreshToken) setAuthToken(null, null);
+        throw error;
+      }
+      return again(retries, delayMs, true);
     }
-
-    // Automatic retry on transient server errors (502, 503, 504) and 401 Refresh Logic
     if (!response.ok) {
-      if (response.status === 401 && !options._retry && endpoint !== '/auth/login' && endpoint !== '/auth/refresh') {
-        if (isRefreshing) {
-          try {
-            const newToken = await new Promise((resolve, reject) => {
-              subscribeTokenRefresh((token) => {
-                if (token) resolve(token);
-                else reject(new Error("Token refresh failed"));
-              });
-            });
-            return apiFetch(endpoint, { ...options, _retry: true }, retries, delayMs);
-          } catch (e) {
-            throw e;
-          }
-        } else {
-          isRefreshing = true;
-          try {
-            const newToken = await AuthAPI.refresh();
-            isRefreshing = false;
-            onRrefreshed(newToken);
-            return apiFetch(endpoint, { ...options, _retry: true }, retries, delayMs);
-          } catch (e) {
-            isRefreshing = false;
-            onRrefreshed(null);
-            // Force logout
-            setAuthToken(null, null);
-            throw new Error("Session expired. Please log in again.");
-          }
-        }
-      }
-
       if (retrySafe && retries > 0 && [502, 503, 504].includes(response.status)) {
-        await new Promise((res) => setTimeout(res, delayMs));
-        return apiFetch(endpoint, options, retries - 1, delayMs * 2);
+        await new Promise(resolve => setTimeout(resolve, Math.min(delayMs, Math.max(0, deadline - Date.now()))));
+        return again(retries - 1, delayMs * 2);
       }
-      const errorMsg = data?.detail || data?.message || `API Error (${response.status})`;
-      throw new Error(errorMsg);
+      throw new APIError(data?.detail || data?.message || data?.error || `API Error (${response.status})`, response.status);
     }
-
     return data;
   } catch (error) {
-    clearTimeout(timeoutId);
-
     if (error.name === 'AbortError') {
-      if (options.signal && options.signal.aborted) {
-        throw error; // Propagate the explicit abort
-      }
-      throw new Error(`Request timed out after ${timeoutMs / 1000}s`);
+      if (options.signal?.aborted) throw error;
+      throw new APIError('The service is taking too long. Please retry shortly.');
     }
-
-    // Retry transient network errors
-    if (retrySafe && retries > 0 && (error.name === 'TypeError' || error.message.includes('fetch'))) {
-      await new Promise((res) => setTimeout(res, delayMs));
-      return apiFetch(endpoint, options, retries - 1, delayMs * 2);
+    if (retrySafe && retries > 0 && error.name === 'TypeError') {
+      await new Promise(resolve => setTimeout(resolve, Math.min(delayMs, Math.max(0, deadline - Date.now()))));
+      return again(retries - 1, delayMs * 2);
     }
-
     throw error;
   } finally {
     clearTimeout(timeoutId);
@@ -215,35 +179,21 @@ export const AuthAPI = {
 
   refresh: async () => {
     const rToken = getRefreshToken();
-    if (!rToken) throw new Error("No refresh token available");
-    
-    // Call without apiFetch to avoid interceptor loop
-    const refreshController = new AbortController();
-    const refreshTarget = resolveApi('/auth/refresh');
-    const refreshTimeout = setTimeout(() => refreshController.abort(), refreshTarget.split ? 240000 : 10000);
-    let response;
-    try { response = await fetch(refreshTarget.url, {
-        credentials: refreshTarget.split ? 'omit' : 'same-origin',
-        signal: refreshController.signal,
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ refresh_token: rToken })
-    }); } finally { clearTimeout(refreshTimeout); }
-    
-    if (!response.ok) {
-      throw new Error("Failed to refresh token");
-    }
-    
-    const res = await response.json();
-    const newToken = res.accessToken || res.access_token;
-    const newRefresh = res.refreshToken || res.refresh_token;
-    
-    if (newToken) {
-      setAuthToken(newToken, newRefresh || rToken);
-      return newToken;
-    } else {
-      throw new Error("No token returned");
-    }
+    if (!rToken) throw new APIError('Session expired. Please log in again.', 401);
+    const target = resolveApi('/auth/refresh');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(target.url, { credentials: target.split ? 'omit' : 'same-origin', signal: controller.signal,
+        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ refresh_token: rToken }) });
+      if (!response.ok) throw new APIError(response.status >= 500 ? 'Authentication service unavailable. Please retry.' : 'Session expired. Please log in again.', response.status);
+      const res = await response.json();
+      if (getRefreshToken() !== rToken) throw new APIError('The session changed. Please retry.');
+      const access = res.accessToken || res.access_token;
+      if (!access) throw new APIError('Authentication returned an invalid response. Please retry.');
+      setAuthToken(access, res.refreshToken || res.refresh_token || rToken);
+      return access;
+    } finally { clearTimeout(timeout); }
   },
 
   requestPasswordReset: async (email) => {
@@ -261,12 +211,18 @@ export const AuthAPI = {
   },
 
   logout: async () => {
-    try {
-      await apiFetch('/auth/logout', { method: 'POST' });
-    } catch (e) {
-      // Ignore network errors on logout
-    }
+    const token = getAuthToken();
+    const target = resolveApi('/auth/logout');
+    // Clear immediately; an old network completion must never clear a new login.
     setAuthToken(null, null);
+    if (!token) return;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      await fetch(target.url, { method: 'POST', credentials: target.split ? 'omit' : 'same-origin',
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal: controller.signal });
+    } catch (_) { /* Local logout succeeds even when the backend is unavailable. */ }
+    finally { clearTimeout(timeout); }
   },
 
   getToken: () => getAuthToken(),
@@ -388,25 +344,10 @@ export const RidesAPI = {
     });
   },
 
-  invite: async (rideId, inviteData) => {
-    // Backend endpoint not implemented yet
-    console.log(`Mock invite sent to ${inviteData.invitee_email} for ride ${rideId}`);
-    return { success: true };
-  },
-
-  listMyInvitations: async () => {
-    // return await apiFetch('/rides/invitations/me');
-    return []; // Backend endpoint not implemented yet
-  },
-
-  respondToInvitation: async (invitationId, status) => {
-    // return await apiFetch(`/rides/invitations/${invitationId}`, {
-    //   method: 'PATCH',
-    //   body: JSON.stringify({ status }),
-    // });
-    console.log(`Mock respond to invitation ${invitationId} with status ${status}`);
-    return { success: true };
-  },
+  invite: (rideId, inviteData) => apiFetch(`/rides/${rideId}/invite`, { method: 'POST', body: JSON.stringify(inviteData) }),
+  listMyInvitations: () => apiFetch('/rides/invitations/me'),
+  respondToInvitation: async ({ rideId, userId }, status) => apiFetch(
+    `/rides/${rideId}/participants/${userId}/${status === 'accepted' ? 'accept' : 'reject'}`, { method: 'POST' }),
 
   join: async (rideId) => {
     return await apiFetch(`/rides/${rideId}/join`, {
@@ -723,8 +664,8 @@ export function useAddEmergencyContactMutation() {
 }
 
 export const RoutingAPI = {
-  geocode: async (query) => {
-    return await apiFetch(`/geocoding/search?q=${encodeURIComponent(query)}`);
+  geocode: async (query, options = {}) => {
+    return await apiFetch(`/geocoding/search?q=${encodeURIComponent(query)}`, options);
   }
 };
 
@@ -737,12 +678,12 @@ export const eventsApi = {
    * Discover events near a location with search, filter, sort, date, and pagination.
    * All params are optional to support the location-denied fallback.
    */
-  discover: async (params = {}) => {
+  discover: async (params = {}, options = {}) => {
     const filteredParams = Object.fromEntries(
       Object.entries(params).filter(([, v]) => v != null && v !== '' && v !== false)
     );
     const query = new URLSearchParams(filteredParams).toString();
-    return await apiFetch(`/events${query ? `?${query}` : ''}`);
+    return await apiFetch(`/events${query ? `?${query}` : ''}`, options);
   },
 
   getEvent: async (id) => apiFetch(`/events/${id}`),

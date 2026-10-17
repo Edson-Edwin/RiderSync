@@ -4,6 +4,8 @@ import com.ridersync.rental.domain.ListingStatus;
 import com.ridersync.rental.domain.ListingType;
 import com.ridersync.rental.domain.PricingUnit;
 import com.ridersync.rental.domain.RentalListing;
+import com.ridersync.rental.domain.Agency;
+import com.ridersync.rental.repository.AgencyRepository;
 import com.ridersync.rental.dto.BookingRequest;
 import com.ridersync.rental.repository.RentalListingRepository;
 import com.ridersync.rental.service.BookingService;
@@ -16,14 +18,12 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.junit.jupiter.api.Disabled;
-
-@Disabled("Docker environment not available in test agent")
 public class ConcurrencyIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
@@ -32,15 +32,24 @@ public class ConcurrencyIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private RentalListingRepository rentalListingRepository;
 
+    @Autowired
+    private AgencyRepository agencyRepository;
+
     @Test
     void testConcurrentBookings() throws InterruptedException {
         // Setup a real listing
         UUID ownerId = UUID.randomUUID();
+        Agency agency = new Agency();
+        agency.setOwnerUserId(ownerId);
+        agency.setName("Concurrent booking test agency");
+        agency = agencyRepository.save(agency);
         RentalListing listing = new RentalListing();
         listing.setId(UUID.randomUUID());
         listing.setMotorcycleId(UUID.randomUUID());
         listing.setOwnerUserId(ownerId);
+        listing.setAgency(agency);
         listing.setListingType(ListingType.AGENCY);
+        listing.setHasRentalPermission(true);
         listing.setStatus(ListingStatus.ACTIVE);
         listing.setDailyPrice(java.math.BigDecimal.valueOf(100.0));
         listing = rentalListingRepository.save(listing);
@@ -76,9 +85,7 @@ public class ConcurrencyIntegrationTest extends AbstractIntegrationTest {
         latch.countDown(); // Start both simultaneously
         executor.shutdown();
         
-        while (!executor.isTerminated()) {
-            Thread.sleep(100);
-        }
+        assertTrue(executor.awaitTermination(30, TimeUnit.SECONDS), "Concurrent bookings must finish");
 
         assertEquals(1, successCount.get(), "Only one booking should succeed");
         assertTrue(conflictCount.get() >= 1, "At least one booking should fail due to overlapping range constraint");

@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { apiFetch } from '../api';
-import maplibregl from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
 
 export default function useMapRouting() {
+  const activeRequest = useRef(null);
+  useEffect(() => () => activeRequest.current?.abort(), []);
   const [calculating, setCalculating] = useState(false);
   const [routeResult, setRouteResult] = useState(null);
   const [error, setError] = useState(null);
@@ -64,6 +66,9 @@ export default function useMapRouting() {
   const handleCalculateRoute = async (targetMap, waypoints, isNavigating) => {
     const validWps = (waypoints || []).filter(w => w.lat !== null && w.lon !== null && w.lat !== undefined && w.lon !== undefined);
     if (!validWps || validWps.length < 2) {
+      activeRequest.current?.abort();
+      activeRequest.current = null;
+      setCalculating(false);
       setRouteResult(null);
       if (targetMap && targetMap.getSource('route')) {
         targetMap.getSource('route').setData({
@@ -73,8 +78,13 @@ export default function useMapRouting() {
       }
       return;
     }
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
     setCalculating(true);
     setError(null);
+    setRouteResult(null);
+    targetMap?.getSource('route')?.setData({ type: 'FeatureCollection', features: [] });
     try {
       const payload = {
         waypoints: validWps.map((w) => ({ latitude: w.lat, longitude: w.lon })),
@@ -83,14 +93,17 @@ export default function useMapRouting() {
       const res = await apiFetch('/routing/calculate-route', {
         method: 'POST',
         body: JSON.stringify(payload),
+        signal: controller.signal,
       });
 
+      if (controller.signal.aborted || activeRequest.current !== controller) return;
+      if (!res?.geometry || !Array.isArray(res.geometry.coordinates) || res.geometry.coordinates.length < 2) throw new Error('No road route was returned. Please retry.');
       setRouteResult(res);
       renderRouteOnMap(res, targetMap, isNavigating);
     } catch (err) {
-      setError(err.message);
+      if (!controller.signal.aborted && activeRequest.current === controller) setError(err.message);
     } finally {
-      setCalculating(false);
+      if (activeRequest.current === controller) setCalculating(false);
     }
   };
 

@@ -33,6 +33,12 @@ public class BookingService {
 
     @Transactional
     public BookingResponse createBooking(BookingRequest request, UUID renterUserId, String idempotencyKey) {
+        if (request.getListingId() == null || request.getStartTime() == null || request.getEndTime() == null || request.getPricingUnit() == null) {
+            throw new IllegalArgumentException("Listing, start/end times and pricing unit are required");
+        }
+        if (!request.getEndTime().isAfter(request.getStartTime())) {
+            throw new IllegalArgumentException("End time must be after start time");
+        }
         if (idempotencyKey != null) {
             Optional<Booking> existingBooking = bookingRepository.findByIdempotencyKey(idempotencyKey);
             if (existingBooking.isPresent()) {
@@ -65,17 +71,21 @@ public class BookingService {
             case MONTHLY -> listing.getMonthlyPrice();
         };
         
-        if (unitPrice == null) {
+        if (unitPrice == null || unitPrice.signum() <= 0) {
             throw new IllegalArgumentException("Pricing unit not supported for this listing");
         }
         
         booking.setUnitPrice(unitPrice);
         
-        long duration = switch (request.getPricingUnit()) {
-            case HOURLY -> ChronoUnit.HOURS.between(request.getStartTime(), request.getEndTime());
-            case DAILY -> ChronoUnit.DAYS.between(request.getStartTime(), request.getEndTime());
-            case MONTHLY -> ChronoUnit.MONTHS.between(request.getStartTime(), request.getEndTime());
+        // A billing day is 24 hours; a billing month is 30 days, matching the quote.
+        BigDecimal seconds = BigDecimal.valueOf(java.time.Duration.between(request.getStartTime().toInstant(), request.getEndTime().toInstant()).getSeconds())
+                .add(BigDecimal.valueOf(java.time.Duration.between(request.getStartTime().toInstant(), request.getEndTime().toInstant()).getNano(), 9));
+        long secondsPerUnit = switch (request.getPricingUnit()) {
+            case HOURLY -> 3600L;
+            case DAILY -> 86400L;
+            case MONTHLY -> 30L * 86400L;
         };
+        long duration = seconds.divide(BigDecimal.valueOf(secondsPerUnit), 0, java.math.RoundingMode.CEILING).longValueExact();
         
         booking.setTotalAmount(unitPrice.multiply(BigDecimal.valueOf(Math.max(1, duration))));
         booking.setIdempotencyKey(idempotencyKey);

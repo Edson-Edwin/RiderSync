@@ -386,4 +386,25 @@ class RideServiceTest {
         verify(participantRepository,never()).countByRideId(any());
     }
 
+    @Test
+    void rejectedRiderCannotRestoreTheirOwnPrivateMembership() {
+        UUID id=UUID.randomUUID(), user=UUID.randomUUID();
+        Ride ride=Ride.builder().id(id).creatorId(UUID.randomUUID()).privacy("PRIVATE").status("PLANNED").build();
+        RideParticipant rejected=RideParticipant.builder().rideId(id).userId(user).status("REJECTED").role("RIDER").build();
+        when(rideRepository.findById(id)).thenReturn(Optional.of(ride));
+        when(participantRepository.findForUpdate(id,user)).thenReturn(Optional.of(rejected));
+        assertEquals(409,assertThrows(ResponseStatusException.class,()->rideService.acceptParticipant(id,user,user)).getStatusCode().value());
+        verify(participantRepository,never()).save(any());
+    }
+    @Test
+    void invitedRiderCanAcceptTheirOwnInvitation() {
+        UUID id=UUID.randomUUID(), user=UUID.randomUUID();
+        Ride ride=Ride.builder().id(id).creatorId(UUID.randomUUID()).privacy("PRIVATE").status("PLANNED").build();
+        RideParticipant invited=RideParticipant.builder().rideId(id).userId(user).status("INVITED").role("RIDER").build();
+        when(rideRepository.findById(id)).thenReturn(Optional.of(ride));
+        when(participantRepository.findForUpdate(id,user)).thenReturn(Optional.of(invited));
+        when(participantRepository.save(invited)).thenReturn(invited);
+        assertEquals("ACCEPTED",rideService.acceptParticipant(id,user,user).getStatus());
+    }
+
 }

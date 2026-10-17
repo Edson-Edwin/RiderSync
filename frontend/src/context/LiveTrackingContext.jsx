@@ -88,6 +88,12 @@ export const LiveTrackingProvider = ({ children }) => {
     }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
   }, [stopTracking, sendLatest]);
 
+  useEffect(() => {
+    const logout = () => { void stopTracking(); };
+    window.addEventListener('ridersync:logout', logout);
+    return () => window.removeEventListener('ridersync:logout', logout);
+  }, [stopTracking]);
+
   useEffect(() => () => {
     const session = sessionRef.current;
     sessionRef.current = null;

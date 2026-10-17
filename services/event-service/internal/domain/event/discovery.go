@@ -2,28 +2,31 @@ package event
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
 )
 
+var ErrInvalidCursor = errors.New("invalid cursor for the selected sort")
+
 // SortOption defines valid sort options for event discovery
 type SortOption string
 
 const (
-	SortDateAsc      SortOption = "date_asc"
-	SortDateDesc     SortOption = "date_desc"
-	SortDistanceAsc  SortOption = "distance_asc"
-	SortDistanceDsc  SortOption = "distance_desc"
-	SortNewest       SortOption = "newest"
-	SortPopular      SortOption = "popular"
+	SortDateAsc     SortOption = "date_asc"
+	SortDateDesc    SortOption = "date_desc"
+	SortDistanceAsc SortOption = "distance_asc"
+	SortDistanceDsc SortOption = "distance_desc"
+	SortNewest      SortOption = "newest"
+	SortPopular     SortOption = "popular"
 )
 
 // DiscoveryParams encapsulates all parameters for event discovery/search
 type DiscoveryParams struct {
 	// Geolocation (optional — world search if not provided)
-	Latitude  float64
-	Longitude float64
+	Latitude    float64
+	Longitude   float64
 	HasLocation bool
 
 	// Radius in kilometers (default: 50, max: 500)

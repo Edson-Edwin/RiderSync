@@ -676,9 +676,8 @@ export default function CreateEventForm() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setFormData(prev => ({ ...prev, is_paid: true }));
-                    }}
+                    disabled
+                    title="Paid checkout is not available yet"
                     style={{
                       flex: 1, padding: '12px', borderRadius: '10px',
                       border: formData.is_paid ? '2px solid #09090b' : '1px solid rgba(0,0,0,0.12)',
@@ -687,7 +686,7 @@ export default function CreateEventForm() {
                       fontSize: '13px', fontWeight: '600', cursor: 'pointer', transition: 'all 0.15s'
                     }}
                   >
-                    Paid Ticket
+                    Paid tickets unavailable
                   </button>
                 </div>
               </div>

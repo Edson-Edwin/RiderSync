@@ -9,8 +9,8 @@ export default function HeroSection() {
   const containerRef = useRef(null);
   const aboutRef = useRef(null);
 
-  const cols = 30;
-  const rows = 30;
+  const cols = window.innerWidth < 768 ? 12 : 20;
+  const rows = cols;
 
   useEffect(() => {
     setMounted(true);

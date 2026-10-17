@@ -292,7 +292,6 @@ public class RideService {
         locationSnapshotRepository.deleteByRideIdAndUserId(rideId, userId);
     }
 
-    @Transactional(readOnly = true)
     public List<RideDto.ParticipantResponse> getRideParticipants(UUID rideId) {
         Ride ride = rideRepository.findById(rideId).orElse(null);
         List<RideParticipant> participants = new java.util.ArrayList<>(participantRepository.findByRideId(rideId));
@@ -451,9 +450,15 @@ public class RideService {
             ensureLeaderAccess(ride, requesterId);
         }
 
-        RideParticipant participant = participantRepository.findByRideIdAndUserId(rideId, participantUserId)
+        RideParticipant participant = participantRepository.findForUpdate(rideId, participantUserId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Participant not found in this ride"));
 
+        if (!List.of("PLANNED", "PUBLISHED").contains(ride.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride is no longer accepting members");
+        }
+        if (!"INVITED".equalsIgnoreCase(participant.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "An outstanding invitation is required");
+        }
         participant.setStatus("ACCEPTED");
         participant.setRole("RIDER");
         participant = participantRepository.save(participant);
@@ -664,9 +669,15 @@ public class RideService {
     public RideDto.ParticipantResponse joinRideByCode(String joinCode, UUID userId) {
         Ride ride = rideRepository.findByJoinCode(joinCode)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invalid join code"));
+        if (!List.of("PLANNED", "PUBLISHED").contains(ride.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride is no longer accepting members");
+        }
 
         Optional<RideParticipant> existingParticipant = participantRepository.findByRideIdAndUserId(ride.getId(), userId);
         if (existingParticipant.isPresent()) {
+            if (!"ACCEPTED".equalsIgnoreCase(existingParticipant.get().getStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Respond to your invitation or request a new invitation");
+            }
             return mapToParticipantResponse(existingParticipant.get());
         }
 

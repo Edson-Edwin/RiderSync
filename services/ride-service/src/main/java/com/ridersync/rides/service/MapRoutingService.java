@@ -1,0 +1,186 @@
+package com.ridersync.rides.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.*;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.util.UriComponentsBuilder;
+
+import java.net.URI;
+import java.util.*;
+import java.util.concurrent.Semaphore;
+
+/** Browser/mobile map contract, using the same private provider configuration as rides. */
+@Service
+public class MapRoutingService {
+    public record Point(Double latitude, Double longitude) {}
+    public record Request(List<Point> waypoints,
+            @com.fasterxml.jackson.annotation.JsonProperty("vehicle_profile") String vehicleProfile) {}
+    private record Cached(long expires, Map<String, Object> value) {}
+    private final RestTemplate http;
+    private final String provider, routingUrl, routingKey, graphhopperUrl, geocodingUrl;
+    private final Semaphore upstreamSlots = new Semaphore(8);
+    private final Map<String, Cached> cache = Collections.synchronizedMap(new LinkedHashMap<>(256, .75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Cached> entry) { return size() > 256; }
+    });
+
+    public MapRoutingService(@Value("${routing.provider:graphhopper}") String provider,
+            @Value("${routing.api-url:https://api.openrouteservice.org}") String routingUrl,
+            @Value("${routing.api-key:}") String routingKey,
+            @Value("${graphhopper.url:http://graphhopper:8989}") String graphhopperUrl,
+            @Value("${geocoding.api-url:https://photon.komoot.io}") String geocodingUrl) {
+        var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(2000);
+        factory.setReadTimeout(8000);
+        this.http = new RestTemplate(factory);
+        this.provider = provider;
+        this.routingUrl = routingUrl.replaceAll("/+$", "");
+        this.routingKey = routingKey;
+        this.graphhopperUrl = graphhopperUrl.replaceAll("/+$", "");
+        this.geocodingUrl = geocodingUrl.replaceAll("/+$", "");
+    }
+
+    public Map<String, Object> calculate(Request request) {
+        if (request == null || request.waypoints() == null || request.waypoints().size() < 2 || request.waypoints().size() > 25)
+            throw badRequest("Choose between 2 and 25 stops");
+        for (Point point : request.waypoints()) {
+            if (point == null) throw badRequest("Invalid stop");
+            validateCoordinate(point.latitude(), point.longitude());
+        }
+        String profile = Objects.requireNonNullElse(request.vehicleProfile(), "motorcycle");
+        String hostedProfile = switch (profile) {
+            case "motorcycle", "car", "driving" -> "driving-car";
+            case "bike" -> "cycling-regular";
+            case "foot" -> "foot-walking";
+            default -> throw badRequest("Unsupported vehicle profile");
+        };
+        String key = "route:" + profile + request.waypoints();
+        var cached = cached(key);
+        if (cached != null) return cached;
+        JsonNode geometry, summary, instructions;
+        double distance, duration;
+        List<Map<String, String>> steps = new ArrayList<>();
+        if ("openrouteservice".equals(provider)) {
+            if (routingKey.isBlank()) throw unavailable("Road routing is not configured");
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("Authorization", routingKey);
+            var coordinates = request.waypoints().stream().map(p -> List.of(p.longitude(), p.latitude())).toList();
+            JsonNode response = exchange(URI.create(routingUrl + "/v2/directions/" + hostedProfile + "/geojson"),
+                    HttpMethod.POST, new HttpEntity<>(Map.of("coordinates", coordinates), headers));
+            JsonNode feature = response.path("features").path(0);
+            geometry = feature.path("geometry");
+            summary = feature.path("properties").path("summary");
+            distance = summary.path("distance").asDouble(-1);
+            duration = summary.path("duration").asDouble(-1);
+            for (JsonNode segment : feature.path("properties").path("segments"))
+                for (JsonNode step : segment.path("steps"))
+                    if (step.path("instruction").isTextual()) steps.add(Map.of("text", step.path("instruction").asText()));
+        } else {
+            String localProfile = switch (profile) { case "bike", "foot" -> profile; default -> "car"; };
+            var url = UriComponentsBuilder.fromHttpUrl(graphhopperUrl + "/route")
+                    .queryParam("profile", localProfile).queryParam("points_encoded", false);
+            for (Point point : request.waypoints()) url.queryParam("point", point.latitude() + "," + point.longitude());
+            JsonNode path = exchange(url.build().encode().toUri(), HttpMethod.GET, HttpEntity.EMPTY).path("paths").path(0);
+            geometry = path.path("points");
+            distance = path.path("distance").asDouble(-1);
+            duration = path.path("time").asDouble(-1000) / 1000;
+            instructions = path.path("instructions");
+            for (JsonNode step : instructions)
+                if (step.path("text").isTextual()) steps.add(Map.of("text", step.path("text").asText()));
+        }
+        if (!"LineString".equals(geometry.path("type").asText()) || !geometry.path("coordinates").isArray()
+                || geometry.path("coordinates").size() < 2 || !Double.isFinite(distance) || distance < 0 || !Double.isFinite(duration) || duration < 0)
+            throw unavailable("No road route is available for these stops");
+        for (JsonNode coordinate : geometry.path("coordinates")) {
+            if (!coordinate.isArray() || coordinate.size() < 2 || !coordinate.get(0).isNumber() || !coordinate.get(1).isNumber())
+                throw unavailable("The routing provider returned invalid geometry");
+            if (!Double.isFinite(coordinate.get(0).asDouble()) || Math.abs(coordinate.get(0).asDouble()) > 180
+                    || !Double.isFinite(coordinate.get(1).asDouble()) || Math.abs(coordinate.get(1).asDouble()) > 90)
+                throw unavailable("The routing provider returned invalid coordinates");
+        }
+        long minutes = Math.max(1, (long) Math.ceil(duration / 60));
+        String eta = minutes >= 60 ? minutes / 60 + " hrs " + minutes % 60 + " mins" : minutes + " mins";
+        return remember(key, Map.of("geometry", geometry, "distance_meters", distance,
+                "duration_seconds", duration, "eta_formatted", eta, "instructions", steps));
+    }
+
+    public Map<String, Object> search(String query, Double latitude, Double longitude) {
+        if (query == null || query.trim().length() > 200) throw badRequest("Search must contain at most 200 characters");
+        if (query.trim().length() < 2) return Map.of("results", List.of(), "hits", List.of());
+        var url = UriComponentsBuilder.fromHttpUrl(geocodingUrl + "/api/").queryParam("q", query.trim()).queryParam("limit", 5);
+        if (latitude != null || longitude != null) {
+            validateCoordinate(latitude, longitude);
+            url.queryParam("lat", latitude).queryParam("lon", longitude);
+        }
+        String key = url.build().encode().toUriString();
+        var existing = cached(key);
+        if (existing != null) return existing;
+        List<Map<String, Object>> results = locations(exchange(URI.create(key), HttpMethod.GET, HttpEntity.EMPTY));
+        return remember(key, Map.of("results", results, "hits", results));
+    }
+
+    public Map<String, Object> reverse(Double latitude, Double longitude) {
+        validateCoordinate(latitude, longitude);
+        var uri = UriComponentsBuilder.fromHttpUrl(geocodingUrl + "/reverse")
+                .queryParam("lat", latitude).queryParam("lon", longitude).queryParam("limit", 1).build().encode().toUri();
+        var existing = cached(uri.toString());
+        if (existing != null) return existing;
+        var results = locations(exchange(uri, HttpMethod.GET, HttpEntity.EMPTY));
+        if (results.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No location found here");
+        return remember(uri.toString(), results.get(0));
+    }
+
+    private List<Map<String, Object>> locations(JsonNode response) {
+        if (!response.path("features").isArray()) throw unavailable("Location search returned an invalid response");
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (JsonNode feature : response.path("features")) {
+            JsonNode coordinates = feature.path("geometry").path("coordinates"), properties = feature.path("properties");
+            if (!coordinates.isArray() || coordinates.size() < 2 || !coordinates.get(0).isNumber() || !coordinates.get(1).isNumber()) continue;
+            double lon = coordinates.get(0).asDouble(), lat = coordinates.get(1).asDouble();
+            if (!Double.isFinite(lat) || !Double.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
+            var names = new LinkedHashSet<String>();
+            for (String field : List.of("name", "street", "city", "state", "country")) {
+                String value = properties.path(field).asText("");
+                if (!value.isBlank()) names.add(value);
+            }
+            Map<String, Object> location = new LinkedHashMap<>();
+            location.put("name", names.isEmpty() ? "Selected location" : String.join(", ", names));
+            location.put("latitude", lat); location.put("longitude", lon);
+            location.put("lat", lat); location.put("lon", lon);
+            for (String field : List.of("city", "state", "country")) location.put(field, properties.path(field).asText(""));
+            results.add(location);
+        }
+        return results;
+    }
+
+    private JsonNode exchange(URI uri, HttpMethod method, HttpEntity<?> body) {
+        if (!upstreamSlots.tryAcquire()) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Please retry shortly");
+        try {
+            JsonNode response = http.exchange(uri, method, body, JsonNode.class).getBody();
+            if (response == null) throw unavailable("The map provider returned an empty response");
+            return response;
+        } catch (RestClientException error) {
+            // Never expose provider credentials, URLs, or request coordinates in errors.
+            throw unavailable("The map provider is unavailable. Please retry shortly");
+        } finally { upstreamSlots.release(); }
+    }
+
+    private Map<String, Object> cached(String key) {
+        Cached entry = cache.get(key);
+        return entry != null && entry.expires() > System.currentTimeMillis() ? entry.value() : null;
+    }
+    private Map<String, Object> remember(String key, Map<String, Object> value) {
+        cache.put(key, new Cached(System.currentTimeMillis() + 120000, value));
+        return value;
+    }
+    private static void validateCoordinate(Double latitude, Double longitude) {
+        if (latitude == null || longitude == null || !Double.isFinite(latitude) || !Double.isFinite(longitude)
+                || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) throw badRequest("Invalid coordinates");
+    }
+    private static ResponseStatusException badRequest(String message) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, message); }
+    private static ResponseStatusException unavailable(String message) { return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, message); }
+}

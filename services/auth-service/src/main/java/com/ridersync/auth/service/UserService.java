@@ -78,7 +78,7 @@ public class UserService {
 
     @Transactional
     public void changePassword(UUID userId, AuthDto.ChangePasswordRequest request) {
-        User user = userRepository.findById(userId)
+        User user = userRepository.findForUpdate(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
 
         if (!passwordEncoder.matches(request.getCurrentPassword(), user.getHashedPassword())) {
@@ -87,6 +87,7 @@ public class UserService {
 
         user.changePassword(passwordEncoder.encode(request.getNewPassword()));
         userRepository.save(user);
+        authService.revokeRefreshSessions(userId);
     }
 
     @Transactional(readOnly = true)

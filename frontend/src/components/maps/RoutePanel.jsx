@@ -38,11 +38,15 @@ const RoutePanel = React.memo(({
   handleAddStopover,
   handleCalculateRoute,
   calculating,
+  error,
+  searching,
   handleStartNavigation
 }) => {
   return (
     <div className="mobile-bottom-sheet" style={{ position: 'absolute', top: '4.8rem', left: '1.2rem', zIndex: 1100, width: '390px', maxWidth: 'calc(100vw - 2.4rem)', background: 'rgba(255, 255, 255, 0.94)', backdropFilter: 'blur(20px)', borderRadius: '24px', border: '1px solid rgba(255, 255, 255, 0.6)', boxShadow: '0 16px 40px rgba(15, 23, 42, 0.2)', padding: '1.2rem' }}>
 
+      {error && <p role="alert" style={{ color: '#b91c1c', fontSize: 13 }}>{error}</p>}
+      {searching && <p role="status" style={{ fontSize: 13 }}>Searching locations…</p>}
       <div className="sheet-drag-handle" onClick={() => setIsPanelCollapsed(!isPanelCollapsed)} />
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.8rem' }}>
@@ -178,6 +182,7 @@ const RoutePanel = React.memo(({
 
             <button
               onClick={handleStartNavigation}
+              disabled={!routeResult || calculating}
               style={{ background: '#10b981', color: '#ffffff', border: 'none', padding: '0.8rem', borderRadius: '14px', fontWeight: '800', fontSize: '1rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', boxShadow: '0 6px 20px rgba(16, 185, 129, 0.4)' }}
             >
               <Play size={18} /> START RIDE NAVIGATION

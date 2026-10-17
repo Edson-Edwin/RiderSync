@@ -6,6 +6,7 @@ test.describe('Ride Creation Flow', () => {
     await page.addInitScript(() => {
       localStorage.setItem('ridersync_token', 'mock-valid-token');
     });
+    await page.route('**/api/v1/**', route => route.fulfill({ json: [] }));
 
     // Mock the backend profile API so AuthContext doesn't log us out
     await page.route('**/api/v1/users/me', async route => {

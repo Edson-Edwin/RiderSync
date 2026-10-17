@@ -12,23 +12,23 @@ import (
 
 // CreateEventRequest is the validated input for creating an event
 type CreateEventRequest struct {
-	Title         string        `json:"title" binding:"required,min=3,max=200"`
-	Description   string        `json:"description" binding:"required,min=10"`
-	EventType     string        `json:"event_type" binding:"required,oneof=FESTIVAL MEETUP HACKATHON CHARITY DJ PARTY CONCERT OTHERS"`
-	StartAt       string        `json:"start_at" binding:"required"`
-	EndAt         *string       `json:"end_at"`
-	LocationName  string        `json:"location_name" binding:"required"`
-	Address       string        `json:"address"`
-	City          string        `json:"city"`
-	State         string        `json:"state"`
-	Country       string        `json:"country"`
-	Latitude      float64       `json:"latitude" binding:"required,min=-90,max=90"`
-	Longitude     float64       `json:"longitude" binding:"required,min=-180,max=180"`
-	CoverImageURL *string       `json:"cover_image_url"`
-	Capacity      *int          `json:"capacity"`
-	Visibility    string        `json:"visibility"`
-	IsPaid        bool          `json:"is_paid"`
-	TicketPrice   float64       `json:"ticket_price"`
+	Title         string  `json:"title" binding:"required,min=3,max=200"`
+	Description   string  `json:"description" binding:"required,min=10"`
+	EventType     string  `json:"event_type" binding:"required,oneof=FESTIVAL MEETUP HACKATHON CHARITY DJ PARTY CONCERT OTHERS"`
+	StartAt       string  `json:"start_at" binding:"required"`
+	EndAt         *string `json:"end_at"`
+	LocationName  string  `json:"location_name" binding:"required"`
+	Address       string  `json:"address"`
+	City          string  `json:"city"`
+	State         string  `json:"state"`
+	Country       string  `json:"country"`
+	Latitude      float64 `json:"latitude" binding:"required,min=-90,max=90"`
+	Longitude     float64 `json:"longitude" binding:"required,min=-180,max=180"`
+	CoverImageURL *string `json:"cover_image_url"`
+	Capacity      *int    `json:"capacity"`
+	Visibility    string  `json:"visibility"`
+	IsPaid        bool    `json:"is_paid"`
+	TicketPrice   float64 `json:"ticket_price"`
 }
 
 // UpdateEventRequest for partial updates
@@ -221,6 +221,9 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 	}
 	if req.Status != nil {
 		existing.Status = domain.Status(*req.Status)
+	}
+	if req.Visibility != nil {
+		existing.Visibility = domain.Visibility(*req.Visibility)
 	}
 	if req.IsPaid != nil {
 		existing.IsPaid = *req.IsPaid

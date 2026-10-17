@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -33,6 +34,10 @@ func (h *TicketHandler) CheckoutTicket(c *gin.Context) {
 	}
 
 	t, err := h.service.Checkout(c.Request.Context(), userID, eventID)
+	if errors.Is(err, ticket.ErrPaymentsUnavailable) {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
 		return

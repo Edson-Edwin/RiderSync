@@ -15,7 +15,8 @@ public abstract class AbstractIntegrationTest {
     static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(DockerImageName.parse("postgis/postgis:15-3.3").asCompatibleSubstituteFor("postgres"))
             .withDatabaseName("rental_db")
             .withUsername("roadsync")
-            .withPassword("roadsync_password");
+            .withPassword("roadsync_password")
+            .withInitScript("rental-test-init.sql");
 
     static {
         postgres.start();
@@ -23,12 +24,14 @@ public abstract class AbstractIntegrationTest {
 
     @DynamicPropertySource
     static void registerProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> postgres.getJdbcUrl() + "?currentSchema=rental_schema");
+        registry.add("spring.datasource.url", () -> postgres.getJdbcUrl() + "?currentSchema=rental_schema,public");
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);
         registry.add("spring.flyway.url", postgres::getJdbcUrl);
         registry.add("spring.flyway.user", postgres::getUsername);
         registry.add("spring.flyway.password", postgres::getPassword);
+        registry.add("spring.flyway.schemas", () -> "rental_schema");
+        registry.add("spring.flyway.default-schema", () -> "rental_schema");
         registry.add("spring.kafka.bootstrap-servers", () -> "localhost:9092"); // Mock or disable kafka for simple tests
         registry.add("jwt.secret", () -> "test-jwt-secret-at-least-32-characters-long-for-testing");
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "none");

@@ -25,7 +25,8 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args): pass
     def do_GET(self):
         self.send_response(200); self.send_header('Content-Type','application/json'); self.end_headers()
-        self.wfile.write(json.dumps(emails).encode())
+        reply = {'features':[{'geometry':{'coordinates':[76.2,9.9]},'properties':{'name':'Fort Kochi','city':'Kochi','country':'India'}}]} if self.path.startswith(('/api/','/reverse')) else emails
+        self.wfile.write(json.dumps(reply).encode())
     def do_POST(self):
         if self.headers.get('Transfer-Encoding','').lower() == 'chunked':
             chunks=[]
@@ -39,6 +40,8 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         if self.path == '/email':
             emails.append(data); reply = {'messageId':'test-accepted'}; status=201
+        elif self.path.endswith('/geojson'):
+            reply={'features':[{'geometry':{'type':'LineString','coordinates':[[76,9],[76.005,9.008],[76.01,9.01]]},'properties':{'summary':{'distance':25000,'duration':2700},'segments':[{'steps':[{'instruction':'Head north'},{'instruction':'Arrive'}]}]}}]}; status=200
         elif 'matrix' in self.path:
             n=len(data['locations']); reply={'distances':[[abs(i-j)*1000 for j in range(n)] for i in range(n)]}; status=200
         else:
@@ -136,7 +139,7 @@ def main():
         auth = start('auth', 'ridersync-render-auth:test', {**java, 'BREVO_API_KEY':'fixture-key', 'EMAIL_FROM':'verified@example.com',
             'EMAIL_API_URL':f'http://{prefix}-fixture:8080/email'}, public=True, limited=True)
         rides = start('rides', 'ridersync-render-rides:test', {**java, 'AUTH_SERVICE_URL':f'http://{prefix}-auth:8080',
-            'ROUTING_API_KEY':'fixture-key', 'ROUTING_API_URL':f'http://{prefix}-fixture:8080'}, public=True, limited=True)
+            'ROUTING_API_KEY':'fixture-key', 'ROUTING_API_URL':f'http://{prefix}-fixture:8080', 'GEOCODING_API_URL':f'http://{prefix}-fixture:8080'}, public=True, limited=True)
         rentals = start('rentals', 'ridersync-render-rentals:test', java, public=True, limited=True)
         events = start('events', 'ridersync-render-events:test', {**common,
             'DB_URL':f'postgresql://test:test@{database}:5432/render_test', 'DB_SCHEMA':'events_schema',
@@ -177,8 +180,19 @@ def main():
         ok(auth, '/api/v1/auth/password-reset-request', {'email':'rider@example.com'})
         reset = re.search(r'[0-9a-f-]{36}', mailbox('rider@example.com','reset')).group()
         ok(auth, '/api/v1/auth/password-reset-confirm', {'token':reset,'new_password':'UpdatedRender123!'})
-        ok(auth, '/api/v1/auth/login', {'email':'rider@example.com','password':'UpdatedRender123!'})
+        assert request(auth, '/api/v1/auth/refresh', {'refresh_token':rider['refresh_token']})[0] == 401
+        rider = ok(auth, '/api/v1/auth/login', {'email':'rider@example.com','password':'UpdatedRender123!'})
+        rider_token = rider['access_token']
         print('auth: OTP, login, refresh, password reset and internal access protection passed', flush=True)
+
+        mapped = ok(rides, '/api/v1/routing/calculate-route', {'waypoints':[{'latitude':9,'longitude':76},{'latitude':9.01,'longitude':76.01}],'vehicle_profile':'motorcycle'}, token)
+        assert mapped['geometry']['type']=='LineString' and len(mapped['geometry']['coordinates'])==3
+        assert mapped['distance_meters']==25000 and len(mapped['instructions'])==2
+        assert ok(rides, '/api/v1/geocoding/search?q=Kochi')['results'][0]['name']=='Fort Kochi, Kochi, India'
+        assert ok(rides, '/api/v1/geocoding/reverse?lat=9.9&lon=76.2')['latitude']==9.9
+        assert request(rides, '/api/v1/routing/calculate-route', {'waypoints':[]})[0]==401
+        assert request(rides, '/api/v1/rides/admin/analytics/growth', token=rider_token)[0]==403
+        print('maps: authenticated road geometry, instructions, location search/reverse and admin isolation passed',flush=True)
 
         ride = ok(rides, '/api/v1/rides', {'title':'Render smoke ride','privacy':'PUBLIC','waypoints':[
             {'sequence_order':i+1,'latitude':9+i*0.01,'longitude':76+i*0.01} for i in range(3)]}, token)
