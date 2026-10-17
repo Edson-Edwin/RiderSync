@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"github.com/ridersync/platform"
@@ -40,6 +41,8 @@ func handleBroadcastIngest(w http.ResponseWriter, r *http.Request) {
 		msg.UserID = claims.UserID
 	}
 	if err := validateLocationBroadcast(&msg, claims.UserID); err != nil {
+		// Diagnose rejected uploads without logging coordinates, tokens or names.
+		log.Printf("GPS upload rejected: rider=%x reason=%q timestamp_age_seconds=%.1f", sha256.Sum256([]byte(claims.UserID)), err.Error(), time.Since(msg.Timestamp).Seconds())
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

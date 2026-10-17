@@ -84,6 +84,11 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
     const contentType = response.headers?.get('content-type') || '';
     let data = null;
     if (contentType.includes('application/json')) data = await response.json();
+    else if (!response.ok && contentType.includes('text/plain') && response.text) {
+      // Go services return useful validation failures as plain text. Keep them
+      // inside the same deadline instead of reducing every rejection to a code.
+      data = { message: (await response.text()).trim().slice(0, 240) };
+    }
     if (response.ok && contentType.includes('text/html')) {
       throw new APIError('Backend is starting or the API address is not configured. Please retry shortly.');
     }

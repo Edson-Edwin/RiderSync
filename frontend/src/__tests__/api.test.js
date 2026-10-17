@@ -63,6 +63,12 @@ describe('apiFetch base logic', () => {
     expect(res.data).toBe('success');
   });
 
+  it('preserves the realtime service validation reason from plain text', async () => {
+    fetch.mockResolvedValueOnce(new Response('future location timestamp\n', { status: 400, headers: { 'content-type': 'text/plain; charset=utf-8' } }));
+    await expect(apiFetch('/ws/broadcast', { method: 'POST', body: '{}' })).rejects.toMatchObject({ status: 400, message: 'future location timestamp' });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it('attempts to refresh token on 401 Unauthorized', async () => {
     setAuthToken('expired-token');
     

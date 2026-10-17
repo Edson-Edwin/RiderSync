@@ -116,4 +116,16 @@ describe('ride location sharing', () => {
     vi.restoreAllMocks();
   });
 
+  it('shows the actual upload rejection while leaving retries enabled', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    TrackingAPI.postLocation.mockRejectedValueOnce(Object.assign(new Error('future location timestamp'), { status: 400 }));
+    const { result, unmount } = renderHook(useLiveTracking, { wrapper });
+    act(() => result.current.startTracking('ride-one'));
+    await act(async () => navigator.geolocation.watchPosition.mock.calls[0][0](position(9)));
+    expect(result.current.sharingError).toContain('HTTP 400: future location timestamp');
+    expect(result.current.isTracking).toBe(true);
+    unmount();
+    vi.restoreAllMocks();
+  });
+
 });

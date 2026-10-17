@@ -50,7 +50,8 @@ export const LiveTrackingProvider = ({ children }) => {
           if (sessionRef.current !== session) return;
           console.warn('Live location send failed', error.message);
           setSharingStatus('reconnecting');
-          setSharingError('Your GPS is visible on this device, but sharing failed. Retrying automatically.');
+          const reason = error.status ? `HTTP ${error.status}: ${error.message}` : error.message;
+          setSharingError(`Your GPS is visible on this device, but sharing failed. ${reason}. Retrying automatically.`);
           if ([401, 403].includes(error.status) || /Session expired|Unauthorized|403|401/.test(error.message)) {
             await stopTracking();
             if (!sessionRef.current) {
