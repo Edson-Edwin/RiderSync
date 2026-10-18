@@ -139,9 +139,11 @@ test('five-page window stays within a phone viewport and supports reduced-motion
   await installMobileFixtures(page); await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/v1/events?**', route => route.fulfill({ json: response(new URL(route.request().url()), records(121, n => ({ ...mobileEvent, id: `e-${n}`, title: `Window event ${n}`, start_at: '2027-01-15T09:00:00Z' })), 20) }));
   await page.goto('/events');
+  await expect(page.getByTitle('Click to change location')).toContainText('Kochi');
   const pager = nav(page, 'Event pages');
   await pager.getByLabel('Page 5', { exact: true }).click();
   await expect(pager.getByLabel('Page 5', { exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(pager.getByLabel('Next page')).toBeEnabled();
   await pager.getByLabel('Next page').focus(); await page.keyboard.press('Enter');
   await expect(pager.getByLabel('Page 6', { exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(pager.getByRole('button', { name: /^Page / })).toHaveCount(5);

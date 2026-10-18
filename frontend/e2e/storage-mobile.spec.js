@@ -43,11 +43,13 @@ test('first visit, refusal, policy and preference withdrawal work on a small pho
 test('preferences are only saved on confirmation and Escape restores focus with reduced motion', async ({ page }) => {
   await installMobileFixtures(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/rent');
+  await page.goto('/storage');
   const reopen = page.locator('.storage-consent').getByRole('button', { name: 'Cookie settings', exact: true });
   await reopen.click();
   await expect(panel(page).getByRole('heading', { name: 'Cookies & storage' })).toBeFocused();
   await panel(page).getByRole('switch', { name: 'Remember display settings' }).click();
+  // Safari pointer activation can blur the heading without focusing the switch.
+  await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press('Escape');
   await expect(reopen).toBeFocused();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('ridersync_storage_consent')).value.preferences)).toBe(false);

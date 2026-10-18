@@ -70,5 +70,11 @@ Consent surfaces yield to modal dialogs. The map layer dialog is portaled outsid
 map's stacking context so the planner cannot intercept its close button. Map hit-testing
 is covered at phone and desktop sizes alongside the consent reopen control.
 
+Safari pointer activation can leave focus on the page body. The consent panel therefore
+handles Escape at window level as well as inside the panel, restoring the reopen button.
+Chat read receipts recheck current scroll/viewport clipping after 150 ms of settled
+layout so WebKit's stale initial intersections cannot read off-screen history. Message
+display, delivery acknowledgements, streaming, and GPS do not wait on that read timer.
+
 This reduces repeat requests. It does not remove hosting cold starts or establish a
 production-wide latency improvement without measurements from production traffic.

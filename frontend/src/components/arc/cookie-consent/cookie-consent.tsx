@@ -221,6 +221,19 @@ export const CookieConsent = forwardRef<CookieConsentHandle, CookieConsentProps>
     setPanel(false);
   }, [decided, setPanel]);
 
+  useEffect(() => {
+    if (!panelOpen) return;
+    // Safari pointer clicks can leave focus on body rather than on the switch.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        closePanel(true);
+      }
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [panelOpen, closePanel]);
+
   const commit = useCallback((next: CookieConsentValue | null, action: CookieConsentAction) => {
     const updatedAt = new Date();
     if (value === undefined) setInternal(next);
@@ -291,6 +304,7 @@ export const CookieConsent = forwardRef<CookieConsentHandle, CookieConsentProps>
 
   const onPanelKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape") return;
+    event.preventDefault();
     event.stopPropagation();
     closePanel(true);
   };

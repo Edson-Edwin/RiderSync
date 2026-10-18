@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Check, CheckCheck, Clock3, Send, Trash2 } from 'lucide-react';
@@ -6,6 +6,7 @@ import { RidesAPI } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import useDialogAccessibility from '../../hooks/useDialogAccessibility';
 import useRideChat from '../../hooks/useRideChat';
+import useChatVisibility from '../../hooks/useChatVisibility';
 import { messageReceipt } from '../../lib/chatModel';
 import './RideChat.css';
 
@@ -34,23 +35,8 @@ function RideChat({ rideId, user }) {
     else if (nearBottom.current) scrollToBottom();
     else setUnseen(true);
   }, [chat.messages, chat.outbox, chat.loadingOlder]);
-  useEffect(() => {
-    const root = logRef.current; if (!root) return;
-    const visible = new Set();
-    const report = () => {
-      const own = [], read = [];
-      for (const message of chat.messages) if (visible.has(message.id)) {
-        if (message.sender_id === user.id) own.push(message.id);
-        else if (!message.read_by_me) read.push(message.id);
-      }
-      chat.setVisibleOwn(own);
-      if (clearThrough === null && document.visibilityState !== 'hidden' && document.hasFocus()) chat.acknowledgeRead(read);
-    };
-    const observer = new IntersectionObserver(entries => { for (const entry of entries) { if (entry.isIntersecting) visible.add(entry.target.dataset.messageId); else visible.delete(entry.target.dataset.messageId); } report(); }, { root: null, threshold: 0.01 });
-    root.querySelectorAll('[data-message-id]').forEach(element => observer.observe(element));
-    window.addEventListener('focus', report); document.addEventListener('visibilitychange', report);
-    return () => { observer.disconnect(); window.removeEventListener('focus', report); document.removeEventListener('visibilitychange', report); };
-  }, [chat.messages, chat.acknowledgeRead, chat.setVisibleOwn, user.id, clearThrough]);
+  useChatVisibility({ logRef, messages: chat.messages, userId: user.id, canRead: clearThrough === null && chat.ready && !chat.loading,
+    acknowledgeRead: chat.acknowledgeRead, setVisibleOwn: chat.setVisibleOwn });
   const submit = event => {
     event.preventDefault();
     if (!draft.trim() || chat.sending || chat.loading || !chat.ready || chat.denied || new TextEncoder().encode(draft.trim()).length > 2048) return;
