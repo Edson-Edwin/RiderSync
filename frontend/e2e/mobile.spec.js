@@ -15,6 +15,7 @@ for (const width of [320, 390, 768, 1280]) {
         await test.step(path, async () => {
           await page.goto(path);
           await expect(page.locator('main').first().getByRole('heading').first()).toBeVisible();
+          if (path === '/rental-owner/dashboard') await expect(page.getByText('Gross Revenue', { exact: true })).toBeVisible();
           if (path === '/rental-owner/bookings') await expect(page.getByRole('button', { name: 'Handover Bike & Start Ride' })).toBeVisible();
           if (path === '/rental-owner/calendar') await expect(page.getByRole('button', { name: /View reservation for/ }).first()).toBeVisible();
           await expect(page.getByText('Something Went Off Route', { exact: true })).toHaveCount(0);

@@ -94,9 +94,10 @@ class PipelineTests(unittest.TestCase):
     def test_cloud_runner_and_actions_are_pinned(self):
         for path in (ROOT / '.github/workflows').glob('*.yml'):
             workflow = yaml.safe_load(path.read_text())
-            for job in workflow['jobs'].values():
+            for job_id, job in workflow['jobs'].items():
                 if 'runs-on' in job:
-                    self.assertEqual(job['runs-on'], 'ubuntu-24.04')
+                    expected = 'macos-15' if path.name == 'ci.yml' and job_id == 'test-frontend' else 'ubuntu-24.04'
+                    self.assertEqual(job['runs-on'], expected)
                 for step in job.get('steps', []):
                     if 'uses' in step:
                         self.assertRegex(step['uses'], r'^[\w/-]+@[0-9a-f]{40}$')
