@@ -2,30 +2,33 @@ import { test, expect } from '@playwright/test';
 
 test('account dialog keeps keyboard focus inside, closes with Escape and restores focus', async ({ page }) => {
   await page.goto('/');
+  await page.evaluate(() => document.fonts.ready);
   const trigger = page.getByRole('button', { name: 'Start riding', exact: true });
   await trigger.click();
   const dialog = page.getByRole('dialog', { name: 'RiderSync account' });
   await expect(dialog).toBeFocused();
   await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
   await page.keyboard.press('Shift+Tab');
-  await expect.poll(() => dialog.evaluate(el => el.contains(document.activeElement))).toBe(true);
+  await expect(dialog.getByRole('link', { name: 'support@ridersync.app', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect.poll(() => dialog.evaluate(el => el.contains(document.activeElement))).toBe(true);
+  await expect(dialog.getByRole('button', { name: 'Close account dialog', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
   await expect(page.locator('body')).not.toHaveCSS('overflow', 'hidden');
   // A press has visible feedback without changing surrounding layout.
-  const before = await trigger.boundingBox();
+  const before = await trigger.evaluate(el => el.offsetWidth);
   await trigger.hover();
   await page.mouse.down();
   await expect.poll(() => trigger.evaluate(el => parseFloat(getComputedStyle(el).scale))).toBeLessThan(1);
   await page.mouse.up();
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toBeFocused();
   await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
   await expect.poll(() => trigger.evaluate(el => ['none', '1'].includes(getComputedStyle(el).scale))).toBe(true);
-  const after = await trigger.boundingBox();
-  expect(Math.abs(after.width - before.width)).toBeLessThan(1);
+  const after = await trigger.evaluate(el => el.offsetWidth);
+  expect(Math.abs(after - before)).toBeLessThan(1);
 });
 
 for (const reduced of [false, true]) {
