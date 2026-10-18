@@ -44,6 +44,7 @@ const OwnerAddBikeView = lazy(() => import('./components/rent/owner/OwnerAddBike
 const OwnerBookingsView = lazy(() => import('./components/rent/owner/OwnerBookingsView'));
 const OwnerCalendarView = lazy(() => import('./components/rent/owner/OwnerCalendarView'));
 const OwnerAgencyView = lazy(() => import('./components/rent/owner/OwnerAgencyView'));
+const AgencyDetail = lazy(() => import('./components/rent/AgencyDetail'));
 const OwnerAnalyticsView = lazy(() => import('./components/rent/owner/OwnerAnalyticsView'));
 
 // Global fallback loader for lazy loading
@@ -140,7 +141,7 @@ const ProtectedRoute = ({ children, requireAdmin = false }) => {
 // Inner App handles the actual routing context
 function InnerApp() {
   useVisualViewport();
-  const { user, loading, showAuthModal, setShowAuthModal, handleLogout, handleAuthSuccess } = useAuth();
+  const { user, loading, showAuthModal, setShowAuthModal, handleLogout, handleAuthSuccess, authNotice } = useAuth();
   const navigate = useNavigate();
   const { data: ownerStatus } = useOwnerStatusQuery({ enabled: Boolean(user) });
 
@@ -252,6 +253,7 @@ function InnerApp() {
           <Route path="/rent" element={<ProtectedRoute><RentLanding /></ProtectedRoute>} />
           <Route path="/rent/bikes" element={<ProtectedRoute><RentLanding /></ProtectedRoute>} />
           <Route path="/rent/agencies" element={<ProtectedRoute><RentLanding /></ProtectedRoute>} />
+          <Route path="/rent/agencies/:id" element={<ProtectedRoute><div className="page-container-responsive"><AgencyDetail /></div></ProtectedRoute>} />
           <Route path="/rent/bikes/:id" element={
             <ProtectedRoute>
               <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
@@ -301,6 +303,7 @@ function InnerApp() {
             <Route path="calendar" element={<OwnerCalendarView />} />
 
             <Route path="analytics" element={<OwnerAnalyticsView />} />
+            <Route path="agency" element={<OwnerAgencyView />} />
           </Route>
 
           <Route path="/garage" element={
@@ -441,6 +444,7 @@ function InnerApp() {
       )}
 
       <AuthModal
+        notice={authNotice}
         isOpen={showAuthModal}
         onClose={() => setShowAuthModal(false)}
         onAuthSuccess={(authenticatedUser, isNewRegistration = false) => {

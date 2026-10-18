@@ -9,6 +9,7 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
+  const [authNotice, setAuthNotice] = useState('');
   const authRequest = useRef(0);
   const [showAuthModal, setShowAuthModal] = useState(false);
 
@@ -58,8 +59,10 @@ export const AuthProvider = ({ children }) => {
 
   const handleAuthSuccess = (authenticatedUser) => {
     ++authRequest.current;
+    if (user?.id !== authenticatedUser?.id) queryClient.clear();
     setLoading(false);
     setAuthError(null);
+    setAuthNotice('');
     setUser(authenticatedUser);
   };
 
@@ -68,6 +71,8 @@ export const AuthProvider = ({ children }) => {
     setUser,
     loading,
     authError,
+    authNotice,
+    setAuthNotice,
     showAuthModal,
     setShowAuthModal,
     handleLogout,

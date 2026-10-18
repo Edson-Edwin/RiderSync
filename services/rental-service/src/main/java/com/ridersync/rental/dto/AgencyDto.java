@@ -12,6 +12,8 @@ public class AgencyDto {
     private Double longitude;
     private String licenseNumber;
     private LocalDate licenseValidity;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean licenseValiditySupplied;
     private String licensingAuthority;
     private String address;
 
@@ -31,7 +33,9 @@ public class AgencyDto {
     public String getLicenseNumber() { return licenseNumber; }
     public void setLicenseNumber(String licenseNumber) { this.licenseNumber = licenseNumber; }
     public LocalDate getLicenseValidity() { return licenseValidity; }
-    public void setLicenseValidity(LocalDate licenseValidity) { this.licenseValidity = licenseValidity; }
+    public void setLicenseValidity(LocalDate licenseValidity) { this.licenseValidity = licenseValidity; this.licenseValiditySupplied = true; }
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isLicenseValiditySupplied() { return licenseValiditySupplied; }
     public String getLicensingAuthority() { return licensingAuthority; }
     public void setLicensingAuthority(String licensingAuthority) { this.licensingAuthority = licensingAuthority; }
     public String getAddress() { return address; }

@@ -27,7 +27,7 @@ const STATUS_TABS = [
 ];
 
 const STATUS_STYLES = {
-  PENDING: { bg: '#e4e4e7', text: '#e4e4e7', border: '#3f3f46' },
+  PENDING: { bg: '#e4e4e7', text: '#09090b', border: '#3f3f46' },
   CONFIRMED: { bg: '#09090b', text: '#f4f4f5', border: '#09090b' },
   ACTIVE: { bg: '#d4d4d8', text: '#09090b', border: '#52525b' },
   COMPLETED: { bg: 'rgba(9, 9, 11, 0.06)', text: '#71717a', border: '#d4d4d8' },
@@ -205,7 +205,7 @@ export default function OwnerBookingsView() {
                     fontSize: '13px',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#f4f4f5' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#09090b' }}>
                     <Calendar size={15} color="#09090b" />
                     <span>
                       Pickup: <strong>{startDate?.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</strong>

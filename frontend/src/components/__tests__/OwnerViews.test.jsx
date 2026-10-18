@@ -90,7 +90,7 @@ describe('OwnerGuard Component', () => {
       </Routes>
     );
 
-    expect(setShowAuthModal).toHaveBeenCalledWith(true);
+    expect(setShowAuthModal).not.toHaveBeenCalled();
     expect(screen.getByText('Owner Login Page')).toBeTruthy();
   });
 
@@ -133,6 +133,14 @@ describe('OwnerGuard Component', () => {
 
     expect(screen.getByText('Protected Owner Dashboard')).toBeTruthy();
   });
+});
+
+it('does not open owner content when ownership verification fails', () => {
+  mockUseAuth.mockReturnValue({ user: { id: 'u1' }, loading: false });
+  mockUseOwnerStatusQuery.mockReturnValue({ isError: true, isLoading: false, refetch: vi.fn() });
+  renderWithProviders(<OwnerGuard><div>Private dashboard</div></OwnerGuard>);
+  expect(screen.getByRole('alert')).toHaveTextContent('Unable to verify');
+  expect(screen.queryByText('Private dashboard')).toBeNull();
 });
 
 describe('OwnerLoginView Component', () => {

@@ -4,8 +4,8 @@ import { useAuth } from '../../../context/AuthContext';
 import { useOwnerStatusQuery } from '../../../rentApi';
 
 export default function OwnerGuard({ children }) {
-  const { user, loading: authLoading, setShowAuthModal } = useAuth();
-  const { data: ownerStatus, isLoading: ownerLoading } = useOwnerStatusQuery({
+  const { user, loading: authLoading } = useAuth();
+  const { data: ownerStatus, isLoading: ownerLoading, isError, refetch } = useOwnerStatusQuery({
     enabled: Boolean(user),
   });
 
@@ -32,9 +32,10 @@ export default function OwnerGuard({ children }) {
   }
 
   if (!user) {
-    setShowAuthModal(true);
     return <Navigate to="/rental-owner/login" replace />;
   }
+
+  if (isError || !ownerStatus) return <div role="alert" style={{ padding: 32 }}><p>Unable to verify your agency account.</p><button onClick={() => refetch()}>Retry agency account</button></div>;
 
   const isOwner = Boolean(ownerStatus?.isOwner ?? ownerStatus?.owner);
 

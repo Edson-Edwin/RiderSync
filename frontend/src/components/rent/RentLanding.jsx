@@ -13,8 +13,8 @@
  *  - My Rental Bikes
  */
 
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React from 'react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import BikesNearMe from './BikesNearMe';
 import AgenciesNearMe from './AgenciesNearMe';
@@ -29,7 +29,8 @@ const TABS = [
 export default function RentLanding() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState('bikes');
+  const { pathname } = useLocation();
+  const activeTab = pathname === '/rent/agencies' ? 'agencies' : 'bikes';
 
   return (
     <div>
@@ -102,7 +103,7 @@ export default function RentLanding() {
             {TABS.map((tab) => (
               <button
                 key={tab.key}
-                onClick={() => setActiveTab(tab.key)}
+                onClick={() => navigate(tab.key === 'agencies' ? '/rent/agencies' : '/rent/bikes')}
                 style={{
                   padding: '11px 22px',
                   borderRadius: '12px',

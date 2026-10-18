@@ -130,6 +130,13 @@ public class RentalListingService {
         return toListDtos(rentalListingRepository.findActivePage(lon,lat,radius,pricing,sort,limit,page*limit));
     }
 
+    @Transactional(readOnly = true)
+    public List<RentalListingDto> findActiveForAgency(UUID agencyId, int page, int limit) {
+        if (page < 0 || page > 100000 || limit < 1 || limit > 100) throw new IllegalArgumentException("Invalid pagination");
+        if (!agencyRepository.existsById(agencyId)) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Agency not found");
+        return toListDtos(rentalListingRepository.findByAgencyIdAndStatusOrderByCreatedAtDescIdDesc(agencyId, ListingStatus.ACTIVE, org.springframework.data.domain.PageRequest.of(page, limit)));
+    }
+
     private List<RentalListingDto> toListDtos(List<RentalListing> listings) {
         if (listings.isEmpty()) return List.of();
         List<UUID> ids=listings.stream().map(RentalListing::getId).collect(Collectors.toList());

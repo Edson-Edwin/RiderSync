@@ -21,6 +21,7 @@ const NAV_LINKS = [
   { to: '/rental-owner/bookings', label: 'Bookings', icon: FileCheck2 },
   { to: '/rental-owner/calendar', label: 'Calendar', icon: CalendarDays },
   { to: '/rental-owner/analytics', label: 'Analytics', icon: BarChart3 },
+  { to: '/rental-owner/agency', label: 'Agency Profile', icon: Building2 },
 ];
 
 export default function OwnerLayout() {

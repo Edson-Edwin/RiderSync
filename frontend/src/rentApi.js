@@ -97,6 +97,7 @@ export const RentalListingsAPI = {
 };
 
 export const RentalAgenciesAPI = {
+  listings: async (id, page = 0, limit = 24) => apiFetch(`/rent/agencies/${encodeURIComponent(id)}/bikes?page=${page}&limit=${limit}`),
   create: async (agencyData) => {
     return await apiFetch('/rent/agencies', {
       method: 'POST',
@@ -105,7 +106,8 @@ export const RentalAgenciesAPI = {
   },
 
   me: async () => {
-    return await apiFetch('/rent/agencies/me');
+    try { return await apiFetch('/rent/agencies/me'); }
+    catch (error) { if (error.status === 404) return null; throw error; }
   },
 
   updateMe: async (agencyData) => {
@@ -399,9 +401,7 @@ export function useOnboardOwnerMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data) => RentalOwnerAPI.onboard(data),
-    onSuccess: (data) => {
-      const normalized = { ...data, isOwner: true, owner: true };
-      queryClient.setQueryData(rentalQueryKeys.ownerStatus(), normalized);
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerStatus() });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
     },
@@ -463,7 +463,7 @@ export function useDeleteAgencyMutation() {
     mutationFn: () => RentalAgenciesAPI.deleteMe(),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myAgency() });
-      queryClient.invalidateQueries({ queryKey: ['rent', 'agencies'] });
+      queryClient.invalidateQueries({ queryKey: ['rent'] });
     },
   });
 }

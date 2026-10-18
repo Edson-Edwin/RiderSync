@@ -61,6 +61,13 @@ public class UserService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
 
+        if (request.getFullName() != null && request.getFullName().isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Full name is required");
+        if (request.getAvatarUrl() != null && !request.getAvatarUrl().isBlank()) {
+            try {
+                var uri = java.net.URI.create(request.getAvatarUrl());
+                if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme())) || uri.getHost() == null) throw new IllegalArgumentException();
+            } catch (IllegalArgumentException invalid) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Avatar must be an HTTP or HTTPS URL"); }
+        }
         user.updateProfile(
                 request.getFullName(), 
                 request.getPhoneNumber(), 
@@ -72,6 +79,7 @@ public class UserService {
                 request.getAddress()
         );
 
+        if (request.isDateOfBirthSupplied()) user.setDateOfBirth(request.getDateOfBirth());
         user = userRepository.save(user);
         return authService.mapToUserResponse(user);
     }
@@ -85,6 +93,8 @@ public class UserService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Incorrect current password");
         }
 
+        PasswordPolicy.validate(request.getNewPassword());
+        if (request.getNewPassword().equals(request.getCurrentPassword())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a different new password");
         user.changePassword(passwordEncoder.encode(request.getNewPassword()));
         userRepository.save(user);
         authService.revokeRefreshSessions(userId);

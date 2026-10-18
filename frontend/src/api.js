@@ -237,8 +237,8 @@ export const AuthAPI = {
 };
 
 export const UserAPI = {
-  getProfile: async () => {
-    return await apiFetch('/users/me');
+  getProfile: async (options = {}) => {
+    return await apiFetch('/users/me', options);
   },
 
   updateProfile: async (profileData) => {

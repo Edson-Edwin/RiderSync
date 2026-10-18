@@ -8,17 +8,17 @@ import { useAuth } from '../../../context/AuthContext';
 
 export default function OwnerAuthView() {
   const navigate = useNavigate();
-  const { setUser, user } = useAuth();
+  const { handleAuthSuccess, user, loading: authLoading } = useAuth();
   const onboardMutation = useOnboardOwnerMutation();
   const registerAgencyMutation = useRegisterAgencyMutation();
-  const { data: ownerStatus } = useOwnerStatusQuery({ enabled: Boolean(user) });
+  const { data: ownerStatus, isLoading: ownerLoading, isError: ownerError, refetch: retryOwner } = useOwnerStatusQuery({ enabled: Boolean(user) });
 
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
 
   React.useEffect(() => {
-    if (user) {
+    if (user && !authLoading && !ownerLoading && !ownerError && ownerStatus && !loading) {
       if (ownerStatus?.isOwner || ownerStatus?.owner) {
         navigate('/rental-owner/dashboard', { replace: true });
       } else if (step < 3) {
@@ -26,10 +26,10 @@ export default function OwnerAuthView() {
         setEmail(user.email || '');
       }
     }
-  }, [user, ownerStatus, navigate, step]);
+  }, [user, ownerStatus, authLoading, ownerLoading, ownerError, loading, navigate, step]);
 
   // Step 1: Account (or Login)
-  const [isLogin, setIsLogin] = useState(false);
+  const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -41,11 +41,7 @@ export default function OwnerAuthView() {
   const handleNameChange = (e) => {
     const val = e.target.value;
     setFullName(val);
-    if (val && /[^a-zA-Z\s]/.test(val)) {
-      setNameError('Name must not contain symbols or numbers');
-    } else {
-      setNameError('');
-    }
+    setNameError('');
   };
 
   const getPasswordStrength = (pwd) => {
@@ -82,6 +78,10 @@ export default function OwnerAuthView() {
   const [agencyPhone, setAgencyPhone] = useState('');
   const [governmentId, setGovernmentId] = useState(''); // GSTIN or Trade License
   const [agreed, setAgreed] = useState(false);
+  const [address, setAddress] = useState('');
+  const [authority, setAuthority] = useState('');
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
 
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
@@ -94,9 +94,8 @@ export default function OwnerAuthView() {
     try {
       if (isLogin) {
         const res = await AuthAPI.login(email, password);
-        setUser(res.user);
-        // Login sends directly to dashboard; guards will catch if not an owner
-        navigate('/rental-owner/dashboard', { replace: true });
+        handleAuthSuccess(res.user);
+        // Resolve current owner status before choosing dashboard or onboarding.
       } else {
         const res = await AuthAPI.register({ email, password, full_name: fullName, phone_number: phoneNumber });
         setOtpMsg(res.message || "Your OTP email is queued for delivery. Enter the code when it arrives.");
@@ -121,7 +120,7 @@ export default function OwnerAuthView() {
     setLoading(true);
     try {
       const res = await AuthAPI.verifyOtp(email, otpCode);
-      setUser(res.user);
+      handleAuthSuccess(res.user);
       setStep(3);
     } catch (err) {
       setErrorMsg(err.message || 'OTP Verification failed.');
@@ -137,6 +136,7 @@ export default function OwnerAuthView() {
       setErrorMsg('You must agree to the Commercial Agency SLA.');
       return;
     }
+    if (!latitude.trim() || !longitude.trim() || !Number.isFinite(Number(latitude)) || !Number.isFinite(Number(longitude)) || Math.abs(Number(latitude)) > 90 || Math.abs(Number(longitude)) > 180) { setErrorMsg('Enter valid depot latitude and longitude.'); return; }
     setLoading(true);
     try {
       await onboardMutation.mutateAsync({
@@ -150,8 +150,9 @@ export default function OwnerAuthView() {
         name: businessName.trim(),
         contactInfo: `Phone: ${agencyPhone.trim()}\nEmail: ${email}`,
         licenseNumber: governmentId.trim(),
-        licensingAuthority: 'Pending Verification', // Or ask in form
-        address: 'To be provided', // Or ask in form
+        licensingAuthority: authority.trim(),
+        address: address.trim(),
+        latitude: Number(latitude), longitude: Number(longitude),
       });
 
       navigate('/rental-owner/dashboard', { replace: true });
@@ -175,6 +176,9 @@ export default function OwnerAuthView() {
     marginBottom: '16px',
     transition: 'border-color 0.2s',
   };
+
+  if (authLoading || (user && ownerLoading)) return <div role="status" className="page-container-responsive">Checking your agency account…</div>;
+  if (user && ownerError) return <div role="alert" className="page-container-responsive"><p>Unable to verify your agency account.</p><button onClick={() => retryOwner()}>Retry agency account</button></div>;
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', background: '#f4f4f5', color: '#09090b' }}>
@@ -303,6 +307,16 @@ export default function OwnerAuthView() {
 
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#71717a', marginBottom: '6px' }}>GSTIN / Trade License Number</label>
                   <input type="text" placeholder="Mandatory for commercial operation" required value={governmentId} onChange={e => setGovernmentId(e.target.value)} style={inputStyle} />
+
+                  <label htmlFor="agency-authority">Licensing Authority</label>
+                  <input id="agency-authority" value={authority} onChange={e => setAuthority(e.target.value)} required maxLength={255} style={inputStyle} />
+                  <label htmlFor="agency-address">Depot Address</label>
+                  <textarea id="agency-address" value={address} onChange={e => setAddress(e.target.value)} required maxLength={4000} autoComplete="street-address" style={inputStyle} />
+                  <p style={{ marginBottom: 12 }}>Enter your depot coordinates so nearby riders can find your agency.</p>
+                  <label htmlFor="agency-latitude">Depot Latitude</label>
+                  <input id="agency-latitude" type="number" step="any" min="-90" max="90" value={latitude} onChange={e => setLatitude(e.target.value)} required style={inputStyle} />
+                  <label htmlFor="agency-longitude">Depot Longitude</label>
+                  <input id="agency-longitude" type="number" step="any" min="-180" max="180" value={longitude} onChange={e => setLongitude(e.target.value)} required style={inputStyle} />
 
                   <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', marginTop: '12px', marginBottom: '24px' }}>
                     <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} style={{ width: '16px', height: '16px', accentColor: '#09090b', marginTop: '2px' }} />

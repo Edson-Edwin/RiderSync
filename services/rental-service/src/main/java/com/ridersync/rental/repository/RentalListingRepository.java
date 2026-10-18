@@ -22,6 +22,7 @@ public interface RentalListingRepository extends JpaRepository<RentalListing, UU
     long countByOwnerUserIdAndStatus(UUID ownerUserId, ListingStatus status);
 
     List<RentalListing> findByAgencyId(UUID agencyId);
+    List<RentalListing> findByAgencyIdAndStatusOrderByCreatedAtDescIdDesc(UUID agencyId, ListingStatus status, org.springframework.data.domain.Pageable pageable);
     
     @Query(value = "SELECT r.* FROM rental_schema.rental_listings r WHERE r.status = 'ACTIVE' AND r.location IS NOT NULL " +
         "AND (:radius <= 0 OR ST_DWithin(r.location, CAST(ST_SetSRID(ST_MakePoint(:lon, :lat),4326) AS geography),:radius)) " +

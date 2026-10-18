@@ -58,6 +58,7 @@ public class AuthService {
 
     @Transactional
     public AuthDto.MessageResponse register(AuthDto.RegisterRequest request, String ipAddress, String userAgent) {
+        PasswordPolicy.validate(request.getPassword());
         otpTokenRepository.lockEmail(request.getEmail());
         if (userRepository.existsByEmail(request.getEmail())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email already registered");
@@ -276,6 +277,7 @@ public class AuthService {
 
     @Transactional
     public void confirmPasswordReset(String token, String newPassword) {
+        PasswordPolicy.validate(newPassword);
         PasswordResetToken resetToken = resetTokenRepository.findByToken(token)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid reset token"));
 

@@ -36,6 +36,7 @@ public class AgencyService {
 
     @Transactional
     public AgencyDto createAgency(AgencyDto dto, UUID ownerUserId) {
+        validate(dto, true);
         if (agencyRepository.findByOwnerUserId(ownerUserId).isPresent()) {
             throw new IllegalStateException("User already has an agency");
         }
@@ -68,13 +69,14 @@ public class AgencyService {
 
     @Transactional
     public AgencyDto updateAgency(AgencyDto dto, UUID ownerUserId) {
+        validate(dto, false);
         Agency agency = agencyRepository.findByOwnerUserId(ownerUserId)
                 .orElseThrow(() -> new IllegalArgumentException("No agency found for user"));
 
         if (dto.getName() != null) agency.setName(dto.getName());
         if (dto.getContactInfo() != null) agency.setContactInfo(dto.getContactInfo());
         if (dto.getLicenseNumber() != null) agency.setLicenseNumber(dto.getLicenseNumber());
-        if (dto.getLicenseValidity() != null) agency.setLicenseValidity(dto.getLicenseValidity());
+        if (dto.isLicenseValiditySupplied()) agency.setLicenseValidity(dto.getLicenseValidity());
         if (dto.getLicensingAuthority() != null) agency.setLicensingAuthority(dto.getLicensingAuthority());
         if (dto.getAddress() != null) agency.setAddress(dto.getAddress());
 
@@ -112,6 +114,18 @@ public class AgencyService {
     public List<AgencyDto> findNearbyAgencies(double lon, double lat, double radiusMeters) {
         return agencyRepository.findNearbyAgencies(lon, lat, radiusMeters)
                 .stream().map(this::toDto).collect(Collectors.toList());
+    }
+
+    private void validate(AgencyDto dto, boolean creating) {
+        if ((creating || dto.getName() != null) && (dto.getName() == null || dto.getName().isBlank() || dto.getName().length() > 255)) throw new IllegalArgumentException("Agency name is required and must be at most 255 characters");
+        Double lat = dto.getLatitude(), lon = dto.getLongitude();
+        if ((lat == null) != (lon == null) || (lat != null && (!Double.isFinite(lat) || !Double.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180))) throw new IllegalArgumentException("Valid latitude and longitude must be supplied together");
+        for (String field : new String[]{dto.getLicenseNumber(), dto.getLicensingAuthority()}) if (field != null && field.length() > 255) throw new IllegalArgumentException("License details must be at most 255 characters");
+        for (String field : new String[]{dto.getAddress(), dto.getContactInfo()}) if (field != null && field.length() > 4000) throw new IllegalArgumentException("Agency address and contact details must be at most 4000 characters");
+    }
+
+    public List<com.ridersync.rental.dto.RentalListingDto> getActiveListings(UUID agencyId, int page, int limit) {
+        return rentalListingService.findActiveForAgency(agencyId, page, limit);
     }
 
     public AgencyDto toDto(Agency agency) {

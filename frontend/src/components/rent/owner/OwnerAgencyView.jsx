@@ -31,7 +31,7 @@ export default function OwnerAgencyView() {
     name: '',
     contactInfo: '',
     latitude: '',
-    longitude: '',
+    longitude: '', licenseNumber: '', licensingAuthority: '', licenseValidity: '', address: '',
   });
 
   const [successMsg, setSuccessMsg] = useState('');
@@ -45,6 +45,8 @@ export default function OwnerAgencyView() {
         contactInfo: agency.contactInfo || '',
         latitude: agency.latitude != null ? String(agency.latitude) : '',
         longitude: agency.longitude != null ? String(agency.longitude) : '',
+        licenseNumber: agency.licenseNumber || '', licensingAuthority: agency.licensingAuthority || '',
+        licenseValidity: agency.licenseValidity || '', address: agency.address || '',
       });
     }
   }, [agency]);
@@ -62,8 +64,8 @@ export default function OwnerAgencyView() {
       (pos) => {
         setFormData(prev => ({
           ...prev,
-          latitude: pos.coords.latitude.toFixed(6),
-          longitude: pos.coords.longitude.toFixed(6),
+          latitude: String(pos.coords.latitude),
+          longitude: String(pos.coords.longitude),
         }));
         setGeoLocating(false);
       },
@@ -71,7 +73,7 @@ export default function OwnerAgencyView() {
         setErrorMsg(`Failed to acquire GPS location: ${err.message}`);
         setGeoLocating(false);
       },
-      { timeout: 10000 }
+      { timeout: 10000, enableHighAccuracy: true, maximumAge: 0 }
     );
   };
 
@@ -85,9 +87,12 @@ export default function OwnerAgencyView() {
       return;
     }
 
+    if ((formData.latitude === '') !== (formData.longitude === '') || (formData.latitude !== '' && (!Number.isFinite(Number(formData.latitude)) || !Number.isFinite(Number(formData.longitude)) || Math.abs(Number(formData.latitude)) > 90 || Math.abs(Number(formData.longitude)) > 180))) { setErrorMsg('Enter valid latitude and longitude together.'); return; }
     const payload = {
       name: formData.name.trim(),
       contactInfo: formData.contactInfo.trim(),
+      licenseNumber: formData.licenseNumber.trim(), licensingAuthority: formData.licensingAuthority.trim(),
+      licenseValidity: formData.licenseValidity || null, address: formData.address.trim(),
       latitude: formData.latitude !== '' ? parseFloat(formData.latitude) : null,
       longitude: formData.longitude !== '' ? parseFloat(formData.longitude) : null,
     };
@@ -114,7 +119,7 @@ export default function OwnerAgencyView() {
     try {
       await deleteAgencyMutation.mutateAsync();
       setSuccessMsg('Agency profile deleted successfully.');
-      setFormData({ name: '', contactInfo: '', latitude: '', longitude: '' });
+      setFormData({ name: '', contactInfo: '', latitude: '', longitude: '', licenseNumber: '', licensingAuthority: '', licenseValidity: '', address: '' });
     } catch (err) {
       setErrorMsg(err.message || 'Failed to delete agency profile.');
     }
@@ -131,8 +136,10 @@ export default function OwnerAgencyView() {
     );
   }
 
+  if (isError) return <div role="alert"><p>Unable to load agency details.</p><button onClick={() => refetch()}>Retry agency profile</button></div>;
+
   return (
-    <div style={{ maxWidth: '800px', margin: '0 auto' }}>
+    <div className="agency-editor" style={{ maxWidth: '800px', margin: '0 auto', minWidth: 0, overflowWrap: 'anywhere' }}>
       {/* Header */}
       <div style={{ marginBottom: '28px' }}>
         <h1 style={{ fontSize: '26px', fontWeight: 900, letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -251,7 +258,7 @@ export default function OwnerAgencyView() {
               </label>
               <input
                 type="text"
-                value={formData.name}
+                id="agency-profile-name" aria-label="Agency / Business Name" value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                 placeholder="e.g. Mountain Motors & Rentals"
                 required
@@ -259,9 +266,9 @@ export default function OwnerAgencyView() {
                   width: '100%',
                   padding: '12px 16px',
                   borderRadius: '10px',
-                  background: 'rgba(0, 0, 0, 0.4)',
+                  background: '#ffffff',
                   border: '1px solid rgba(9, 9, 11, 0.12)',
-                  color: '#fff',
+                  color: '#09090b',
                   fontSize: '14px',
                   outline: 'none',
                   boxSizing: 'border-box'
@@ -274,7 +281,7 @@ export default function OwnerAgencyView() {
                 Contact Information (Phone, Address, Pickup Instructions)
               </label>
               <textarea
-                value={formData.contactInfo}
+                aria-label="Contact Information" value={formData.contactInfo}
                 onChange={(e) => setFormData({ ...formData, contactInfo: e.target.value })}
                 placeholder="Desk Phone: +91 98765 43210&#10;Address: Shop 4, Old Manali Road, Manali, HP"
                 rows={3}
@@ -282,9 +289,9 @@ export default function OwnerAgencyView() {
                   width: '100%',
                   padding: '12px 16px',
                   borderRadius: '10px',
-                  background: 'rgba(0, 0, 0, 0.4)',
+                  background: '#ffffff',
                   border: '1px solid rgba(9, 9, 11, 0.12)',
-                  color: '#fff',
+                  color: '#09090b',
                   fontSize: '14px',
                   outline: 'none',
                   boxSizing: 'border-box',
@@ -293,10 +300,15 @@ export default function OwnerAgencyView() {
               />
             </div>
 
+            {[['licenseNumber', 'License / Trade Number', 'text'], ['licensingAuthority', 'Licensing Authority', 'text'], ['licenseValidity', 'License Valid Until', 'date'], ['address', 'Depot Address', 'text']].map(([field, label, type]) => <div key={field}>
+              <label htmlFor={`agency-profile-${field}`} style={{ display: 'block', marginBottom: 8, fontWeight: 700 }}>{label}</label>
+              <input id={`agency-profile-${field}`} type={type} className="input-faang" value={formData[field]} maxLength={field === 'address' ? 4000 : 255} onChange={e => setFormData(previous => ({ ...previous, [field]: e.target.value }))} />
+            </div>)}
+
             {/* Geolocation Coordinates */}
             <div style={{ background: '#e4e4e7', padding: '16px', borderRadius: '12px', border: '1px solid #d4d4d8' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
-                <span style={{ fontSize: '13px', fontWeight: 700, color: '#f4f4f5', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ fontSize: '13px', fontWeight: 700, color: '#09090b', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <MapPin size={16} color="#09090b" />
                   Depot GPS Coordinates (For "Agencies Near Me" Discovery)
                 </span>
@@ -327,7 +339,7 @@ export default function OwnerAgencyView() {
                 <label style={{ display: 'block', fontSize: '12px', color: '#71717a', marginBottom: '6px' }}>Search Location (Auto-fills coordinates)</label>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Search size={16} color="#71717a" />
-                  <div style={{ flex: 1 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
                     <LocationSearchAutocomplete
                       onSelect={(loc) => {
                         setFormData({
@@ -342,13 +354,13 @@ export default function OwnerAgencyView() {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '14px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', color: '#71717a', marginBottom: '6px' }}>Latitude</label>
                   <input
                     type="number"
                     step="any"
-                    value={formData.latitude}
+                    aria-label="Latitude" required value={formData.latitude} min="-90" max="90"
                     onChange={(e) => setFormData({ ...formData, latitude: e.target.value })}
                     placeholder="e.g. 32.2396"
                     style={{
@@ -357,7 +369,7 @@ export default function OwnerAgencyView() {
                       borderRadius: '8px',
                       background: '#ffffff',
                       border: '1px solid #d4d4d8',
-                      color: '#fff',
+                      color: '#09090b',
                       fontSize: '13px',
                       outline: 'none',
                       boxSizing: 'border-box'
@@ -369,7 +381,7 @@ export default function OwnerAgencyView() {
                   <input
                     type="number"
                     step="any"
-                    value={formData.longitude}
+                    aria-label="Longitude" required value={formData.longitude} min="-180" max="180"
                     onChange={(e) => setFormData({ ...formData, longitude: e.target.value })}
                     placeholder="e.g. 77.1887"
                     style={{
@@ -378,7 +390,7 @@ export default function OwnerAgencyView() {
                       borderRadius: '8px',
                       background: '#ffffff',
                       border: '1px solid #d4d4d8',
-                      color: '#fff',
+                      color: '#09090b',
                       fontSize: '13px',
                       outline: 'none',
                       boxSizing: 'border-box'

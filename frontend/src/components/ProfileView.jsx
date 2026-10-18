@@ -1,292 +1,138 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { User, Phone, Image, Lock, Save, KeyRound, CheckCircle } from 'lucide-react';
+import { Save, KeyRound } from 'lucide-react';
 import { UserAPI } from '../api';
 import { useAuth } from '../context/AuthContext';
+import { safeImageUrl } from '../lib/safeHtml';
+
+const profileFields = [
+  ['full_name', 'Full Name', 'text', 'name', 255],
+  ['phone_number', 'Phone Number', 'tel', 'tel', 50],
+  ['avatar_url', 'Avatar Image URL', 'url', 'url', 2048],
+  ['nationality', 'Nationality', 'text', 'country-name', 255],
+  ['date_of_birth', 'Date of Birth', 'date', 'bday'],
+];
+function profileForm(user) {
+  return {
+    full_name: user?.full_name ?? user?.fullName ?? '',
+    phone_number: user?.phone_number ?? user?.phoneNumber ?? '',
+    avatar_url: user?.avatar_url ?? user?.avatarUrl ?? '',
+    nationality: user?.nationality ?? '', blood_group: user?.blood_group ?? user?.bloodGroup ?? '',
+    gender: user?.gender ?? '', date_of_birth: user?.date_of_birth ?? user?.dateOfBirth ?? '', address: user?.address ?? '',
+  };
+}
 
 export default function ProfileView({ onProfileUpdated }) {
-  const { user } = useAuth();
-  const [fullName, setFullName] = useState(user?.full_name || '');
-  const [phoneNumber, setPhoneNumber] = useState(user?.phone_number || '');
-  const [avatarUrl, setAvatarUrl] = useState(user?.avatar_url || '');
-  const [nationality, setNationality] = useState(user?.nationality || '');
-  const [bloodGroup, setBloodGroup] = useState(user?.blood_group || '');
-  const [gender, setGender] = useState(user?.gender || '');
-  const [dateOfBirth, setDateOfBirth] = useState(user?.date_of_birth || '');
-  const [address, setAddress] = useState(user?.address || '');
-
+  const { user, setUser, handleLogout, setShowAuthModal, setAuthNotice } = useAuth();
+  const [form, setForm] = useState(() => profileForm(user));
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
-
-  const [savingProfile, setSavingProfile] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [saving, setSaving] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [errorTarget, setErrorTarget] = useState('profile');
+  const active = useRef(true);
+  const currentUserId = useRef(user?.id); currentUserId.current = user?.id;
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  useEffect(() => {
+    if (!user?.id) return;
+    let disposed = false;
+    const controller = new AbortController();
+    setLoading(true); setLoadError('');
+    UserAPI.getProfile({ signal: controller.signal }).then(profile => {
+      if (disposed) return;
+      setForm(profileForm(profile));
+      setUser(current => current?.id === user.id ? profile : current);
+    }).catch(err => { if (!disposed) setLoadError(err.message || 'Unable to load your profile.'); })
+      .finally(() => { if (!disposed) setLoading(false); });
+    return () => { disposed = true; controller.abort(); };
+  }, [user?.id, reload, setUser]);
 
-  const [msg, setMsg] = useState(null);
-  const [error, setError] = useState(null);
-
-  const handleProfileUpdate = async (e) => {
-    e.preventDefault();
-    setMsg(null);
-    setError(null);
-    setSavingProfile(true);
+  const change = event => setForm(previous => ({ ...previous, [event.target.name]: event.target.value }));
+  const saveProfile = async event => {
+    event.preventDefault();
+    if (saving || loading || loadError) return;
+    setSaving(true); setMessage(''); setError(''); setErrorTarget('profile');
     try {
-      const updated = await UserAPI.updateProfile({
-        full_name: fullName,
-        phone_number: phoneNumber,
-        avatar_url: avatarUrl,
-        nationality,
-        blood_group: bloodGroup,
-        gender,
-        date_of_birth: dateOfBirth,
-        address,
-      });
-      onProfileUpdated(updated);
-      setMsg('Profile updated successfully!');
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSavingProfile(false);
-    }
+      const updated = await UserAPI.updateProfile({ ...form, full_name: form.full_name.trim(), date_of_birth: form.date_of_birth || null });
+      if (!active.current || currentUserId.current !== user.id) return;
+      setForm(profileForm(updated));
+      setUser(current => current?.id === user.id ? updated : current);
+      onProfileUpdated?.(updated);
+      setMessage('Profile updated successfully.');
+    } catch (err) { if (active.current) setError(err.message); }
+    finally { if (active.current) setSaving(false); }
   };
-
-  const handleChangePassword = async (e) => {
-    e.preventDefault();
-    setMsg(null);
-    setError(null);
+  const changePassword = async event => {
+    event.preventDefault();
+    if (changingPassword) return;
+    setMessage(''); setError(''); setErrorTarget('password');
+    if (newPassword !== confirmPassword) { setError('New passwords do not match.'); return; }
+    if (newPassword === currentPassword) { setError('Choose a password different from your current password.'); return; }
+    if (new TextEncoder().encode(newPassword).length > 72) { setError('Password must be no more than 72 bytes.'); return; }
     setChangingPassword(true);
     try {
-      const res = await UserAPI.changePassword(currentPassword, newPassword);
-      setMsg(res.message || 'Password changed successfully!');
-      setCurrentPassword('');
-      setNewPassword('');
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setChangingPassword(false);
-    }
+      await UserAPI.changePassword(currentPassword, newPassword);
+      if (!active.current || currentUserId.current !== user.id) return;
+      setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
+      handleLogout();
+      setAuthNotice('Password updated. Sign in with your new password.');
+      setShowAuthModal(true);
+    } catch (err) { if (active.current) setError(err.message); }
+    finally { if (active.current) setChangingPassword(false); }
   };
-
+  if (!user) return null;
+  const avatar = safeImageUrl(form.avatar_url);
   return (
-    <div style={{ maxWidth: '1000px', margin: '0 auto', paddingBottom: '3rem' }}>
-      
-      <div style={{ marginBottom: '2rem' }}>
-        <h2 style={{ fontSize: '2.2rem', fontWeight: '900', textTransform: 'uppercase', letterSpacing: '-0.02em' }}>
-          👤 RIDER PROFILE & ACCOUNT SECURITY
-        </h2>
-        <p style={{ color: 'var(--text-sub)', fontSize: '0.95rem' }}>Manage your personal details, avatar, and authentication security.</p>
-      </div>
-
-      {/* Alert Banner */}
-      {(msg || error) && (
-        <div style={{ marginBottom: '1.5rem' }}>
-          {msg && (
-            <div style={{ background: 'rgba(0, 242, 254, 0.15)', border: '1px solid var(--accent-cyan)', color: 'var(--accent-cyan)', padding: '0.9rem 1.2rem', borderRadius: '12px', fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <CheckCircle size={18} /> {msg}
+    <div style={{ maxWidth: 1000, margin: '0 auto', paddingBottom: '3rem' }}>
+      <h2 style={{ fontSize: 'clamp(1.5rem, 4vw, 2.2rem)', fontWeight: 900 }}>RIDER PROFILE & ACCOUNT SECURITY</h2>
+      <p style={{ color: 'var(--text-sub)', margin: '12px 0 24px' }}>Manage your personal details and password.</p>
+      {loadError && <div role="alert"><p>{loadError}</p><button onClick={() => setReload(n => n + 1)}>Retry profile</button></div>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 390px), 1fr))', gap: 24 }}>
+        <motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="glass-panel" style={{ padding: 'clamp(18px, 4vw, 32px)' }}>
+          <div className="profile-identity" style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 24 }}>
+            <div style={{ width: 64, height: 64, flexShrink: 0, borderRadius: '50%', overflow: 'hidden', background: '#0a5c53', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 26 }}>
+              {avatar ? <img src={avatar} alt="Your avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (form.full_name[0] || user.email?.[0] || 'R').toUpperCase()}
             </div>
-          )}
-          {error && (
-            <div style={{ background: 'rgba(255, 0, 60, 0.15)', border: '1px solid var(--accent-crimson)', color: '#ff4d6d', padding: '0.9rem 1.2rem', borderRadius: '12px', fontSize: '0.95rem' }}>
-              ⚠️ {error}
-            </div>
-          )}
-        </div>
-      )}
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: '2rem' }}>
-        
-        {/* Profile Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="glass-panel"
-          style={{ padding: '2.2rem' }}
-        >
-          <div className="profile-identity" style={{ display: 'flex', alignItems: 'center', gap: '1.2rem', marginBottom: '2rem' }}>
-            <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'var(--grad-crimson)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.8rem', color: '#fff', fontWeight: '900', boxShadow: '0 0 20px rgba(255,0,60,0.4)', overflow: 'hidden' }}>
-              {avatarUrl ? <img src={avatarUrl} alt="Avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (fullName[0] || user.email[0]).toUpperCase()}
-            </div>
-            <div>
-              <h3 style={{ fontSize: '1.3rem', fontWeight: '800' }}>{fullName || 'Rider Profile'}</h3>
-              <span style={{ fontSize: '0.85rem', color: 'var(--text-sub)' }}>{user.email}</span>
-            </div>
+            <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}><h3>{form.full_name || 'Rider'}</h3><p>{user.email}</p><small>{(user.is_verified ?? user.isVerified) ? 'Email verified' : 'Email not verified'}</small></div>
           </div>
-
-          <form onSubmit={handleProfileUpdate} style={{ display: 'flex', flexDirection: 'column', gap: '1.2rem' }}>
-            <div>
-              <label className="input-label-faang">Full Name</label>
-              <div style={{ position: 'relative' }}>
-                <User size={18} color="var(--text-sub)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
-                <input
-                  type="text"
-                  className="input-faang"
-                  style={{ paddingLeft: '2.6rem' }}
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="input-label-faang">Phone Number</label>
-              <div style={{ position: 'relative' }}>
-                <Phone size={18} color="var(--text-sub)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
-                <input
-                  type="text"
-                  className="input-faang"
-                  style={{ paddingLeft: '2.6rem' }}
-                  value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="input-label-faang">Avatar Image URL</label>
-              <div style={{ position: 'relative' }}>
-                <Image size={18} color="var(--text-sub)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
-                <input
-                  type="url"
-                  className="input-faang"
-                  style={{ paddingLeft: '2.6rem' }}
-                  placeholder="https://example.com/avatar.jpg"
-                  value={avatarUrl}
-                  onChange={(e) => setAvatarUrl(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="input-label-faang">Nationality</label>
-              <div style={{ position: 'relative' }}>
-                <input
-                  type="text"
-                  className="input-faang"
-                  style={{ paddingLeft: '1rem' }}
-                  value={nationality}
-                  onChange={(e) => setNationality(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="input-label-faang">Blood Group</label>
-              <div style={{ position: 'relative' }}>
-                <select className="input-faang" style={{ paddingLeft: '1rem' }} value={bloodGroup} onChange={(e) => setBloodGroup(e.target.value)}>
-                  <option value="">Select</option>
-                  <option value="A+">A+</option>
-                  <option value="A-">A-</option>
-                  <option value="B+">B+</option>
-                  <option value="B-">B-</option>
-                  <option value="AB+">AB+</option>
-                  <option value="AB-">AB-</option>
-                  <option value="O+">O+</option>
-                  <option value="O-">O-</option>
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className="input-label-faang">Gender</label>
-              <div style={{ position: 'relative' }}>
-                <select className="input-faang" style={{ paddingLeft: '1rem' }} value={gender} onChange={(e) => setGender(e.target.value)}>
-                  <option value="">Select</option>
-                  <option value="Male">Male</option>
-                  <option value="Female">Female</option>
-                  <option value="Other">Other</option>
-                  <option value="Prefer not to say">Prefer not to say</option>
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className="input-label-faang">Date of Birth</label>
-              <div style={{ position: 'relative' }}>
-                <input
-                  type="date"
-                  className="input-faang"
-                  style={{ paddingLeft: '1rem' }}
-                  value={dateOfBirth}
-                  onChange={(e) => setDateOfBirth(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="input-label-faang">Address</label>
-              <div style={{ position: 'relative' }}>
-                <textarea
-                  className="input-faang"
-                  style={{ paddingLeft: '1rem', paddingTop: '0.8rem', resize: 'vertical' }}
-                  rows={2}
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <button type="submit" className="btn-crimson" disabled={savingProfile} style={{ justifyContent: 'center', marginTop: '0.5rem' }}>
-              <Save size={18} /> {savingProfile ? 'Saving Changes...' : 'Save Profile Changes'}
-            </button>
+          {loading && <p role="status">Loading your profile…</p>}
+          <form onSubmit={saveProfile} aria-label="Rider profile">
+            <fieldset disabled={loading || Boolean(loadError) || saving} style={{ border: 0, padding: 0, minWidth: 0, display: 'grid', gap: 16 }}>
+              {profileFields.map(([name, label, type, autoComplete, maxLength]) => <div key={name}>
+                <label className="input-label-faang" htmlFor={`profile-${name}`}>{label}</label>
+                <input id={`profile-${name}`} name={name} className="input-faang" type={type} autoComplete={autoComplete} maxLength={maxLength} value={form[name]} onChange={change} required={name === 'full_name'} max={type === 'date' ? new Date().toLocaleDateString('en-CA') : undefined} />
+              </div>)}
+              {[['blood_group', 'Blood Group', ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']], ['gender', 'Gender', ['Male', 'Female', 'Other', 'Prefer not to say']]].map(([name, label, values]) => <div key={name}>
+                <label className="input-label-faang" htmlFor={`profile-${name}`}>{label}</label>
+                <select id={`profile-${name}`} name={name} className="input-faang" value={form[name]} onChange={change}><option value="">Select</option>{values.map(value => <option key={value}>{value}</option>)}</select>
+              </div>)}
+              <div><label className="input-label-faang" htmlFor="profile-address">Address</label><textarea id="profile-address" name="address" className="input-faang" autoComplete="street-address" rows={3} maxLength={4000} value={form.address} onChange={change} /></div>
+              {message && <p role="status">{message}</p>}
+              {error && errorTarget === 'profile' && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
+              <button className="btn-crimson" type="submit" disabled={saving}><Save size={18} />{saving ? 'Saving Changes…' : 'Save Profile Changes'}</button>
+            </fieldset>
           </form>
-        </motion.div>
-
-        {/* Password Security Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="glass-panel"
-          style={{ padding: '2.2rem' }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', marginBottom: '1.5rem' }}>
-            <KeyRound size={24} color="var(--accent-cyan)" />
-            <h3 style={{ fontSize: '1.3rem', fontWeight: '800' }}>SECURITY & CREDENTIALS</h3>
-          </div>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-sub)', marginBottom: '1.8rem', lineHeight: 1.5 }}>
-            Regularly updating your security password protects your rider telemetry, private rides, and emergency contacts.
-          </p>
-
-          <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: '1.2rem' }}>
-            <div>
-              <label className="input-label-faang">Current Password</label>
-              <div style={{ position: 'relative' }}>
-                <Lock size={18} color="var(--text-sub)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
-                <input
-                  type="password"
-                  className="input-faang"
-                  style={{ paddingLeft: '2.6rem' }}
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="input-label-faang">New Password</label>
-              <div style={{ position: 'relative' }}>
-                <Lock size={18} color="var(--text-sub)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
-                <input
-                  type="password"
-                  className="input-faang"
-                  style={{ paddingLeft: '2.6rem' }}
-                  placeholder="Minimum 6 characters"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  required
-                  minLength={6}
-                />
-              </div>
-            </div>
-
-            <button type="submit" className="btn-cyan" disabled={changingPassword} style={{ justifyContent: 'center', marginTop: '0.5rem' }}>
-              {changingPassword ? 'Updating Security...' : 'Update Password 🔒'}
-            </button>
+        </motion.section>
+        <motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="glass-panel" style={{ padding: 'clamp(18px, 4vw, 32px)' }}>
+          <h3 style={{ display: 'flex', gap: 10, alignItems: 'center' }}><KeyRound size={24} />Security & Credentials</h3>
+          <p style={{ margin: '16px 0', color: 'var(--text-sub)' }}>After updating your password, sign in again with the new password.</p>
+          <form onSubmit={changePassword} aria-label="Change password" style={{ display: 'grid', gap: 16 }}>
+            {[[currentPassword, setCurrentPassword, 'current-password', 'Current Password'], [newPassword, setNewPassword, 'new-password', 'New Password'], [confirmPassword, setConfirmPassword, 'confirm-password', 'Confirm New Password']].map(([value, setValue, id, label]) => <div key={id}>
+              <label className="input-label-faang" htmlFor={id}>{label}</label>
+              <input id={id} className="input-faang" type="password" autoComplete={id === 'current-password' ? 'current-password' : 'new-password'} value={value} onChange={e => setValue(e.target.value)} required minLength={id === 'current-password' ? undefined : 6} disabled={changingPassword} />
+            </div>)}
+            <small>Use at least 6 characters.</small>
+            {error && errorTarget === 'password' && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
+            <button className="btn-cyan" type="submit" disabled={changingPassword}>{changingPassword ? 'Updating Password…' : 'Update Password'}</button>
           </form>
-        </motion.div>
-
+        </motion.section>
       </div>
-
     </div>
   );
 }

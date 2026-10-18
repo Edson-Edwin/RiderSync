@@ -88,7 +88,7 @@ public class RentalOwnerService {
         dto.setStatus(owner.getStatus());
         dto.setIsVerified(owner.getIsVerified());
         dto.setCreatedAt(owner.getCreatedAt());
-        dto.setOwner(true);
+        dto.setOwner(agencyRepository.findByOwnerUserId(userId).isPresent());
         return dto;
     }
 

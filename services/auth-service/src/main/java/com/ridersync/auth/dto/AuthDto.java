@@ -220,13 +220,23 @@ public class AuthDto {
     }
 
     public static class UpdateUserRequest {
+        @jakarta.validation.constraints.Size(max = 255)
         private String fullName;
+        @jakarta.validation.constraints.Size(max = 50)
         private String phoneNumber;
+        @jakarta.validation.constraints.Size(max = 2048)
         private String avatarUrl;
+        @jakarta.validation.constraints.Size(max = 255)
         private String nationality;
+        @jakarta.validation.constraints.Size(max = 50)
         private String bloodGroup;
+        @jakarta.validation.constraints.Size(max = 50)
         private String gender;
+        @jakarta.validation.constraints.PastOrPresent
         private java.time.LocalDate dateOfBirth;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean dateOfBirthSupplied;
+        @jakarta.validation.constraints.Size(max = 4000)
         private String address;
 
         public UpdateUserRequest() {}
@@ -239,6 +249,7 @@ public class AuthDto {
             this.bloodGroup = bloodGroup;
             this.gender = gender;
             this.dateOfBirth = dateOfBirth;
+            this.dateOfBirthSupplied = true;
             this.address = address;
         }
 
@@ -261,7 +272,9 @@ public class AuthDto {
         public void setGender(String gender) { this.gender = gender; }
 
         public java.time.LocalDate getDateOfBirth() { return dateOfBirth; }
-        public void setDateOfBirth(java.time.LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
+        public void setDateOfBirth(java.time.LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; this.dateOfBirthSupplied = true; }
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isDateOfBirthSupplied() { return dateOfBirthSupplied; }
 
         public String getAddress() { return address; }
         public void setAddress(String address) { this.address = address; }

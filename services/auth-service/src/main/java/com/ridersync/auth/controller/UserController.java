@@ -30,7 +30,7 @@ public class UserController {
     @PatchMapping("/me")
     public ResponseEntity<AuthDto.UserResponse> updateProfile(
             @AuthenticationPrincipal User user,
-            @RequestBody AuthDto.UpdateUserRequest request) {
+            @Valid @RequestBody AuthDto.UpdateUserRequest request) {
         return ResponseEntity.ok(userService.updateUserProfile(user.getId(), request));
     }
 

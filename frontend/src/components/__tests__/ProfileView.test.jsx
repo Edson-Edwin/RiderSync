@@ -1,0 +1,71 @@
+import React from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, expect, it, vi } from 'vitest';
+import ProfileView from '../ProfileView';
+import { UserAPI } from '../../api';
+import { useAuth } from '../../context/AuthContext';
+vi.mock('../../api', () => ({ UserAPI: { getProfile: vi.fn(), updateProfile: vi.fn(), changePassword: vi.fn() } }));
+vi.mock('../../context/AuthContext', () => ({ useAuth: vi.fn() }));
+const profile = { id: 'rider-one', email: 'rider@example.com', full_name: 'Real Rider', phone_number: '+919876543210', nationality: 'Indian', blood_group: 'O+', gender: 'Female', date_of_birth: '1999-04-05', address: 'Kochi', is_verified: true };
+let auth;
+beforeEach(() => {
+  vi.clearAllMocks();
+  auth = { user: { id: profile.id, email: profile.email }, setUser: vi.fn(), handleLogout: vi.fn(), setAuthNotice: vi.fn(), setShowAuthModal: vi.fn() };
+  useAuth.mockReturnValue(auth); UserAPI.getProfile.mockResolvedValue(profile);
+});
+const load = async () => { render(<ProfileView />); await waitFor(() => expect(screen.getByLabelText('Full Name')).toHaveValue('Real Rider')); };
+it('loads complete details and saves all edits without a parent callback', async () => {
+  await load();
+  expect(screen.getByLabelText('Phone Number')).toHaveValue(profile.phone_number);
+  expect(screen.getByLabelText('Blood Group')).toHaveValue('O+');
+  expect(screen.getByLabelText('Gender')).toHaveValue('Female');
+  expect(screen.getByLabelText('Date of Birth')).toHaveValue(profile.date_of_birth);
+  const u = userEvent.setup();
+  await u.clear(screen.getByLabelText('Full Name')); await u.type(screen.getByLabelText('Full Name'), 'Updated Rider');
+  await u.clear(screen.getByLabelText('Date of Birth'));
+  const updated = { ...profile, full_name: 'Updated Rider', date_of_birth: null };
+  UserAPI.updateProfile.mockResolvedValue(updated);
+  await u.click(screen.getByRole('button', { name: 'Save Profile Changes' }));
+  expect(UserAPI.updateProfile).toHaveBeenCalledWith(expect.objectContaining({ full_name: 'Updated Rider', date_of_birth: null, address: 'Kochi', blood_group: 'O+' }));
+  expect(await screen.findByText('Profile updated successfully.')).toBeVisible();
+  const apply = auth.setUser.mock.calls.at(-1)[0];
+  expect(apply(profile)).toEqual(updated);
+  expect(apply({ id: 'another-account' })).toEqual({ id: 'another-account' });
+});
+it('does not expose an empty editable form after a failed profile read and supports retry', async () => {
+  UserAPI.getProfile.mockRejectedValueOnce(new Error('Service unavailable'));
+  render(<ProfileView />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Service unavailable');
+  expect(screen.getByLabelText('Full Name')).toBeDisabled();
+  await userEvent.click(screen.getByText('Retry profile'));
+  await waitFor(() => expect(screen.getByLabelText('Full Name')).toHaveValue('Real Rider'));
+});
+it('validates confirmation and keeps the session on a rejected current password', async () => {
+  await load(); const u = userEvent.setup();
+  await u.type(screen.getByLabelText('Current Password'), 'WrongPassword123');
+  await u.type(screen.getByLabelText('New Password', { exact: true }), 'UpdatedPassword123');
+  await u.type(screen.getByLabelText('Confirm New Password'), 'DifferentPassword123');
+  await u.click(screen.getByRole('button', { name: 'Update Password' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('do not match');
+  expect(UserAPI.changePassword).not.toHaveBeenCalled();
+  await u.clear(screen.getByLabelText('Confirm New Password')); await u.type(screen.getByLabelText('Confirm New Password'), 'UpdatedPassword123');
+  UserAPI.changePassword.mockRejectedValue(new Error('Incorrect current password'));
+  await u.click(screen.getByRole('button', { name: 'Update Password' }));
+  expect(await screen.findByText('Incorrect current password')).toBeVisible();
+  expect(auth.handleLogout).not.toHaveBeenCalled();
+});
+it('requires fresh sign-in only after a successful password change', async () => {
+  await load(); const u = userEvent.setup();
+  await u.type(screen.getByLabelText('Current Password'), 'CurrentPassword123');
+  await u.type(screen.getByLabelText('New Password', { exact: true }), 'UpdatedPassword123');
+  await u.type(screen.getByLabelText('Confirm New Password'), 'UpdatedPassword123');
+  UserAPI.changePassword.mockResolvedValue({ message: 'Password changed successfully' });
+  await u.click(screen.getByRole('button', { name: 'Update Password' }));
+  await waitFor(() => expect(auth.handleLogout).toHaveBeenCalledOnce());
+  expect(UserAPI.changePassword).toHaveBeenCalledWith('CurrentPassword123', 'UpdatedPassword123');
+  expect(auth.setAuthNotice).toHaveBeenCalledWith('Password updated. Sign in with your new password.');
+  expect(auth.setShowAuthModal).toHaveBeenCalledWith(true);
+});
+
+vi.mock('framer-motion', () => ({ motion: { section: ({ children, initial, animate, exit, transition, ...props }) => <section {...props}>{children}</section> }, AnimatePresence: ({ children }) => <>{children}</> }));

@@ -26,3 +26,16 @@ it('ignores a pending profile response after logout', async () => {
   expect(result.current.user).toBeNull();
   expect(result.current.loading).toBe(false);
 });
+
+it('clears private query data when a different account signs in and ignores the previous profile read', async () => {
+  const client = new QueryClient();
+  const withClient = ({ children }) => <QueryClientProvider client={client}><AuthProvider>{children}</AuthProvider></QueryClientProvider>;
+  let finish;
+  UserAPI.getProfile.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const { result } = renderHook(useAuth, { wrapper: withClient });
+  client.setQueryData(['rent', 'owner', 'dashboard'], { businessName: 'Previous private agency' });
+  act(() => result.current.handleAuthSuccess({ id: 'new-owner', full_name: 'New Owner' }));
+  await act(async () => finish({ id: 'old-owner' }));
+  expect(result.current.user.id).toBe('new-owner');
+  expect(client.getQueryData(['rent', 'owner', 'dashboard'])).toBeUndefined();
+});

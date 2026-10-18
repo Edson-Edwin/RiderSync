@@ -1,12 +1,7 @@
 /**
  * AgenciesNearMe.jsx — Agency discovery page.
  *
- * NOTE: GET /api/v1/rent/agencies/nearby is NOT yet implemented in the backend.
- * This page gracefully shows the "endpoint not ready" state while providing
- * the full UI structure ready to connect once the backend ships.
- *
- * When the backend is ready: swap useNearbyAgenciesQuery() for a real response.
- * The map, card list, and filter pattern is complete.
+ * Uses live rental-service agency discovery with manual location fallback.
  */
 
 import React, { useState, useCallback, lazy, Suspense } from 'react';
@@ -58,7 +53,7 @@ export default function AgenciesNearMe() {
   const locationDenied = geoStatus === 'denied' || geoStatus === 'error';
   const locationLoading = geoStatus === 'idle' || geoStatus === 'requesting';
 
-  // Query — will gracefully fail with error state until backend endpoint ships
+  // Discover agencies around the selected location.
   const { data: agencies = [], isLoading, isError, error, refetch } = useNearbyAgenciesQuery(
     { lat: activeLocation?.latitude, lon: activeLocation?.longitude, radius: 10000 },
     { enabled: activeLocation != null }

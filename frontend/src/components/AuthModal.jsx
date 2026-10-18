@@ -11,7 +11,7 @@ import { TextLoop } from './core/text-loop';
 
 const GLOBE_DOTS = { color: "#0a0a0a", size: 5, density: 8, allDots: false };
 
-export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
+export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
   const reduced = useReducedMotion();
   const compact = useMediaQuery('(max-width: 767px)');
   const contentRef = React.useRef(null);
@@ -409,6 +409,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                   {mode === 'otp' ? 'Verify Email' : mode === 'login' ? 'Login' : 'Register'}
                 </h2>
 
+                {notice && <p role="status" style={{ padding: '12px', color: 'var(--accent-teal)' }}>{notice}</p>}
                 {error && (
                   <div
                     style={{
