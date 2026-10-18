@@ -21,8 +21,8 @@ function localTime(timestamp) {
 function RideChat({ rideId, user }) {
   const chat = useRideChat(rideId, user.id);
   const [draft, setDraft] = useState(''), [clearThrough, setClearThrough] = useState(null), [unseen, setUnseen] = useState(false);
-  const dialogRef = useRef(null);
-  useDialogAccessibility(clearThrough !== null, () => { if (!chat.clearing) setClearThrough(null); }, dialogRef);
+  const dialogRef = useRef(null), clearButtonRef = useRef(null);
+  useDialogAccessibility(clearThrough !== null, () => { if (!chat.clearing) setClearThrough(null); }, dialogRef, clearButtonRef);
   const logRef = useRef(null), nearBottom = useRef(true), restoring = useRef(null), textRef = useRef(null);
   const { data: ride } = useQuery({ queryKey: ['rides', 'chat', rideId, user.id], queryFn: () => RidesAPI.get(rideId), staleTime: 30000 });
   const { data: participants = [] } = useQuery({ queryKey: ['rides', 'chat-participants', rideId, user.id], queryFn: () => RidesAPI.listParticipants(rideId), enabled: !chat.denied, staleTime: 30000 });
@@ -63,7 +63,7 @@ function RideChat({ rideId, user }) {
     <header className="chat-header">
       <Link to={`/rides/${rideId}`} aria-label="Back to ride"><ArrowLeft size={22} /></Link>
       <div><h1>{ride?.title || 'Ride group chat'}</h1><p>{participants.filter(p => p.status === 'ACCEPTED').length || 'Ride'} members · {chat.streamState === 'live' ? 'Live updates' : 'Reconnecting · messages refresh automatically'}</p></div>
-      <button type="button" className="chat-clear" aria-label="Clear chat for me" title="Clear chat for me" disabled={chat.loading || !chat.ready || chat.denied || chat.sending || chat.clearing} onClick={() => setClearThrough(chat.messages.at(-1)?.sequence || '0')}><Trash2 size={19} /></button>
+      <button ref={clearButtonRef} type="button" className="chat-clear" aria-label="Clear chat for me" title="Clear chat for me" disabled={chat.loading || !chat.ready || chat.denied || chat.sending || chat.clearing} onClick={() => setClearThrough(chat.messages.at(-1)?.sequence || '0')}><Trash2 size={19} /></button>
     </header>
     {chat.notice && <p className="chat-notice" role="status">{chat.notice}</p>}
     {chat.error && <div className="chat-error" role="alert"><span>{chat.error}</span>{!chat.denied && <button type="button" onClick={chat.retry}>Retry connection</button>}</div>}
