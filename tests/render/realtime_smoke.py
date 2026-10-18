@@ -141,6 +141,10 @@ location / {{ proxy_pass http://{prefix}-fixture:8080; }}
    assert request(gateway,'/api/v1/internal/users',token=auth)[0]==404
    assert request(gateway,'/api/v1/chat/messages',method='OPTIONS',headers={'Origin':'https://frontend.example'})[0]==204
    assert request(gateway,'/api/v1/chat/messages',headers={'Origin':'https://evil.example'})[0]==403
+   chat_req=urllib.request.Request(gateway+'/api/v1/chat/events?ride_id=ride-one',headers={'Authorization':'Bearer '+auth,'Origin':'https://frontend.example'})
+   with urllib.request.urlopen(chat_req,timeout=10) as stream:
+    assert stream.headers['Content-Type']=='text/event-stream'
+    assert stream.readline().decode().strip()=='event: ready', 'Chat SSE was buffered by a proxy'
    req=urllib.request.Request(gateway+'/ws/tracking?ride_id=ride-one&token='+auth,headers={'Origin':'https://frontend.example'})
    with urllib.request.urlopen(req,timeout=10) as stream:
     assert stream.headers['Content-Type']=='text/event-stream'

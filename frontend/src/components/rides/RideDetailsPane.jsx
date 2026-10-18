@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Trash2, MapPin, Navigation, UserPlus, Radio, Zap, AlertTriangle, X, Check, Copy, Wifi, WifiOff } from 'lucide-react';
+import { MessageCircle, Trash2, MapPin, Navigation, UserPlus, Radio, Zap, AlertTriangle, X, Check, Copy, Wifi, WifiOff } from 'lucide-react';
 import { useLiveTracking } from '../../context/LiveTrackingContext';
 import { TrackingAPI } from '../../api';
 
@@ -71,7 +72,8 @@ export default function RideDetailsPane({
   if (!selectedRide) return null;
 
   const allParticipants = selectedRide.participants || [];
-  const isMember = user && allParticipants.some(p => p.user_id === user.id || p.userId === user.id);
+  const isCreator = user?.id && (user.id === selectedRide.creator_id || user.id === selectedRide.creatorId);
+  const isMember = isCreator || (user && allParticipants.some(p => (p.user_id === user.id || p.userId === user.id) && p.status === 'ACCEPTED'));
 
   const autoStartedRef = React.useRef(null);
 
@@ -103,7 +105,6 @@ export default function RideDetailsPane({
   };
 
   const isAdmin = user?.role === 'ROLE_ADMIN';
-  const isCreator = user?.id && (user.id === selectedRide.creator_id || user.id === selectedRide.creatorId);
   const canDelete = isCreator || isAdmin;
 
   return (
@@ -197,6 +198,8 @@ export default function RideDetailsPane({
         >
           <Navigation size={13} /> View Map
         </button>
+
+        {isMember && <Link to={`/rides/${selectedRide.id}/chat`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 16px', borderRadius: 20, background: '#047857', color: '#fff', fontWeight: 700, textDecoration: 'none' }}><MessageCircle size={16} /> Ride group chat</Link>}
 
         {onJoinRide && !isCreator && !isMember && (
           <button

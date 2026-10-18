@@ -11,13 +11,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	postgrescontainer "github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
 func TestChatPersistenceIntegration(t *testing.T) {
-	uri := os.Getenv("CHAT_TEST_DB_URL")
-	if uri == "" {
-		t.Skip("set CHAT_TEST_DB_URL to an isolated PostgreSQL database")
-	}
+	uri := chatTestDatabase(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	pool, err := openChatDB(ctx, uri)
@@ -96,4 +94,23 @@ func TestChatStartupDiagnosticsExcludeRawErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A real, isolated database is mandatory in CI. No production credentials are used.
+func chatTestDatabase(t *testing.T) string {
+	t.Helper()
+	if uri := os.Getenv("CHAT_TEST_DB_URL"); uri != "" {
+		return uri
+	}
+	ctx := context.Background()
+	container, err := postgrescontainer.Run(ctx, "postgres:17-alpine", postgrescontainer.WithDatabase("chat_test"), postgrescontainer.WithUsername("test"), postgrescontainer.WithPassword("test"), postgrescontainer.BasicWaitStrategies())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { container.Terminate(ctx) })
+	uri, err := container.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return uri
 }

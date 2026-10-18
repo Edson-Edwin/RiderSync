@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ridersync/platform"
@@ -100,7 +99,19 @@ func openChatDB(ctx context.Context, uri string) (*pgxpool.Pool, error) {
  content text NOT NULL CHECK (octet_length(content) BETWEEN 1 AND 2048),
  created_at timestamptz NOT NULL, idempotency_key text,
  UNIQUE(sender_id, ride_id, idempotency_key));
- CREATE INDEX IF NOT EXISTS messages_room_time ON chat_schema.messages(ride_id,created_at DESC,id DESC);`)
+ CREATE INDEX IF NOT EXISTS messages_room_time ON chat_schema.messages(ride_id,created_at DESC,id DESC);
+ ALTER TABLE chat_schema.messages ADD COLUMN IF NOT EXISTS sequence bigserial;
+ ALTER TABLE chat_schema.messages ADD COLUMN IF NOT EXISTS sender_name text NOT NULL DEFAULT '';
+ CREATE UNIQUE INDEX IF NOT EXISTS messages_sequence ON chat_schema.messages(sequence);
+ CREATE INDEX IF NOT EXISTS messages_room_sequence ON chat_schema.messages(ride_id,sequence DESC);
+ CREATE TABLE IF NOT EXISTS chat_schema.message_recipients (
+ message_id text NOT NULL REFERENCES chat_schema.messages(id) ON DELETE CASCADE,
+ user_id text NOT NULL, delivered_at timestamptz, read_at timestamptz,
+ PRIMARY KEY(message_id,user_id));
+ CREATE INDEX IF NOT EXISTS recipients_pending ON chat_schema.message_recipients(user_id,message_id) WHERE delivered_at IS NULL;
+ CREATE TABLE IF NOT EXISTS chat_schema.cleared_chats (
+ ride_id text NOT NULL, user_id text NOT NULL, through_sequence bigint NOT NULL DEFAULT 0,
+ PRIMARY KEY(ride_id,user_id));`)
 	if err != nil {
 		_ = tx.Rollback(ctx)
 		pool.Close()
@@ -113,44 +124,6 @@ func openChatDB(ctx context.Context, uri string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-func persistMessage(ctx context.Context, pool *pgxpool.Pool, msg ChatMessage, key string) (ChatMessage, error) {
-	var saved ChatMessage
-	var optionalKey any
-	if key != "" {
-		optionalKey = key
-	}
-	err := pool.QueryRow(ctx, `INSERT INTO chat_schema.messages (id,ride_id,sender_id,content,created_at,idempotency_key)
- VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (sender_id,ride_id,idempotency_key)
- DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key
- RETURNING id,ride_id,sender_id,content,created_at`, msg.ID, msg.RideID, msg.SenderID, msg.Content, msg.Timestamp, optionalKey).
-		Scan(&saved.ID, &saved.RideID, &saved.SenderID, &saved.Content, &saved.Timestamp)
-	if err == nil && saved.Content != msg.Content {
-		return ChatMessage{}, errIdempotencyConflict
-	}
-	return saved, err
-}
-
-var errIdempotencyConflict = errors.New("idempotency key already used for different content")
-
-func loadMessages(ctx context.Context, pool *pgxpool.Pool, ride string, before *time.Time) ([]ChatMessage, error) {
-	rows, err := pool.Query(ctx, `SELECT id,ride_id,sender_id,content,created_at FROM (
- SELECT id,ride_id,sender_id,content,created_at FROM chat_schema.messages
- WHERE ride_id=$1 AND ($2::timestamptz IS NULL OR created_at<$2) ORDER BY created_at DESC,id DESC LIMIT 50
- ) recent ORDER BY created_at,id`, ride, before)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	messages, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ChatMessage, error) {
-		var m ChatMessage
-		err := row.Scan(&m.ID, &m.RideID, &m.SenderID, &m.Content, &m.Timestamp)
-		return m, err
-	})
-	if messages == nil {
-		messages = []ChatMessage{}
-	}
-	return messages, err
-}
 func databaseReady(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()

@@ -1,5 +1,6 @@
 """Exercise real auth/ride/chat/realtime/GPS images with the shared Valkey contract."""
 import datetime as dt
+import base64
 import json
 from concurrent.futures import ThreadPoolExecutor
 import time
@@ -103,4 +104,39 @@ def verify(start, prefix, common, database, redis, rides, token, outsider_token,
     with ThreadPoolExecutor(max_workers=10) as workers:
         latencies = sorted(workers.map(read_position, range(100)))
     print(f'GPS concurrency regression: 100 reads / 10 workers, local p95={latencies[94]:.3f}s', flush=True)
+
+    # The previously invited rider accepts, then uses the real group-chat API.
+    payload = outsider_token.split('.')[1]
+    friend_id = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))['sub']
+    ok(rides, f'/api/v1/rides/{ride_id}/participants/{friend_id}/accept', {}, outsider_token)
+    sent = ok(chat, '/api/v1/chat/messages', {**body, 'content': 'Welcome to the group'}, token,
+              headers={'Idempotency-Key': 'group-chat-message'})
+    assert sent['recipient_count'] == 1 and sent['delivered_count'] == sent['read_count'] == 0, sent
+    assert sent['sender_id'] == user_id and sent['sender_name'], sent
+    inbox = ok(chat, '/api/v1/chat/inbox?page=0', token=outsider_token)
+    assert sent['id'] in [m['id'] for m in inbox['messages']], inbox
+    receipts = {'ride_id': ride_id, 'message_ids': [sent['id']], 'state': 'delivered'}
+    ok(chat, '/api/v1/chat/receipts', receipts, outsider_token)
+    status_path = f'/api/v1/chat/receipts?ride_id={ride_id}&message_id={sent["id"]}'
+    assert ok(chat, status_path, token=token)[0]['delivered_count'] == 1
+    assert ok(chat, status_path, token=token)[0]['read_count'] == 0
+    ok(chat, '/api/v1/chat/receipts', {**receipts, 'state': 'read'}, outsider_token)
+    assert ok(chat, status_path, token=token)[0]['read_count'] == 1
+    # An authenticated SSE connection sees committed messages; no JWT in URLs.
+    req = urllib.request.Request(chat+f'/api/v1/chat/events?ride_id={ride_id}',
+                                 headers={'Authorization': 'Bearer '+outsider_token})
+    with urllib.request.urlopen(req, timeout=10) as stream:
+        assert stream.readline().decode().strip() == 'event: ready'
+        stream.readline(); stream.readline()
+        arrived = ok(chat, '/api/v1/chat/messages', {**body, 'content': 'New messages survive clear'}, token,
+                     headers={'Idempotency-Key': 'after-clear-dialog-opened'})
+        assert stream.readline().decode().strip() == 'event: update'
+    ok(chat, '/api/v1/chat/clear', {'ride_id': ride_id, 'through_sequence': sent['sequence']}, outsider_token)
+    friend_history = ok(chat, '/api/v1/chat/messages?ride_id='+ride_id, token=outsider_token)
+    assert [m['id'] for m in friend_history['messages']] == [arrived['id']], friend_history
+    assert len(ok(chat, '/api/v1/chat/messages?ride_id='+ride_id, token=token)['messages']) == 3
+    docker('restart', prefix+'-chat'); chat = base('chat'); healthy(chat)
+    assert ok(chat, status_path, token=token)[0]['read_count'] == 1
+    assert ok(chat, '/api/v1/chat/messages?ride_id='+ride_id, token=outsider_token)['cleared_through'] == sent['sequence']
+    print('PASS: accepted ride group chat, sender identity, delivered/read receipts, authenticated SSE, personal clearing and restart durability', flush=True)
     print('PASS: hybrid actual JWT/membership, durable chat, two SSE viewers, GPS sleeping/restart, stop sharing, Valkey outage and recovery', flush=True)

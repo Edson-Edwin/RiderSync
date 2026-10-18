@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -13,6 +14,11 @@ func TestChatRejectsSpoofingAndNonMembers(t *testing.T) {
 	t.Setenv("JWT_SECRET", testAuthSecret)
 	member := true
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/participants") {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`[]`))
+			return
+		}
 		json.NewEncoder(w).Encode(map[string]interface{}{"member": member, "status": "ACCEPTED"})
 	}))
 	defer server.Close()

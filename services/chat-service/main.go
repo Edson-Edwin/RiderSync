@@ -3,12 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -20,11 +18,19 @@ import (
 )
 
 type ChatMessage struct {
-	ID        string    `json:"id"`
-	RideID    string    `json:"ride_id"`
-	SenderID  string    `json:"sender_id"`
-	Content   string    `json:"content"`
-	Timestamp time.Time `json:"timestamp"`
+	ID             string    `json:"id"`
+	ClientID       string    `json:"client_id,omitempty"`
+	RideID         string    `json:"ride_id"`
+	SenderID       string    `json:"sender_id"`
+	SenderName     string    `json:"sender_name"`
+	Content        string    `json:"content"`
+	Timestamp      time.Time `json:"timestamp"`
+	Sequence       int64     `json:"sequence,string"`
+	RecipientCount int       `json:"recipient_count"`
+	DeliveredCount int       `json:"delivered_count"`
+	ReadCount      int       `json:"read_count"`
+	DeliveredToMe  bool      `json:"delivered_to_me"`
+	ReadByMe       bool      `json:"read_by_me"`
 }
 
 type ChatRoom struct {
@@ -37,9 +43,13 @@ type ChatRoom struct {
 
 type ChatStore struct {
 	sync.RWMutex
-	messages map[string][]ChatMessage // ride_id -> messages
-	touched  map[string]time.Time
-	rooms    map[string]ChatRoom // ride_id -> room
+	messages    map[string][]ChatMessage // ride_id -> messages
+	touched     map[string]time.Time
+	rooms       map[string]ChatRoom // ride_id -> room
+	sequence    int64
+	receipts    map[string]map[string]*memoryReceipt
+	cleared     map[string]map[string]int64
+	idempotency map[string]ChatMessage
 }
 
 var store = &ChatStore{
@@ -66,6 +76,7 @@ func main() {
 			log.Fatalf("Chat database initialization failed: %v", err)
 		}
 		defer chatDB.Close()
+		go listenChatUpdates(rootCtx, chatDB.Config().ConnConfig.Copy())
 	} else if platform.Hosted() {
 		log.Fatal("DB_URL is required; hosted chat cannot use memory storage")
 	}
@@ -82,6 +93,10 @@ func main() {
 	http.HandleFunc("/health/ready", databaseReady)
 	http.HandleFunc("/api/v1/chat/messages", handleMessages)
 	http.HandleFunc("/api/v1/chat/rooms", handleRooms)
+	http.HandleFunc("/api/v1/chat/receipts", handleReceipts)
+	http.HandleFunc("/api/v1/chat/clear", handleClearChat)
+	http.HandleFunc("/api/v1/chat/events", handleChatEvents)
+	http.HandleFunc("/api/v1/chat/inbox", handleInbox)
 
 	// Room membership and metadata are read from the ride service on demand.
 
@@ -118,112 +133,18 @@ func (s *ChatStore) pruneLocked(now time.Time) {
 		if now.Sub(touched) > 24*time.Hour {
 			delete(s.touched, id)
 			delete(s.rooms, id)
+			for _, msg := range s.messages[id] {
+				delete(s.receipts, msg.ID)
+			}
+			delete(s.cleared, id)
+			for key, msg := range s.idempotency {
+				if msg.RideID == id {
+					delete(s.idempotency, key)
+				}
+			}
 			delete(s.messages, id)
 		}
 	}
-}
-
-func handleMessages(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	if r.Method != http.MethodGet && r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	userID := chatIdentity(r)
-	if userID == "" {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-	if r.Method == http.MethodPost {
-		var msg ChatMessage
-		r.Body = http.MaxBytesReader(w, r.Body, 4096)
-		if err := json.NewDecoder(r.Body).Decode(&msg); err != nil {
-			http.Error(w, "Invalid JSON body", http.StatusBadRequest)
-			return
-		}
-		if strings.TrimSpace(msg.RideID) == "" || strings.TrimSpace(msg.Content) == "" || len(msg.Content) > 2048 {
-			http.Error(w, "ride_id and content of at most 2048 bytes are required", http.StatusBadRequest)
-			return
-		}
-		if err := requireRideMember(r, userID, msg.RideID); err != nil {
-			http.Error(w, http.StatusText(membershipStatus(err)), membershipStatus(err))
-			return
-		}
-		msg.SenderID = userID
-		msg.Timestamp = time.Now().UTC()
-		msg.ID = fmt.Sprintf("%x", randomMessageID())
-		if chatDB != nil {
-			key := r.Header.Get("Idempotency-Key")
-			if len(key) > 128 {
-				http.Error(w, "Idempotency key too long", 400)
-				return
-			}
-			saved, err := persistMessage(r.Context(), chatDB, msg, key)
-			if errors.Is(err, errIdempotencyConflict) {
-				http.Error(w, err.Error(), 409)
-				return
-			}
-			if err != nil {
-				http.Error(w, "Chat storage unavailable", 503)
-				return
-			}
-			w.WriteHeader(http.StatusCreated)
-			json.NewEncoder(w).Encode(saved)
-			return
-		}
-		store.Lock()
-		store.pruneLocked(msg.Timestamp)
-		if _, exists := store.touched[msg.RideID]; !exists && len(store.touched) >= maxChatRooms {
-			store.Unlock()
-			http.Error(w, "Chat capacity reached; try again later", http.StatusServiceUnavailable)
-			return
-		}
-		msgs := store.messages[msg.RideID]
-		if len(msgs) == maxChatMessages {
-			copy(msgs, msgs[1:])
-			msgs[len(msgs)-1] = msg
-		} else {
-			msgs = append(msgs, msg)
-		}
-		store.messages[msg.RideID] = msgs
-		store.touched[msg.RideID] = msg.Timestamp
-		store.Unlock()
-		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(msg)
-		return
-	}
-	rideID := r.URL.Query().Get("ride_id")
-	if rideID == "" {
-		http.Error(w, "ride_id query parameter required", http.StatusBadRequest)
-		return
-	}
-	if err := requireRideMember(r, userID, rideID); err != nil {
-		http.Error(w, http.StatusText(membershipStatus(err)), membershipStatus(err))
-		return
-	}
-	if chatDB != nil {
-		var before *time.Time
-		if raw := r.URL.Query().Get("before"); raw != "" {
-			value, err := time.Parse(time.RFC3339Nano, raw)
-			if err != nil {
-				http.Error(w, "Invalid before timestamp", 400)
-				return
-			}
-			before = &value
-		}
-		messages, err := loadMessages(r.Context(), chatDB, rideID, before)
-		if err != nil {
-			http.Error(w, "Chat storage unavailable", 503)
-			return
-		}
-		json.NewEncoder(w).Encode(map[string]interface{}{"ride_id": rideID, "count": len(messages), "messages": messages})
-		return
-	}
-	store.Lock()
-	store.pruneLocked(time.Now())
-	msgs := append([]ChatMessage{}, store.messages[rideID]...)
-	store.Unlock()
-	json.NewEncoder(w).Encode(map[string]interface{}{"ride_id": rideID, "count": len(msgs), "messages": msgs})
 }
 
 func handleRooms(w http.ResponseWriter, r *http.Request) {
