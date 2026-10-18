@@ -1,3 +1,4 @@
+import { useStoragePreferences } from '../../context/StoragePreferences';
 import { usePageSelection } from '../../hooks/usePageSelection';
 import AppPagination from '../core/AppPagination';
 /**
@@ -178,7 +179,10 @@ export default function BikesNearMe() {
   const pageSize = 24;
 
   // UI state
-  const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list'
+  const preferences = useStoragePreferences();
+  const [defaultView, setDefaultView] = useState('grid');
+  const viewMode = preferences?.rentalView ?? defaultView;
+  const setViewMode = preferences?.setRentalView ?? setDefaultView;
   const [showMap, setShowMap] = useState(true);
   const [selectedId, setSelectedId] = useState(null);
 

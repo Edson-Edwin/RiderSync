@@ -1,3 +1,4 @@
+import { writeBrowserStorage } from '../../lib/browserStorage';
 import React, { useState, useEffect, useRef } from 'react';
 import { RidesAPI } from '../../api';
 import { Scanner } from '@yudiel/react-qr-scanner';
@@ -25,7 +26,7 @@ export default function JoinRideInput({
   useEffect(() => {
     if (initialJoinCode) {
       handlePreviewJoinCode(initialJoinCode);
-      sessionStorage.removeItem('pendingJoinCode');
+      writeBrowserStorage('sessionStorage', 'pendingJoinCode', null);
     }
   }, [initialJoinCode]);
 

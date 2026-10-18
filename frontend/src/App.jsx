@@ -1,3 +1,4 @@
+import { readBrowserStorage, writeBrowserStorage } from './lib/browserStorage';
 import React, { useEffect, Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, Link } from 'react-router-dom';
 
@@ -10,6 +11,8 @@ import { RidesAPI } from './api';
 import { useOwnerStatusQuery } from './rentApi';
 import useVisualViewport from './hooks/useVisualViewport';
 import useChatDelivery from './hooks/useChatDelivery';
+import { StoragePreferencesProvider, useStoragePreferences } from './context/StoragePreferences';
+import StoragePolicy from './components/StoragePolicy';
 
 // Lazy-loaded routes
 const HeroSection = lazy(() => import('./components/HeroSection'));
@@ -66,7 +69,7 @@ function JoinRoute() {
   
   useEffect(() => {
     if (code) {
-      sessionStorage.setItem('pendingJoinCode', code);
+      writeBrowserStorage('sessionStorage', 'pendingJoinCode', code);
     }
     navigate('/rides', { replace: true });
   }, [code, navigate]);
@@ -143,6 +146,7 @@ const ProtectedRoute = ({ children, requireAdmin = false }) => {
 // Inner App handles the actual routing context
 function InnerApp() {
   useVisualViewport();
+  const { openPreferences } = useStoragePreferences();
   const { user, loading, showAuthModal, setShowAuthModal, handleLogout, handleAuthSuccess, authNotice } = useAuth();
   useChatDelivery(user?.id);
   const navigate = useNavigate();
@@ -178,6 +182,7 @@ function InnerApp() {
             />
           } />
           
+          <Route path="/storage" element={<StoragePolicy />} />
           <Route path="/join/:code" element={<JoinRoute />} />
 
           <Route path="/maps/:rideId?" element={
@@ -212,7 +217,7 @@ function InnerApp() {
             <ProtectedRoute>
               <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
                 <RidesRouteWrapper
-                  initialJoinCode={sessionStorage.getItem('pendingJoinCode')}
+                  initialJoinCode={readBrowserStorage('sessionStorage', 'pendingJoinCode')}
                   onOpenMapWithRide={(ride) => {
                     setSelectedRideForMap(ride);
                     navigate(`/maps/${ride.id}`);
@@ -439,7 +444,7 @@ function InnerApp() {
           <div style={{ maxWidth: '1280px', margin: '0 auto', borderTop: '1px solid rgba(0, 0, 0, 0.08)', paddingTop: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', fontSize: '0.8rem', color: '#71717a' }}>
             <div>© 2026 RiderSync World Platform. All Rights Reserved.</div>
             <div style={{ display: 'flex', gap: '1.5rem' }}>
-              <span>Privacy Policy</span>
+              <button type="button" onClick={openPreferences} style={{ border: 0, padding: 0, background: 'none', color: 'inherit', font: 'inherit', cursor: 'pointer' }}>Cookie settings</button>
               <span>Terms of Service</span>
               <span>Spatial Telemetry API</span>
             </div>
@@ -455,7 +460,7 @@ function InnerApp() {
           handleAuthSuccess(authenticatedUser);
           if (isNewRegistration) {
             navigate('/setup-profile');
-          } else if (sessionStorage.getItem('pendingJoinCode')) {
+          } else if (readBrowserStorage('sessionStorage', 'pendingJoinCode')) {
             navigate('/rides');
           } else {
             navigate('/rides');
@@ -484,7 +489,9 @@ export default function App() {
       <AuthProvider>
         <LiveTrackingProvider>
           <BrowserRouter>
-            <InnerApp />
+            <StoragePreferencesProvider>
+              <InnerApp />
+            </StoragePreferencesProvider>
           </BrowserRouter>
         </LiveTrackingProvider>
       </AuthProvider>

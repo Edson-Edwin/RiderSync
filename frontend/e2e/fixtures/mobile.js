@@ -9,7 +9,12 @@ const tomorrow = new Date(today.getTime() + 86400000);
 export const mobileBooking = { id: 'booking-one', bookingId: 'booking-one', listingId: 'listing-one', bikeTitle: mobileListing.bikeTitle, renterUserId: mobileUser.id, paymentStatus: 'PAID', renterName: mobileUser.fullName, renterEmail: mobileUser.email, status: 'CONFIRMED', startTime: today.toISOString(), endTime: tomorrow.toISOString(), pricingUnit: 'DAILY', unitPrice: 1200, totalAmount: 1200 };
 export const mobileRide = { id: 'ride-one', title: 'Weekend Western Ghats Group Ride', description: 'A relaxed group ride with friends.', creator_id: mobileUser.id, status: 'PUBLISHED', scheduled_at: '2027-01-15T09:00:00Z', total_distance_km: 80, estimated_duration_min: 120, participant_count: 2, start_location_name: 'Kochi', end_location_name: 'Munnar', participants: [], waypoints: [] };
 
-export async function installMobileFixtures(page) {
+export async function installMobileFixtures(page, { storageConsent = true } = {}) {
+  if (storageConsent) await page.addInitScript(() => {
+    if (!localStorage.getItem('ridersync_storage_consent')) localStorage.setItem('ridersync_storage_consent', JSON.stringify({
+      value: { necessary: true, preferences: false }, version: '1', updatedAt: new Date().toISOString(),
+    }));
+  });
   await page.addInitScript(() => localStorage.setItem('ridersync_token', 'mobile-fixture-token'));
   await page.route('**/api/v1/**', route => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');

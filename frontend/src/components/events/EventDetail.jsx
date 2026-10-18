@@ -87,7 +87,6 @@ export default function EventDetail() {
         await eventsApi.rsvp(id);
         showNotification('You\'ve joined this event! 🎉');
       }
-      queryClient.invalidateQueries({ queryKey: ['events', 'detail', id] });
       queryClient.invalidateQueries({ queryKey: ['events'] });
     } catch (err) {
       const msg = err.message?.includes('expired') ? 'Session expired. Please sign in again.' :
@@ -113,7 +112,7 @@ export default function EventDetail() {
         await eventsApi.bookmark(id);
         showNotification('Event saved! 🔖');
       }
-      queryClient.invalidateQueries({ queryKey: ['events', 'detail', id] });
+      queryClient.invalidateQueries({ queryKey: ['events'] });
     } catch (err) {
       showNotification('Failed to update bookmark.', 'error');
     } finally {
@@ -125,6 +124,7 @@ export default function EventDetail() {
     if (!window.confirm('Are you sure you want to delete this event? This cannot be undone.')) return;
     try {
       await eventsApi.deleteEvent(id);
+      queryClient.invalidateQueries({ queryKey: ['events'], refetchType: 'none' });
       showNotification('Event deleted.');
       setTimeout(() => navigate('/events'), 1000);
     } catch (err) {

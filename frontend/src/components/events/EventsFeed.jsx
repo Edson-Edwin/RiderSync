@@ -1,7 +1,9 @@
 import AppPagination from '../core/AppPagination';
 import { readPage } from '../../lib/pagination';
-import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '../../context/AuthContext';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { eventsApi, useEventsQuery, useEventStatsQuery, usePopularLocationsQuery } from '../../api';
 import LocationSearchAutocomplete from '../LocationSearchAutocomplete';
@@ -349,6 +351,8 @@ function StatBox({ icon, value, label, loading }) {
 // ─── Main EventsFeed Component ────────────────────────────────────────────────
 export default function EventsFeed() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { user, loading: authLoading } = useAuth();
   const { location, placeName, status: geoStatus, retry: retryGeo, isDenied } = useGeolocation();
 
   // Custom location override
@@ -367,10 +371,8 @@ export default function EventsFeed() {
   const [quickFilter, setQuickFilter] = useState('');
 
   // Pagination
-  const [events, setEvents] = useState([]);
   const [selection, setSelection] = useState({ key: '', page: 0 });
-  const [pagination, setPagination] = useState({ key: '', pageCount: 0 });
-  const [loading, setLoading] = useState(false);
+  const [bounds, setBounds] = useState({ key: '', pageCount: 0 });
   const [error, setError] = useState(null);
   const [bookmarkLoading, setBookmarkLoading] = useState(null);
 
@@ -392,81 +394,36 @@ export default function EventsFeed() {
   }), [activeLocation?.latitude, activeLocation?.longitude, radiusKm, sortBy, debouncedSearch, activeCategory, dateFilter, quickFilter]);
   const filterKey = JSON.stringify(queryParams);
   const page = selection.key === filterKey ? selection.page : 0;
-  const pageCount = pagination.key === filterKey ? pagination.pageCount : 0;
 
-  // Stats and popular locations
+
+  const listingParams = { ...queryParams, page };
+  const listing = useEventsQuery(listingParams, {
+    enabled: !authLoading,
+    queryKey: ['events', 'list', user?.id || 'guest', listingParams],
+  });
+  const result = useMemo(() => readPage(listing.data ?? [], 20), [listing.data]);
+  const events = result.data;
+  const pageCount = listing.data ? result.pageCount : bounds.key === filterKey ? bounds.pageCount : 0;
+  const loading = listing.isPending;
+  const loadEvents = () => { setError(null); return listing.refetch(); };
+  useEffect(() => {
+    if (listing.data) setBounds({ key: filterKey, pageCount: result.pageCount });
+  }, [listing.data, filterKey, result.pageCount]);
+  useEffect(() => {
+    if (listing.data && page >= Math.max(1, pageCount)) {
+      setSelection({ key: filterKey, page: Math.max(0, pageCount - 1) });
+    }
+  }, [listing.data, page, pageCount, filterKey]);
+
+  // These aggregates change less often than event availability. Reuse them on return visits.
   const statsParams = activeLocation ? { lat: activeLocation.latitude, lon: activeLocation.longitude, radius_km: radiusKm } : {};
-  const [stats, setStats] = useState(null);
-  const [statsLoading, setStatsLoading] = useState(false);
-  const [popularLocations, setPopularLocations] = useState([]);
-  const [popularLoading, setPopularLoading] = useState(false);
-
-  // Load events from scratch
-  const eventRequest = useRef({ generation: 0, controller: null });
-  useEffect(() => () => { eventRequest.current.controller?.abort(); }, []);
-  const loadEvents = useCallback(async () => {
-    eventRequest.current.controller?.abort();
-    const controller = new AbortController();
-    const generation = ++eventRequest.current.generation;
-    eventRequest.current.controller = controller;
-    setLoading(true);
-    setEvents([]);
-    setError(null);
-    try {
-      const response = await eventsApi.discover({ ...queryParams, page }, { signal: controller.signal });
-      if (controller.signal.aborted || generation !== eventRequest.current.generation) return;
-      const result = readPage(response, 20);
-      setPagination({ key: filterKey, pageCount: result.pageCount });
-      if (page >= Math.max(1, result.pageCount)) {
-        setSelection({ key: filterKey, page: Math.max(0, result.pageCount - 1) });
-      } else setEvents(result.data);
-    } catch (err) {
-      if (!controller.signal.aborted && generation === eventRequest.current.generation) setError(err.message || 'Failed to load events. Please try again.');
-    } finally {
-      if (generation === eventRequest.current.generation) setLoading(false);
-    }
-  }, [queryParams, filterKey, page]);
-
-  // Load stats
-  const loadStats = useCallback(async () => {
-    if (!activeLocation) return;
-    setStatsLoading(true);
-    try {
-      const res = await eventsApi.getStats(statsParams);
-      setStats(res);
-    } catch {
-      setStats(null);
-    } finally {
-      setStatsLoading(false);
-    }
-  }, [activeLocation?.latitude, activeLocation?.longitude, radiusKm]);
-
-  // Load popular locations
-  const loadPopular = useCallback(async () => {
-    if (!activeLocation) return;
-    setPopularLoading(true);
-    try {
-      const res = await eventsApi.getPopularLocations({ ...statsParams, limit: 6 });
-      setPopularLocations(res?.locations || []);
-    } catch {
-      setPopularLocations([]);
-    } finally {
-      setPopularLoading(false);
-    }
-  }, [activeLocation?.latitude, activeLocation?.longitude, radiusKm]);
-
-  // Reload when filters change
-  useEffect(() => {
-    loadEvents();
-  }, [loadEvents]);
-
-  // Load stats & popular when location available
-  useEffect(() => {
-    if (activeLocation) {
-      loadStats();
-      loadPopular();
-    }
-  }, [activeLocation, radiusKm]);
+  const statsQuery = useEventStatsQuery(statsParams, { enabled: Boolean(activeLocation) });
+  const popularQuery = usePopularLocationsQuery({ ...statsParams, limit: 6 }, { enabled: Boolean(activeLocation) });
+  const stats = statsQuery.data;
+  const statsLoading = statsQuery.isLoading;
+  const popularLocations = popularQuery.data?.locations || [];
+  const popularLoading = popularQuery.isLoading;
+  const displayError = error || listing.error?.message;
 
   // Bookmark toggle
   const handleBookmark = async (eventId, isCurrentlyBookmarked) => {
@@ -477,9 +434,13 @@ export default function EventsFeed() {
       } else {
         await eventsApi.bookmark(eventId);
       }
-      setEvents(prev =>
-        prev.map(e => e.id === eventId ? { ...e, is_bookmarked: !isCurrentlyBookmarked } : e)
-      );
+      await queryClient.cancelQueries({ queryKey: ['events', 'list'] });
+      queryClient.setQueriesData({ queryKey: ['events', 'list'] }, old => {
+        const update = rows => rows.map(event => event.id === eventId ? { ...event, is_bookmarked: !isCurrentlyBookmarked } : event);
+        if (Array.isArray(old)) return update(old);
+        return old?.data ? { ...old, data: update(old.data) } : old;
+      });
+      queryClient.invalidateQueries({ queryKey: ['events', 'detail', eventId] });
     } catch (err) {
       if (err.message?.includes('expired') || err.message?.includes('Session')) {
         setError('Please sign in to bookmark events.');
@@ -778,14 +739,14 @@ export default function EventsFeed() {
 
             <div id="event-results" className="pagination-results" />
             {/* Error state */}
-            {error && (
+            {displayError && (
               <div style={{
                 background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '12px',
                 padding: '16px', marginBottom: '16px', display: 'flex', gap: '10px',
               }}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2" style={{ flexShrink: 0, marginTop: '1px' }}><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
                 <div>
-                  <p style={{ fontSize: '13px', color: '#dc2626', fontWeight: '600', margin: '0 0 4px 0' }}>{error}</p>
+                  <p style={{ fontSize: '13px', color: '#dc2626', fontWeight: '600', margin: '0 0 4px 0' }}>{displayError}</p>
                   <button onClick={() => loadEvents()} style={{ fontSize: '12px', color: '#10b981', border: 'none', background: 'none', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}>
                     Try again
                   </button>
@@ -797,7 +758,7 @@ export default function EventsFeed() {
             {loading && [1, 2, 3, 4, 5].map(i => <EventCardSkeleton key={i} />)}
 
             {/* Empty state */}
-            {!loading && events.length === 0 && !error && (
+            {!loading && events.length === 0 && !displayError && (
               <div style={{
                 background: '#fff', border: '1px dashed rgba(0,0,0,0.12)', borderRadius: '16px',
                 padding: '48px 24px', textAlign: 'center',
@@ -837,7 +798,7 @@ export default function EventsFeed() {
             ))}
 
             <AppPagination resultsId="event-results" label="Event pages" page={page + 1} pageCount={pageCount}
-              onPageChange={next => setSelection({ key: filterKey, page: next - 1 })} busy={loading} />
+              onPageChange={next => setSelection({ key: filterKey, page: next - 1 })} busy={listing.isFetching} />
           </div>
 
           {/* ── RIGHT: Sidebar ────────────────────────────────────────────────── */}

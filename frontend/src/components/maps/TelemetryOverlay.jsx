@@ -1,5 +1,6 @@
 import useReducedMotion from '../../hooks/useReducedMotion';
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { panelTransition, fadeTransition } from '../../lib/motion';
 import useDialogAccessibility from '../../hooks/useDialogAccessibility';
@@ -244,9 +245,9 @@ const TelemetryOverlay = React.memo(({
       )}
 
       {/* Map Layer Switcher Modal */}
-      <AnimatePresence>
+      {createPortal(<AnimatePresence>
         {showLayerModal && (
-          <motion.div className="modal-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={fadeTransition} onClick={() => setShowLayerModal(false)}>
+          <motion.div className="modal-overlay" style={{ zIndex: 2200 }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={fadeTransition} onClick={() => setShowLayerModal(false)}>
             <motion.div
               ref={layerRef}
               role="dialog"
@@ -315,7 +316,7 @@ const TelemetryOverlay = React.memo(({
             </motion.div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
     </>
   );
 });

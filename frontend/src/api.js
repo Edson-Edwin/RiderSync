@@ -1,3 +1,4 @@
+import { readBrowserStorage, writeBrowserStorage } from './lib/browserStorage';
 import { readPage } from './lib/pagination';
 import { createApiRouter } from './apiRouting';
 import { createRealtimeClock } from './lib/realtimeClock';
@@ -22,31 +23,31 @@ export function setAuthToken(token, refreshToken = null) {
   if (!token && inMemoryToken) window.dispatchEvent(new Event('ridersync:logout'));
   inMemoryToken = token;
   if (token) {
-    localStorage.setItem('ridersync_token', token);
+    writeBrowserStorage('localStorage', 'ridersync_token', token);
   } else {
-    localStorage.removeItem('ridersync_token');
+    writeBrowserStorage('localStorage', 'ridersync_token', null);
   }
 
   if (refreshToken !== null || !token) {
     inMemoryRefreshToken = refreshToken;
     if (refreshToken) {
-      localStorage.setItem('ridersync_refresh_token', refreshToken);
+      writeBrowserStorage('localStorage', 'ridersync_refresh_token', refreshToken);
     } else {
-      localStorage.removeItem('ridersync_refresh_token');
+      writeBrowserStorage('localStorage', 'ridersync_refresh_token', null);
     }
   }
 }
 
 export function getAuthToken() {
   if (!inMemoryToken) {
-    inMemoryToken = localStorage.getItem('ridersync_token');
+    inMemoryToken = readBrowserStorage('localStorage', 'ridersync_token');
   }
   return inMemoryToken;
 }
 
 export function getRefreshToken() {
   if (!inMemoryRefreshToken) {
-    inMemoryRefreshToken = localStorage.getItem('ridersync_refresh_token');
+    inMemoryRefreshToken = readBrowserStorage('localStorage', 'ridersync_refresh_token');
   }
   return inMemoryRefreshToken;
 }
@@ -83,7 +84,7 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
   try {
     const response = await fetch(target.url, {
       ...options, credentials: options.credentials || (target.split ? 'omit' : (API_BASE.startsWith('http') ? 'include' : 'same-origin')),
-      headers, signal: controller.signal,
+      cache: 'no-store', headers, signal: controller.signal,
     });
     const contentType = response.headers?.get('content-type') || '';
     let data = null;
@@ -707,7 +708,7 @@ export const eventsApi = {
     return await apiFetch(`/events${query ? `?${query}` : ''}`, options);
   },
 
-  getEvent: async (id) => apiFetch(`/events/${id}`),
+  getEvent: async (id, options = {}) => apiFetch(`/events/${id}`, options),
 
   createEvent: async (eventData, idempotencyKey) => {
     return await apiFetch('/events', {
@@ -734,18 +735,18 @@ export const eventsApi = {
 
   removeBookmark: async (eventId) => apiFetch(`/events/${eventId}/bookmark`, { method: 'DELETE' }),
 
-  getStats: async (params = {}) => {
+  getStats: async (params = {}, options = {}) => {
     const query = new URLSearchParams(
       Object.fromEntries(Object.entries(params).filter(([, v]) => v != null))
     ).toString();
-    return await apiFetch(`/events/stats${query ? `?${query}` : ''}`);
+    return await apiFetch(`/events/stats${query ? `?${query}` : ''}`, options);
   },
 
-  getPopularLocations: async (params = {}) => {
+  getPopularLocations: async (params = {}, options = {}) => {
     const query = new URLSearchParams(
       Object.fromEntries(Object.entries(params).filter(([, v]) => v != null))
     ).toString();
-    return await apiFetch(`/events/popular-locations${query ? `?${query}` : ''}`);
+    return await apiFetch(`/events/popular-locations${query ? `?${query}` : ''}`, options);
   },
 
   getCategories: async () => apiFetch('/events/categories'),
@@ -766,8 +767,12 @@ export const eventQueryKeys = {
 export function useEventsQuery(params, options = {}) {
   return useQuery({
     queryKey: eventQueryKeys.list(params),
-    queryFn: () => eventsApi.discover(params),
-    staleTime: 2 * 60 * 1000,
+    queryFn: async ({ signal }) => {
+      const response = await eventsApi.discover(params, { signal });
+      readPage(response, Number(params?.limit) || 20);
+      return response;
+    },
+    staleTime: 30000,
     ...options,
   });
 }
@@ -775,7 +780,7 @@ export function useEventsQuery(params, options = {}) {
 export function useEventDetailQuery(id, options = {}) {
   return useQuery({
     queryKey: eventQueryKeys.detail(id),
-    queryFn: () => eventsApi.getEvent(id),
+    queryFn: ({ signal }) => eventsApi.getEvent(id, { signal }),
     enabled: Boolean(id),
     ...options,
   });
@@ -784,7 +789,7 @@ export function useEventDetailQuery(id, options = {}) {
 export function useEventStatsQuery(params, options = {}) {
   return useQuery({
     queryKey: eventQueryKeys.stats(params),
-    queryFn: () => eventsApi.getStats(params),
+    queryFn: ({ signal }) => eventsApi.getStats(params, { signal }),
     staleTime: 5 * 60 * 1000,
     ...options,
   });
@@ -793,7 +798,7 @@ export function useEventStatsQuery(params, options = {}) {
 export function usePopularLocationsQuery(params, options = {}) {
   return useQuery({
     queryKey: eventQueryKeys.popularLocations(params),
-    queryFn: () => eventsApi.getPopularLocations(params),
+    queryFn: ({ signal }) => eventsApi.getPopularLocations(params, { signal }),
     staleTime: 10 * 60 * 1000,
     ...options,
   });
