@@ -31,14 +31,16 @@ public class RideController {
     }
 
     @GetMapping
-    public ResponseEntity<List<RideDto.RideResponse>> getAllRides(
+    public ResponseEntity<?> getAllRides(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Boolean mineOnly,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int limit,
             @RequestParam(defaultValue = "") String search,
             @RequestParam(defaultValue = "all") String view,
+            @RequestParam(defaultValue = "false") boolean paginate,
             @AuthenticationPrincipal UUID userId) {
+        if (paginate) return ResponseEntity.ok(rideService.getRidePage(status, mineOnly, userId, page, limit, search, view));
         return ResponseEntity.ok(rideService.getAllRides(status, mineOnly, userId, page, limit, search, view));
     }
 

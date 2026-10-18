@@ -1,3 +1,5 @@
+import AppPagination from '../core/AppPagination';
+import { useCollectionPage } from '../../hooks/useCollectionPage';
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -11,6 +13,8 @@ export default function MyTickets() {
       return await apiFetch('/users/me/tickets');
     }
   });
+
+  const ticketPages = useCollectionPage(tickets ?? [], 10);
 
   if (isLoading) {
     return (
@@ -42,7 +46,7 @@ export default function MyTickets() {
           </div>
         ) : (
           <div style={{ display: 'grid', gap: '20px' }}>
-            {tickets.map(ticket => (
+            {ticketPages.items.map(ticket => (
               <div key={ticket.id} style={{ 
                 background: '#fff', borderRadius: '16px', padding: '24px', 
                 border: '1px solid rgba(0,0,0,0.08)', display: 'flex', 
@@ -80,6 +84,7 @@ export default function MyTickets() {
             ))}
           </div>
         )}
+        <AppPagination {...ticketPages} label="Ticket pages" />
       </div>
     </div>
   );

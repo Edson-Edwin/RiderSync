@@ -31,7 +31,8 @@ type CursorData struct {
 	Popularity int              `json:"count"`
 }
 
-func (r *discoveryRepository) SearchNearby(ctx context.Context, p event.DiscoveryParams) ([]event.DiscoveredEvent, error) {
+// The page and total queries share all visibility, search and spatial predicates.
+func discoveryBaseQuery(p event.DiscoveryParams) (string, []interface{}, int, string) {
 	// Build the SELECT with optional distance column
 	var distanceExpr string
 	if p.HasLocation {
@@ -107,6 +108,19 @@ func (r *discoveryRepository) SearchNearby(ctx context.Context, p event.Discover
 		argIdx++
 	}
 
+	return query, args, argIdx, distanceExpr
+}
+
+func (r *discoveryRepository) CountNearby(ctx context.Context, p event.DiscoveryParams) (int, error) {
+	query, args, _, _ := discoveryBaseQuery(p)
+	var total int
+	err := r.db.QueryRow(ctx, "SELECT COUNT(*) FROM ("+query+") AS matching_events", args...).Scan(&total)
+	return total, err
+}
+
+func (r *discoveryRepository) SearchNearby(ctx context.Context, p event.DiscoveryParams) ([]event.DiscoveredEvent, error) {
+	query, args, argIdx, distanceExpr := discoveryBaseQuery(p)
+
 	// Each cursor uses precisely the same fields and directions as its ORDER BY.
 	sort := p.Sort
 	if sort == "" {
@@ -176,6 +190,10 @@ func (r *discoveryRepository) SearchNearby(ctx context.Context, p event.Discover
 	// Limit (fetch one extra to determine hasMore)
 	query += fmt.Sprintf(" LIMIT $%d", argIdx)
 	args = append(args, p.Limit+1)
+	if p.Page != nil {
+		query += fmt.Sprintf(" OFFSET $%d", argIdx+1)
+		args = append(args, *p.Page*p.Limit)
+	}
 
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {

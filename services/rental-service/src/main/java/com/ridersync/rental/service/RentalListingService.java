@@ -137,6 +137,20 @@ public class RentalListingService {
         return toListDtos(rentalListingRepository.findByAgencyIdAndStatusOrderByCreatedAtDescIdDesc(agencyId, ListingStatus.ACTIVE, org.springframework.data.domain.PageRequest.of(page, limit)));
     }
 
+    @Transactional(readOnly = true)
+    public java.util.Map<String,Object> findActivePageWithTotal(double lon, double lat, double radius, int page, int limit, String pricing, String sort) {
+        var data = findActivePage(lon, lat, radius, page, limit, pricing, sort);
+        long total = rentalListingRepository.countActive(lon, lat, radius, pricing);
+        return java.util.Map.of("data", data, "total", total, "total_pages", (total + limit - 1) / limit);
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Map<String,Object> findAgencyPageWithTotal(UUID agencyId, int page, int limit) {
+        var data = findActiveForAgency(agencyId, page, limit);
+        long total = rentalListingRepository.countByAgencyIdAndStatus(agencyId, ListingStatus.ACTIVE);
+        return java.util.Map.of("data", data, "total", total, "total_pages", (total + limit - 1) / limit);
+    }
+
     private List<RentalListingDto> toListDtos(List<RentalListing> listings) {
         if (listings.isEmpty()) return List.of();
         List<UUID> ids=listings.stream().map(RentalListing::getId).collect(Collectors.toList());

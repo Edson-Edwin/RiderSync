@@ -37,6 +37,7 @@ class RidePaginationIntegrationTest {
         registry.add("spring.datasource.password",postgres::getPassword);
     }
     @Autowired RideRepository rides;
+    @Autowired com.ridersync.rides.repository.RideParticipantRepository participants;
     @Autowired RideService service;
     @Autowired EntityManager entityManager;
     @MockBean GraphHopperClient graphHopper;
@@ -63,5 +64,17 @@ class RidePaginationIntegrationTest {
         assertEquals(2,second.size());second.forEach(r -> assertFalse(ids.contains(r.getId())));
         assertTrue(service.getAllRides(null,false,creator,2,2,"","all").isEmpty());
         assertEquals(5L,service.getMyStats(creator).get("total"));
+        var publicPage = service.getRidePage(null, false, creator, 10, 2, "", "all");
+        assertEquals(4L, publicPage.get("total"));
+        assertEquals(2L, publicPage.get("total_pages"));
+        assertTrue(((java.util.List<?>) publicPage.get("data")).isEmpty());
+        assertEquals(5L, service.getRidePage(null, true, creator, 0, 2, "", "all").get("total"));
+        assertEquals(0L, service.getRidePage(null, false, creator, 0, 2, "ride 4", "all").get("total"));
+        assertEquals(0L, service.getRidePage(null, false, creator, 0, 2, "", "history").get("total"));
+        UUID rider = UUID.randomUUID();
+        participants.save(com.ridersync.rides.domain.RideParticipant.builder().rideId(first.get(0).getId()).userId(rider).role("RIDER").status("ACCEPTED").build());
+        participants.save(com.ridersync.rides.domain.RideParticipant.builder().rideId(first.get(1).getId()).userId(rider).role("RIDER").status("INVITED").build());
+        entityManager.flush();
+        assertEquals(java.util.List.of(first.get(0).getId()), service.getRidePage(null, false, rider, 0, 2, "", "all").get("joined_ids"));
     }
 }

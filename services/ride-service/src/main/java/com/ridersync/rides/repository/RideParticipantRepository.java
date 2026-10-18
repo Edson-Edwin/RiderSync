@@ -10,6 +10,9 @@ import java.util.UUID;
 
 @Repository
 public interface RideParticipantRepository extends JpaRepository<RideParticipant, UUID> {
+    @org.springframework.data.jpa.repository.Query("SELECT p.rideId FROM RideParticipant p WHERE p.userId = :userId AND p.status = 'ACCEPTED' AND p.rideId IN :ids")
+    List<UUID> findAcceptedRideIds(@org.springframework.data.repository.query.Param("userId") UUID userId, @org.springframework.data.repository.query.Param("ids") List<UUID> ids);
+
     List<RideParticipant> findByRideId(UUID rideId);
     long countByRideId(UUID rideId);
     List<RideParticipant> findByUserId(UUID userId);

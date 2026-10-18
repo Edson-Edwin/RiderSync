@@ -87,6 +87,27 @@ func TestPrivateEventPolicyAndDiscoveryPagination(t *testing.T) {
 				ids = append(ids, row.ID)
 			}
 			require.Equal(t, ids, actual, "every page must match the selected global order without repeats or omissions")
+			params.Cursor = ""
+			total, err := repo.CountNearby(ctx, params)
+			require.NoError(t, err)
+			require.Equal(t, len(expected), total, "count must use the same public/future/location filters")
+			var numbered []uuid.UUID
+			for page := 0; page*params.Limit < total; page++ {
+				params.Page = &page
+				rows, err := repo.SearchNearby(ctx, params)
+				require.NoError(t, err)
+				if len(rows) > params.Limit {
+					rows = rows[:params.Limit]
+				}
+				for _, row := range rows {
+					numbered = append(numbered, row.ID)
+				}
+			}
+			require.Equal(t, ids, numbered, "numbered pages must preserve every global sort")
+			params.SearchTerm = "no matching event"
+			total, err = repo.CountNearby(ctx, params)
+			require.NoError(t, err)
+			require.Zero(t, total)
 		})
 	}
 }

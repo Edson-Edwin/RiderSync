@@ -1,3 +1,5 @@
+import AppPagination from '../core/AppPagination';
+import { useCollectionPage } from '../../hooks/useCollectionPage';
 /**
  * MyRentalBikes.jsx — Owner's listing management screen.
  *
@@ -45,7 +47,10 @@ function MyListingCard({ listing }) {
         🏍️
       </div>
 
-      <div style={{ flex: 1 }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '10px', overflowWrap: 'anywhere' }}>
+          {listing.bikeTitle || [listing.make, listing.model].filter(Boolean).join(' ') || 'Rental bike'}
+        </h3>
         {/* Status badge */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
           <span style={{ padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, background: styles.bg, color: styles.text, border: `1px solid ${styles.border}` }}>
@@ -98,6 +103,8 @@ export default function MyRentalBikes() {
   const filtered = statusFilter === 'ALL'
     ? listings
     : listings.filter((l) => l.status === statusFilter);
+
+  const listingPages = useCollectionPage(filtered, 12, statusFilter);
 
   return (
     <div style={{ maxWidth: '800px', margin: '0 auto', padding: '0 16px 60px' }}>
@@ -176,11 +183,12 @@ export default function MyRentalBikes() {
       {/* Listings */}
       {!isLoading && !isError && filtered.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {filtered.map((listing) => (
+          {listingPages.items.map((listing) => (
             <MyListingCard key={listing.id} listing={listing} />
           ))}
         </div>
       )}
+      {!isLoading && !isError && <AppPagination {...listingPages} label="My rental listing pages" />}
     </div>
   );
 }

@@ -1,3 +1,7 @@
+import { useCollectionPage } from '../hooks/useCollectionPage';
+import { usePageSelection } from '../hooks/usePageSelection';
+import AppPagination from './core/AppPagination';
+import { pendingPage } from '../lib/pagination';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -92,16 +96,15 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const [activeTab, setActiveTab] = useState('browse'); // 'browse' or 'create' or 'invitations'
   const [listTab, setListTab] = useState('upcoming'); // 'upcoming', 'mine', 'history'
   const [searchQuery, setSearchQuery] = useState('');
-  const [ridePage, setRidePage] = useState(0);
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [ridePage, setRidePage] = usePageSelection(JSON.stringify([user?.id, listTab, debouncedSearch]));
   const ridePageSize = 24;
   useEffect(() => {
     const nextSearch = searchQuery.trim();
     if (nextSearch === debouncedSearch) return;
-    const timer = setTimeout(() => { setDebouncedSearch(nextSearch); setRidePage(0); }, 250);
+    const timer = setTimeout(() => { setDebouncedSearch(nextSearch); }, 250);
     return () => clearTimeout(timer);
   }, [searchQuery, debouncedSearch]);
-  useEffect(() => setRidePage(0), [listTab]);
   const [showJoinModal, setShowJoinModal] = useState(false);
 
   const [error, setError] = useState('');
@@ -115,21 +118,36 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const [inviteEmail, setInviteEmail] = useState('');
 
   // Fetch real user rides
-  const { data: rides = [], isLoading: isLoadingRides, error: ridesQueryError } = useQuery({
+  const browseQuery = useQuery({
     queryKey: ['rides', 'browse', user?.id, ridePage, debouncedSearch, listTab],
-    queryFn: () => RidesAPI.list({ page: ridePage, limit: ridePageSize, search: debouncedSearch, view: listTab === 'upcoming' ? 'upcoming' : 'all' }),
+    queryFn: ({ signal }) => RidesAPI.listPage({ page: ridePage, limit: ridePageSize, search: debouncedSearch, view: listTab === 'upcoming' ? 'upcoming' : 'all' }, { signal }),
+    placeholderData: pendingPage,
+    gcTime: 60000,
+    staleTime: 30000,
+    enabled: !!user && listTab === 'upcoming'
+  });
+
+  const mineQuery = useQuery({
+    queryKey: ['my_rides', user?.id, ridePage, debouncedSearch, listTab],
+    queryFn: async ({ signal }) => {
+      const params = { mineOnly: true, page: ridePage, limit: ridePageSize, search: debouncedSearch, view: listTab === 'history' ? 'history' : 'all' };
+      return listTab === 'upcoming' ? { data: await RidesAPI.list(params, { signal }) } : RidesAPI.listPage(params, { signal });
+    },
+    placeholderData: pendingPage,
     gcTime: 60000,
     staleTime: 30000,
     enabled: !!user
   });
 
-  const { data: myRides = [] } = useQuery({
-    queryKey: ['my_rides', user?.id, ridePage, debouncedSearch, listTab],
-    queryFn: () => RidesAPI.list({ mineOnly: true, page: ridePage, limit: ridePageSize, search: debouncedSearch, view: listTab === 'history' ? 'history' : 'all' }),
-    gcTime: 60000,
-    staleTime: 30000,
-    enabled: !!user
-  });
+  const rides = browseQuery.data?.data ?? [];
+  const myRides = mineQuery.data?.data ?? [];
+  const listQuery = listTab === 'upcoming' ? browseQuery : mineQuery;
+  const isLoadingRides = listQuery.isPending || listQuery.isPlaceholderData;
+  const ridesQueryError = listQuery.error;
+  const ridePageCount = listQuery.data?.pageCount ?? 0;
+  useEffect(() => {
+    if (listQuery.isSuccess && !listQuery.isPlaceholderData && ridePage >= Math.max(1, ridePageCount)) setRidePage(Math.max(0, ridePageCount - 1));
+  }, [ridePage, ridePageCount, listQuery.isSuccess, listQuery.isPlaceholderData]);
 
   const { data: myStats } = useQuery({ queryKey: ['rides', 'stats', user?.id], queryFn: RidesAPI.stats, enabled: !!user, staleTime: 30000 });
 
@@ -139,6 +157,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     staleTime: 30000,
     enabled: !!user && activeTab === 'invitations'
   });
+
+  const invitationPages = useCollectionPage(invitations, 12);
 
   useEffect(() => {
     if (ridesQueryError) {
@@ -308,7 +328,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     }
   };
 
-  const myRideIds = useMemo(() => new Set(myRides.map((r) => r.id)), [myRides]);
+  const myRideIds = useMemo(() => new Set([...myRides.map((r) => r.id), ...(browseQuery.data?.joinedIds ?? [])]), [myRides, browseQuery.data?.joinedIds]);
 
   // Real aggregate stats calculated strictly from user's actual rides (NO mock data!)
   const topStats = useMemo(() => {
@@ -335,29 +355,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     };
   }, [myRides, myStats]);
 
-  // Filtered rides list based on active tab and search query
-  const filteredRides = useMemo(() => {
-    let result = (listTab === 'mine' || listTab === 'history') ? [...myRides] : [...rides];
-
-    if (listTab === 'upcoming') {
-      result = result.filter((r) => !isCompletedStatus(r.status));
-    } else if (listTab === 'history') {
-      result = result.filter((r) => isCompletedStatus(r.status));
-    }
-
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      result = result.filter(
-        (r) =>
-          r.title?.toLowerCase().includes(q) ||
-          r.start_location_name?.toLowerCase().includes(q) ||
-          r.end_location_name?.toLowerCase().includes(q) ||
-          r.description?.toLowerCase().includes(q)
-      );
-    }
-
-    return result;
-  }, [rides, myRides, listTab, searchQuery]);
+  // Visibility, search and status filtering run before paging in the database.
+  const filteredRides = listTab === 'upcoming' ? rides : myRides;
 
   const recentHistory = useMemo(
     () => myRides.filter((r) => isCompletedStatus(r.status)).slice(0, 4),
@@ -575,7 +574,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                   </div>
                 )}
 
-                <div className="ride-rows">
+                <div id="ride-results" className="ride-rows pagination-results">
                   {filteredRides.map((ride, index) => {
                     const completed = isCompletedStatus(ride.status);
                     const alreadyJoined = myRideIds.has(ride.id) || ride.creator_id === user?.id;
@@ -623,11 +622,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                     );
                   })}
                 </div>
-                <nav aria-label="Ride pages" style={{ display: 'flex', gap: 12, justifyContent: 'center', padding: 16 }}>
-                  <button type="button" disabled={ridePage === 0 || isLoadingRides} onClick={() => setRidePage(p => p - 1)}>Previous</button>
-                  <span>Page {ridePage + 1}</span>
-                  <button type="button" disabled={isLoadingRides || (listTab === 'upcoming' ? rides : myRides).length < ridePageSize} onClick={() => setRidePage(p => p + 1)}>Next</button>
-                </nav>
+                <AppPagination resultsId="ride-results" label="Ride pages" page={ridePage + 1} pageCount={ridePageCount}
+                  onPageChange={next => setRidePage(next - 1)} busy={listQuery.isFetching} />
               </>
             )}
           </div>
@@ -799,7 +795,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
               </div>
             ) : (
               <div className="ride-invite-list" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {invitations.map((inv) => (
+                {invitationPages.items.map((inv) => (
                   <div key={inv.id} className="ride-invite-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 16, border: '1px solid #e5e7eb', borderRadius: 12 }}>
                     <div>
                       <h3 style={{ fontSize: 15, fontWeight: 700, margin: 0, color: '#111827' }}>{inv.ride_title || 'Group Ride'}</h3>
@@ -825,6 +821,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                     </div>
                   </div>
                 ))}
+                <AppPagination {...invitationPages} label="Ride invitation pages" />
               </div>
             )}
           </div>

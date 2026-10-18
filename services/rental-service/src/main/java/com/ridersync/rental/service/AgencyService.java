@@ -128,6 +128,11 @@ public class AgencyService {
         return rentalListingService.findActiveForAgency(agencyId, page, limit);
     }
 
+    @Transactional(readOnly = true)
+    public java.util.Map<String,Object> getActiveListingsPage(UUID agencyId, int page, int limit) {
+        return rentalListingService.findAgencyPageWithTotal(agencyId, page, limit);
+    }
+
     public AgencyDto toDto(Agency agency) {
         AgencyDto dto = new AgencyDto();
         dto.setId(agency.getId());

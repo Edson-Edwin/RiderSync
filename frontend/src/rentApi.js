@@ -1,3 +1,4 @@
+import { readPage, pendingPage } from './lib/pagination';
 /**
  * rentApi.js — Rental-service API module
  *
@@ -31,12 +32,12 @@ export const rentalQueryKeys = {
 // ─── Raw APIs ─────────────────────────────────────────────────────────────────
 
 export const RentalListingsAPI = {
-  nearby: async ({ lat, lon, radius, page, limit, pricing, sort }) => {
+  nearby: async ({ lat, lon, radius, page, limit, pricing, sort, paginate }, options = {}) => {
     const query = new URLSearchParams({ lat, lon });
-    for (const [key, value] of Object.entries({ radius, page, limit, pricing, sort })) {
+    for (const [key, value] of Object.entries({ radius, page, limit, pricing, sort, paginate })) {
       if (value != null) query.set(key, String(value));
     }
-    return await apiFetch(`/rent/bikes/nearby?${query.toString()}`);
+    return await apiFetch(`/rent/bikes/nearby?${query.toString()}`, options);
   },
 
   get: async (id) => {
@@ -97,6 +98,7 @@ export const RentalListingsAPI = {
 };
 
 export const RentalAgenciesAPI = {
+  listingsPage: async (id, page = 0, limit = 24, options = {}) => readPage(await apiFetch(`/rent/agencies/${encodeURIComponent(id)}/bikes?page=${page}&limit=${limit}&paginate=true`, options), limit),
   listings: async (id, page = 0, limit = 24) => apiFetch(`/rent/agencies/${encodeURIComponent(id)}/bikes?page=${page}&limit=${limit}`),
   create: async (agencyData) => {
     return await apiFetch('/rent/agencies', {
@@ -197,6 +199,12 @@ export const RentalOwnerAPI = {
 };
 
 // ─── TanStack Query Hooks ─────────────────────────────────────────────────────
+
+export function useNearbyBikesPageQuery(params, options = {}) {
+  return useQuery({ queryKey: ['rent', 'bikes', 'nearby', { ...params, paginate: true }],
+    queryFn: async ({ signal }) => readPage(await RentalListingsAPI.nearby({ ...params, limit: params.limit ?? 24, paginate: true }, { signal }), params.limit ?? 24),
+    placeholderData: pendingPage, enabled: params.lat != null && params.lon != null, staleTime: 30000, gcTime: 60000, ...options });
+}
 
 export function useNearbyBikesQuery(params, options = {}) {
   return useQuery({

@@ -1,3 +1,5 @@
+import AppPagination from '../core/AppPagination';
+import { useCollectionPage } from '../../hooks/useCollectionPage';
 /**
  * AgenciesNearMe.jsx — Agency discovery page.
  *
@@ -58,6 +60,8 @@ export default function AgenciesNearMe() {
     { lat: activeLocation?.latitude, lon: activeLocation?.longitude, radius: 10000 },
     { enabled: activeLocation != null }
   );
+
+  const agencyPages = useCollectionPage(agencies, 12, `${activeLocation?.latitude}:${activeLocation?.longitude}`);
 
   const handleManualSearch = useCallback(async () => {
     if (!manualQuery.trim()) return;
@@ -176,7 +180,7 @@ export default function AgenciesNearMe() {
                 {agencies.length} agenc{agencies.length !== 1 ? 'ies' : 'y'} found
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                {agencies.map((agency) => (
+                {agencyPages.items.map((agency) => (
                   <AgencyCard
                     key={agency.id}
                     agency={agency}
@@ -211,6 +215,7 @@ export default function AgenciesNearMe() {
           </div>
         )}
       </div>
+      {!isLoading && !isError && <AppPagination {...agencyPages} label="Rental agency pages" />}
     </div>
   );
 }

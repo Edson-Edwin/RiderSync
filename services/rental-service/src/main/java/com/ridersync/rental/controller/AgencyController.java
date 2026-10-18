@@ -58,7 +58,8 @@ public class AgencyController {
     }
 
     @GetMapping("/{id}/bikes")
-    public ResponseEntity<List<com.ridersync.rental.dto.RentalListingDto>> getAgencyBikes(@PathVariable UUID id, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "24") int limit) {
+    public ResponseEntity<?> getAgencyBikes(@PathVariable UUID id, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "24") int limit, @RequestParam(defaultValue = "false") boolean paginate) {
+        if (paginate) return ResponseEntity.ok(agencyService.getActiveListingsPage(id, page, limit));
         return ResponseEntity.ok(agencyService.getActiveListings(id, page, limit));
     }
 }

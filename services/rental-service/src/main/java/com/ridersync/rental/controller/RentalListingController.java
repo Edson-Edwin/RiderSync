@@ -28,13 +28,15 @@ public class RentalListingController {
     }
 
     @GetMapping("/bikes/nearby")
-    public ResponseEntity<List<RentalListingDto>> getNearbyListings(
+    public ResponseEntity<?> getNearbyListings(
             @RequestParam double lat, @RequestParam double lon,
             @RequestParam(defaultValue = "0") double radius,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int limit,
             @RequestParam(defaultValue = "ALL") String pricing,
-            @RequestParam(defaultValue = "distance") String sort) {
+            @RequestParam(defaultValue = "distance") String sort,
+            @RequestParam(defaultValue = "false") boolean paginate) {
+        if (paginate) return ResponseEntity.ok(rentalListingService.findActivePageWithTotal(lon,lat,radius,page,limit,pricing,sort));
         return ResponseEntity.ok(rentalListingService.findActivePage(lon,lat,radius,page,limit,pricing,sort));
     }
 

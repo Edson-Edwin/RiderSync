@@ -1,3 +1,5 @@
+import { usePageSelection } from '../../hooks/usePageSelection';
+import AppPagination from '../core/AppPagination';
 /**
  * BikesNearMe.jsx — Core rental discovery page.
  *
@@ -15,7 +17,7 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useGeolocation } from '../../hooks/useGeolocation';
-import { useNearbyBikesQuery } from '../../rentApi';
+import { useNearbyBikesPageQuery } from '../../rentApi';
 import BikeCard from './BikeCard';
 import { BikeCardSkeleton, GridSkeleton, MapSkeleton } from './RentalSkeletons';
 import { MapPin, Search, SlidersHorizontal, LayoutGrid, List, RefreshCw, X, Map as MapIcon } from 'lucide-react';
@@ -173,7 +175,6 @@ export default function BikesNearMe() {
   const [priceTier, setPriceTier] = useState('ALL');
   const [radius, setRadius] = useState(null); // null = all
   const [sortBy, setSortBy] = useState('distance');
-  const [page, setPage] = useState(0);
   const pageSize = 24;
 
   // UI state
@@ -188,7 +189,7 @@ export default function BikesNearMe() {
   const stableLat = activeLocation ? parseFloat(activeLocation.latitude.toFixed(4)) : null;
   const stableLon = activeLocation ? parseFloat(activeLocation.longitude.toFixed(4)) : null;
 
-  useEffect(() => setPage(0), [stableLat, stableLon, radius, priceTier, sortBy]);
+  const [page, setPage] = usePageSelection(JSON.stringify([stableLat, stableLon, radius, priceTier, sortBy]));
 
   // Haversine distance in metres between two lat/lon points
   const haversineMeters = useCallback((lat1, lon1, lat2, lon2) => {
@@ -203,10 +204,18 @@ export default function BikesNearMe() {
   }, []);
 
   // Filter and page in the database; retain only the current page in the UI.
-  const { data: rawListings = [], isLoading, isError, error, refetch } = useNearbyBikesQuery(
+  const listingsQuery = useNearbyBikesPageQuery(
     { lat: stableLat, lon: stableLon, radius: radius ?? 0, page, limit: pageSize, pricing: priceTier, sort: sortBy },
     { enabled: stableLat != null && stableLon != null }
   );
+
+  const { isError, error, refetch } = listingsQuery;
+  const isLoading = listingsQuery.isPending || listingsQuery.isPlaceholderData;
+  const rawListings = listingsQuery.data?.data ?? [];
+  const pageCount = listingsQuery.data?.pageCount ?? 0;
+  useEffect(() => {
+    if (listingsQuery.isSuccess && !listingsQuery.isPlaceholderData && page >= Math.max(1, pageCount)) setPage(Math.max(0, pageCount - 1));
+  }, [page, pageCount, listingsQuery.isSuccess, listingsQuery.isPlaceholderData]);
 
   // Enrich each listing with computed distance from user
   const listingsWithDistance = useMemo(() => {
@@ -238,46 +247,9 @@ export default function BikesNearMe() {
   }, [manualQuery]);
 
   // Client-side filter + sort
-  const filteredListings = useMemo(() => {
-    let list = [...listingsWithDistance];
-
-    // Distance (km) filter — client-side against haversine distanceMeters
-    if (radius != null) {
-      list = list.filter((l) => {
-        if (l.distanceMeters == null) return true; // no location, show anyway
-        return l.distanceMeters <= radius;
-      });
-    }
-
-    // Source filter removed (Agency only)
-    if (priceTier !== 'ALL') {
-      list = list.filter((l) => {
-        if (priceTier === 'HOURLY') return l.hourlyPrice != null;
-        if (priceTier === 'DAILY') return l.dailyPrice != null;
-        if (priceTier === 'MONTHLY') return l.monthlyPrice != null;
-        return true;
-      });
-    }
-
-    // Sort
-    list.sort((a, b) => {
-      if (sortBy === 'distance') {
-        return (a.distanceMeters ?? Infinity) - (b.distanceMeters ?? Infinity);
-      }
-      const pa = a.dailyPrice ?? a.hourlyPrice ?? a.monthlyPrice ?? Infinity;
-      const pb = b.dailyPrice ?? b.hourlyPrice ?? b.monthlyPrice ?? Infinity;
-      if (sortBy === 'price_asc') return pa - pb;
-      if (sortBy === 'price_desc') return pb - pa;
-      if (sortBy === 'type_agency') {
-        if (a.listingType === 'AGENCY' && b.listingType !== 'AGENCY') return -1;
-        if (b.listingType === 'AGENCY' && a.listingType !== 'AGENCY') return 1;
-        return 0;
-      }
-      return 0;
-    });
-
-    return list;
-  }, [listingsWithDistance, radius, priceTier, sortBy]);
+  // Global filtering and ordering are already applied by the paged database query.
+  const filteredListings = listingsWithDistance;
+  const totalListings = listingsQuery.data?.total ?? 0;
 
   const isFiltered = priceTier !== 'ALL';
   const locationDenied = geoStatus === 'denied' || geoStatus === 'error';
@@ -457,7 +429,7 @@ export default function BikesNearMe() {
         }}
       >
         {/* Listings column */}
-        <div>
+        <div id="rental-results" className="pagination-results">
           {/* Loading state */}
           {(isLoading || locationLoading) && (
             <GridSkeleton count={6} />
@@ -532,7 +504,7 @@ export default function BikesNearMe() {
           {!isLoading && !isError && filteredListings.length > 0 && (
             <>
               <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '12px' }}>
-                {filteredListings.length} bike{filteredListings.length !== 1 ? 's' : ''} found
+                {totalListings} bike{totalListings !== 1 ? 's' : ''} found
               </p>
               <div
                 style={{
@@ -599,11 +571,7 @@ export default function BikesNearMe() {
       </div>
 
       {activeLocation && !isError && (
-        <nav aria-label="Rental bike pages" style={{ display: 'flex', gap: 12, justifyContent: 'center', padding: 16 }}>
-          <button type="button" disabled={page === 0 || isLoading} onClick={() => setPage(p => p - 1)}>Previous</button>
-          <span>Page {page + 1}</span>
-          <button type="button" disabled={isLoading || rawListings.length < pageSize} onClick={() => setPage(p => p + 1)}>Next</button>
-        </nav>
+        <AppPagination resultsId="rental-results" label="Rental bike pages" page={page + 1} pageCount={pageCount} onPageChange={next => setPage(next - 1)} busy={listingsQuery.isFetching} />
       )}
 
       {/* Map legend */}

@@ -94,6 +94,14 @@ func (h *DiscoveryHandler) Discover(c *gin.Context) {
 
 	// Cursor
 	params.Cursor = c.Query("cursor")
+	if raw, present := c.GetQuery("page"); present {
+		page, err := strconv.Atoi(raw)
+		if err != nil || page < 0 || page > 100000 || params.Cursor != "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid page or mixed pagination modes"})
+			return
+		}
+		params.Page = &page
+	}
 
 	result, err := h.service.DiscoverEvents(c.Request.Context(), params)
 	if errors.Is(err, event.ErrInvalidCursor) {

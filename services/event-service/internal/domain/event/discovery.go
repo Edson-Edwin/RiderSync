@@ -48,6 +48,7 @@ type DiscoveryParams struct {
 	// Pagination
 	Limit  int
 	Cursor string // Base64 encoded JSON cursor
+	Page   *int   // Optional zero-based numbered pagination; cursor mode is preserved.
 
 	// Optional: authenticated user ID (for is_joined / is_bookmarked)
 	UserID uuid.UUID
@@ -87,6 +88,7 @@ type DiscoveryResult struct {
 	NextCursor string            `json:"next_cursor"`
 	HasMore    bool              `json:"has_more"`
 	Total      int               `json:"total,omitempty"`
+	TotalPages *int              `json:"total_pages,omitempty"`
 }
 
 // StatsResult holds dynamic statistics for the sidebar
@@ -108,6 +110,7 @@ type PopularLocation struct {
 // DiscoveryRepository defines the interface for the discovery data layer
 type DiscoveryRepository interface {
 	SearchNearby(ctx context.Context, params DiscoveryParams) ([]DiscoveredEvent, error)
+	CountNearby(ctx context.Context, params DiscoveryParams) (int, error)
 	GetStats(ctx context.Context, lat, lon float64, radiusKm int) (StatsResult, error)
 	GetPopularLocations(ctx context.Context, lat, lon float64, radiusKm int, limit int) ([]PopularLocation, error)
 }

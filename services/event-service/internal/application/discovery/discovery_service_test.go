@@ -14,9 +14,17 @@ import (
 )
 
 type mockDiscoveryRepo struct {
+	CountNearbyFunc         func(ctx context.Context, p event.DiscoveryParams) (int, error)
 	SearchNearbyFunc        func(ctx context.Context, p event.DiscoveryParams) ([]event.DiscoveredEvent, error)
 	GetStatsFunc            func(ctx context.Context, lat, lon float64, radiusKm int) (event.StatsResult, error)
 	GetPopularLocationsFunc func(ctx context.Context, lat, lon float64, radiusKm, limit int) ([]event.PopularLocation, error)
+}
+
+func (m *mockDiscoveryRepo) CountNearby(ctx context.Context, p event.DiscoveryParams) (int, error) {
+	if m.CountNearbyFunc != nil {
+		return m.CountNearbyFunc(ctx, p)
+	}
+	return 0, nil
 }
 
 func (m *mockDiscoveryRepo) SearchNearby(ctx context.Context, p event.DiscoveryParams) ([]event.DiscoveredEvent, error) {
@@ -148,5 +156,36 @@ func TestCacheSeparatesDateWindowsAndExactLocations(t *testing.T) {
 	p.Latitude += .001
 	if original == discoveryCacheKey(p) {
 		t.Fatal("distinct query centers must not share distances or boundary results")
+	}
+}
+
+func TestNumberedPaginationTotalsAndCursorCompatibility(t *testing.T) {
+	page := 0
+	counted := false
+	repo := &mockDiscoveryRepo{
+		SearchNearbyFunc: func(context.Context, event.DiscoveryParams) ([]event.DiscoveredEvent, error) {
+			return []event.DiscoveredEvent{{ID: uuid.New()}, {ID: uuid.New()}, {ID: uuid.New()}}, nil
+		},
+		CountNearbyFunc: func(context.Context, event.DiscoveryParams) (int, error) { counted = true; return 41, nil },
+	}
+	service := NewDiscoveryService(repo, nil)
+	result, err := service.DiscoverEvents(context.Background(), event.DiscoveryParams{Limit: 2, Page: &page})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !counted || result.Total != 41 || result.TotalPages == nil || *result.TotalPages != 21 || len(result.Data) != 2 || !result.HasMore {
+		t.Fatalf("invalid page metadata: %+v", result)
+	}
+	counted = false
+	result, err = service.DiscoverEvents(context.Background(), event.DiscoveryParams{Limit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counted || result.TotalPages != nil {
+		t.Fatal("cursor mode must not pay for a count query")
+	}
+	page = -1
+	if _, err := service.DiscoverEvents(context.Background(), event.DiscoveryParams{Limit: 2, Page: &page}); err == nil {
+		t.Fatal("negative page accepted")
 	}
 }

@@ -1,3 +1,5 @@
+import AppPagination from '../core/AppPagination';
+import { useCollectionPage } from '../../hooks/useCollectionPage';
 /**
  * MyRentals.jsx — Authenticated user's bookings screen.
  *
@@ -66,6 +68,7 @@ function BookingCard({ booking }) {
       className="glass-panel"
       style={{ padding: '20px', marginBottom: '12px' }}
     >
+      <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '12px', overflowWrap: 'anywhere' }}>{booking.bikeTitle || 'Rental booking'}</h3>
       {/* Status badge */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
         <span
@@ -146,6 +149,8 @@ export default function MyRentals() {
   const filteredBookings = bookings.filter(
     (b) => currentTabConfig.statuses.includes(b.status)
   );
+
+  const bookingPages = useCollectionPage(filteredBookings, 10, activeTab);
 
   return (
     <div style={{ maxWidth: '800px', margin: '0 auto', padding: '0 16px 60px' }}>
@@ -238,11 +243,12 @@ export default function MyRentals() {
           <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '12px' }}>
             {filteredBookings.length} booking{filteredBookings.length !== 1 ? 's' : ''}
           </p>
-          {filteredBookings.map((booking) => (
+          {bookingPages.items.map((booking) => (
             <BookingCard key={booking.id} booking={booking} />
           ))}
         </>
       )}
+      {!isLoading && !isError && <AppPagination {...bookingPages} label="My rental booking pages" />}
     </div>
   );
 }

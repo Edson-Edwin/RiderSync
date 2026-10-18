@@ -76,6 +76,12 @@ class RentalPaginationIntegrationTest {
         assertEquals(2,second.size());second.forEach(l -> assertFalse(ids.contains(l.getId())));
         assertEquals(1,service.findActivePage(76,9,10000,2,2,"DAILY","price_desc").size());
         assertTrue(service.findActivePage(76,9,10000,0,2,"HOURLY","distance").isEmpty());
+        var page = service.findActivePageWithTotal(76,9,10000,10,2,"DAILY","price_desc");
+        assertEquals(5L, page.get("total")); assertEquals(3L, page.get("total_pages"));
+        assertTrue(((java.util.List<?>) page.get("data")).isEmpty());
+        assertEquals(0L, service.findActivePageWithTotal(76,9,10000,0,2,"HOURLY","distance").get("total"));
+        assertEquals(2L, service.findActivePageWithTotal(76,9,200,0,2,"DAILY","distance").get("total"));
+        assertEquals(5L, service.findAgencyPageWithTotal(agency.getId(),0,2).get("total"));
         assertThrows(IllegalArgumentException.class,()->service.findActivePage(76,9,10000,0,101,"ALL","distance"));
     }
 }

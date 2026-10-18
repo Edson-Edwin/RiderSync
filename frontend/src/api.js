@@ -1,3 +1,4 @@
+import { readPage } from './lib/pagination';
 import { createApiRouter } from './apiRouting';
 import { createRealtimeClock } from './lib/realtimeClock';
 import { createLocationHistoryWriter } from './lib/locationHistory';
@@ -309,16 +310,20 @@ export const EmergencyContactAPI = {
 };
 
 export const RidesAPI = {
+  listPage: async (params = {}, options = {}) => {
+    const limit = params.limit ?? 24;
+    return readPage(await RidesAPI.list({ ...params, limit, paginate: true }, options), limit);
+  },
   stats: () => apiFetch('/rides/stats/me'),
-  list: async (params = {}) => {
+  list: async (params = {}, options = {}) => {
     const searchParams = new URLSearchParams();
     if (params.status) searchParams.append('status', params.status);
-    for (const key of ['page', 'limit', 'search', 'view']) {
+    for (const key of ['page', 'limit', 'search', 'view', 'paginate']) {
       if (params[key] != null && params[key] !== '') searchParams.set(key, String(params[key]));
     }
     if (params.mineOnly || params.mine_only) searchParams.append('mineOnly', 'true');
     const query = searchParams.toString();
-    return await apiFetch(`/rides${query ? `?${query}` : ''}`);
+    return await apiFetch(`/rides${query ? `?${query}` : ''}`, options);
   },
 
   get: async (id) => {

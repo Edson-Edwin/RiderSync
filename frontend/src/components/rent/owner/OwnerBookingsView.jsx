@@ -1,3 +1,5 @@
+import AppPagination from '../../core/AppPagination';
+import { useCollectionPage } from '../../../hooks/useCollectionPage';
 import React, { useState } from 'react';
 import {
   useOwnerBookingsQuery,
@@ -39,6 +41,8 @@ export default function OwnerBookingsView() {
   const [selectedTab, setSelectedTab] = useState('ALL');
   const filters = selectedTab === 'ALL' ? {} : { status: selectedTab };
   const { data: bookings = [], isLoading, isError, refetch } = useOwnerBookingsQuery(filters);
+  const bookingPages = useCollectionPage(bookings, 10, selectedTab);
+
   const updateStatusMutation = useUpdateBookingStatusMutation();
 
   const handleAction = async (bookingId, newStatus) => {
@@ -113,7 +117,7 @@ export default function OwnerBookingsView() {
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {bookings.map((b) => {
+          {bookingPages.items.map((b) => {
             const styles = STATUS_STYLES[b.status] || STATUS_STYLES.PENDING;
             const startDate = b.startTime ? new Date(b.startTime) : null;
             const endDate = b.endTime ? new Date(b.endTime) : null;
@@ -310,6 +314,7 @@ export default function OwnerBookingsView() {
           })}
         </div>
       )}
+      {!isLoading && !isError && <AppPagination {...bookingPages} label="Owner booking pages" />}
     </div>
   );
 }

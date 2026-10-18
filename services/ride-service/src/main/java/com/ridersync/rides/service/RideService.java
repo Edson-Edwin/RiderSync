@@ -136,6 +136,15 @@ public class RideService {
     }
 
     @Transactional(readOnly = true)
+    public Map<String,Object> getRidePage(String status, Boolean mineOnly, UUID userId, int page, int limit, String search, String view) {
+        var data = getAllRides(status, mineOnly, userId, page, limit, search, view);
+        long total = rideRepository.countVisibleRides(status == null || status.isBlank() ? null : status, Boolean.TRUE.equals(mineOnly), userId, search.toLowerCase(java.util.Locale.ROOT), view);
+        var ids = data.stream().map(RideDto.RideResponse::getId).toList();
+        var joined = userId == null || ids.isEmpty() ? List.<UUID>of() : participantRepository.findAcceptedRideIds(userId, ids);
+        return Map.of("data", data, "total", total, "total_pages", (total + limit - 1) / limit, "joined_ids", joined);
+    }
+
+    @Transactional(readOnly = true)
     public Map<String,Object> getMyStats(UUID userId) {
         if (userId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
         long total=0, completed=0;

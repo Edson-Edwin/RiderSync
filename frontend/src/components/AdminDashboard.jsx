@@ -1,3 +1,5 @@
+import AppPagination from './core/AppPagination';
+import { useCollectionPage } from '../hooks/useCollectionPage';
 import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Users, ShieldCheck, Activity, Edit2, Trash2, UserPlus, X, Check, BarChart2, Server, Globe } from 'lucide-react';
@@ -16,6 +18,8 @@ export default function AdminDashboard() {
   const queryClient = useQueryClient();
   const { data: users = [], isLoading: usersLoading, error: usersError } = useAdminUsersQuery();
   const { data: healthData, isLoading: healthLoading } = useSystemHealthQuery();
+
+  const userPages = useCollectionPage(users, 12);
 
   const [activeTab, setActiveTab] = useState('overview');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -256,7 +260,7 @@ export default function AdminDashboard() {
 
       {/* USER MANAGEMENT TAB */}
       {activeTab === 'users' && (
-        <div className="fade-in glass-panel table-scroll-region" role="region" aria-label="Platform users" tabIndex={0} style={{ overflowX: 'auto' }}>
+        <><div id="admin-results" className="fade-in glass-panel table-scroll-region pagination-results" role="region" aria-label="Platform users" tabIndex={0} style={{ overflowX: 'auto' }}>
           {usersLoading ? (
             <div style={{ padding: '4rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading platform users...</div>
           ) : usersError ? (
@@ -272,7 +276,7 @@ export default function AdminDashboard() {
                 </tr>
               </thead>
               <tbody>
-                {users.map((user) => (
+                {userPages.items.map((user) => (
                   <tr key={user.id} style={{ borderBottom: '1px solid var(--border-color)', transition: 'background 0.2s ease' }} className="admin-table-row">
                     <td style={{ padding: '1.2rem 1.5rem' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
@@ -306,11 +310,11 @@ export default function AdminDashboard() {
                     </td>
                     <td style={{ padding: '1.2rem 1.5rem' }}>
                       <div style={{ display: 'flex', gap: '0.5rem' }}>
-                        <button onClick={() => handleOpenEdit(user)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '0.5rem' }} className="hover-teal">
+                        <button aria-label={`Edit ${user.full_name || user.email}`} onClick={() => handleOpenEdit(user)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '0.5rem' }} className="hover-teal">
                           <Edit2 size={18} />
                         </button>
                         {currentUser.id !== user.id && (
-                          <button onClick={() => handleDelete(user.id)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '0.5rem' }} className="hover-red">
+                          <button aria-label={`Delete ${user.full_name || user.email}`} onClick={() => handleDelete(user.id)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '0.5rem' }} className="hover-red">
                             <Trash2 size={18} />
                           </button>
                         )}
@@ -322,6 +326,7 @@ export default function AdminDashboard() {
             </table>
           )}
         </div>
+        {!usersLoading && !usersError && <AppPagination resultsId="admin-results" {...userPages} label="Admin user pages" />}</>
       )}
 
       {/* SYSTEM HEALTH TAB */}

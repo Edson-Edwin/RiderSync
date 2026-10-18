@@ -24,9 +24,16 @@ public interface RentalListingRepository extends JpaRepository<RentalListing, UU
     List<RentalListing> findByAgencyId(UUID agencyId);
     List<RentalListing> findByAgencyIdAndStatusOrderByCreatedAtDescIdDesc(UUID agencyId, ListingStatus status, org.springframework.data.domain.Pageable pageable);
     
-    @Query(value = "SELECT r.* FROM rental_schema.rental_listings r WHERE r.status = 'ACTIVE' AND r.location IS NOT NULL " +
+    String ACTIVE_FILTER = "FROM rental_schema.rental_listings r WHERE r.status = 'ACTIVE' AND r.location IS NOT NULL " +
         "AND (:radius <= 0 OR ST_DWithin(r.location, CAST(ST_SetSRID(ST_MakePoint(:lon, :lat),4326) AS geography),:radius)) " +
-        "AND (:pricing = 'ALL' OR (:pricing = 'HOURLY' AND r.hourly_price IS NOT NULL) OR (:pricing = 'DAILY' AND r.daily_price IS NOT NULL) OR (:pricing = 'MONTHLY' AND r.monthly_price IS NOT NULL)) " +
+        "AND (:pricing = 'ALL' OR (:pricing = 'HOURLY' AND r.hourly_price IS NOT NULL) OR (:pricing = 'DAILY' AND r.daily_price IS NOT NULL) OR (:pricing = 'MONTHLY' AND r.monthly_price IS NOT NULL)) " ;
+
+    long countByAgencyIdAndStatus(UUID agencyId, ListingStatus status);
+
+    @Query(value = "SELECT COUNT(*) " + ACTIVE_FILTER, nativeQuery = true)
+    long countActive(@Param("lon") double lon, @Param("lat") double lat, @Param("radius") double radius, @Param("pricing") String pricing);
+
+    @Query(value = "SELECT r.* " + ACTIVE_FILTER +
         "ORDER BY CASE WHEN :sort = 'type_agency' THEN CASE WHEN r.listing_type = 'AGENCY' THEN 0 ELSE 1 END END ASC, " +
         "CASE WHEN :sort = 'price_asc' THEN COALESCE(r.daily_price,r.hourly_price,r.monthly_price) END ASC NULLS LAST, " +
         "CASE WHEN :sort = 'price_desc' THEN COALESCE(r.daily_price,r.hourly_price,r.monthly_price) END DESC NULLS LAST, " +

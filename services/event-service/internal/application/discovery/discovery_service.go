@@ -50,6 +50,10 @@ func (s *discoveryService) DiscoverEvents(ctxI interface{}, p event.DiscoveryPar
 		}
 	}
 
+	if p.Page != nil && (*p.Page < 0 || *p.Page > 100000 || p.Cursor != "" || p.Limit < 1 || p.Limit > 50) {
+		return event.DiscoveryResult{}, fmt.Errorf("invalid numbered pagination")
+	}
+
 	// Query PostGIS
 	events, err := s.repo.SearchNearby(ctx, p)
 	if err != nil {
@@ -66,7 +70,18 @@ func (s *discoveryService) DiscoverEvents(ctxI interface{}, p event.DiscoveryPar
 		result.HasMore = true
 		events = events[:p.Limit]
 	}
-	result.Data = events
+	if events != nil {
+		result.Data = events
+	}
+	if p.Page != nil {
+		total, err := s.repo.CountNearby(ctx, p)
+		if err != nil {
+			return event.DiscoveryResult{}, err
+		}
+		result.Total = total
+		pages := (total + p.Limit - 1) / p.Limit
+		result.TotalPages = &pages
+	}
 
 	if len(events) > 0 {
 		last := events[len(events)-1]

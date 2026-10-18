@@ -1,3 +1,5 @@
+import AppPagination from '../../core/AppPagination';
+import { useCollectionPage } from '../../../hooks/useCollectionPage';
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -43,6 +45,8 @@ export default function OwnerBikesView() {
       alert(err.message || 'Failed to delete listing.');
     }
   };
+
+  const listingPages = useCollectionPage(listings, 12);
 
   if (isLoading) {
     return (
@@ -120,7 +124,7 @@ export default function OwnerBikesView() {
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))', gap: '20px' }}>
-          {listings.map((bike) => {
+          {listingPages.items.map((bike) => {
             const isActive = bike.status === 'ACTIVE';
             return (
               <div
@@ -322,6 +326,8 @@ export default function OwnerBikesView() {
           })}
         </div>
       )}
+
+      {!isError && <AppPagination {...listingPages} label="Fleet pages" />}
 
       {/* Photos Modal */}
       {activePhotoListing && (

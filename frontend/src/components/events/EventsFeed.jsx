@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import AppPagination from '../core/AppPagination';
+import { readPage } from '../../lib/pagination';
+import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { eventsApi, useEventsQuery, useEventStatsQuery, usePopularLocationsQuery } from '../../api';
@@ -366,10 +368,9 @@ export default function EventsFeed() {
 
   // Pagination
   const [events, setEvents] = useState([]);
-  const [cursor, setCursor] = useState('');
-  const [hasMore, setHasMore] = useState(false);
+  const [selection, setSelection] = useState({ key: '', page: 0 });
+  const [pagination, setPagination] = useState({ key: '', pageCount: 0 });
   const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
   const [bookmarkLoading, setBookmarkLoading] = useState(null);
 
@@ -377,7 +378,7 @@ export default function EventsFeed() {
   const debouncedSearch = useDebounce(searchInput, 400);
 
   // Build query params
-  const queryParams = {
+  const queryParams = useMemo(() => ({
     ...(activeLocation ? { lat: activeLocation.latitude, lon: activeLocation.longitude } : {}),
     radius_km: radiusKm,
     sort: sortBy,
@@ -388,7 +389,10 @@ export default function EventsFeed() {
     ...(quickFilter === 'this_month' ? getDateRange('this_month') : {}),
     ...(quickFilter === 'next_3_months' ? getDateRange('next_3_months') : {}),
     limit: 20,
-  };
+  }), [activeLocation?.latitude, activeLocation?.longitude, radiusKm, sortBy, debouncedSearch, activeCategory, dateFilter, quickFilter]);
+  const filterKey = JSON.stringify(queryParams);
+  const page = selection.key === filterKey ? selection.page : 0;
+  const pageCount = pagination.key === filterKey ? pagination.pageCount : 0;
 
   // Stats and popular locations
   const statsParams = activeLocation ? { lat: activeLocation.latitude, lon: activeLocation.longitude, radius_km: radiusKm } : {};
@@ -400,46 +404,28 @@ export default function EventsFeed() {
   // Load events from scratch
   const eventRequest = useRef({ generation: 0, controller: null });
   useEffect(() => () => { eventRequest.current.controller?.abort(); }, []);
-  const loadEvents = useCallback(async (reset = true, cursorOverride = '') => {
+  const loadEvents = useCallback(async () => {
     eventRequest.current.controller?.abort();
     const controller = new AbortController();
     const generation = ++eventRequest.current.generation;
     eventRequest.current.controller = controller;
-    if (reset) {
-      setLoading(true);
-      setEvents([]);
-      setCursor('');
-    } else {
-      setLoadingMore(true);
-    }
+    setLoading(true);
+    setEvents([]);
     setError(null);
-
     try {
-      const params = { ...queryParams };
-      if (!reset && cursorOverride) {
-        params.cursor = cursorOverride;
-      }
-
-      const res = await eventsApi.discover(params, { signal: controller.signal });
+      const response = await eventsApi.discover({ ...queryParams, page }, { signal: controller.signal });
       if (controller.signal.aborted || generation !== eventRequest.current.generation) return;
-      const newEvents = res?.data || [];
-
-      if (reset) {
-        setEvents(newEvents);
-      } else {
-        setEvents(prev => [...prev, ...newEvents]);
-      }
-      setCursor(res?.next_cursor || '');
-      setHasMore(res?.has_more || false);
+      const result = readPage(response, 20);
+      setPagination({ key: filterKey, pageCount: result.pageCount });
+      if (page >= Math.max(1, result.pageCount)) {
+        setSelection({ key: filterKey, page: Math.max(0, result.pageCount - 1) });
+      } else setEvents(result.data);
     } catch (err) {
       if (!controller.signal.aborted && generation === eventRequest.current.generation) setError(err.message || 'Failed to load events. Please try again.');
     } finally {
-      if (generation === eventRequest.current.generation) { setLoading(false); setLoadingMore(false); }
+      if (generation === eventRequest.current.generation) setLoading(false);
     }
-  }, [
-    activeLocation?.latitude, activeLocation?.longitude, radiusKm, sortBy,
-    debouncedSearch, activeCategory, dateFilter, quickFilter,
-  ]);
+  }, [queryParams, filterKey, page]);
 
   // Load stats
   const loadStats = useCallback(async () => {
@@ -471,7 +457,7 @@ export default function EventsFeed() {
 
   // Reload when filters change
   useEffect(() => {
-    loadEvents(true);
+    loadEvents();
   }, [loadEvents]);
 
   // Load stats & popular when location available
@@ -790,6 +776,7 @@ export default function EventsFeed() {
               </div>
             </div>
 
+            <div id="event-results" className="pagination-results" />
             {/* Error state */}
             {error && (
               <div style={{
@@ -799,7 +786,7 @@ export default function EventsFeed() {
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2" style={{ flexShrink: 0, marginTop: '1px' }}><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
                 <div>
                   <p style={{ fontSize: '13px', color: '#dc2626', fontWeight: '600', margin: '0 0 4px 0' }}>{error}</p>
-                  <button onClick={() => loadEvents(true)} style={{ fontSize: '12px', color: '#10b981', border: 'none', background: 'none', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}>
+                  <button onClick={() => loadEvents()} style={{ fontSize: '12px', color: '#10b981', border: 'none', background: 'none', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}>
                     Try again
                   </button>
                 </div>
@@ -849,27 +836,8 @@ export default function EventsFeed() {
               />
             ))}
 
-            {/* Load more */}
-            {hasMore && !loading && (
-              <button
-                onClick={() => loadEvents(false, cursor)}
-                disabled={loadingMore}
-                style={{
-                  width: '100%', padding: '12px', marginTop: '8px',
-                  background: '#fff', border: '1px solid rgba(0,0,0,0.1)',
-                  borderRadius: '12px', cursor: 'pointer', fontSize: '13px',
-                  fontWeight: '600', color: '#52525b',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-                }}
-              >
-                {loadingMore ? (
-                  <>
-                    <div style={{ width: '14px', height: '14px', border: '2px solid #e4e4e7', borderTopColor: '#10b981', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
-                    Loading...
-                  </>
-                ) : 'Load More Events'}
-              </button>
-            )}
+            <AppPagination resultsId="event-results" label="Event pages" page={page + 1} pageCount={pageCount}
+              onPageChange={next => setSelection({ key: filterKey, page: next - 1 })} busy={loading} />
           </div>
 
           {/* ── RIGHT: Sidebar ────────────────────────────────────────────────── */}
