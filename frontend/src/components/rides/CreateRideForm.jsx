@@ -247,7 +247,7 @@ export default function CreateRideForm({
             style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}
           >
             {/* Row 1: Title & Date/Time */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '16px' }}>
               <div>
                 <label htmlFor="rideTitle" style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
                   Ride Title <span style={{ color: '#ef4444' }}>*</span>
@@ -333,7 +333,7 @@ export default function CreateRideForm({
 
 
             {/* Row 3: Vehicle Profile & Visibility */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '16px' }}>
               <div>
                 <label htmlFor="vehicleProfile" style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
                   Vehicle Profile
@@ -678,7 +678,7 @@ export default function CreateRideForm({
             </div>
 
             {/* Summary Details Box matching user image media_1789014842385.jpg */}
-            <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: '12px', padding: '18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '18px' }}>
+            <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: '12px', padding: '18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '18px' }}>
               <div>
                 <div style={{ marginBottom: '10px' }}>
                   <span style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: '#6b7280' }}>RIDE TITLE</span>

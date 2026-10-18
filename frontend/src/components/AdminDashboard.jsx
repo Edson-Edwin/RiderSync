@@ -194,7 +194,7 @@ export default function AdminDashboard() {
       </div>
 
       {/* Tabs */}
-      <div style={{ display: 'flex', gap: '1rem', marginBottom: '2.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem' }}>
+      <div className="admin-tabs" style={{ display: 'flex', gap: '1rem', marginBottom: '2.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem' }}>
         <TabButton active={activeTab === 'overview'} onClick={() => setActiveTab('overview')} icon={<BarChart2 size={18} />} label="Overview & Analytics" />
         <TabButton active={activeTab === 'users'} onClick={() => setActiveTab('users')} icon={<Users size={18} />} label="User Management" />
         <TabButton active={activeTab === 'health'} onClick={() => setActiveTab('health')} icon={<Server size={18} />} label="System Health" />
@@ -204,13 +204,13 @@ export default function AdminDashboard() {
       {activeTab === 'overview' && (
         <div className="fade-in">
           {/* Stats Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1.5rem', marginBottom: '2.5rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '1.5rem', marginBottom: '2.5rem' }}>
             <StatCard icon={<Users size={24} color="var(--accent-teal)" />} label="Total Users" value={totalUsers} />
             <StatCard icon={<Activity size={24} color="#3b82f6" />} label="Active Accounts" value={activeUsers} />
             <StatCard icon={<ShieldCheck size={24} color="#10b981" />} label="Verified Accounts" value={verifiedUsers} />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '2rem' }}>
+          <div className="responsive-split" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '2rem' }}>
             {/* Main Chart */}
             <div className="glass-panel" style={{ padding: '2rem' }}>
               <h3 style={{ fontFamily: 'var(--font-display)', margin: '0 0 1.5rem 0', color: 'var(--text-main)' }}>User Registrations (Last 7 Days)</h3>
@@ -256,7 +256,7 @@ export default function AdminDashboard() {
 
       {/* USER MANAGEMENT TAB */}
       {activeTab === 'users' && (
-        <div className="fade-in glass-panel" style={{ overflow: 'hidden' }}>
+        <div className="fade-in glass-panel table-scroll-region" role="region" aria-label="Platform users" tabIndex={0} style={{ overflowX: 'auto' }}>
           {usersLoading ? (
             <div style={{ padding: '4rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading platform users...</div>
           ) : usersError ? (
@@ -331,7 +331,7 @@ export default function AdminDashboard() {
             <div style={{ padding: '4rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading system health metrics...</div>
           ) : (
             <>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem', marginBottom: '2rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: '1.5rem', marginBottom: '2rem' }}>
                 <div className="glass-panel" style={{ padding: '2rem' }}>
                   <div style={{ color: 'var(--text-sub)', fontSize: '0.9rem', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '1rem' }}>Database Uptime</div>
                   <div style={{ fontSize: '3rem', fontFamily: 'var(--font-display)', fontWeight: '800', color: healthData?.status === 'UP' ? '#10b981' : '#ef4444' }}>

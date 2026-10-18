@@ -214,7 +214,7 @@ export default function OwnerAgencyView() {
               <Building2 size={22} color="#09090b" />
             </div>
             <div>
-              <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#fff' }}>
+              <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#09090b' }}>
                 {agency ? agency.name : 'Register Rental Agency Depot'}
               </h2>
               <span style={{ fontSize: '12px', color: '#71717a' }}>

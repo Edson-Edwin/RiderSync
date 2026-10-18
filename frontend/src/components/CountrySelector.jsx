@@ -1,11 +1,16 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import { ChevronDown, Search, X, Check } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { createPortal } from 'react-dom';
+import useDialogAccessibility from '../hooks/useDialogAccessibility';
 import countriesData from './countries.json';
 
-export default function CountrySelector({ value, onChange, mode = 'nationality', name = 'nationality' }) {
+export default function CountrySelector({ value, onChange, mode = 'nationality', name = 'nationality', disabled = false }) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const contentRef = useRef(null);
+  const triggerRef = useRef(null);
+  useDialogAccessibility(isOpen, () => setIsOpen(false), contentRef, triggerRef);
   
   // Find selected country by either name or dialCode based on mode
   const selectedCountry = countriesData.find(c => mode === 'phone' ? c.dialCode === value : c.name === value) || (mode === 'phone' ? countriesData[0] : null);
@@ -17,7 +22,7 @@ export default function CountrySelector({ value, onChange, mode = 'nationality',
   // Close modal when clicking outside is not strictly necessary if we use a backdrop
   return (
     <>
-      <div 
+      <button ref={triggerRef} type="button" disabled={disabled} aria-label={mode === 'phone' ? 'Choose country calling code' : 'Choose nationality'} aria-haspopup="dialog" aria-expanded={isOpen}
         onClick={() => setIsOpen(true)}
         style={{ 
           width: mode === 'phone' ? 'auto' : '100%', 
@@ -52,11 +57,11 @@ export default function CountrySelector({ value, onChange, mode = 'nationality',
           )}
         </div>
         <ChevronDown size={16} color="#6b7280" style={{ marginLeft: mode === 'phone' ? '4px' : '0' }} />
-      </div>
+      </button>
 
-      <AnimatePresence>
+      {createPortal(<AnimatePresence>
         {isOpen && (
-          <div style={{
+          <div className="country-picker-overlay" style={{
             position: 'fixed',
             top: 0, left: 0, right: 0, bottom: 0,
             zIndex: 9999,
@@ -81,7 +86,7 @@ export default function CountrySelector({ value, onChange, mode = 'nationality',
             />
 
             {/* Modal */}
-            <motion.div 
+            <motion.div ref={contentRef} role="dialog" aria-modal="true" aria-label="Select your region" tabIndex={-1}
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -104,7 +109,7 @@ export default function CountrySelector({ value, onChange, mode = 'nationality',
               <div style={{ padding: '1.25rem 1.25rem 1rem', borderBottom: '1px solid #e5e7eb' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
                   <h3 style={{ color: '#111827', margin: 0, fontSize: '1.1rem', fontWeight: '600' }}>Select your region</h3>
-                  <button onClick={() => setIsOpen(false)} style={{ background: 'transparent', border: 'none', color: '#6b7280', cursor: 'pointer', padding: '0.25rem' }}>
+                  <button type="button" aria-label="Close region selector" onClick={() => setIsOpen(false)} style={{ background: 'transparent', border: 'none', color: '#6b7280', cursor: 'pointer', padding: '0.25rem' }}>
                     <X size={20} />
                   </button>
                 </div>
@@ -116,7 +121,6 @@ export default function CountrySelector({ value, onChange, mode = 'nationality',
                     placeholder="Search by country or region" 
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    autoFocus
                     style={{
                       width: '100%',
                       background: '#f9fafb',
@@ -135,7 +139,7 @@ export default function CountrySelector({ value, onChange, mode = 'nationality',
                 {filteredCountries.map(country => {
                   const isSelected = mode === 'phone' ? value === country.dialCode : value === country.name;
                   return (
-                    <div 
+                    <button type="button" aria-label={country.name} aria-pressed={isSelected}
                       key={country.code}
                       onClick={() => {
                         onChange({ target: { name, value: mode === 'phone' ? country.dialCode : country.name } });
@@ -143,7 +147,7 @@ export default function CountrySelector({ value, onChange, mode = 'nationality',
                         setSearch('');
                       }}
                       style={{
-                        display: 'flex',
+                        display: 'flex', width: '100%', border: 'none', textAlign: 'left',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         padding: '0.85rem 1.25rem',
@@ -157,7 +161,7 @@ export default function CountrySelector({ value, onChange, mode = 'nationality',
                       <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                         <img 
                           src={`https://flagcdn.com/w40/${country.code.toLowerCase()}.png`} 
-                          alt={country.name}
+                          alt="" loading="lazy"
                           style={{ width: '20px', height: '20px', borderRadius: '50%', objectFit: 'cover' }}
                         />
                         <span style={{ color: '#111827', fontSize: '0.9rem' }}>{country.name}</span>
@@ -168,7 +172,7 @@ export default function CountrySelector({ value, onChange, mode = 'nationality',
                         )}
                         {isSelected && <Check size={16} color="#10b981" />}
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
                 {filteredCountries.length === 0 && (
@@ -180,7 +184,7 @@ export default function CountrySelector({ value, onChange, mode = 'nationality',
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
     </>
   );
 }

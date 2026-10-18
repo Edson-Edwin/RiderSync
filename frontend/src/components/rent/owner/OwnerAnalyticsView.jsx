@@ -85,7 +85,7 @@ export default function OwnerAnalyticsView() {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
           gap: '16px',
           marginBottom: '28px'
         }}
@@ -152,12 +152,12 @@ export default function OwnerAnalyticsView() {
       </div>
 
       {/* Main Charts / Breakdown Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))', gap: '24px', marginBottom: '28px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 350px), 1fr))', gap: '24px', marginBottom: '28px' }}>
         {/* Monthly Revenue Chart */}
         <div style={{ background: '#ffffff', border: '1px solid #d4d4d8', borderRadius: '16px', padding: '24px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
             <BarChart3 size={20} color="#09090b" />
-            <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#fff' }}>Revenue by Month</h3>
+            <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#09090b' }}>Revenue by Month</h3>
           </div>
 
           {monthEntries.length === 0 ? (
@@ -198,7 +198,7 @@ export default function OwnerAnalyticsView() {
         <div style={{ background: '#ffffff', border: '1px solid #d4d4d8', borderRadius: '16px', padding: '24px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
             <PieChart size={20} color="#09090b" />
-            <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#fff' }}>Booking Status Breakdown</h3>
+            <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#09090b' }}>Booking Status Breakdown</h3>
           </div>
 
           {statusEntries.length === 0 ? (
@@ -227,11 +227,11 @@ export default function OwnerAnalyticsView() {
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                       <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: cfg.color }} />
-                      <span style={{ fontSize: '13px', fontWeight: 600, color: '#fff' }}>{cfg.label}</span>
+                      <span style={{ fontSize: '13px', fontWeight: 600, color: '#09090b' }}>{cfg.label}</span>
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <span style={{ fontSize: '13px', fontWeight: 800, color: '#fff' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 800, color: '#09090b' }}>
                         {numericCount}
                       </span>
                       <span

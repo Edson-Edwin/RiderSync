@@ -1,4 +1,5 @@
 import useReducedMotion from '../hooks/useReducedMotion';
+import useMediaQuery from '../hooks/useMediaQuery';
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { panelTransition, fadeTransition } from '../lib/motion';
@@ -12,13 +13,14 @@ const GLOBE_DOTS = { color: "#0a0a0a", size: 5, density: 8, allDots: false };
 
 export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   const reduced = useReducedMotion();
+  const compact = useMediaQuery('(max-width: 767px)');
   const contentRef = React.useRef(null);
   useDialogAccessibility(isOpen, onClose, contentRef);
   const [showGlobe, setShowGlobe] = React.useState(false);
 
   React.useEffect(() => {
     if (isOpen) {
-      const timer = setTimeout(() => setShowGlobe(true), 150);
+      const timer = setTimeout(() => setShowGlobe(!compact), 150);
       return () => clearTimeout(timer);
     } else {
       const timer = setTimeout(() => {
@@ -41,7 +43,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
       }, 300); // wait for fade out animation
       return () => clearTimeout(timer);
     }
-  }, [isOpen]);
+  }, [isOpen, compact]);
 
   const [mode, setMode] = useState('login'); // 'login' | 'register' | 'otp'
   const [email, setEmail] = useState('');
@@ -232,6 +234,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
     >
       <motion.div
         ref={contentRef}
+        className="auth-dialog"
         role="dialog"
         aria-modal="true"
         aria-label="RiderSync account"
@@ -248,7 +251,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
           overflow: 'hidden',
           boxShadow: '0 30px 80px rgba(0, 0, 0, 0.45)',
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
           position: 'relative',
           background: '#ffffff',
         }}
@@ -277,7 +280,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         </button>
 
         {/* LEFT COLUMN: White Background with Logo, Organic Graphic & Copyright Footer */}
-        <div
+        <div className="auth-artwork"
           style={{
             background: '#ffffff',
             padding: '2.5rem 2rem 1.8rem 2.5rem',
@@ -376,7 +379,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         </div>
 
         {/* RIGHT COLUMN: Dark Forest Green Background with S-Curve Wave Separation */}
-        <div
+        <div className="auth-form-panel"
           style={{
             background: '#ffffff',
             padding: '3rem 3rem 2rem 3.5rem',

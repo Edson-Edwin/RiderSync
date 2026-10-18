@@ -4,13 +4,13 @@ let scrollLocks = 0;
 let previousOverflow = '';
 const focusable = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
-export default function useDialogAccessibility(open, onClose, contentRef) {
+export default function useDialogAccessibility(open, onClose, contentRef, returnFocusRef) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
     if (!open || !contentRef.current) return;
     const content = contentRef.current;
-    const previousFocus = document.activeElement;
+    const previousFocus = returnFocusRef?.current || document.activeElement;
     if (scrollLocks++ === 0) {
       previousOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
@@ -41,5 +41,5 @@ export default function useDialogAccessibility(open, onClose, contentRef) {
       if (--scrollLocks === 0) document.body.style.overflow = previousOverflow;
       if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
     };
-  }, [open, contentRef]);
+  }, [open, contentRef, returnFocusRef]);
 }

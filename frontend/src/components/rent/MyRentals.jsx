@@ -92,7 +92,7 @@ function BookingCard({ booking }) {
       </div>
 
       {/* Booking details */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '12px', marginBottom: '14px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 180px), 1fr))', gap: '12px', marginBottom: '14px' }}>
         <div>
           <p style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '3px' }}>Start</p>
           <p style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>{formatDateTime(booking.startTime)}</p>

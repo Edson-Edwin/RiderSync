@@ -183,7 +183,7 @@ export default function ProfileStepper({ user, onComplete }) {
   };
 
   return (
-    <div style={{
+    <div className="profile-setup" style={{
       minHeight: 'calc(100vh - 70px)', // adjust for navbar if needed
       display: 'flex',
       alignItems: 'center',
@@ -191,7 +191,7 @@ export default function ProfileStepper({ user, onComplete }) {
       padding: '7rem 2rem 3rem 2rem', // Increased top padding to avoid navbar overlap
       background: 'var(--bg-main)'
     }}>
-      <div style={{
+      <div className="profile-setup-card" style={{
         background: '#ffffff',
         color: '#000000',
         width: '100%',
@@ -270,7 +270,7 @@ export default function ProfileStepper({ user, onComplete }) {
                 exit="exit"
                 onSubmit={handleNext}
               >
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
+                <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
                   
                   {/* Auto-filled read-only fields */}
                   <div style={{ gridColumn: '1 / -1', display: 'flex', gap: '1.25rem' }}>
@@ -382,7 +382,7 @@ export default function ProfileStepper({ user, onComplete }) {
                 exit="exit"
                 onSubmit={handleNext}
               >
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
+                <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
                   
                   <div style={{ gridColumn: '1 / -1' }}>
                     <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Owner Name (as per registration)</label>
@@ -456,7 +456,7 @@ export default function ProfileStepper({ user, onComplete }) {
                           </button>
                         )}
                       </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
+                      <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
                         
                         <div style={{ gridColumn: '1 / -1' }}>
                           <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Emergency Contact Person</label>

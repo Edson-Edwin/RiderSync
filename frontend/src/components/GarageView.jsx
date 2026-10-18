@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import useDialogAccessibility from '../hooks/useDialogAccessibility';
 import { motion } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import { Bike, Plus, Trash2, Edit3, Star, Zap, ShieldAlert, CheckCircle2, X } from 'lucide-react';
@@ -11,6 +12,9 @@ export default function GarageView() {
 
   // Modal State
   const [showModal, setShowModal] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const modalRef = useRef(null);
+  useDialogAccessibility(showModal, () => setShowModal(false), modalRef);
   const [editingBike, setEditingBike] = useState(null);
 
   // Form State
@@ -67,6 +71,8 @@ export default function GarageView() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
     setError(null);
     const payload = {
       make,
@@ -95,7 +101,7 @@ export default function GarageView() {
       fetchMotorcycles();
     } catch (err) {
       setError(err.message);
-    }
+    } finally { setSaving(false); }
   };
 
   const handleDelete = async (id) => {
@@ -149,7 +155,7 @@ export default function GarageView() {
           </button>
         </motion.div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(350px, 1fr))', gap: '1.8rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 350px), 1fr))', gap: '1.8rem' }}>
           {motorcycles.map((bike, index) => (
             <motion.div
               key={bike.id}
@@ -172,7 +178,7 @@ export default function GarageView() {
                   )}
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem', background: 'var(--bg-card-subtle)', padding: '1rem', borderRadius: '12px', fontSize: '0.9rem', marginBottom: '1.5rem', border: '1px solid var(--border-color)' }}>
+                <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem', background: 'var(--bg-card-subtle)', padding: '1rem', borderRadius: '12px', fontSize: '0.9rem', marginBottom: '1.5rem', border: '1px solid var(--border-color)' }}>
                   <div>
                     <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', fontWeight: '700' }}>ENGINE</span>
                     <strong style={{ color: 'var(--accent-teal)', fontSize: '1rem' }}>{bike.displacement_cc ? `${bike.displacement_cc} cc` : 'N/A'}</strong>
@@ -210,14 +216,14 @@ export default function GarageView() {
       {/* Add / Edit Motorcycle Modal */}
       {showModal && (
         <div className="modal-overlay" onClick={() => setShowModal(false)}>
-          <motion.div
+          <motion.div ref={modalRef} role="dialog" aria-modal="true" aria-label="Motorcycle details" tabIndex={-1}
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             className="glass-panel"
             onClick={(e) => e.stopPropagation()}
             style={{ width: '100%', maxWidth: '520px', padding: '2.5rem 2rem', position: 'relative' }}
           >
-            <button onClick={() => setShowModal(false)} style={{ position: 'absolute', top: '18px', right: '18px', background: 'none', border: 'none', color: 'var(--text-sub)', cursor: 'pointer' }}>
+            <button type="button" aria-label="Close details" onClick={() => setShowModal(false)} style={{ position: 'absolute', top: '18px', right: '18px', background: 'none', border: 'none', color: 'var(--text-sub)', cursor: 'pointer' }}>
               <X size={20} />
             </button>
 
@@ -225,8 +231,9 @@ export default function GarageView() {
               {editingBike ? 'EDIT MOTORCYCLE' : 'ADD NEW MOTORCYCLE'}
             </h3>
 
+            {error && <p role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</p>}
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.2rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                 <div>
                   <label className="input-label-faang">Make *</label>
                   <input
@@ -251,7 +258,7 @@ export default function GarageView() {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.8rem' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.8rem' }}>
                 <div>
                   <label className="input-label-faang">Year</label>
                   <input
@@ -321,7 +328,7 @@ export default function GarageView() {
 
               <div style={{ display: 'flex', gap: '0.8rem', justifyContent: 'flex-end', marginTop: '1rem' }}>
                 <button type="button" className="btn-epic-outline" onClick={() => setShowModal(false)} style={{ padding: '0.6rem 1.2rem', color: 'var(--text-main)', border: '1px solid var(--border-color)', borderRadius: '30px' }}>Cancel</button>
-                <button type="submit" className="btn-epic-pill" style={{ padding: '0.6rem 1.2rem', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '30px' }}>{editingBike ? 'Save Spec 💾' : 'Add to Garage 🚀'}</button>
+                <button type="submit" disabled={saving} aria-busy={saving} className="btn-epic-pill" style={{ padding: '0.6rem 1.2rem', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '30px' }}>{editingBike ? 'Save Spec 💾' : 'Add to Garage 🚀'}</button>
               </div>
             </form>
           </motion.div>

@@ -530,11 +530,11 @@ export default function EventsFeed() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--bg-main)', paddingTop: '64px' }}>
+    <div className="events-page" style={{ minHeight: '100vh', background: 'var(--bg-main)', paddingTop: '64px' }}>
       <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '0 24px' }}>
 
         {/* ═══ HEADER SECTION ══════════════════════════════════════════════════ */}
-        <div style={{
+        <div className="events-hero" style={{
           display: 'flex',
           gap: '24px',
           alignItems: 'stretch',
@@ -565,7 +565,7 @@ export default function EventsFeed() {
 
           {/* Right: Hero Image */}
           <div style={{
-            width: '280px',
+            width: 'min(280px, 100%)',
             minWidth: '220px',
             height: '140px',
             borderRadius: '16px',
@@ -738,7 +738,7 @@ export default function EventsFeed() {
         </div>
 
         {/* ═══ TWO-COLUMN LAYOUT ═══════════════════════════════════════════════ */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: '24px', alignItems: 'start' }}>
+        <div className="responsive-split" style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: '24px', alignItems: 'start' }}>
 
           {/* ── LEFT: Event List ─────────────────────────────────────────────── */}
           <div>

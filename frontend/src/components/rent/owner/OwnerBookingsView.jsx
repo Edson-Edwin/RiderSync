@@ -104,7 +104,7 @@ export default function OwnerBookingsView() {
           }}
         >
           <FileCheck2 size={40} style={{ margin: '0 auto 12px', opacity: 0.6 }} />
-          <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '6px', color: '#fff' }}>No bookings found</h3>
+          <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '6px', color: '#09090b' }}>No bookings found</h3>
           <p style={{ fontSize: '13px' }}>
             {selectedTab === 'ALL'
               ? 'No riders have booked your motorcycles yet.'
@@ -156,7 +156,7 @@ export default function OwnerBookingsView() {
                       )}
                     </div>
                     <div>
-                      <h3 style={{ fontSize: '16px', fontWeight: 800, marginBottom: '2px', color: '#fff' }}>
+                      <h3 style={{ fontSize: '16px', fontWeight: 800, marginBottom: '2px', color: '#09090b' }}>
                         {b.bikeTitle || 'Motorcycle Listing'}
                       </h3>
                       <p style={{ fontSize: '12px', color: '#71717a', display: 'flex', alignItems: 'center', gap: '6px' }}>

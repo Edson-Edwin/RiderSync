@@ -8,6 +8,7 @@ import Navbar from './components/Navbar';
 import AuthModal from './components/AuthModal';
 import { RidesAPI } from './api';
 import { useOwnerStatusQuery } from './rentApi';
+import useVisualViewport from './hooks/useVisualViewport';
 
 // Lazy-loaded routes
 const HeroSection = lazy(() => import('./components/HeroSection'));
@@ -138,6 +139,7 @@ const ProtectedRoute = ({ children, requireAdmin = false }) => {
 
 // Inner App handles the actual routing context
 function InnerApp() {
+  useVisualViewport();
   const { user, loading, showAuthModal, setShowAuthModal, handleLogout, handleAuthSuccess } = useAuth();
   const navigate = useNavigate();
   const { data: ownerStatus } = useOwnerStatusQuery({ enabled: Boolean(user) });
@@ -340,7 +342,7 @@ function InnerApp() {
       </main>
 
       {!isMapRoute && (
-        <footer style={{ background: '#ffffff', color: '#09090b', padding: '5rem 2.5rem 3rem 2.5rem', marginTop: '4rem', borderTop: '1px solid rgba(0, 0, 0, 0.1)' }}>
+        <footer className="app-footer" style={{ background: '#ffffff', color: '#09090b', padding: '5rem 2.5rem 3rem 2.5rem', marginTop: '4rem', borderTop: '1px solid rgba(0, 0, 0, 0.1)' }}>
           <div style={{ maxWidth: '1280px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '2.5rem', marginBottom: '3rem' }}>
             <div>
               <span style={{ fontSize: '1.8rem', fontWeight: '800', color: '#09090b', fontFamily: 'var(--font-display)', letterSpacing: '-0.03em', textTransform: 'lowercase' }}>

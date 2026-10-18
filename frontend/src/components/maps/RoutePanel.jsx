@@ -53,7 +53,7 @@ const RoutePanel = React.memo(({
       {searching && <p role="status" style={{ fontSize: 13 }}>Searching locations…</p>}
       <button type="button" aria-label={isPanelCollapsed ? 'Expand route planner' : 'Collapse route planner'} aria-expanded={!isPanelCollapsed} aria-controls={contentId} className="sheet-drag-handle" onClick={() => setIsPanelCollapsed(!isPanelCollapsed)} />
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.8rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '0.8rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <Compass size={20} color="var(--accent-teal)" />
           <span style={{ fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-main)' }}>
@@ -137,17 +137,15 @@ const RoutePanel = React.memo(({
                     )}
                   </div>
 
-                  <AnimatePresence>
                     {isFocused && searchResults.length > 0 && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}
+                      <div className="map-search-results" aria-label="Location search results"
                         style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, zIndex: 1300, background: '#ffffff', borderRadius: '14px', border: '1px solid rgba(10, 92, 83, 0.2)', boxShadow: '0 12px 32px rgba(15, 23, 42, 0.2)', padding: '0.5rem', maxHeight: '200px', overflowY: 'auto' }}
                       >
                         {searchResults.map((item, sIdx) => (
-                          <div
+                          <button type="button"
                             key={sIdx}
                             onClick={() => handleSelectSearchResult(item, idx)}
-                            style={{ padding: '0.5rem 0.7rem', borderRadius: '8px', cursor: 'pointer', fontSize: '0.82rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.6rem' }}
+                            style={{ width: '100%', textAlign: 'left', border: 'none', background: 'transparent', padding: '0.5rem 0.7rem', borderRadius: '8px', cursor: 'pointer', fontSize: '0.82rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.6rem' }}
                             onMouseEnter={(e) => (e.currentTarget.style.background = '#e6f2f0')}
                             onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                           >
@@ -156,11 +154,10 @@ const RoutePanel = React.memo(({
                               <div>{item.name}</div>
                               <span style={{ display: 'block', fontSize: '0.7rem', color: '#64748b', fontWeight: 'normal' }}>{item.city || item.country || 'Landmark'}</span>
                             </div>
-                          </div>
+                          </button>
                         ))}
-                      </motion.div>
+                      </div>
                     )}
-                  </AnimatePresence>
                 </div>
               );
             })}

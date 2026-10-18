@@ -453,6 +453,7 @@ export default function GeospatialExplorer({
     setActiveInputIndex(null);
     setActiveQuery('');
     setSearchResults([]);
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
     updateWaypointMarkers(mapRef.current, updated);
     handleCalculateRoute(mapRef.current, updated, isNavigating);
     if (mapRef.current) mapRef.current.flyTo({ center: [item.longitude, item.latitude], zoom: 13.5 });
@@ -612,7 +613,7 @@ export default function GeospatialExplorer({
             )}
 
             {/* General Info Grid */}
-            <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: '14px', padding: '18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '20px' }}>
+            <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: '14px', padding: '18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '16px', marginBottom: '20px' }}>
               <div>
                 <span style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', color: '#6b7280', letterSpacing: '0.05em' }}>RIDE TITLE</span>
                 <div style={{ fontSize: '16px', fontWeight: 800, color: '#111827', marginTop: '2px' }}>{rideDraft.title}</div>

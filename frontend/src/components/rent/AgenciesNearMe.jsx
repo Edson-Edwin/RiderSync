@@ -129,7 +129,7 @@ export default function AgenciesNearMe() {
       </div>
 
       {/* Layout */}
-      <div style={{ display: 'grid', gridTemplateColumns: showMap ? '1fr minmax(320px, 40%)' : '1fr', gap: '20px', alignItems: 'start' }}>
+      <div className="responsive-split" style={{ display: 'grid', gridTemplateColumns: showMap ? '1fr minmax(320px, 40%)' : '1fr', gap: '20px', alignItems: 'start' }}>
         {/* Agencies list */}
         <div>
           {/* Loading */}

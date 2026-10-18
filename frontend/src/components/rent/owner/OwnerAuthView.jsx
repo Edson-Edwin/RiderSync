@@ -177,7 +177,7 @@ export default function OwnerAuthView() {
   };
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: '#f4f4f5', color: '#fff' }}>
+    <div style={{ display: 'flex', minHeight: '100vh', background: '#f4f4f5', color: '#09090b' }}>
       
       {/* Left Panel: Branding */}
       <div style={{ flex: 1, display: 'none', '@media (min-width: 768px)': { display: 'flex' }, background: '#ffffff', borderRight: '1px solid #d4d4d8', flexDirection: 'column', padding: '60px', justifyContent: 'space-between' }}>

@@ -241,7 +241,7 @@ export default function OwnerDashboard() {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
           gap: '16px',
         }}
       >
@@ -260,7 +260,7 @@ export default function OwnerDashboard() {
             </span>
             <Bike size={18} color="#09090b" />
           </div>
-          <div style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'var(--font-display)', color: '#fff' }}>
+          <div style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'var(--font-display)', color: '#09090b' }}>
             {overview.totalBikes}
           </div>
           <div style={{ fontSize: '12px', color: '#71717a', marginTop: '4px' }}>
@@ -306,7 +306,7 @@ export default function OwnerDashboard() {
             </span>
             <Clock size={18} color={overview.pendingBookings > 0 ? '#09090b' : '#71717a'} />
           </div>
-          <div style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'var(--font-display)', color: '#fff' }}>
+          <div style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'var(--font-display)', color: '#09090b' }}>
             {overview.pendingBookings}
           </div>
           <div style={{ fontSize: '12px', color: '#71717a', marginTop: '4px' }}>
@@ -375,7 +375,7 @@ export default function OwnerDashboard() {
             </span>
             <CheckCircle2 size={18} color="#71717a" />
           </div>
-          <div style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'var(--font-display)', color: '#fff' }}>
+          <div style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'var(--font-display)', color: '#09090b' }}>
             {overview.completedRentals}
           </div>
           <div style={{ fontSize: '12px', color: '#71717a', marginTop: '4px' }}>
@@ -431,7 +431,7 @@ export default function OwnerDashboard() {
       </div>
 
       {/* ── Upcoming Bookings & Active Trips Section ── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '24px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 400px), 1fr))', gap: '24px' }}>
         {/* Left Column: Upcoming Bookings */}
         <div
           style={{
@@ -497,7 +497,7 @@ export default function OwnerDashboard() {
                       >
                         {b.status}
                       </span>
-                      <p style={{ fontSize: '14px', fontWeight: 800, marginTop: '4px', color: '#fff' }}>
+                      <p style={{ fontSize: '14px', fontWeight: 800, marginTop: '4px', color: '#09090b' }}>
                         {formatPrice(b.totalAmount)}
                       </p>
                     </div>
@@ -642,7 +642,7 @@ export default function OwnerDashboard() {
                     </span>
                   </div>
                   <div style={{ textAlign: 'right' }}>
-                    <p style={{ fontSize: '14px', fontWeight: 800, color: '#fff' }}>
+                    <p style={{ fontSize: '14px', fontWeight: 800, color: '#09090b' }}>
                       {formatPrice(bp.revenue)}
                     </p>
                     <p style={{ fontSize: '11px', color: '#71717a' }}>

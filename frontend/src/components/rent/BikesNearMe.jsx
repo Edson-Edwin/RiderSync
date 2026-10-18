@@ -448,7 +448,7 @@ export default function BikesNearMe() {
       />
 
       {/* Main content: List + Map */}
-      <div
+      <div className="responsive-split"
         style={{
           display: 'grid',
           gridTemplateColumns: showMap ? '1fr minmax(340px, 42%)' : '1fr',
@@ -538,7 +538,7 @@ export default function BikesNearMe() {
                 style={{
                   display: 'grid',
                   gridTemplateColumns: viewMode === 'grid'
-                    ? 'repeat(auto-fill, minmax(260px, 1fr))'
+                    ? 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))'
                     : '1fr',
                   gap: '14px',
                 }}

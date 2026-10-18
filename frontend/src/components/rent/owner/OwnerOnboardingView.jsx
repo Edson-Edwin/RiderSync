@@ -201,7 +201,7 @@ export default function OwnerOnboardingView() {
           >
             <ShieldCheck size={30} color="#09090b" />
           </div>
-          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '24px', fontWeight: 800, marginBottom: '8px', color: '#fff' }}>
+          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '24px', fontWeight: 800, marginBottom: '8px', color: '#09090b' }}>
             {isAlreadyOwner ? 'Rental Owner Profile' : 'Register as a Rental Owner'}
           </h2>
           <p style={{ fontSize: '14px', color: 'rgba(9, 9, 11, 0.65)', lineHeight: 1.5 }}>
@@ -301,7 +301,7 @@ export default function OwnerOnboardingView() {
           </div>
 
           {/* Contact Details Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '14px' }}>
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                 <label style={{ fontSize: '13px', fontWeight: 700, color: '#f4f4f5' }}>
@@ -381,7 +381,7 @@ export default function OwnerOnboardingView() {
           <div style={{ background: 'rgba(9, 9, 11, 0.05)', padding: '16px', borderRadius: '12px', border: '1px solid #d4d4d8' }}>
             <h3 style={{ fontSize: '14px', fontWeight: 800, color: '#09090b', marginBottom: '14px', textTransform: 'uppercase' }}>Agency Registration & Compliance</h3>
             
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px', marginBottom: '14px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '14px', marginBottom: '14px' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#09090b', marginBottom: '6px' }}>License Number *</label>
                 <input

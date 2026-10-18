@@ -40,7 +40,7 @@ function PriceInput({ label, checked, onChecked, value, onChange, unit }) {
         <input type="checkbox" checked={checked} onChange={(e) => onChecked(e.target.checked)} />
         <span style={{ fontSize: '13px', fontWeight: 600 }}>{label}</span>
       </label>
-      <div style={{ flex: 1, position: 'relative' }}>
+      <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
         <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontSize: '13px', color: 'var(--text-muted)' }}>₹</span>
         <input
           type="number"
@@ -211,7 +211,7 @@ export default function ListBikeForm() {
               </button>
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '10px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 200px), 1fr))', gap: '10px' }}>
               {motorcycles.map((moto) => (
                 <label
                   key={moto.id}
@@ -250,7 +250,7 @@ export default function ListBikeForm() {
         {/* Location */}
         <FormSection title="Location" subtitle="Set the primary pickup location. Exact address is not shown publicly.">
           <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
-            <div style={{ flex: 1 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
               <LocationSearchAutocomplete
                 onSelect={(loc) => setPickedLocation(loc)}
                 onCancel={() => {}}

@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
+import useDialogAccessibility from '../../../hooks/useDialogAccessibility';
 import { Link } from 'react-router-dom';
 import { useOwnerCalendarQuery } from '../../../rentApi';
 import {
@@ -16,7 +17,7 @@ import {
 } from 'lucide-react';
 
 const STATUS_CONFIG = {
-  PENDING: { label: 'Pending', color: '#e4e4e7', bg: '#e4e4e7', border: '#3f3f46' },
+  PENDING: { label: 'Pending', color: '#854d0e', bg: '#fef9c3', border: '#fde68a' },
   CONFIRMED: { label: 'Confirmed', color: '#09090b', bg: '#d4d4d8', border: '#52525b' },
   ACTIVE: { label: 'Active', color: '#f4f4f5', bg: '#09090b', border: '#09090b' },
   COMPLETED: { label: 'Completed', color: '#71717a', bg: 'rgba(9, 9, 11, 0.06)', border: '#d4d4d8' },
@@ -31,6 +32,8 @@ export default function OwnerCalendarView() {
   const [selectedBike, setSelectedBike] = useState('ALL');
   const [selectedStatus, setSelectedStatus] = useState('ALL');
   const [activeEvent, setActiveEvent] = useState(null);
+  const detailRef = useRef(null);
+  useDialogAccessibility(Boolean(activeEvent), () => setActiveEvent(null), detailRef);
 
   // Extract unique bikes
   const uniqueBikes = useMemo(() => {
@@ -159,11 +162,11 @@ export default function OwnerCalendarView() {
         </div>
 
         {/* Action / Nav */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', background: '#e4e4e7', borderRadius: '10px', padding: '4px', border: '1px solid #d4d4d8' }}>
             <button
               onClick={handlePrevMonth}
-              style={{ background: 'transparent', border: 'none', color: '#fff', padding: '6px 10px', cursor: 'pointer', borderRadius: '6px' }}
+              style={{ background: 'transparent', border: 'none', color: '#09090b', padding: '6px 10px', cursor: 'pointer', borderRadius: '6px' }}
               title="Previous month"
             >
               <ChevronLeft size={18} />
@@ -176,20 +179,20 @@ export default function OwnerCalendarView() {
             </button>
             <button
               onClick={handleNextMonth}
-              style={{ background: 'transparent', border: 'none', color: '#fff', padding: '6px 10px', cursor: 'pointer', borderRadius: '6px' }}
+              style={{ background: 'transparent', border: 'none', color: '#09090b', padding: '6px 10px', cursor: 'pointer', borderRadius: '6px' }}
               title="Next month"
             >
               <ChevronRight size={18} />
             </button>
           </div>
-          <span style={{ fontSize: '18px', fontWeight: 800, minWidth: '150px', textAlign: 'center', color: '#fff' }}>
+          <span style={{ fontSize: '18px', fontWeight: 800, minWidth: '150px', textAlign: 'center', color: '#09090b' }}>
             {monthName} {year}
           </span>
         </div>
       </div>
 
       {/* Filter Controls Bar */}
-      <div
+      <div className="owner-calendar-filters"
         style={{
           background: 'rgba(9, 9, 11, 0.03)',
           border: '1px solid rgba(9, 9, 11, 0.08)',
@@ -297,7 +300,7 @@ export default function OwnerCalendarView() {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(7, 1fr)',
+              gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
               background: '#e4e4e7',
               borderBottom: '1px solid #d4d4d8',
               textAlign: 'center',
@@ -322,7 +325,7 @@ export default function OwnerCalendarView() {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(7, 1fr)',
+              gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
               gap: '1px',
               background: '#d4d4d8'
             }}
@@ -348,7 +351,7 @@ export default function OwnerCalendarView() {
                   }}
                 >
                   {/* Day Number Header */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', flexWrap: 'wrap', gap: 2 }}>
                     <span
                       style={{
                         fontSize: '13px',
@@ -360,7 +363,7 @@ export default function OwnerCalendarView() {
                         justifyContent: 'center',
                         borderRadius: '50%',
                         background: todayFlag ? '#09090b' : 'transparent',
-                        color: todayFlag ? '#f4f4f5' : '#fff'
+                        color: todayFlag ? '#f4f4f5' : '#09090b'
                       }}
                     >
                       {d.getDate()}
@@ -377,7 +380,7 @@ export default function OwnerCalendarView() {
                     {dayEvents.slice(0, 3).map((event, eIdx) => {
                       const cfg = STATUS_CONFIG[event.status] || STATUS_CONFIG.PENDING;
                       return (
-                        <div
+                        <button type="button" aria-label={`View reservation for ${event.bikeTitle || 'Rental'}`}
                           key={`${event.bookingId}-${eIdx}`}
                           onClick={() => setActiveEvent(event)}
                           style={{
@@ -399,7 +402,7 @@ export default function OwnerCalendarView() {
                           title={`${event.bikeTitle} (${cfg.label})`}
                         >
                           ● {event.bikeTitle || 'Rental'}
-                        </div>
+                        </button>
                       );
                     })}
 
@@ -427,7 +430,7 @@ export default function OwnerCalendarView() {
 
       {/* Selected Event Details Modal */}
       {activeEvent && (
-        <div
+        <div className="modal-overlay"
           style={{
             position: 'fixed',
             inset: 0,
@@ -441,9 +444,9 @@ export default function OwnerCalendarView() {
           }}
           onClick={() => setActiveEvent(null)}
         >
-          <div
+          <div ref={detailRef} role="dialog" aria-modal="true" aria-label="Reservation details" tabIndex={-1}
             style={{
-              background: '#121217',
+              background: '#ffffff',
               border: '1px solid rgba(9, 9, 11, 0.12)',
               borderRadius: '16px',
               padding: '24px',
@@ -456,9 +459,9 @@ export default function OwnerCalendarView() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <CalendarDays size={20} color="#09090b" />
-                <h3 style={{ fontSize: '18px', fontWeight: 800, color: '#fff' }}>Reservation Details</h3>
+                <h3 style={{ fontSize: '18px', fontWeight: 800, color: '#09090b' }}>Reservation Details</h3>
               </div>
-              <button
+              <button type="button" aria-label="Close reservation details"
                 onClick={() => setActiveEvent(null)}
                 style={{ background: 'transparent', border: 'none', color: 'rgba(9, 9, 11, 0.5)', fontSize: '20px', cursor: 'pointer' }}
               >
@@ -468,22 +471,22 @@ export default function OwnerCalendarView() {
 
             <div style={{ marginBottom: '16px', padding: '14px', background: '#e4e4e7', borderRadius: '10px', border: '1px solid #d4d4d8' }}>
               <p style={{ fontSize: '12px', color: '#71717a', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Vehicle</p>
-              <h4 style={{ fontSize: '16px', fontWeight: 700, color: '#fff' }}>{activeEvent.bikeTitle || 'Motorcycle Rental'}</h4>
+              <h4 style={{ fontSize: '16px', fontWeight: 700, color: '#09090b' }}>{activeEvent.bikeTitle || 'Motorcycle Rental'}</h4>
               <p style={{ fontSize: '12px', color: '#71717a', marginTop: '2px', fontFamily: 'monospace' }}>
                 ID: {activeEvent.listingId}
               </p>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
               <div style={{ background: '#e4e4e7', padding: '12px', borderRadius: '10px', border: '1px solid #d4d4d8' }}>
                 <span style={{ fontSize: '11px', color: '#71717a', display: 'block', marginBottom: '4px' }}>Start Time</span>
-                <span style={{ fontSize: '13px', fontWeight: 600, color: '#fff' }}>
+                <span style={{ fontSize: '13px', fontWeight: 600, color: '#09090b' }}>
                   {activeEvent.startTime ? new Date(activeEvent.startTime).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—'}
                 </span>
               </div>
               <div style={{ background: '#e4e4e7', padding: '12px', borderRadius: '10px', border: '1px solid #d4d4d8' }}>
                 <span style={{ fontSize: '11px', color: '#71717a', display: 'block', marginBottom: '4px' }}>End Time</span>
-                <span style={{ fontSize: '13px', fontWeight: 600, color: '#fff' }}>
+                <span style={{ fontSize: '13px', fontWeight: 600, color: '#09090b' }}>
                   {activeEvent.endTime ? new Date(activeEvent.endTime).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—'}
                 </span>
               </div>

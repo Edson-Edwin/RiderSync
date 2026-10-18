@@ -209,7 +209,7 @@ export default function OwnerAddBikeView() {
   };
 
   return (
-    <div style={{ maxWidth: '800px', margin: '0 auto', color: '#fff' }}>
+    <div style={{ maxWidth: '800px', margin: '0 auto', color: '#09090b' }}>
       {/* Back button */}
       <Link
         to="/rental-owner/bikes"
@@ -316,7 +316,7 @@ export default function OwnerAddBikeView() {
           }}
         >
           <h3 style={{ fontSize: '16px', fontWeight: 800, marginBottom: '16px' }}>1. Vehicle Specifications</h3>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '16px', marginBottom: '16px' }}>
             <div>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'rgba(9, 9, 11, 0.6)', marginBottom: '6px' }}>
                 Make / Manufacturer *

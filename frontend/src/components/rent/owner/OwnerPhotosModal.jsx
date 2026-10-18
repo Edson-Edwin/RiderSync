@@ -151,7 +151,7 @@ export default function OwnerPhotosModal({ listing, onClose }) {
               <p style={{ fontSize: '12px' }}>Add high-res photos to attract more touring renters.</p>
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '14px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 140px), 1fr))', gap: '14px' }}>
               {photos.map((p, index) => (
                 <div
                   key={p.id}

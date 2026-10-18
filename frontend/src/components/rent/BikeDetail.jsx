@@ -255,7 +255,7 @@ function BookingForm({ listing, onSuccess }) {
 
       {/* Date/time pickers */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '16px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: pricingUnit === 'HOURLY' ? '1fr 1fr' : '1fr', gap: '10px' }}>
+        <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: pricingUnit === 'HOURLY' ? '1fr 1fr' : '1fr', gap: '10px' }}>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '6px' }}>
               Start Date
@@ -285,7 +285,7 @@ function BookingForm({ listing, onSuccess }) {
           )}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: pricingUnit === 'HOURLY' ? '1fr 1fr' : '1fr', gap: '10px' }}>
+        <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: pricingUnit === 'HOURLY' ? '1fr 1fr' : '1fr', gap: '10px' }}>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '6px' }}>
               End Date
@@ -401,7 +401,7 @@ export default function BikeDetail() {
     (photos.length > 0 ? photos[0].url : null);
 
   return (
-    <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '0 16px 60px' }}>
+    <div className="rental-bike-detail" style={{ maxWidth: '1280px', margin: '0 auto', padding: '0 16px 60px' }}>
       {/* Back button */}
       <button
         onClick={handleBack}
@@ -440,7 +440,7 @@ export default function BikeDetail() {
 
       {/* Listing content */}
       {listing && !isLoading && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 380px', gap: '32px', alignItems: 'start' }}>
+        <div className="responsive-split" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 380px', gap: '32px', alignItems: 'start' }}>
           {/* Left: details */}
           <div>
             {/* Hero image / Gallery */}
@@ -519,7 +519,7 @@ export default function BikeDetail() {
             {/* Pricing breakdown */}
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '20px', marginBottom: '24px' }}>
               <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '15px', fontWeight: 700, marginBottom: '14px' }}>Pricing</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 120px), 1fr))', gap: '12px' }}>
                 {listing.hourlyPrice != null && (
                   <div style={{ textAlign: 'center', padding: '14px', background: 'var(--bg-card-subtle)', borderRadius: '10px' }}>
                     <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600, textTransform: 'uppercase' }}>Per Hour</div>

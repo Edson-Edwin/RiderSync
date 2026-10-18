@@ -119,7 +119,7 @@ export default function OwnerBikesView() {
           </Link>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '20px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))', gap: '20px' }}>
           {listings.map((bike) => {
             const isActive = bike.status === 'ACTIVE';
             return (
@@ -203,7 +203,7 @@ export default function OwnerBikesView() {
                 {/* Content */}
                 <div style={{ padding: '20px', flex: 1, display: 'flex', flexDirection: 'column' }}>
                   <div style={{ marginBottom: '12px' }}>
-                    <h3 style={{ fontSize: '17px', fontWeight: 800, marginBottom: '4px', color: '#fff' }}>
+                    <h3 style={{ fontSize: '17px', fontWeight: 800, marginBottom: '4px', color: '#09090b' }}>
                       {bike.bikeTitle || 'Motorcycle Listing'}
                     </h3>
                     {(bike.displacementCc || bike.year) && (

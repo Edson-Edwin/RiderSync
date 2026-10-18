@@ -29,7 +29,7 @@ export default function OwnerLayout() {
   const { data: ownerStatus } = useOwnerStatusQuery();
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--bg-main, #f4f4f5)', color: '#fff' }}>
+    <div className="owner-portal" style={{ minHeight: '100vh', background: 'var(--bg-main, #f4f4f5)', color: '#09090b' }}>
       {/* ── Top Bar ── */}
       <header
         style={{
@@ -41,7 +41,7 @@ export default function OwnerLayout() {
           zIndex: 40,
         }}
       >
-        <div
+        <div className="owner-toolbar"
           style={{
             maxWidth: '1440px',
             margin: '0 auto',
@@ -119,7 +119,7 @@ export default function OwnerLayout() {
                   borderRadius: '20px',
                   fontSize: '12px',
                   fontWeight: 600,
-                  color: '#f4f4f5',
+                  color: '#09090b',
                   alignItems: 'center',
                   gap: '6px',
                 }}
@@ -149,7 +149,7 @@ export default function OwnerLayout() {
                 transition: 'all 0.2s ease',
                 boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
               }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = '#e4e4e7'; }}
+              onMouseEnter={(e) => { e.currentTarget.style.background = '#27272a'; }}
               onMouseLeave={(e) => { e.currentTarget.style.background = '#09090b'; }}
             >
               <Plus size={16} />
@@ -163,7 +163,7 @@ export default function OwnerLayout() {
                 alignItems: 'center',
                 gap: '6px',
                 background: '#e4e4e7',
-                color: '#f4f4f5',
+                color: '#09090b',
                 border: '1px solid #d4d4d8',
                 padding: '8px 14px',
                 borderRadius: '10px',

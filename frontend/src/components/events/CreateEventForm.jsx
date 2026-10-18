@@ -471,7 +471,7 @@ export default function CreateEventForm() {
 
               <div>
                 <label style={labelStyle}>Category *</label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: '10px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 110px), 1fr))', gap: '10px' }}>
                   {CATEGORIES.map(cat => (
                     <button
                       type="button"
@@ -549,7 +549,7 @@ export default function CreateEventForm() {
           <div style={{ background: '#fff', padding: '24px', borderRadius: '16px', border: '1px solid rgba(0,0,0,0.08)', boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
             <h2 style={{ fontSize: '16px', fontWeight: '700', color: '#09090b', marginBottom: '20px', fontFamily: 'var(--font-display)' }}>2. Date & Time</h2>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
               <div>
                 <label style={labelStyle}>Start Date *</label>
                 <input type="date" name="start_date" value={formData.start_date} min={!isEditMode ? new Date().toISOString().split('T')[0] : undefined} onChange={handleChange} style={inputStyle} />
@@ -621,7 +621,7 @@ export default function CreateEventForm() {
                 <input type="text" name="address" value={formData.address} onChange={handleChange} placeholder="Street address" style={inputStyle} />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
                 <div>
                   <label style={labelStyle}>City</label>
                   <input type="text" name="city" value={formData.city} onChange={handleChange} placeholder="City" style={inputStyle} />
@@ -648,7 +648,7 @@ export default function CreateEventForm() {
           <div style={{ background: '#fff', padding: '24px', borderRadius: '16px', border: '1px solid rgba(0,0,0,0.08)', boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
             <h2 style={{ fontSize: '16px', fontWeight: '700', color: '#09090b', marginBottom: '20px', fontFamily: 'var(--font-display)' }}>4. Additional Details</h2>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
               <div>
                 <label style={labelStyle}>Maximum Capacity</label>
                 <input

@@ -92,7 +92,7 @@ export default function ProfileView({ onProfileUpdated }) {
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '2rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: '2rem' }}>
         
         {/* Profile Card */}
         <motion.div
@@ -101,7 +101,7 @@ export default function ProfileView({ onProfileUpdated }) {
           className="glass-panel"
           style={{ padding: '2.2rem' }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1.2rem', marginBottom: '2rem' }}>
+          <div className="profile-identity" style={{ display: 'flex', alignItems: 'center', gap: '1.2rem', marginBottom: '2rem' }}>
             <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'var(--grad-crimson)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.8rem', color: '#fff', fontWeight: '900', boxShadow: '0 0 20px rgba(255,0,60,0.4)', overflow: 'hidden' }}>
               {avatarUrl ? <img src={avatarUrl} alt="Avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (fullName[0] || user.email[0]).toUpperCase()}
             </div>
