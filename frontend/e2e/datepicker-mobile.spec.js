@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { installMobileFixtures, mobileUser } from './fixtures/mobile';
-import { chooseDate } from './fixtures/datePicker';
+import { installMobileFixtures, mobileUser, mobileBooking, mobileEvent } from './fixtures/mobile';
+import { chooseDate, chooseRange, openRange, rangeDay } from './fixtures/datePicker';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, timezoneId: 'America/Los_Angeles' });
 
@@ -28,32 +28,39 @@ test('birthday year selection, clearing, and save survive reload without a timez
   await expect(page.getByLabel('Date of Birth', { exact: true })).toContainText('Select a date');
 });
 
-test('event dates block past days and end dates before the start', async ({ page }) => {
+test('event ranges commit together and the end remains optional', async ({ page }) => {
   await installMobileFixtures(page);
   await page.goto('/events/create');
   await chooseDate(page, 'Start Date *', '2027-01-15');
-  await page.getByRole('button', { name: 'End Date (Optional)', exact: true }).click();
-  const calendar = page.getByRole('dialog', { name: /calendar$/ });
-  await expect(calendar.locator('[data-present] [data-date="2027-01-14"]')).toBeDisabled();
-  await calendar.locator('[data-present] [data-date="2027-01-16"]').click();
+  await page.getByLabel('Add end date and time').check();
+  const calendar = await openRange(page, 'Event dates');
+  await (await rangeDay(calendar, '2027-01-16')).click();
+  await (await rangeDay(calendar, '2027-01-15')).click();
+  await calendar.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(calendar).toBeHidden();
-  await expect(page.getByRole('button', { name: 'End Date (Optional)', exact: true })).toContainText('Jan 16, 2027');
+  await expect(page.locator('input[name="start_date"]')).toHaveValue('2027-01-15');
+  await expect(page.locator('input[name="end_date"]')).toHaveValue('2027-01-16');
+  await page.getByLabel('End Time *', { exact: true }).fill('18:30');
+  await page.getByLabel('Add end date and time').uncheck();
+  await expect(page.getByRole('button', { name: 'Start Date *', exact: true })).toContainText('Jan 15, 2027');
+  await expect(page.locator('input[name="end_date"]')).toHaveCount(0);
+  await expect(page.locator('input[name="end_time"]')).toHaveCount(0);
 });
 
 test('calendar opens above clipped forms, stays in a 320px viewport, and restores keyboard focus', async ({ page }) => {
   await installMobileFixtures(page); await page.setViewportSize({ width: 320, height: 480 });
   await page.goto('/rent/bikes/listing-one');
-  const trigger = page.getByRole('button', { name: 'Start date', exact: true });
+  const trigger = page.getByRole('button', { name: /^Rental dates:/ });
   await trigger.scrollIntoViewIfNeeded();
   await trigger.evaluate(element => { element.closest('.app-date-field').parentElement.style.overflow = 'hidden'; });
   await trigger.click();
-  const calendar = page.getByRole('dialog', { name: /calendar$/ });
+  const calendar = page.getByRole('dialog', { name: 'Rental dates', exact: true });
   await expect(calendar).toBeInViewport();
+  await expect.poll(async () => { const box = await calendar.boundingBox(); return box.x + box.width; }).toBeLessThanOrEqual(321);
   const box = await calendar.boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(321);
   expect(box.y).toBeGreaterThanOrEqual(0); expect(box.y + box.height).toBeLessThanOrEqual(481);
-  await expect(calendar).toHaveJSProperty('popover', 'manual');
-  expect(await calendar.evaluate(element => element.matches(':popover-open'))).toBe(true);
+  expect(await calendar.evaluate(element => element.parentElement.matches(':popover-open'))).toBe(true);
   const focusedDay = await calendar.locator('[data-date]:focus').getAttribute('data-date');
   await page.keyboard.press('ArrowRight');
   await expect(calendar.locator('[data-date]:focus')).toHaveCount(1);
@@ -62,10 +69,76 @@ test('calendar opens above clipped forms, stays in a 320px viewport, and restore
   await expect(trigger).toBeFocused();
   await trigger.click();
   await expect(calendar).toBeInViewport();
-  await expect(calendar).toHaveCSS('opacity', '1');
-  await page.screenshot({ path: '/tmp/ridersync-arc-date-picker-mobile.png' });
+  await expect(calendar.locator(':scope > div').first()).toHaveCSS('opacity', '1');
+  await expect.poll(() => calendar.evaluate(panel => Math.abs(panel.parentElement.clientHeight - panel.offsetHeight))).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: '/tmp/ridersync-arc-date-range-picker-mobile.png' });
   await page.mouse.click(4, 4);
   await expect(calendar).toBeHidden();
+});
+
+test('same-day hourly booking preserves pickup and return instants and daily rentals reject a zero-day range', async ({ page }) => {
+  await installMobileFixtures(page);
+  let booked;
+  await page.route('**/api/v1/rent/bookings', route => {
+    booked = route.request().postDataJSON();
+    return route.fulfill({ status: 201, json: { ...mobileBooking, ...booked } });
+  });
+  await page.goto('/rent/bikes/listing-one');
+  await page.getByRole('button', { name: /^Daily ₹/ }).click();
+  let calendar = await openRange(page, 'Rental dates');
+  await (await rangeDay(calendar, '2027-01-15')).click();
+  await (await rangeDay(calendar, '2027-01-15')).click();
+  await expect(calendar.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+  await calendar.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.locator('input[name="rental_start_date"]')).toHaveValue('');
+  await page.getByRole('button', { name: /^Hourly ₹/ }).click();
+  await chooseRange(page, 'Rental dates', '2027-01-15', '2027-01-15');
+  await page.getByLabel('End time', { exact: true }).fill('');
+  await expect(page.getByRole('button', { name: 'Book Now', exact: true })).toBeDisabled();
+  await page.getByLabel('End time', { exact: true }).fill('18:30');
+  await page.getByRole('button', { name: 'Book Now', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm & Pay', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Booking Requested!' })).toBeVisible();
+  expect(booked).toMatchObject({ startTime: '2027-01-15T18:00:00.000Z', endTime: '2027-01-16T02:30:00.000Z', pricingUnit: 'HOURLY' });
+});
+
+test('editing event dates saves local instants and can clear the optional end', async ({ page }) => {
+  await installMobileFixtures(page);
+  let event = { ...mobileEvent, start_at: '2027-01-15T17:00:00Z', end_at: '2027-01-16T02:00:00Z',
+    location: { location_name: 'Riders Cafe', latitude: 9.93, longitude: 76.26 } };
+  let updated;
+  await page.route('**/api/v1/events/event-one', route => {
+    if (route.request().method() === 'PATCH') { updated = route.request().postDataJSON(); event = { ...event, ...updated }; }
+    return route.fulfill({ json: event });
+  });
+  await page.goto('/events/event-one/edit');
+  await expect(page.getByLabel('Add end date and time')).toBeChecked();
+  await chooseRange(page, 'Event dates', '2027-01-16', '2027-01-17');
+  await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+  await expect.poll(() => updated?.end_at).toBe('2027-01-18T02:00:00.000Z');
+  expect(updated.start_at).toBe('2027-01-16T17:00:00.000Z');
+  await page.goto('/events/event-one/edit');
+  await page.getByLabel('Add end date and time').uncheck();
+  await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+  await expect.poll(() => updated?.end_at).toBe(null);
+  await page.goto('/events/event-one/edit');
+  await expect(page.getByLabel('Add end date and time')).not.toBeChecked();
+  await expect(page.getByRole('button', { name: 'Start Date *', exact: true })).toContainText('Jan 16, 2027');
+});
+
+test('wide screens show two months and reduced motion keeps range selection usable', async ({ page }) => {
+  await installMobileFixtures(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/rent/bikes/listing-one');
+  const calendar = await openRange(page, 'Rental dates');
+  await expect(calendar.getByRole('grid')).toHaveCount(2);
+  await (await rangeDay(calendar, '2027-01-31')).click();
+  await (await rangeDay(calendar, '2027-02-02')).click();
+  await calendar.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(calendar).toBeHidden();
+  await expect(page.locator('input[name="rental_start_date"]')).toHaveValue('2027-01-31');
+  await expect(page.locator('input[name="rental_end_date"]')).toHaveValue('2027-02-02');
 });
 
 test('ride date uses the same picker and retains its selected value through the route step', async ({ page }) => {

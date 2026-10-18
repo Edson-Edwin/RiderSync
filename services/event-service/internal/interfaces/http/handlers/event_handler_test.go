@@ -319,3 +319,42 @@ func TestDeleteEvent(t *testing.T) {
 		})
 	}
 }
+
+// A range can become open-ended without making an omitted PATCH field destructive.
+func TestUpdateEventEndDate(t *testing.T) {
+	creatorID, eventID := uuid.New(), uuid.New()
+	original := time.Date(2027, 1, 16, 18, 0, 0, 0, time.UTC)
+	next := time.Date(2027, 1, 17, 18, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, body string
+		want       *time.Time
+		status     int
+	}{
+		{"omitted preserves end", `{}`, &original, http.StatusOK},
+		{"null clears end", `{"end_at":null}`, nil, http.StatusOK},
+		{"timestamp updates end", `{"end_at":"2027-01-17T18:00:00Z"}`, &next, http.StatusOK},
+		{"invalid timestamp rejected", `{"end_at":"invalid"}`, nil, http.StatusBadRequest},
+		{"wrong type rejected", `{"end_at":42}`, nil, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			updated := false
+			svc := &MockEventService{
+				GetEventFunc: func(context.Context, uuid.UUID, uuid.UUID) (*domain.Event, error) {
+					return &domain.Event{ID: eventID, CreatorID: creatorID, EndAt: &original}, nil
+				},
+				UpdateEventFunc: func(_ context.Context, event *domain.Event) error {
+					updated = true
+					assert.Equal(t, tc.want, event.EndAt)
+					return nil
+				},
+			}
+			r := setupEventRouter(svc, creatorID)
+			req := httptest.NewRequest(http.MethodPatch, "/events/"+eventID.String(), bytes.NewBufferString(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			assert.Equal(t, tc.status, w.Code)
+			assert.Equal(t, tc.status == http.StatusOK, updated)
+		})
+	}
+}

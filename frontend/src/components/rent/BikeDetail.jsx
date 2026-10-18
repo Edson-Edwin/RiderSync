@@ -1,5 +1,5 @@
-import DateField from '../core/DateField';
-import { formatLocalDate, addLocalDays } from '../../lib/localDate';
+import DateRangeField from '../core/DateRangeField';
+import { formatLocalDate, localDateTimeToISO } from '../../lib/localDate';
 /**
  * BikeDetail.jsx — Single listing details + booking flow.
  *
@@ -38,17 +38,12 @@ function BookingForm({ listing, onSuccess }) {
   const [step, setStep] = useState(1); // 1=select, 2=confirm, 3=done
   const [bookingResult, setBookingResult] = useState(null);
 
-  let startObj = null;
-  let endObj = null;
-  if (startDate) {
-    startObj = new Date(`${startDate}T${pricingUnit === 'HOURLY' ? startTimeStr : '10:00'}:00`);
-  }
-  if (endDate) {
-    endObj = new Date(`${endDate}T${pricingUnit === 'HOURLY' ? endTimeStr : '10:00'}:00`);
-  }
-
-  const startTime = startObj ? startObj.toISOString() : '';
-  const endTime = endObj ? endObj.toISOString() : '';
+  const startTime = localDateTimeToISO(startDate, pricingUnit === 'HOURLY' ? startTimeStr : '10:00') || '';
+  const endTime = localDateTimeToISO(endDate, pricingUnit === 'HOURLY' ? endTimeStr : '10:00') || '';
+  const startObj = startTime ? new Date(startTime) : null;
+  const endObj = endTime ? new Date(endTime) : null;
+  const validPeriod = Boolean(startTime && endTime && endObj > startObj
+    && startDate >= formatLocalDate(new Date()) && (pricingUnit === 'HOURLY' || endDate > startDate));
 
   React.useEffect(() => {
     if (startObj && endObj && startObj < endObj) {
@@ -61,11 +56,11 @@ function BookingForm({ listing, onSuccess }) {
         const cost = Math.ceil(hours) * listing.hourlyPrice;
         if (cost < minCost) { minCost = cost; best = 'HOURLY'; }
       }
-      if (listing?.dailyPrice != null) {
+      if (listing?.dailyPrice != null && startDate < endDate) {
         const cost = Math.ceil(hours / 24) * listing.dailyPrice;
         if (cost < minCost) { minCost = cost; best = 'DAILY'; }
       }
-      if (listing?.monthlyPrice != null) {
+      if (listing?.monthlyPrice != null && startDate < endDate) {
         const cost = Math.ceil(hours / (24 * 30)) * listing.monthlyPrice;
         if (cost < minCost) { minCost = cost; best = 'MONTHLY'; }
       }
@@ -75,12 +70,6 @@ function BookingForm({ listing, onSuccess }) {
       }
     }
   }, [startTime, endTime, listing]);
-
-  const minEndDate = startDate 
-    ? (pricingUnit === 'HOURLY' 
-        ? startDate 
-        : addLocalDays(startDate, 1))
-    : formatLocalDate(new Date());
 
   const createBooking = useCreateBookingMutation();
 
@@ -94,6 +83,10 @@ function BookingForm({ listing, onSuccess }) {
       return;
     }
     if (!startTime || !endTime) return;
+    if (startDate < formatLocalDate(new Date()) || (pricingUnit !== 'HOURLY' && endDate <= startDate)) {
+      alert('Choose a future booking period. Daily and monthly bookings need at least one day.');
+      return;
+    }
     if (new Date(endTime) <= new Date(startTime)) {
       alert("End time must be after start time");
       return;
@@ -257,10 +250,11 @@ function BookingForm({ listing, onSuccess }) {
 
       {/* Date/time pickers */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '16px' }}>
-        <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: pricingUnit === 'HOURLY' ? '1fr 1fr' : '1fr', gap: '10px' }}>
-          <div>
-            <DateField label="Start Date" aria-label="Start date" value={startDate} onChange={setStartDate} min={formatLocalDate(new Date())} required />
-          </div>
+        <DateRangeField label="Rental dates" startName="rental_start_date" endName="rental_end_date" start={startDate} end={endDate}
+          onChange={({ start, end }) => { setStartDate(start); setEndDate(end); }} min={formatLocalDate(new Date())}
+          minimumDaysBetween={pricingUnit === 'HOURLY' ? 0 : 1} required
+          description={pricingUnit === 'HOURLY' ? 'Choose pickup and return dates, then set the times below.' : 'Choose pickup and return dates. Return must be at least one day later.'} />
+        {pricingUnit === 'HOURLY' && <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
           {pricingUnit === 'HOURLY' && (
             <div>
               <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '6px' }}>
@@ -275,12 +269,6 @@ function BookingForm({ listing, onSuccess }) {
               />
             </div>
           )}
-        </div>
-
-        <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: pricingUnit === 'HOURLY' ? '1fr 1fr' : '1fr', gap: '10px' }}>
-          <div>
-            <DateField label="End Date" aria-label="End date" value={endDate} onChange={setEndDate} min={minEndDate} required />
-          </div>
           {pricingUnit === 'HOURLY' && (
             <div>
               <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '6px' }}>
@@ -295,7 +283,7 @@ function BookingForm({ listing, onSuccess }) {
               />
             </div>
           )}
-        </div>
+        </div>}
       </div>
 
       {/* Estimated total (UX only — backend is authoritative) */}
@@ -316,17 +304,17 @@ function BookingForm({ listing, onSuccess }) {
       {/* CTA */}
       <button
         onClick={handleNext}
-        disabled={!startTime || !endTime || !unitPrice || createBooking.isPending}
+        disabled={!validPeriod || !unitPrice || createBooking.isPending}
         style={{
           width: '100%',
           padding: '13px',
-          background: (!startTime || !endTime || !unitPrice) ? 'var(--bg-card-subtle)' : 'var(--text-main)',
-          color: (!startTime || !endTime || !unitPrice) ? 'var(--text-muted)' : '#fff',
+          background: (!validPeriod || !unitPrice) ? 'var(--bg-card-subtle)' : 'var(--text-main)',
+          color: (!validPeriod || !unitPrice) ? 'var(--text-muted)' : '#fff',
           border: 'none',
           borderRadius: '12px',
           fontWeight: 700,
           fontSize: '15px',
-          cursor: (!startTime || !endTime || !unitPrice) ? 'not-allowed' : 'pointer',
+          cursor: (!validPeriod || !unitPrice) ? 'not-allowed' : 'pointer',
           fontFamily: 'var(--font-display)',
           transition: 'all 0.2s',
         }}

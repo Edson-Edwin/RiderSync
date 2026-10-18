@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { chooseDate } from './fixtures/datePicker';
+import { chooseRange } from './fixtures/datePicker';
 import { installMobileFixtures } from './fixtures/mobile';
 
 const routes = ['/', '/rides', '/garage', '/contacts', '/profile', '/setup-profile', '/events', '/events/create', '/events/event-one', '/my-tickets', '/rent', '/rent/bikes/listing-one', '/rent/bookings', '/rent/my-listings', '/rent/list-bike', '/agency/login', '/rental-owner/dashboard', '/rental-owner/bikes', '/rental-owner/bookings', '/rental-owner/calendar', '/rental-owner/analytics', '/rental-owner/agency', '/rental-owner/bikes/new', '/admin'];
@@ -104,13 +104,12 @@ test.describe('phone interactions', () => {
 
   test('rental dates and confirmation remain usable on a phone', async ({ page }) => {
     await page.goto('/rent/bikes/listing-one');
-    await chooseDate(page, 'Start date', '2027-01-15');
-    await chooseDate(page, 'End date', '2027-01-16');
+    await chooseRange(page, 'Rental dates', '2027-01-15', '2027-01-16');
     await page.getByRole('button', { name: 'Book Now', exact: true }).click();
     await expect(page.getByText('Booking Invoice', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Confirm & Pay' })).toBeEnabled();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Start date', exact: true })).toContainText('Jan 15, 2027');
+    await expect(page.getByRole('button', { name: /^Rental dates:/ })).toHaveAttribute('aria-label', /Jan 15.*16.*2027/);
   });
 
   test('event join and emergency contact forms work on a phone', async ({ page }) => {

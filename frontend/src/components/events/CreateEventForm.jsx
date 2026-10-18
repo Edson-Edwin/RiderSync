@@ -1,4 +1,5 @@
 import DateField from '../core/DateField';
+import DateRangeField from '../core/DateRangeField';
 import { formatLocalDate } from '../../lib/localDate';
 import { uploadImage } from '../../lib/uploadImage';
 import React, { useState, useEffect, useRef } from 'react';
@@ -225,6 +226,7 @@ export default function CreateEventForm() {
     ticket_price: ''
   });
 
+  const [hasEndDate, setHasEndDate] = useState(false);
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoading, setIsLoading] = useState(isEditMode);
@@ -242,6 +244,7 @@ export default function CreateEventForm() {
           const endDateStr = eventData.end_at ? formatLocalDate(new Date(eventData.end_at)) : '';
           const endTimeStr = eventData.end_at ? new Date(eventData.end_at).toTimeString().substring(0, 5) : '';
 
+          setHasEndDate(Boolean(eventData.end_at));
           setFormData({
             title: eventData.title || '',
             description: eventData.description || '',
@@ -323,11 +326,13 @@ export default function CreateEventForm() {
         newErrors.start_at = 'Start date and time must be in the future.';
       }
     }
-    if (formData.end_date && formData.end_time && !isEditMode) {
+    if (hasEndDate && (!formData.end_date || !formData.end_time)) {
+      newErrors.end_at = 'End date and time are required when an end date is enabled.';
+    } else if (formData.end_date && formData.end_time) {
       const endDateTime = new Date(`${formData.end_date}T${formData.end_time}`);
-      if (endDateTime <= new Date()) {
-        newErrors.end_at = 'End date and time must be in the future.';
-      }
+      const startDateTime = new Date(`${formData.start_date}T${formData.start_time}`);
+      if (endDateTime <= startDateTime) newErrors.end_at = 'End date and time must be after the start.';
+      else if (!isEditMode && endDateTime <= new Date()) newErrors.end_at = 'End date and time must be in the future.';
     }
     if (!formData.location_name) {
       newErrors.location_name = 'Venue name is required.';
@@ -351,7 +356,7 @@ export default function CreateEventForm() {
 
     // Format datetimes to ISO 8601
     const start_at = new Date(`${formData.start_date}T${formData.start_time}`).toISOString();
-    let end_at = undefined;
+    let end_at = null;
     if (formData.end_date && formData.end_time) {
       end_at = new Date(`${formData.end_date}T${formData.end_time}`).toISOString();
     }
@@ -551,25 +556,32 @@ export default function CreateEventForm() {
           <div style={{ background: '#fff', padding: '24px', borderRadius: '16px', border: '1px solid rgba(0,0,0,0.08)', boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
             <h2 style={{ fontSize: '16px', fontWeight: '700', color: '#09090b', marginBottom: '20px', fontFamily: 'var(--font-display)' }}>2. Date & Time</h2>
 
-            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+            <label style={{ ...labelStyle, display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
+              <input type="checkbox" checked={hasEndDate} onChange={event => {
+                const enabled = event.target.checked;
+                setHasEndDate(enabled);
+                setFormData(previous => ({ ...previous, end_date: enabled ? previous.start_date : '', end_time: '' }));
+              }} />
+              Add end date and time
+            </label>
+            {hasEndDate ? <DateRangeField label="Event dates" start={formData.start_date} end={formData.end_date}
+              startName="start_date" endName="end_date" required min={!isEditMode ? formatLocalDate(new Date()) : undefined}
+              onChange={({ start, end }) => setFormData(previous => ({ ...previous, start_date: start, end_date: end }))} />
+              : <DateField label="Start Date *" name="start_date" value={formData.start_date} min={!isEditMode ? formatLocalDate(new Date()) : undefined}
+                onChange={value => setFormData(previous => ({ ...previous, start_date: value }))} />}
+            <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginTop: '16px' }}>
               <div>
-                <DateField label="Start Date *" name="start_date" value={formData.start_date} min={!isEditMode ? formatLocalDate(new Date()) : undefined} onChange={value => setFormData(previous => ({ ...previous, start_date: value }))} />
+                <label style={labelStyle} htmlFor="event-start-time">Start Time *</label>
+                <input id="event-start-time" type="time" name="start_time" value={formData.start_time} onChange={handleChange} style={inputStyle} />
               </div>
-              <div>
-                <label style={labelStyle}>Start Time *</label>
-                <input type="time" name="start_time" value={formData.start_time} onChange={handleChange} style={inputStyle} />
-              </div>
-              {errors.start_at && <div style={{ gridColumn: 'span 2', color: '#ef4444', fontSize: '12px' }}>{errors.start_at}</div>}
-
-              <div>
-                <DateField label="End Date (Optional)" name="end_date" value={formData.end_date} min={formData.start_date || (!isEditMode ? formatLocalDate(new Date()) : undefined)} onChange={value => setFormData(previous => ({ ...previous, end_date: value }))} />
-              </div>
-              <div>
-                <label style={labelStyle}>End Time (Optional)</label>
-                <input type="time" name="end_time" value={formData.end_time} onChange={handleChange} style={inputStyle} />
-              </div>
-              {errors.end_at && <div style={{ gridColumn: 'span 2', color: '#ef4444', fontSize: '12px' }}>{errors.end_at}</div>}
+              {hasEndDate && <div>
+                <label style={labelStyle} htmlFor="event-end-time">End Time *</label>
+                <input id="event-end-time" type="time" name="end_time" value={formData.end_time} onChange={handleChange} style={inputStyle} />
+              </div>}
             </div>
+            {errors.start_at && <p role="alert" style={{ color: '#ef4444', fontSize: '12px' }}>{errors.start_at}</p>}
+            {errors.end_at && <p role="alert" style={{ color: '#ef4444', fontSize: '12px' }}>{errors.end_at}</p>}
+
           </div>
 
           {/* Section 3: Location */}

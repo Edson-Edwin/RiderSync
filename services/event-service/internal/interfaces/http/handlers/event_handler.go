@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -33,19 +35,19 @@ type CreateEventRequest struct {
 
 // UpdateEventRequest for partial updates
 type UpdateEventRequest struct {
-	Title         *string  `json:"title"`
-	Description   *string  `json:"description"`
-	StartAt       *string  `json:"start_at"`
-	EndAt         *string  `json:"end_at"`
-	LocationName  *string  `json:"location_name"`
-	Address       *string  `json:"address"`
-	City          *string  `json:"city"`
-	CoverImageURL *string  `json:"cover_image_url"`
-	Capacity      *int     `json:"capacity"`
-	Status        *string  `json:"status"`
-	Visibility    *string  `json:"visibility"`
-	IsPaid        *bool    `json:"is_paid"`
-	TicketPrice   *float64 `json:"ticket_price"`
+	Title         *string         `json:"title"`
+	Description   *string         `json:"description"`
+	StartAt       *string         `json:"start_at"`
+	EndAt         json.RawMessage `json:"end_at,omitempty"`
+	LocationName  *string         `json:"location_name"`
+	Address       *string         `json:"address"`
+	City          *string         `json:"city"`
+	CoverImageURL *string         `json:"cover_image_url"`
+	Capacity      *int            `json:"capacity"`
+	Status        *string         `json:"status"`
+	Visibility    *string         `json:"visibility"`
+	IsPaid        *bool           `json:"is_paid"`
+	TicketPrice   *float64        `json:"ticket_price"`
 }
 
 type EventHandler struct {
@@ -199,8 +201,20 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 			existing.StartAt = t
 		}
 	}
-	if req.EndAt != nil {
-		if t, err := parseTime(*req.EndAt); err == nil {
+	if len(req.EndAt) > 0 {
+		if bytes.Equal(bytes.TrimSpace(req.EndAt), []byte("null")) {
+			existing.EndAt = nil
+		} else {
+			var value string
+			if err := json.Unmarshal(req.EndAt, &value); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "end_at must be a timestamp or null"})
+				return
+			}
+			t, err := parseTime(value)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid end_at timestamp"})
+				return
+			}
 			existing.EndAt = &t
 		}
 	}
