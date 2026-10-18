@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { LiveTrackingProvider, useLiveTracking } from '../context/LiveTrackingContext';
 import { TrackingAPI } from '../api';
 
-vi.mock('../api', () => ({ TrackingAPI: { postLocation: vi.fn(), broadcastStop: vi.fn() } }));
+vi.mock('../api', () => ({ TrackingAPI: { postLocation: vi.fn(), broadcastStop: vi.fn(), createHistoryWriter: vi.fn(() => ({ close: vi.fn() })) } }));
 const wrapper = ({ children }) => <LiveTrackingProvider>{children}</LiveTrackingProvider>;
 const position = latitude => ({ coords: { latitude, longitude: 76, heading: 0, speed: 0 } });
 
@@ -52,8 +52,11 @@ describe('ride location sharing', () => {
     const { result, unmount } = renderHook(useLiveTracking, { wrapper });
     act(() => result.current.startTracking('ride-one'));
     const update = navigator.geolocation.watchPosition.mock.calls[0][0];
-    await act(async () => { update(position(0)); await Promise.resolve(); });
+    await act(async () => { navigator.geolocation.getCurrentPosition.mock.calls[0][0](position(0)); });
     await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
+    expect(TrackingAPI.postLocation).toHaveBeenCalledTimes(1);
+    expect(navigator.geolocation.getCurrentPosition).toHaveBeenCalledTimes(2);
+    await act(async () => { navigator.geolocation.getCurrentPosition.mock.calls[1][0](position(0)); });
     expect(TrackingAPI.postLocation).toHaveBeenCalledTimes(2);
     expect(TrackingAPI.postLocation.mock.calls[1][1].latitude).toBe(0);
     const signal = TrackingAPI.postLocation.mock.calls[0][2].signal;
@@ -126,6 +129,17 @@ describe('ride location sharing', () => {
     expect(result.current.isTracking).toBe(true);
     unmount();
     vi.restoreAllMocks();
+  });
+
+  it('does not overwrite a newer watch fix with a delayed initial GPS callback', async () => {
+    const { result, unmount } = renderHook(useLiveTracking, { wrapper });
+    act(() => result.current.startTracking('ride-one'));
+    expect(navigator.geolocation.watchPosition.mock.calls[0][2]).toMatchObject({ enableHighAccuracy: true, maximumAge: 0 });
+    await act(async () => navigator.geolocation.watchPosition.mock.calls[0][0]({ ...position(9.123456789012), timestamp: 2000 }));
+    await act(async () => navigator.geolocation.getCurrentPosition.mock.calls[0][0]({ ...position(8), timestamp: 1000 }));
+    expect(result.current.myLatestLocation.lat).toBe(9.123456789012);
+    expect(TrackingAPI.postLocation).toHaveBeenCalledTimes(1);
+    unmount();
   });
 
 });

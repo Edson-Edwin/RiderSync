@@ -32,9 +32,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         
         String jwt = getJwtFromRequest(request);
 
-        if (StringUtils.hasText(jwt) && tokenProvider.validateToken(jwt)) {
-            UUID userId = tokenProvider.getUserIdFromToken(jwt);
-            String role = tokenProvider.getRoleFromToken(jwt);
+        JwtTokenProvider.Identity identity = StringUtils.hasText(jwt) ? tokenProvider.authenticate(jwt) : null;
+        if (identity != null) {
+            UUID userId = identity.userId();
+            String role = identity.role();
             if (role == null || role.trim().isEmpty()) {
                 role = "ROLE_USER";
             }

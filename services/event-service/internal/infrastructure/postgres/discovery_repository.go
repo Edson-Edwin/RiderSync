@@ -35,10 +35,7 @@ func (r *discoveryRepository) SearchNearby(ctx context.Context, p event.Discover
 	// Build the SELECT with optional distance column
 	var distanceExpr string
 	if p.HasLocation {
-		distanceExpr = fmt.Sprintf(
-			"ST_Distance(e.location, ST_SetSRID(ST_MakePoint(%f, %f), 4326)::geography)",
-			p.Longitude, p.Latitude,
-		)
+		distanceExpr = "ST_Distance(e.location, ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography)"
 	} else {
 		distanceExpr = "0"
 	}
@@ -71,11 +68,16 @@ func (r *discoveryRepository) SearchNearby(ctx context.Context, p event.Discover
 
 	args := []interface{}{userID}
 	argIdx := 2
+	if p.HasLocation {
+		args = append(args, p.Longitude, p.Latitude)
+		argIdx = 4
+	}
 
 	// Geospatial radius filter
 	if p.HasLocation && p.RadiusKm > 0 {
-		query += fmt.Sprintf(" AND ST_DWithin(e.location, ST_SetSRID(ST_MakePoint(%f, %f), 4326)::geography, %d)",
-			p.Longitude, p.Latitude, p.RadiusKm*1000)
+		query += fmt.Sprintf(" AND ST_DWithin(e.location, ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography, $%d)", argIdx)
+		args = append(args, p.RadiusKm*1000)
+		argIdx++
 	}
 
 	// Search term filter (title + description + city + address)

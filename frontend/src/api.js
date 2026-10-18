@@ -1,5 +1,6 @@
 import { createApiRouter } from './apiRouting';
 import { createRealtimeClock } from './lib/realtimeClock';
+import { createLocationHistoryWriter } from './lib/locationHistory';
 const resolveApi = createApiRouter(import.meta.env);
 const realtimeClock = createRealtimeClock(options => apiFetch('/ws/clock', options));
 
@@ -391,6 +392,17 @@ export const RidesAPI = {
 };
 
 export const TrackingAPI = {
+  createHistoryWriter: ({ signal } = {}) => {
+    const credential = getAuthToken();
+    return createLocationHistoryWriter(async ({ rideId, payload }) => {
+      // Queued data belongs to the session that captured it, never a new login.
+      if (signal?.aborted || credential !== getAuthToken()) return;
+      await apiFetch(`/rides/${encodeURIComponent(rideId)}/locations`, {
+        method: 'POST', body: JSON.stringify({ ...payload, speedKmh: payload.speed_kmh }),
+        timeout: 4000, signal,
+      });
+    }, { signal, onError: error => console.warn('Location is live; history save failed', error.message) });
+  },
   getLiveLocations: async (rideId, options = {}) => {
     return await apiFetch(`/ws/locations?ride_id=${encodeURIComponent(rideId)}`, options);
   },
@@ -428,14 +440,11 @@ export const TrackingAPI = {
       method: 'POST', body: JSON.stringify({ ...payload, ride_id: rideId }),
       timeout: 5000, signal: options.signal,
     });
-    const history = apiFetch(`/rides/${rideId}/locations`, {
-      method: 'POST', body: JSON.stringify({ ...payload, speedKmh: payload.speed_kmh }),
-      timeout: 4000, signal: options.signal,
-    });
-    const [liveResult, historyResult] = await Promise.allSettled([live, history]);
-    if (liveResult.status === 'rejected') throw liveResult.reason;
-    if (historyResult.status === 'rejected' && !options.signal?.aborted) console.warn('Location is live; history save failed', historyResult.reason.message);
-    return liveResult.value;
+    const history = options.historyWriter || TrackingAPI.createHistoryWriter({ signal: options.signal });
+    history.enqueue({ rideId, payload });
+    // Only shared live storage determines the acknowledgement. History has its
+    // own bounded writer and deadline and cannot delay the next live fix.
+    return await live;
   },
 
   createWebSocket: (rideId) => {

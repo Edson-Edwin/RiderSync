@@ -14,6 +14,7 @@ import java.util.UUID;
 public class JwtTokenProvider {
 
     private final SecretKey key;
+    private final io.jsonwebtoken.JwtParser parser;
     private final long expirationMs;
 
     public JwtTokenProvider(
@@ -26,6 +27,7 @@ public class JwtTokenProvider {
             throw new IllegalStateException("JWT_SECRET must be at least 32 bytes long");
         }
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.parser = Jwts.parser().verifyWith(key).build();
         this.expirationMs = expirationMs;
     }
 
@@ -44,21 +46,28 @@ public class JwtTokenProvider {
                 .compact();
     }
 
+    public record Identity(UUID userId, String role) {}
+
+    // Verify the signature once, then derive the complete principal from these claims.
+    public Identity authenticate(String token) {
+        try {
+            Claims claims = parser.parseSignedClaims(token).getPayload();
+            String subject = claims.getSubject();
+            return new Identity(UUID.fromString(subject), claims.get("role", String.class));
+        } catch (RuntimeException invalid) {
+            return null;
+        }
+    }
+
     public UUID getUserIdFromToken(String token) {
-        Claims claims = Jwts.parser()
-                .verifyWith(key)
-                .build()
-                .parseSignedClaims(token)
+        Claims claims = parser.parseSignedClaims(token)
                 .getPayload();
 
         return UUID.fromString(claims.getSubject());
     }
 
     public String getRoleFromToken(String token) {
-        Claims claims = Jwts.parser()
-                .verifyWith(key)
-                .build()
-                .parseSignedClaims(token)
+        Claims claims = parser.parseSignedClaims(token)
                 .getPayload();
 
         return claims.get("role", String.class);
@@ -66,10 +75,7 @@ public class JwtTokenProvider {
 
     public long getRemainingExpirationMs(String token) {
         try {
-            Claims claims = Jwts.parser()
-                    .verifyWith(key)
-                    .build()
-                    .parseSignedClaims(token)
+            Claims claims = parser.parseSignedClaims(token)
                     .getPayload();
             long diff = claims.getExpiration().getTime() - new Date().getTime();
             return diff > 0 ? diff : 0;
@@ -80,7 +86,7 @@ public class JwtTokenProvider {
 
     public boolean validateToken(String token) {
         try {
-            Jwts.parser().verifyWith(key).build().parseSignedClaims(token);
+            parser.parseSignedClaims(token);
             return true;
         } catch (JwtException | IllegalArgumentException e) {
             return false;

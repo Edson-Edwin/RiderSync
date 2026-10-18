@@ -74,12 +74,13 @@ func main() {
 		redisURL = "redis:6379"
 	}
 	rdb = redis.NewClient(&redis.Options{
-		Addr:         redisURL,
-		MaxRetries:   3,
-		PoolSize:     10,
-		DialTimeout:  5 * time.Second,
-		ReadTimeout:  3 * time.Second,
-		WriteTimeout: 3 * time.Second,
+		Addr:                  redisURL,
+		MaxRetries:            3,
+		ContextTimeoutEnabled: true,
+		PoolSize:              10,
+		DialTimeout:           5 * time.Second,
+		ReadTimeout:           3 * time.Second,
+		WriteTimeout:          3 * time.Second,
 	})
 
 	if _, err := rdb.Ping(ctx).Result(); err != nil {
@@ -374,6 +375,7 @@ func generateRouteHash(waypoints []struct {
 }
 
 func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	atomic.AddInt64(&routeRequestsTotal, 1)
 	start := time.Now()
 
@@ -437,7 +439,12 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 		osrmBaseURL, osrmProfile, coordStr)
 
 	client := http.Client{Timeout: 8 * time.Second}
-	resp, err := client.Get(osrmURL)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, osrmURL, nil)
+	if err != nil {
+		http.Error(w, "Invalid routing endpoint", 500)
+		return
+	}
+	resp, err := client.Do(request)
 	if resp != nil {
 		defer resp.Body.Close()
 	}
@@ -618,6 +625,7 @@ type SearchResponse struct {
 }
 
 func handleSearch(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	if r.Method != http.MethodGet {
 		http.Error(w, `{"error":"method_not_allowed"}`, http.StatusMethodNotAllowed)
 		return
@@ -653,7 +661,12 @@ func handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	client := http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get(photonURL)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, photonURL, nil)
+	if err != nil {
+		http.Error(w, "Invalid geocoding endpoint", 500)
+		return
+	}
+	resp, err := client.Do(request)
 	if err != nil {
 		log.Printf("[ERROR] Photon search request failed: %v", err)
 		http.Error(w, `{"error":"upstream_unavailable"}`, http.StatusServiceUnavailable)
@@ -731,6 +744,7 @@ func handleSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleReverse(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	if r.Method != http.MethodGet {
 		http.Error(w, `{"error":"method_not_allowed"}`, http.StatusMethodNotAllowed)
 		return
@@ -761,7 +775,12 @@ func handleReverse(w http.ResponseWriter, r *http.Request) {
 	photonURL := fmt.Sprintf("%s/reverse?lat=%s&lon=%s", photonBaseURL, lat, lon)
 
 	client := http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get(photonURL)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, photonURL, nil)
+	if err != nil {
+		http.Error(w, "Invalid geocoding endpoint", 500)
+		return
+	}
+	resp, err := client.Do(request)
 	if err != nil {
 		log.Printf("[ERROR] Photon reverse request failed: %v", err)
 		http.Error(w, `{"error":"upstream_unavailable"}`, http.StatusServiceUnavailable)

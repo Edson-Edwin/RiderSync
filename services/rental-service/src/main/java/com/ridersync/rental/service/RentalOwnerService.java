@@ -37,7 +37,6 @@ public class RentalOwnerService {
     @Transactional(readOnly = true)
     public RentalOwnerDto getOwnerStatus(UUID userId) {
         Optional<RentalOwner> ownerOpt = rentalOwnerRepository.findById(userId);
-        long listingCount = rentalListingRepository.countByOwnerUserId(userId);
         boolean hasAgency = agencyRepository.findByOwnerUserId(userId).isPresent();
 
         RentalOwnerDto dto = new RentalOwnerDto();
@@ -99,15 +98,16 @@ public class RentalOwnerService {
         RentalOwnerDashboardDto.OverviewStats stats = dashboard.getOverview();
 
         // 1. Overall stats
-        long totalBikes = rentalListingRepository.countByOwnerUserId(userId);
-        long activeListings = rentalListingRepository.countByOwnerUserIdAndStatus(userId, ListingStatus.ACTIVE);
-        long pendingBookings = bookingRepository.countByListingOwnerUserIdAndStatus(userId, BookingStatus.PENDING);
-        long confirmedBookings = bookingRepository.countByListingOwnerUserIdAndStatus(userId, BookingStatus.CONFIRMED);
-        long activeRentals = bookingRepository.countByListingOwnerUserIdAndStatus(userId, BookingStatus.ACTIVE);
-        long completedRentals = bookingRepository.countByListingOwnerUserIdAndStatus(userId, BookingStatus.COMPLETED);
-
-        BigDecimal totalRevenue = bookingRepository.sumTotalRevenueByOwner(userId);
-        BigDecimal unpaidAmount = bookingRepository.sumUnpaidAmountByOwner(userId);
+        List<RentalListing> ownerListings = rentalListingRepository.findByOwnerUserId(userId);
+        var totals = bookingRepository.summarizeOwner(userId);
+        long totalBikes = ownerListings.size();
+        long activeListings = ownerListings.stream().filter(l -> l.getStatus() == ListingStatus.ACTIVE).count();
+        long pendingBookings = totals.getPending();
+        long confirmedBookings = totals.getConfirmed();
+        long activeRentals = totals.getActive();
+        long completedRentals = totals.getCompleted();
+        BigDecimal totalRevenue = totals.getTotalRevenue();
+        BigDecimal unpaidAmount = totals.getUnpaidRevenue();
 
         stats.setTotalBikes(totalBikes);
         stats.setActiveListings(activeListings);
@@ -135,7 +135,6 @@ public class RentalOwnerService {
         dashboard.setActiveRentals(active);
 
         // 4. Bike Performance
-        List<RentalListing> ownerListings = rentalListingRepository.findByOwnerUserId(userId);
         List<Object[]> performanceRows = bookingRepository.findPerformancePerListingByOwner(userId);
         Map<UUID, Object[]> perfMap = new HashMap<>();
         for (Object[] row : performanceRows) {
@@ -226,10 +225,11 @@ public class RentalOwnerService {
     @Transactional(readOnly = true)
     public RentalOwnerAnalyticsDto getOwnerAnalytics(UUID userId) {
         RentalOwnerAnalyticsDto analytics = new RentalOwnerAnalyticsDto();
-        BigDecimal totalRevenue = bookingRepository.sumTotalRevenueByOwner(userId);
-        BigDecimal paidRevenue = bookingRepository.sumPaidRevenueByOwner(userId);
-        BigDecimal unpaidRevenue = bookingRepository.sumUnpaidAmountByOwner(userId);
-        long totalBookings = bookingRepository.countByListingOwnerUserId(userId);
+        var totals = bookingRepository.summarizeOwner(userId);
+        BigDecimal totalRevenue = totals.getTotalRevenue();
+        BigDecimal paidRevenue = totals.getPaidRevenue();
+        BigDecimal unpaidRevenue = totals.getUnpaidRevenue();
+        long totalBookings = totals.getTotalBookings();
 
         analytics.setTotalRevenue(totalRevenue != null ? totalRevenue : BigDecimal.ZERO);
         analytics.setPaidRevenue(paidRevenue != null ? paidRevenue : BigDecimal.ZERO);
@@ -239,7 +239,11 @@ public class RentalOwnerService {
         // Status breakdown
         Map<String, Long> statusMap = new HashMap<>();
         for (BookingStatus bs : BookingStatus.values()) {
-            long c = bookingRepository.countByListingOwnerUserIdAndStatus(userId, bs);
+            long c = switch (bs) {
+                case PENDING -> totals.getPending(); case CONFIRMED -> totals.getConfirmed();
+                case ACTIVE -> totals.getActive(); case COMPLETED -> totals.getCompleted();
+                case CANCELLED -> totals.getCancelled(); case EXPIRED -> totals.getExpired();
+            };
             if (c > 0) {
                 statusMap.put(bs.name(), c);
             }
@@ -248,7 +252,7 @@ public class RentalOwnerService {
 
         // Calculate utilization rate
         long totalBikes = rentalListingRepository.countByOwnerUserId(userId);
-        long activeRentals = bookingRepository.countByListingOwnerUserIdAndStatus(userId, BookingStatus.ACTIVE);
+        long activeRentals = totals.getActive();
         double util = totalBikes > 0 ? ((double) activeRentals / (double) totalBikes) * 100.0 : 0.0;
         analytics.setOverallUtilization(Math.round(util * 10.0) / 10.0);
 

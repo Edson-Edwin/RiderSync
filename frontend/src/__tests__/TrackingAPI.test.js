@@ -54,6 +54,24 @@ describe.each([
     await expect(TrackingAPI.postLocation('ride-one', { latitude: 9, longitude: 76 })).rejects.toThrow('Live unavailable');
   });
 
+  it('acknowledges live delivery and sends the next exact fix while history is still pending', async () => {
+    const controller = new AbortController();
+    const historyWriter = TrackingAPI.createHistoryWriter({ signal: controller.signal });
+    let completeHistory;
+    fetch.mockImplementation(url => url.includes('/locations')
+      ? new Promise(resolve => { completeHistory = () => resolve(response()); })
+      : Promise.resolve(response({ status: 'broadcasted' })));
+    const first = { latitude: 9.123456789012, longitude: 76.123456789012, timestamp: '2026-10-18T04:00:00.000Z' };
+    await expect(TrackingAPI.postLocation('ride-one', first, { signal: controller.signal, historyWriter })).resolves.toEqual({ status: 'broadcasted' });
+    await TrackingAPI.postLocation('ride-one', { ...first, latitude: 9.123456789999 }, { signal: controller.signal, historyWriter });
+    const live = fetch.mock.calls.filter(([url]) => url.endsWith('/ws/broadcast'));
+    expect(live).toHaveLength(2);
+    expect(JSON.parse(live[1][1].body).latitude).toBe(9.123456789999);
+    expect(fetch.mock.calls.filter(([url]) => url.includes('/locations'))).toHaveLength(1);
+    controller.abort();
+    completeHistory();
+  });
+
   it('queries nearby riders through GPS with explicit ride membership scope', async () => {
     await TrackingAPI.getNearbyRiders('ride-one', 9, 76, 5000);
     expect(fetch).toHaveBeenCalledWith(`${gps}/api/v1/gps/nearby`, expect.objectContaining({

@@ -208,7 +208,14 @@ public class RideController {
         Double speedKmh = payload.get("speedKmh") instanceof Number ? ((Number) payload.get("speedKmh")).doubleValue() : null;
         Double heading = payload.get("heading") instanceof Number ? ((Number) payload.get("heading")).doubleValue() : null;
 
-        return ResponseEntity.ok(rideService.saveLocationSnapshot(id, userId, latitude, longitude, speedKmh, heading));
+        java.time.ZonedDateTime observedAt = java.time.ZonedDateTime.now();
+        if (payload.containsKey("timestamp")) {
+            try { observedAt = java.time.ZonedDateTime.parse(payload.get("timestamp").toString()); }
+            catch (RuntimeException invalid) {
+                throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid location timestamp");
+            }
+        }
+        return ResponseEntity.ok(rideService.saveLocationSnapshot(id, userId, latitude, longitude, speedKmh, heading, observedAt));
     }
 
     @GetMapping("/{id}/locations")

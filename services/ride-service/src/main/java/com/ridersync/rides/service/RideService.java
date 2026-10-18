@@ -39,8 +39,10 @@ public class RideService {
     private final RideEventPublisher eventPublisher;
     private final JspritOptimizerService optimizerService;
     private final AuthServiceClient authServiceClient;
+    private final org.springframework.transaction.support.TransactionTemplate readTransactions;
+    private final org.springframework.transaction.support.TransactionTemplate writeTransactions;
 
-    public RideService(RideRepository rideRepository, WaypointRepository waypointRepository, RideParticipantRepository participantRepository, RideLocationSnapshotRepository locationSnapshotRepository, GraphHopperClient graphHopperClient, RideEventPublisher eventPublisher, JspritOptimizerService optimizerService, AuthServiceClient authServiceClient) {
+    public RideService(RideRepository rideRepository, WaypointRepository waypointRepository, RideParticipantRepository participantRepository, RideLocationSnapshotRepository locationSnapshotRepository, GraphHopperClient graphHopperClient, RideEventPublisher eventPublisher, JspritOptimizerService optimizerService, AuthServiceClient authServiceClient, org.springframework.transaction.PlatformTransactionManager transactionManager) {
         this.rideRepository = rideRepository;
         this.waypointRepository = waypointRepository;
         this.participantRepository = participantRepository;
@@ -49,11 +51,18 @@ public class RideService {
         this.eventPublisher = eventPublisher;
         this.optimizerService = optimizerService;
         this.authServiceClient = authServiceClient;
+        this.readTransactions = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        this.readTransactions.setReadOnly(true);
+        this.writeTransactions = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
     }
 
-    @Transactional
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public RideDto.RideResponse createRide(UUID creatorId, RideDto.CreateRideRequest request) {
-        GraphHopperClient.RouteCalculationResult routeResult = graphHopperClient.calculateRoute(request.getWaypoints());
+        var routeResult = graphHopperClient.calculateRoute(request.getWaypoints());
+        return writeTransactions.execute(tx -> persistNewRide(creatorId, request, routeResult));
+    }
+
+    private RideDto.RideResponse persistNewRide(UUID creatorId, RideDto.CreateRideRequest request, GraphHopperClient.RouteCalculationResult routeResult) {
 
         String joinCode = null;
         UUID rideId = UUID.randomUUID();
@@ -154,21 +163,20 @@ public class RideService {
             }
         }
         
-        long participantCount = participantRepository.findByRideId(rideId).size();
+        long participantCount = participantRepository.countByRideId(rideId);
         return mapToRideResponse(ride, userId, participantCount);
     }
 
-    @Transactional
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public RideDto.RideResponse updateRide(UUID rideId, UUID userId, RideDto.CreateRideRequest request) {
-        Ride ride = rideRepository.findById(rideId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+        var snapshot = readRouteSnapshot(rideId, userId);
+        var result = graphHopperClient.calculateRoute(request.getWaypoints());
+        return writeTransactions.execute(tx -> persistRideUpdate(rideId, userId, snapshot.revision(), request, result));
+    }
 
-        if (!ride.getCreatorId().equals(userId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride creator can modify the ride");
-        }
-
-        GraphHopperClient.RouteCalculationResult routeResult = graphHopperClient.calculateRoute(request.getWaypoints());
-
+    private RideDto.RideResponse persistRideUpdate(UUID rideId, UUID userId, java.time.ZonedDateTime revision, RideDto.CreateRideRequest request, GraphHopperClient.RouteCalculationResult routeResult) {
+        Ride ride = lockUnchangedRide(rideId, userId, revision);
+        ride.setUpdatedAt(java.time.ZonedDateTime.now());
         ride.setTitle(request.getTitle());
         ride.setDescription(request.getDescription());
         ride.setStartLocationName(request.getStartLocationName());
@@ -211,39 +219,50 @@ public class RideService {
         rideRepository.delete(ride);
     }
 
-    @Transactional
-    public RideDto.RideResponse optimizeRideWaypoints(UUID rideId, UUID userId) {
-        Ride ride = rideRepository.findById(rideId)
+    private record RouteSnapshot(java.time.ZonedDateTime revision, List<Waypoint> waypoints) {}
+
+    private RouteSnapshot readRouteSnapshot(UUID rideId, UUID userId) {
+        return readTransactions.execute(tx -> {
+            Ride ride = rideRepository.findByIdWithWaypoints(rideId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+            if (!ride.getCreatorId().equals(userId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride creator can modify the ride");
+            return new RouteSnapshot(ride.getUpdatedAt(), new java.util.ArrayList<>(ride.getWaypoints()));
+        });
+    }
+
+    private Ride lockUnchangedRide(UUID rideId, UUID userId, java.time.ZonedDateTime revision) {
+        Ride ride = rideRepository.findForUpdate(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+        if (!ride.getCreatorId().equals(userId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride creator can modify the ride");
+        if (!java.util.Objects.equals(revision, ride.getUpdatedAt())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride changed during route calculation. Reload and retry.");
+        return ride;
+    }
 
-        if (!ride.getCreatorId().equals(userId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride creator can optimize the ride");
-        }
-
-        java.util.List<Waypoint> waypoints = new java.util.ArrayList<>(ride.getWaypoints());
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public RideDto.RideResponse optimizeRideWaypoints(UUID rideId, UUID userId) {
+        var snapshot = readRouteSnapshot(rideId, userId);
+        var waypoints = snapshot.waypoints();
         waypoints.sort(java.util.Comparator.comparingInt(Waypoint::getSequenceOrder));
-
-        java.util.List<Waypoint> optimizedWaypoints = optimizerService.optimizeWaypoints(waypoints);
-
-        // Recalculate true distance/time with new order
-        java.util.List<RideDto.WaypointRequest> points = optimizedWaypoints.stream().map(wp -> {
-            RideDto.WaypointRequest req = new RideDto.WaypointRequest();
-            req.setLatitude(wp.getLatitude());
-            req.setLongitude(wp.getLongitude());
-            return req;
-        }).collect(Collectors.toList());
-
-        GraphHopperClient.RouteCalculationResult routeResult = graphHopperClient.calculateRoute(points);
-        ride.setTotalDistanceKm(routeResult.getDistanceKm());
-        ride.setEstimatedDurationMin(routeResult.getDurationMin());
-
-        // Update sequence order
-        for (Waypoint wp : optimizedWaypoints) {
-            waypointRepository.save(wp);
-        }
-
-        ride = rideRepository.save(ride);
-        return mapToRideResponse(ride, userId);
+        var optimized = optimizerService.optimizeWaypoints(waypoints);
+        var points = optimized.stream().map(wp -> {
+            var point = new RideDto.WaypointRequest();
+            point.setLatitude(wp.getLatitude()); point.setLongitude(wp.getLongitude());
+            return point;
+        }).toList();
+        var result = graphHopperClient.calculateRoute(points);
+        return writeTransactions.execute(tx -> {
+            Ride ride = lockUnchangedRide(rideId, userId, snapshot.revision());
+            Map<UUID, Waypoint> current = ride.getWaypoints().stream().collect(Collectors.toMap(Waypoint::getId, wp -> wp));
+            var ids = optimized.stream().map(Waypoint::getId).collect(Collectors.toSet());
+            if (optimized.size() != current.size() || !ids.equals(current.keySet())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride stops changed during optimization. Reload and retry.");
+            for (Waypoint point : optimized) current.get(point.getId()).setSequenceOrder(point.getSequenceOrder());
+            ride.setTotalDistanceKm(result.getDistanceKm());
+            ride.setEstimatedDurationMin(result.getDurationMin());
+            ride.setUpdatedAt(java.time.ZonedDateTime.now());
+            ride.getWaypoints().sort(java.util.Comparator.comparingInt(Waypoint::getSequenceOrder));
+            rideRepository.saveAndFlush(ride);
+            return mapToRideResponse(ride, userId);
+        });
     }
 
     @Transactional
@@ -379,17 +398,11 @@ public class RideService {
 
     @Transactional(readOnly = true)
     public RideDto.RideMembershipResponse getMembership(UUID rideId, UUID userId) {
-        Ride ride = rideRepository.findById(rideId)
+        var membership = rideRepository.findMembership(rideId, userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
-
-        return participantRepository.findByRideIdAndUserId(rideId, userId)
-                .map(p -> new RideDto.RideMembershipResponse(ride.getId(), p.getUserId(), p.getRole(), p.getStatus(), true))
-                .orElseGet(() -> {
-                    if (ride.getCreatorId().equals(userId)) {
-                        return new RideDto.RideMembershipResponse(ride.getId(), userId, "CREATOR", "ACCEPTED", true);
-                    }
-                    return new RideDto.RideMembershipResponse(ride.getId(), userId, "GUEST", "NOT_MEMBER", false);
-                });
+        if (membership.getUserId() != null) return new RideDto.RideMembershipResponse(rideId, userId, membership.getRole(), membership.getStatus(), true);
+        if (membership.getCreatorId().equals(userId)) return new RideDto.RideMembershipResponse(rideId, userId, "CREATOR", "ACCEPTED", true);
+        return new RideDto.RideMembershipResponse(rideId, userId, "GUEST", "NOT_MEMBER", false);
     }
 
     @Transactional(readOnly = true)
@@ -420,7 +433,7 @@ public class RideService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride cannot be started from its current state");
         }
         ride.setStatus("ACTIVE"); // Keep in-memory state consistent for the response
-        long participantCount = participantRepository.findByRideId(rideId).size();
+        long participantCount = participantRepository.countByRideId(rideId);
         return mapToRideResponse(ride, userId, participantCount);
     }
 
@@ -437,7 +450,7 @@ public class RideService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride is not currently active");
         }
         ride.setStatus("COMPLETED"); // Keep in-memory state consistent for the response
-        long participantCount = participantRepository.findByRideId(rideId).size();
+        long participantCount = participantRepository.countByRideId(rideId);
         return mapToRideResponse(ride, userId, participantCount);
     }
 
@@ -512,6 +525,11 @@ public class RideService {
 
     @Transactional
     public RideLocationSnapshot saveLocationSnapshot(UUID rideId, UUID userId, Double latitude, Double longitude, Double speedKmh, Double heading) {
+        return saveLocationSnapshot(rideId, userId, latitude, longitude, speedKmh, heading, java.time.ZonedDateTime.now());
+    }
+
+    @Transactional
+    public RideLocationSnapshot saveLocationSnapshot(UUID rideId, UUID userId, Double latitude, Double longitude, Double speedKmh, Double heading, java.time.ZonedDateTime observedAt) {
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
@@ -523,21 +541,18 @@ public class RideService {
             return null; // Gracefully ignore location updates if ride is not active
         }
 
-        if (latitude == null || longitude == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Latitude and longitude are required");
+        if (latitude == null || longitude == null || !Double.isFinite(latitude) || !Double.isFinite(longitude)
+                || Math.abs(latitude) > 90 || Math.abs(longitude) > 180
+                || (speedKmh != null && !Double.isFinite(speedKmh)) || (heading != null && !Double.isFinite(heading))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Valid GPS coordinates are required");
         }
-
-        RideLocationSnapshot snapshot = locationSnapshotRepository.findByRideIdAndUserId(rideId, userId)
-                .orElse(new RideLocationSnapshot());
-
-        snapshot.setRideId(rideId);
-        snapshot.setUserId(userId);
-        snapshot.setLatitude(latitude);
-        snapshot.setLongitude(longitude);
-        snapshot.setSpeedKmh(speedKmh != null ? speedKmh : 0.0);
-        snapshot.setHeading(heading != null ? heading : 0.0);
-
-        return locationSnapshotRepository.save(snapshot);
+        var now = java.time.ZonedDateTime.now();
+        if (observedAt == null || observedAt.isAfter(now.plusSeconds(5)) || observedAt.isBefore(now.minusMinutes(2))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid location timestamp");
+        }
+        locationSnapshotRepository.upsertLatest(UUID.randomUUID(), rideId, userId, latitude, longitude,
+                speedKmh != null ? speedKmh : 0, heading != null ? heading : 0, observedAt);
+        return locationSnapshotRepository.findByRideIdAndUserId(rideId, userId).orElseThrow();
     }
 
     @Transactional(readOnly = true)

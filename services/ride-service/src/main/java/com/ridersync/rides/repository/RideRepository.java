@@ -14,6 +14,19 @@ import java.util.UUID;
 
 @Repository
 public interface RideRepository extends JpaRepository<Ride, UUID> {
+    interface MembershipView {
+        UUID getRideId(); UUID getCreatorId(); UUID getUserId();
+        String getRole(); String getStatus();
+    }
+
+    @Query("SELECT r.id AS rideId, r.creatorId AS creatorId, p.userId AS userId, p.role AS role, p.status AS status " +
+           "FROM Ride r LEFT JOIN RideParticipant p ON p.rideId=r.id AND p.userId=:userId WHERE r.id=:rideId")
+    Optional<MembershipView> findMembership(@Param("rideId") UUID rideId, @Param("userId") UUID userId);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM Ride r WHERE r.id=:id")
+    Optional<Ride> findForUpdate(@Param("id") UUID id);
+
     List<Ride> findByCreatorId(UUID creatorId);
     List<Ride> findByStatus(String status);
     Optional<Ride> findByJoinCode(String joinCode);

@@ -104,3 +104,46 @@ func TestIntegration_RedisCache(t *testing.T) {
 		t.Errorf("Expected cached value, got %s", val)
 	}
 }
+
+func TestIntegration_SearchCancelsUpstreamWithClient(t *testing.T) {
+	ctx := context.Background()
+	redisC, err := rediscontainer.RunContainer(ctx, testcontainers.WithImage("redis:7-alpine"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer redisC.Terminate(ctx)
+	addr, err := redisC.Endpoint(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	previousRedis, previousPhoton := rdb, photonBaseURL
+	rdb = redis.NewClient(&redis.Options{Addr: addr, ContextTimeoutEnabled: true})
+	defer func() { rdb.Close(); rdb, photonBaseURL = previousRedis, previousPhoton }()
+
+	entered, cancelled := make(chan struct{}), make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		<-r.Context().Done()
+		close(cancelled)
+	}))
+	defer upstream.Close()
+	photonBaseURL = upstream.URL
+	requestContext, cancel := context.WithCancel(ctx)
+	defer cancel()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/geocoding/search?q=cancel-test", nil).WithContext(requestContext)
+	finished := make(chan struct{})
+	go func() { defer close(finished); handleSearch(httptest.NewRecorder(), req) }()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("search never reached provider")
+	}
+	cancel()
+	for _, done := range []<-chan struct{}{cancelled, finished} {
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("disconnected client left a provider request running")
+		}
+	}
+}

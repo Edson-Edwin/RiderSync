@@ -23,7 +23,7 @@ for (const order of [['leader-one', 'rider-two'], ['rider-two', 'leader-one']]) 
         // Reproduce a viewer whose streaming connection never succeeds. Real
         // browser GPS, API polling and MapLibre markers still have to cooperate.
         await context.route('**/ws/tracking?**', route => route.abort());
-        await context.route('**/api/v1/**', route => {
+        await context.route('**/api/v1/**', async route => {
           const path = new URL(route.request().url()).pathname;
           if (path === '/api/v1/users/me') return route.fulfill({ json: { id, fullName: participants.find(p => p.userId === id).fullName, role: 'USER', email: `${id}@example.com` } });
           if (path === `/api/v1/rides/${rideId}`) return route.fulfill({ json: { id: rideId, status: 'PUBLISHED', participants,
@@ -32,6 +32,11 @@ for (const order of [['leader-one', 'rider-two'], ['rider-two', 'leader-one']]) 
           } });
           if (path.endsWith('/participants')) return route.fulfill({ json: participants });
           if (path === '/api/v1/ws/clock') return route.fulfill({ json: { server_time: new Date().toISOString() } });
+          if (path === `/api/v1/rides/${rideId}/locations`) {
+            // A slow history database must not delay the live acknowledgement.
+            await new Promise(resolve => setTimeout(resolve, 3000));
+            return route.fulfill({ json: {} }).catch(() => {});
+          }
           if (path === '/api/v1/ws/locations') return route.fulfill({ json: [...locations.values()] });
           if (path === '/api/v1/ws/broadcast') {
             const data = route.request().postDataJSON();
@@ -47,7 +52,8 @@ for (const order of [['leader-one', 'rider-two'], ['rider-two', 'leader-one']]) 
         if (index === 1) await page.clock.setSystemTime(Date.now() + (order[0] === 'leader-one' ? -600000 : 600000));
         pages.push(page);
         await page.goto(`/maps/${rideId}`);
-        await expect(page.getByText('Your location is shared with this ride', { exact: true })).toBeVisible();
+        await expect.poll(() => locations.has(id)).toBe(true);
+        await expect(page.getByText('Your location is shared with this ride', { exact: true })).toBeVisible({ timeout: 2000 });
       }
       for (const [index, page] of pages.entries()) {
         const other = order[1 - index];

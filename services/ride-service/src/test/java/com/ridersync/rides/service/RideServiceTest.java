@@ -67,7 +67,7 @@ class RideServiceTest {
                 graphHopperClient,
                 eventPublisher,
                 optimizerService,
-                authServiceClient
+                authServiceClient, org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class)
         );
     }
 
@@ -140,8 +140,8 @@ class RideServiceTest {
         org.mockito.Mockito.lenient().when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
         org.mockito.Mockito.lenient().when(rideRepository.findByIdWithWaypoints(rideId)).thenReturn(Optional.of(ride));
         when(participantRepository.findByRideIdAndUserId(rideId, riderId)).thenReturn(Optional.of(participant));
-        when(locationSnapshotRepository.findByRideIdAndUserId(rideId, riderId)).thenReturn(Optional.empty());
-        when(locationSnapshotRepository.save(any(RideLocationSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(locationSnapshotRepository.findByRideIdAndUserId(rideId, riderId)).thenReturn(Optional.of(
+                RideLocationSnapshot.builder().rideId(rideId).userId(riderId).latitude(12.4).longitude(76.7).build()));
 
         RideLocationSnapshot snapshot = rideService.saveLocationSnapshot(rideId, riderId, 12.4, 76.7, 32.0, 90.0);
 
@@ -150,6 +150,8 @@ class RideServiceTest {
         assertEquals(riderId, snapshot.getUserId());
         assertEquals(12.4, snapshot.getLatitude());
         assertEquals(76.7, snapshot.getLongitude());
+        org.mockito.Mockito.verify(locationSnapshotRepository).upsertLatest(any(UUID.class), eq(rideId), eq(riderId),
+                eq(12.4), eq(76.7), eq(32.0), eq(90.0), any(java.time.ZonedDateTime.class));
     }
 
     @Test
@@ -242,8 +244,8 @@ class RideServiceTest {
             .thenReturn(Optional.empty()) // for joinRide
             .thenReturn(Optional.of(riderParticipant)); // for saveLocationSnapshot
             
-        when(locationSnapshotRepository.findByRideIdAndUserId(rideId, riderId)).thenReturn(Optional.empty());
-        when(locationSnapshotRepository.save(any(RideLocationSnapshot.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(locationSnapshotRepository.findByRideIdAndUserId(rideId, riderId)).thenReturn(Optional.of(
+                RideLocationSnapshot.builder().rideId(rideId).userId(riderId).latitude(12.3).longitude(77.1).build()));
 
         org.mockito.Mockito.lenient().when(rideRepository.updateStatusConditional(eq(rideId), eq("ACTIVE"), anyList())).thenReturn(1);
         org.mockito.Mockito.lenient().when(rideRepository.updateStatusConditional(eq(rideId), eq("COMPLETED"), anyList())).thenReturn(1);

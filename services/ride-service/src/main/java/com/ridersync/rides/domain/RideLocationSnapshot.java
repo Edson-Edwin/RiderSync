@@ -43,6 +43,10 @@ public class RideLocationSnapshot {
     @Column(name = "updated_at")
     private ZonedDateTime updatedAt;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "observed_at", nullable = false, insertable = false, updatable = false)
+    private ZonedDateTime observedAt;
+
     public RideLocationSnapshot() {}
 
     public RideLocationSnapshot(UUID id, UUID rideId, UUID userId, Double latitude, Double longitude, Double speedKmh, Double heading, ZonedDateTime createdAt, ZonedDateTime updatedAt) {

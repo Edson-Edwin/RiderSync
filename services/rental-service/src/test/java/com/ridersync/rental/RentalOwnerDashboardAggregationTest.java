@@ -46,18 +46,24 @@ public class RentalOwnerDashboardAggregationTest {
     void testDashboardAggregation() {
         UUID ownerId = UUID.randomUUID();
 
-        when(rentalListingRepository.countByOwnerUserId(ownerId)).thenReturn(4L);
-        when(rentalListingRepository.countByOwnerUserIdAndStatus(ownerId, ListingStatus.ACTIVE)).thenReturn(3L);
-        when(bookingRepository.countByListingOwnerUserIdAndStatus(ownerId, BookingStatus.PENDING)).thenReturn(2L);
-        when(bookingRepository.countByListingOwnerUserIdAndStatus(ownerId, BookingStatus.CONFIRMED)).thenReturn(1L);
-        when(bookingRepository.countByListingOwnerUserIdAndStatus(ownerId, BookingStatus.ACTIVE)).thenReturn(2L);
-        when(bookingRepository.countByListingOwnerUserIdAndStatus(ownerId, BookingStatus.COMPLETED)).thenReturn(5L);
-        when(bookingRepository.sumTotalRevenueByOwner(ownerId)).thenReturn(BigDecimal.valueOf(45000));
-        when(bookingRepository.sumUnpaidAmountByOwner(ownerId)).thenReturn(BigDecimal.valueOf(3000));
+        var totals = org.mockito.Mockito.mock(BookingRepository.OwnerTotals.class);
+        when(bookingRepository.summarizeOwner(ownerId)).thenReturn(totals);
+        when(totals.getPending()).thenReturn(2L);
+        when(totals.getConfirmed()).thenReturn(1L);
+        when(totals.getActive()).thenReturn(2L);
+        when(totals.getCompleted()).thenReturn(5L);
+        when(totals.getTotalRevenue()).thenReturn(BigDecimal.valueOf(45000));
+        when(totals.getUnpaidRevenue()).thenReturn(BigDecimal.valueOf(3000));
+        List<RentalListing> listings = new java.util.ArrayList<>();
+        for (int i=0; i<4; i++) {
+            RentalListing listing = new RentalListing();
+            listing.setId(UUID.randomUUID()); listing.setStatus(i<3 ? ListingStatus.ACTIVE : ListingStatus.INACTIVE);
+            listings.add(listing);
+        }
 
         when(bookingRepository.findTop5ByListingOwnerUserIdAndStatusInOrderByCreatedAtDesc(ownerId, List.of(BookingStatus.PENDING, BookingStatus.CONFIRMED))).thenReturn(Collections.emptyList());
         when(bookingRepository.findTop5ByListingOwnerUserIdAndStatusInOrderByCreatedAtDesc(ownerId, List.of(BookingStatus.ACTIVE))).thenReturn(Collections.emptyList());
-        when(rentalListingRepository.findByOwnerUserId(ownerId)).thenReturn(Collections.emptyList());
+        when(rentalListingRepository.findByOwnerUserId(ownerId)).thenReturn(listings);
         when(bookingRepository.findPerformancePerListingByOwner(ownerId)).thenReturn(Collections.emptyList());
 
         RentalOwnerDashboardDto dashboard = rentalOwnerService.getDashboard(ownerId);

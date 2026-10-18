@@ -10,6 +10,25 @@ import java.util.UUID;
 
 @Repository
 public interface RideLocationSnapshotRepository extends JpaRepository<RideLocationSnapshot, UUID> {
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
+    @org.springframework.data.jpa.repository.Query(value = """
+        INSERT INTO rides_schema.ride_location_snapshots
+          (id, ride_id, user_id, latitude, longitude, speed_kmh, heading, created_at, updated_at, observed_at)
+        VALUES (:id, :ride, :user, :lat, :lon, :speed, :heading, now(), now(), :observed)
+        ON CONFLICT (ride_id, user_id) DO UPDATE SET
+          latitude=EXCLUDED.latitude, longitude=EXCLUDED.longitude,
+          speed_kmh=EXCLUDED.speed_kmh, heading=EXCLUDED.heading,
+          updated_at=now(), observed_at=EXCLUDED.observed_at
+        WHERE ride_location_snapshots.observed_at <= EXCLUDED.observed_at
+        """, nativeQuery = true)
+    int upsertLatest(@org.springframework.data.repository.query.Param("id") UUID id,
+            @org.springframework.data.repository.query.Param("ride") UUID ride,
+            @org.springframework.data.repository.query.Param("user") UUID user,
+            @org.springframework.data.repository.query.Param("lat") double latitude,
+            @org.springframework.data.repository.query.Param("lon") double longitude,
+            @org.springframework.data.repository.query.Param("speed") double speed,
+            @org.springframework.data.repository.query.Param("heading") double heading,
+            @org.springframework.data.repository.query.Param("observed") java.time.ZonedDateTime observedAt);
     List<RideLocationSnapshot> findByRideId(UUID rideId);
     Optional<RideLocationSnapshot> findByRideIdAndUserId(UUID rideId, UUID userId);
     void deleteByRideIdAndUserId(UUID rideId, UUID userId);

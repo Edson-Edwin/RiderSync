@@ -23,6 +23,8 @@ public class MapRoutingService {
     private final RestTemplate http;
     private final String provider, routingUrl, routingKey, graphhopperUrl, geocodingUrl;
     private final Semaphore upstreamSlots = new Semaphore(8);
+    private record UpstreamRequest(URI uri, HttpMethod method, Object body) {}
+    private final java.util.concurrent.ConcurrentHashMap<UpstreamRequest, java.util.concurrent.CompletableFuture<JsonNode>> inFlight = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, Cached> cache = Collections.synchronizedMap(new LinkedHashMap<>(256, .75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Cached> entry) { return size() > 256; }
     });
@@ -158,15 +160,36 @@ public class MapRoutingService {
     }
 
     private JsonNode exchange(URI uri, HttpMethod method, HttpEntity<?> body) {
-        if (!upstreamSlots.tryAcquire()) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Please retry shortly");
+        var key = new UpstreamRequest(uri, method, body.getBody());
+        var pending = new java.util.concurrent.CompletableFuture<JsonNode>();
+        var shared = inFlight.putIfAbsent(key, pending);
+        if (shared != null) {
+            try { return shared.join(); }
+            catch (java.util.concurrent.CompletionException failed) {
+                if (failed.getCause() instanceof RuntimeException cause) throw cause;
+                throw unavailable("The map provider is unavailable. Please retry shortly");
+            }
+        }
+        boolean acquired = false;
         try {
+            acquired = upstreamSlots.tryAcquire();
+            if (!acquired) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Please retry shortly");
             JsonNode response = http.exchange(uri, method, body, JsonNode.class).getBody();
             if (response == null) throw unavailable("The map provider returned an empty response");
+            pending.complete(response);
             return response;
         } catch (RestClientException error) {
             // Never expose provider credentials, URLs, or request coordinates in errors.
-            throw unavailable("The map provider is unavailable. Please retry shortly");
-        } finally { upstreamSlots.release(); }
+            var failure = unavailable("The map provider is unavailable. Please retry shortly");
+            pending.completeExceptionally(failure);
+            throw failure;
+        } catch (RuntimeException | Error failure) {
+            pending.completeExceptionally(failure);
+            throw failure;
+        } finally {
+            if (acquired) upstreamSlots.release();
+            inFlight.remove(key, pending);
+        }
     }
 
     private Map<String, Object> cached(String key) {

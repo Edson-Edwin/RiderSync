@@ -14,6 +14,7 @@ import java.util.UUID;
 public class JwtTokenProvider {
 
     private final SecretKey key;
+    private final io.jsonwebtoken.JwtParser parser;
 
     public JwtTokenProvider(@Value("${jwt.secret}") String secret) {
         if (secret == null || secret.isBlank()) {
@@ -23,13 +24,24 @@ public class JwtTokenProvider {
             throw new IllegalStateException("JWT_SECRET must be at least 32 bytes long");
         }
         this.key = Keys.hmacShaKeyFor(secret.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        this.parser = Jwts.parser().verifyWith(key).build();
+    }
+
+    public record Identity(UUID userId, String role) {}
+
+    public Identity authenticate(String token) {
+        try {
+            Claims claims = parser.parseSignedClaims(token).getPayload();
+            String subject = claims.getSubject();
+            if (subject == null) subject = claims.get("user_id", String.class);
+            return new Identity(UUID.fromString(subject), claims.get("role", String.class));
+        } catch (RuntimeException invalid) {
+            return null;
+        }
     }
 
     public UUID getUserIdFromToken(String token) {
-        Claims claims = Jwts.parser()
-                .verifyWith(key)
-                .build()
-                .parseSignedClaims(token)
+        Claims claims = parser.parseSignedClaims(token)
                 .getPayload();
 
         String sub = claims.getSubject();
@@ -40,17 +52,14 @@ public class JwtTokenProvider {
     }
 
     public String getRoleFromToken(String token) {
-        Claims claims = Jwts.parser()
-                .verifyWith(key)
-                .build()
-                .parseSignedClaims(token)
+        Claims claims = parser.parseSignedClaims(token)
                 .getPayload();
         return claims.get("role", String.class);
     }
 
     public boolean validateToken(String token) {
         try {
-            Jwts.parser().verifyWith(key).build().parseSignedClaims(token);
+            parser.parseSignedClaims(token);
             return true;
         } catch (Exception e) {
             return false;

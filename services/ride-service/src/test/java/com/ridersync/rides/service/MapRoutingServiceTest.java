@@ -12,6 +12,29 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
 class MapRoutingServiceTest {
+    @Test void concurrentIdenticalSearchesShareOneProviderRequest() throws Exception {
+        var service=service(); var upstream=server(service);
+        var entered=new java.util.concurrent.CountDownLatch(1);
+        var release=new java.util.concurrent.CountDownLatch(1);
+        upstream.expect(org.springframework.test.web.client.ExpectedCount.once(),anything()).andRespond(request -> {
+            entered.countDown();
+            try { assertTrue(release.await(5,java.util.concurrent.TimeUnit.SECONDS)); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new java.io.IOException(e); }
+            return withSuccess("{\"features\":[]}",MediaType.APPLICATION_JSON).createResponse(request);
+        });
+        try (var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first=pool.submit(() -> service.search("Kochi",9.123456789,76.123456789));
+            assertTrue(entered.await(5,java.util.concurrent.TimeUnit.SECONDS));
+            var started=new java.util.concurrent.CountDownLatch(1);
+            var second=pool.submit(() -> { started.countDown(); return service.search("Kochi",9.123456789,76.123456789); });
+            assertTrue(started.await(5,java.util.concurrent.TimeUnit.SECONDS));
+            try {
+                assertThrows(java.util.concurrent.TimeoutException.class,() -> second.get(200,java.util.concurrent.TimeUnit.MILLISECONDS));
+            } finally { release.countDown(); }
+            assertEquals(first.get(5,java.util.concurrent.TimeUnit.SECONDS),second.get(5,java.util.concurrent.TimeUnit.SECONDS));
+        } finally { release.countDown(); }
+        upstream.verify();
+    }
     private MapRoutingService service() { return new MapRoutingService("openrouteservice", "https://routes.example", "private-key", "http://graphhopper:8989", "https://places.example"); }
     private MockRestServiceServer server(MapRoutingService service) {
         return MockRestServiceServer.bindTo((RestTemplate) ReflectionTestUtils.getField(service,"http")).build();

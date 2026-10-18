@@ -73,6 +73,7 @@ backup/
 *.out
 
 !docs/RENDER_PRODUCTION_DEPLOYMENT.md
+!docs/API_PERFORMANCE.md
 
 !docs/HYBRID_DEPLOYMENT.md
 !docs/HOSTING_STEP_BY_STEP.md

@@ -14,6 +14,30 @@ import java.util.UUID;
 
 @Repository
 public interface BookingRepository extends JpaRepository<Booking, UUID> {
+    interface OwnerTotals {
+        long getTotalBookings();
+        long getPending(); long getConfirmed(); long getActive();
+        long getCompleted(); long getCancelled(); long getExpired();
+        BigDecimal getTotalRevenue(); BigDecimal getPaidRevenue(); BigDecimal getUnpaidRevenue();
+    }
+
+    @Query(value = """
+        SELECT COUNT(*) AS "totalBookings",
+          COUNT(*) FILTER (WHERE b.status='PENDING') AS pending,
+          COUNT(*) FILTER (WHERE b.status='CONFIRMED') AS confirmed,
+          COUNT(*) FILTER (WHERE b.status='ACTIVE') AS active,
+          COUNT(*) FILTER (WHERE b.status='COMPLETED') AS completed,
+          COUNT(*) FILTER (WHERE b.status='CANCELLED') AS cancelled,
+          COUNT(*) FILTER (WHERE b.status='EXPIRED') AS expired,
+          COALESCE(SUM(b.total_amount) FILTER (WHERE b.status IN ('CONFIRMED','ACTIVE','COMPLETED')),0) AS "totalRevenue",
+          COALESCE(SUM(b.total_amount) FILTER (WHERE b.payment_status='PAID'),0) AS "paidRevenue",
+          COALESCE(SUM(b.total_amount) FILTER (WHERE b.payment_status='UNPAID' AND b.status!='CANCELLED'),0) AS "unpaidRevenue"
+        FROM rental_schema.bookings b JOIN rental_schema.rental_listings l ON l.id=b.listing_id
+        WHERE l.owner_user_id=:owner
+        """, nativeQuery = true)
+    OwnerTotals summarizeOwner(@Param("owner") UUID owner);
+
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "listing")
     List<Booking> findTop5ByListingOwnerUserIdAndStatusInOrderByCreatedAtDesc(UUID ownerUserId, List<BookingStatus> statuses);
     List<Booking> findByRenterUserId(UUID renterUserId);
 
@@ -21,10 +45,13 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     Optional<Booking> findByIdempotencyKey(String idempotencyKey);
 
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "listing")
     List<Booking> findByListingOwnerUserIdOrderByCreatedAtDesc(UUID ownerUserId);
 
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "listing")
     List<Booking> findByListingOwnerUserIdAndStatusOrderByCreatedAtDesc(UUID ownerUserId, BookingStatus status);
 
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "listing")
     List<Booking> findByListingOwnerUserIdAndListingIdOrderByCreatedAtDesc(UUID ownerUserId, UUID listingId);
 
     Optional<Booking> findByIdAndListingOwnerUserId(UUID id, UUID ownerUserId);

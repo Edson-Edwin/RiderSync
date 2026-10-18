@@ -16,6 +16,7 @@ export const LiveTrackingProvider = ({ children }) => {
     if (session.watch != null) navigator.geolocation.clearWatch(session.watch);
     clearInterval(session.heartbeat);
     session.abort.abort();
+    session.historyWriter?.close();
     session.pending = null;
   }, []);
 
@@ -44,10 +45,11 @@ export const LiveTrackingProvider = ({ children }) => {
         const latest = session.pending;
         session.pending = null;
         try {
-          await TrackingAPI.postLocation(session.rideId, latest, { signal: session.abort.signal });
-          if (sessionRef.current === session) { setSharingStatus('sharing'); setSharingError(''); }
+          await TrackingAPI.postLocation(session.rideId, latest, { signal: session.abort.signal, historyWriter: session.historyWriter });
+          if (sessionRef.current === session) { session.failed = false; setSharingStatus('sharing'); setSharingError(''); }
         } catch (error) {
           if (sessionRef.current !== session) return;
+          session.failed = true;
           console.warn('Live location send failed', error.message);
           setSharingStatus('reconnecting');
           const reason = error.status ? `HTTP ${error.status}: ${error.message}` : error.message;
@@ -70,6 +72,7 @@ export const LiveTrackingProvider = ({ children }) => {
     if (sessionRef.current?.rideId === rideId) return;
     if (sessionRef.current) void stopTracking();
     const session = { rideId, abort: new AbortController(), watch: null, heartbeat: null, last: null, pending: null, sending: false };
+    session.historyWriter = TrackingAPI.createHistoryWriter({ signal: session.abort.signal });
     sessionRef.current = session;
     setIsTracking(true);
     setTrackingRideId(rideId);
@@ -78,14 +81,22 @@ export const LiveTrackingProvider = ({ children }) => {
     setSharingError('');
     session.heartbeat = setInterval(() => {
       if (sessionRef.current !== session) return;
-      if (session.last) void sendLatest(session, { ...session.last, timestamp: new Date().toISOString() });
-      else session.requestFix?.();
+      // Obtain a fresh fix for stationary riders too. Re-labelling an old GPS
+      // fix as "now" would conceal a lost GPS signal or a backgrounded device.
+      if (session.failed && session.last) void sendLatest(session, session.last);
+      session.requestFix?.();
     }, 15000);
     const receivePosition = (position) => {
       if (sessionRef.current !== session) return;
       const latitude = position.coords.latitude;
       const longitude = position.coords.longitude;
-      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return;
+      const receivedAt = performance.now(), wallTime = Date.now();
+      const clockChanged = session.fixClock && Math.abs(wallTime - session.fixClock.wall - (receivedAt - session.fixClock.monotonic)) > 2000;
+      const sourceTime = Number.isFinite(position.timestamp) ? position.timestamp : null;
+      if (!clockChanged && sourceTime !== null && session.sourceTime != null && sourceTime < session.sourceTime) return;
+      session.sourceTime = sourceTime;
+      session.fixClock = { wall: wallTime, monotonic: receivedAt };
       const speed = Math.max(0, (position.coords.speed || 0) * 3.6);
       let heading = position.coords.heading;
       if (!Number.isFinite(heading)) {
@@ -106,7 +117,7 @@ export const LiveTrackingProvider = ({ children }) => {
       setSharingError('Waiting for a GPS fix. Keep this page open and location enabled.');
       if (error.code === 1) { void stopTracking(); alert('Enable location permission to share your position.'); }
     };
-    const gpsOptions = { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 };
+    const gpsOptions = { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 };
     // A map's one-off local marker does not publish anything. Obtain an initial
     // fix here too, so sharing does not wait for a watchPosition change event.
     session.requestFix = () => {
