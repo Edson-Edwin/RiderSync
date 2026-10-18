@@ -39,6 +39,15 @@
 
   --font-display: 'Plus Jakarta Sans', 'Outfit', sans-serif;
   --font-body: 'Inter', sans-serif;
+  --motion-fast: 120ms;
+  --motion-base: 220ms;
+  --motion-slow: 320ms;
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-surface-transition: transform var(--motion-base) var(--motion-ease),
+    scale var(--motion-fast) var(--motion-ease),
+    background-color var(--motion-base) ease, border-color var(--motion-base) ease,
+    color var(--motion-base) ease, box-shadow var(--motion-base) ease,
+    opacity var(--motion-fast) ease;
 }
 
 
@@ -58,6 +67,9 @@ body {
   overflow-x: hidden;
   line-height: 1.6;
 }
+
+html { scrollbar-gutter: stable; }
+html:has(.ride-map-view) { scrollbar-gutter: auto; overflow: hidden; }
 
 /* Custom Scrollbar */
 ::-webkit-scrollbar {
@@ -93,7 +105,7 @@ h4,
   border: 1px solid var(--border-color);
   border-radius: 20px;
   box-shadow: 0 10px 30px 0 rgba(10, 92, 83, 0.05);
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: var(--motion-surface-transition);
 }
 
 .glass-panel:hover {
@@ -108,7 +120,7 @@ h4,
   border-radius: 16px;
   overflow: hidden;
   box-shadow: 0 8px 24px rgba(0,0,0,0.04);
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: var(--motion-surface-transition);
   display: flex;
   flex-direction: column;
   position: relative;
@@ -177,7 +189,7 @@ h4,
   gap: 0.75rem;
   font-size: 0.88rem;
   letter-spacing: -0.01em;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: var(--motion-surface-transition);
   box-shadow: 0 4px 14px rgba(10, 92, 83, 0.2);
   text-decoration: none;
 }
@@ -212,7 +224,7 @@ h4,
   align-items: center;
   gap: 0.6rem;
   font-size: 0.88rem;
-  transition: all 0.25s ease;
+  transition: var(--motion-surface-transition);
 }
 
 .btn-epic-outline:hover {
@@ -231,7 +243,7 @@ h4,
   font-size: 0.95rem;
   font-family: var(--font-body);
   outline: none;
-  transition: all 0.25s ease;
+  transition: var(--motion-surface-transition);
 }
 
 .input-faang:focus {
@@ -324,9 +336,9 @@ h4,
   border: 1px solid rgba(10, 92, 83, 0.15);
   background: rgba(255, 255, 255, 0.92);
   color: var(--text-main);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(6px);
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: var(--motion-surface-transition);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
 }
 
@@ -355,7 +367,7 @@ h4,
   height: 46px;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(16px);
+  backdrop-filter: blur(8px);
   border: 1px solid rgba(255, 255, 255, 0.6);
   color: var(--accent-teal);
   display: flex;
@@ -363,7 +375,7 @@ h4,
   justify-content: center;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: var(--motion-surface-transition);
 }
 
 .fab-circle-btn:active {
@@ -402,7 +414,7 @@ h4,
     z-index: 1400;
     padding: 0 1rem;
     background: rgba(247, 248, 243, 0.94);
-    backdrop-filter: blur(16px);
+    backdrop-filter: blur(8px);
     border-bottom: 1px solid rgba(10, 92, 83, 0.1);
     align-items: center;
     justify-content: space-between;
@@ -417,7 +429,7 @@ h4,
     height: 64px;
     z-index: 1500;
     background: rgba(255, 255, 255, 0.96);
-    backdrop-filter: blur(20px);
+    backdrop-filter: blur(8px);
     border-top: 1px solid rgba(10, 92, 83, 0.12);
     padding-bottom: env(safe-area-inset-bottom);
     justify-content: space-around;
@@ -438,7 +450,7 @@ h4,
     font-weight: 700;
     padding: 6px 10px;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: var(--motion-surface-transition);
     flex: 1;
   }
 
@@ -540,7 +552,7 @@ h4,
 }
 
 .premium-card {
-  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: var(--motion-surface-transition);
 }
 
 .premium-card:hover {
@@ -2830,4 +2842,136 @@ h4,
   .create-ride-waypoint {
     gap: 8px;
   }
+}
+
+/* Shared interaction feedback. Individual scale does not overwrite positioned
+   controls or Framer Motion's transform. Scrolling keeps browser momentum. */
+:where(button, [role="button"], a.btn-epic-pill, a.btn-epic-outline) {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: scale var(--motion-fast) var(--motion-ease), background-color var(--motion-base) ease, color var(--motion-base) ease, border-color var(--motion-base) ease, opacity var(--motion-fast) ease;
+}
+
+:where(button, [role="button"], a.btn-epic-pill, a.btn-epic-outline):active:not(:disabled):not([aria-disabled="true"]) {
+  scale: 0.975;
+}
+
+:where(button, a, input, select, textarea, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 3px solid var(--accent-teal) !important;
+  outline-offset: 3px;
+}
+
+:where(button, [role="button"]):disabled,
+:where(button, [role="button"])[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.app-route-loading {
+  min-height: 65svh;
+  display: grid;
+  place-content: center;
+  gap: 16px;
+  padding: 32px;
+  text-align: center;
+  color: var(--text-sub);
+}
+
+.app-loading-bar {
+  width: 180px;
+  height: 4px;
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--accent-teal-light);
+}
+
+.app-loading-bar::after {
+  content: '';
+  display: block;
+  width: 50%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-teal);
+  animation: app-loading-progress 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes app-loading-progress {
+  from { transform: translateX(-50%); }
+  to { transform: translateX(150%); }
+}
+
+/* Avoid animating background-position on every skeleton block. */
+@keyframes rental-skeleton-pulse {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+
+.route-panel-content { overflow: hidden; }
+.route-panel-content:has(input:focus) { overflow: visible; }
+.route-panel { isolation: isolate; }
+.sheet-drag-handle { display: none; border: 0; padding: 0; background: transparent; }
+.sheet-drag-handle::after {
+  content: '';
+  display: block;
+  width: 36px;
+  height: 4px;
+  margin: auto;
+  border-radius: 3px;
+  background: rgba(10, 92, 83, 0.3);
+}
+
+@media (max-width: 768px) {
+  .sheet-drag-handle { display: block; width: 48px; height: 28px; margin: 0 auto 4px; }
+  .mobile-bottom-sheet {
+    overscroll-behavior-y: contain;
+    bottom: max(16px, env(safe-area-inset-bottom)) !important;
+    max-height: calc(100dvh - 280px) !important;
+  }
+  .fab-dock {
+    top: 76px;
+    bottom: auto;
+    right: 12px;
+    flex-direction: row;
+    z-index: 1350;
+  }
+  .map-poi-toolbar {
+    left: 76px !important;
+    right: 12px;
+    width: auto !important;
+    transform: none !important;
+  }
+  .map-live-status:not(.is-navigating) {
+    top: 134px;
+    bottom: auto !important;
+    left: 12px !important;
+    max-width: calc(100vw - 24px) !important;
+    pointer-events: none;
+  }
+  .map-live-status button { pointer-events: auto; }
+}
+
+/* Hover belongs to pointer devices; touch release must return to rest. */
+@media (hover: none) {
+  .ecommerce-card:hover, .premium-card:hover,
+  .btn-epic-pill:hover, .btn-epic-outline:hover { transform: none; }
+  .ecommerce-card:hover .ecommerce-image-wrap img { transform: none; }
+  .interactive-3d-tile { pointer-events: none !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+  :where(button, [role="button"], a.btn-epic-pill, a.btn-epic-outline):active { scale: 1; }
+  .ecommerce-card:hover, .premium-card:hover,
+  .btn-epic-pill:hover, .btn-epic-outline:hover { transform: none; }
+  .ecommerce-card:hover .ecommerce-image-wrap img { transform: none; }
+  .interactive-3d-tile { pointer-events: none !important; }
+  .app-loading-bar::after { transform: none; width: 100%; }
 }

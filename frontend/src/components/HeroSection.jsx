@@ -1,10 +1,12 @@
+import useReducedMotion from '../hooks/useReducedMotion';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { motion, useScroll, useTransform } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { Tilt } from './core/tilt';
 import { CrowdCanvas } from './ui/crowd-canvas';
 import { TextEffect } from './core/text-effect';
 
 export default function HeroSection() {
+  const reduced = useReducedMotion();
   const [mounted, setMounted] = useState(false);
   const containerRef = useRef(null);
   const aboutRef = useRef(null);
@@ -99,9 +101,9 @@ export default function HeroSection() {
         {/* Centered Hero Text */}
         <div className="absolute top-0 left-0 w-full h-[100vh] pointer-events-none flex flex-col items-center justify-center text-center z-20">
           <motion.h1
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: reduced ? 0 : 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, ease: "easeOut" }}
+            transition={{ duration: 0.45, ease: "easeOut" }}
             className="text-5xl sm:text-6xl md:text-7xl font-bold tracking-tight text-zinc-900 leading-tight"
           >
             Ride together. Stay connected.<br />
@@ -118,7 +120,7 @@ export default function HeroSection() {
       {/* About Section */}
       <div ref={aboutRef} className="w-full h-screen relative z-10 flex flex-col items-center justify-center px-6 bg-white">
         <TextEffect
-          per="char"
+          per="word"
           preset="fade"
           as="p"
           triggerRef={aboutRef}
@@ -131,10 +133,10 @@ export default function HeroSection() {
       {/* Our Products Section - Full Screen */}
       <div className="w-full min-h-[100vh] relative z-10 flex flex-col items-center justify-center px-6 py-24 bg-white">
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: reduced ? 0 : 12 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, margin: "-10%" }}
-          transition={{ duration: 0.8, ease: "easeOut" }}
+          transition={{ duration: 0.45, ease: "easeOut" }}
           className="w-full max-w-5xl mx-auto"
         >
           <h2 className="text-3xl md:text-5xl font-medium tracking-tight text-zinc-900 text-center block w-full">Our Products</h2>
@@ -147,14 +149,14 @@ export default function HeroSection() {
             <Tilt rotationFactor={8} isRevese className="relative flex flex-col items-center group cursor-pointer pt-4 md:pt-0">
 
               {/* Dynamic Island (Outside Top) */}
-              <div className="absolute -top-14 z-50 flex items-center justify-between px-2 py-2 bg-white/10 backdrop-blur-xl border-[1px] border-black/10 rounded-full shadow-[0_8px_16px_-6px_rgba(0,0,0,0.1)] w-[180px] group-hover:w-[210px] h-9 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden">
+              <div className="absolute -top-14 z-50 flex items-center justify-between px-2 py-2 bg-white/10 backdrop-blur-xl border-[1px] border-black/10 rounded-full shadow-[0_8px_16px_-6px_rgba(0,0,0,0.1)] w-[180px] h-9 transition-[opacity,transform,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden">
                 <div className="w-5 h-5 rounded-full flex items-center justify-center z-10">
                   <div className="w-1.5 h-1.5 bg-green-500 rounded-full shadow-[0_0_6px_#22c55e]"></div>
                 </div>
                 <span className="text-black font-bold text-[11px] tracking-[0.2em] uppercase absolute left-1/2 -translate-x-1/2 z-0 whitespace-nowrap">
                   Android Native
                 </span>
-                <div className="w-5 h-5 rounded-full bg-black/5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-500 delay-100 scale-50 group-hover:scale-100 z-10">
+                <div className="w-5 h-5 rounded-full bg-black/5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-[opacity,transform,border-color,box-shadow] duration-300 delay-100 scale-50 group-hover:scale-100 z-10">
                   <svg className="w-3 h-3 text-black" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
                   </svg>
@@ -162,7 +164,7 @@ export default function HeroSection() {
               </div>
 
               {/* Android Card */}
-              <div className="flex flex-col items-center w-[300px] md:w-[340px] h-[480px] bg-white/95 backdrop-blur-2xl border-[1px] border-black/20 rounded-[2.5rem] p-8 pt-10 transition-all duration-500 flex-shrink-0 overflow-hidden relative">
+              <div className="flex flex-col items-center w-[300px] md:w-[340px] h-[480px] bg-white/95 backdrop-blur-2xl border-[1px] border-black/20 rounded-[2.5rem] p-8 pt-10 transition-[opacity,transform,border-color,box-shadow] duration-300 flex-shrink-0 overflow-hidden relative">
 
                 {/* Subtle gradient glow inside the card */}
                 <div className="absolute inset-0 bg-gradient-to-b from-black/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"></div>
@@ -206,14 +208,14 @@ export default function HeroSection() {
             <Tilt rotationFactor={8} isRevese className="relative flex flex-col items-center group cursor-pointer pt-4 md:pt-0">
 
               {/* Dynamic Island (Outside Top) */}
-              <div className="absolute -top-14 z-50 flex items-center justify-between px-2 py-2 bg-white/10 backdrop-blur-xl border-[1px] border-black/10 rounded-full shadow-[0_8px_16px_-6px_rgba(0,0,0,0.1)] w-[180px] group-hover:w-[210px] h-9 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden">
+              <div className="absolute -top-14 z-50 flex items-center justify-between px-2 py-2 bg-white/10 backdrop-blur-xl border-[1px] border-black/10 rounded-full shadow-[0_8px_16px_-6px_rgba(0,0,0,0.1)] w-[180px] h-9 transition-[opacity,transform,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden">
                 <div className="w-5 h-5 rounded-full flex items-center justify-center z-10">
                   <div className="w-1.5 h-1.5 bg-orange-500 rounded-full shadow-[0_0_6px_#f97316]"></div>
                 </div>
                 <span className="text-black font-bold text-[11px] tracking-[0.2em] uppercase absolute left-1/2 -translate-x-1/2 z-0 whitespace-nowrap">
                   iOS Native
                 </span>
-                <div className="w-5 h-5 rounded-full bg-black/5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-500 delay-100 scale-50 group-hover:scale-100 z-10">
+                <div className="w-5 h-5 rounded-full bg-black/5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-[opacity,transform,border-color,box-shadow] duration-300 delay-100 scale-50 group-hover:scale-100 z-10">
                   <svg className="w-3 h-3 text-black" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
                   </svg>
@@ -221,7 +223,7 @@ export default function HeroSection() {
               </div>
 
               {/* iOS Card */}
-              <div className="flex flex-col items-center w-[300px] md:w-[340px] h-[480px] bg-white/95 backdrop-blur-2xl border-[1px] border-black/20 rounded-[2.5rem] p-8 pt-10 transition-all duration-500 flex-shrink-0 overflow-hidden relative">
+              <div className="flex flex-col items-center w-[300px] md:w-[340px] h-[480px] bg-white/95 backdrop-blur-2xl border-[1px] border-black/20 rounded-[2.5rem] p-8 pt-10 transition-[opacity,transform,border-color,box-shadow] duration-300 flex-shrink-0 overflow-hidden relative">
 
                 {/* Subtle gradient glow inside the card */}
                 <div className="absolute inset-0 bg-gradient-to-b from-black/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"></div>

@@ -1,5 +1,7 @@
+import useReducedMotion from '../../hooks/useReducedMotion';
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { motionTransition } from '../../lib/motion';
 import { Compass, Sparkles, Target, Trash2, Plus, Route, Play, ChevronDown, ChevronUp, ChevronDown as DownIcon, ChevronUp as UpIcon, Fuel, Wrench, Utensils, Hospital, CreditCard, ShoppingBag, GraduationCap, Hotel, Palmtree, Train, Plane, Building2, Mountain } from 'lucide-react';
 
 const getCategoryIcon = (cat) => {
@@ -42,12 +44,14 @@ const RoutePanel = React.memo(({
   searching,
   handleStartNavigation
 }) => {
+  const reduced = useReducedMotion();
+  const contentId = React.useId();
   return (
-    <div className="mobile-bottom-sheet" style={{ position: 'absolute', top: '4.8rem', left: '1.2rem', zIndex: 1100, width: '390px', maxWidth: 'calc(100vw - 2.4rem)', background: 'rgba(255, 255, 255, 0.94)', backdropFilter: 'blur(20px)', borderRadius: '24px', border: '1px solid rgba(255, 255, 255, 0.6)', boxShadow: '0 16px 40px rgba(15, 23, 42, 0.2)', padding: '1.2rem' }}>
+    <div className="mobile-bottom-sheet route-panel" style={{ position: 'absolute', top: '4.8rem', left: '1.2rem', zIndex: 1100, width: '390px', maxWidth: 'calc(100vw - 2.4rem)', background: 'rgba(255, 255, 255, 0.98)', borderRadius: '24px', border: '1px solid rgba(255, 255, 255, 0.6)', boxShadow: '0 12px 32px rgba(15, 23, 42, 0.16)', padding: '1.2rem' }}>
 
       {error && <p role="alert" style={{ color: '#b91c1c', fontSize: 13 }}>{error}</p>}
       {searching && <p role="status" style={{ fontSize: 13 }}>Searching locations…</p>}
-      <div className="sheet-drag-handle" onClick={() => setIsPanelCollapsed(!isPanelCollapsed)} />
+      <button type="button" aria-label={isPanelCollapsed ? 'Expand route planner' : 'Collapse route planner'} aria-expanded={!isPanelCollapsed} aria-controls={contentId} className="sheet-drag-handle" onClick={() => setIsPanelCollapsed(!isPanelCollapsed)} />
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.8rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -63,14 +67,15 @@ const RoutePanel = React.memo(({
               {(routeResult.distance_meters / 1000).toFixed(1)} km • {routeResult.eta_formatted}
             </span>
           )}
-          <button onClick={() => setIsPanelCollapsed(!isPanelCollapsed)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
+          <button aria-label={isPanelCollapsed ? 'Expand route planner' : 'Collapse route planner'} aria-expanded={!isPanelCollapsed} aria-controls={contentId} onClick={() => setIsPanelCollapsed(!isPanelCollapsed)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)', padding: 8 }}>
             {isPanelCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
           </button>
         </div>
       </div>
 
+      <AnimatePresence initial={false}>
       {!isPanelCollapsed && (
-        <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
+        <motion.div id={contentId} className="route-panel-content" initial={{ opacity: 0, height: reduced ? 'auto' : 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: reduced ? 'auto' : 0 }} transition={reduced ? { duration: 0 } : motionTransition}>
 
           <div style={{ background: 'rgba(10, 92, 83, 0.08)', borderRadius: '10px', padding: '0.5rem 0.8rem', marginBottom: '0.8rem', fontSize: '0.75rem', color: 'var(--accent-teal)', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.4rem', border: '1px dashed var(--accent-teal)' }}>
             <Sparkles size={14} /> Type place or click map to set Start 🟢 & Destination 🟠
@@ -104,7 +109,7 @@ const RoutePanel = React.memo(({
                         setWaypoints(copy);
                       }}
                       placeholder={isStart ? 'Choose starting point...' : isEnd ? 'Choose destination...' : `Stopover ${idx}...`}
-                      style={{ flex: 1, border: 'none', background: 'transparent', fontWeight: '700', fontSize: '0.85rem', color: '#0f172a', outline: 'none' }}
+                      style={{ flex: 1, minWidth: 0, border: 'none', background: 'transparent', fontWeight: '700', fontSize: '0.85rem', color: '#0f172a', outline: 'none' }}
                     />
 
                     {isStart && (
@@ -173,6 +178,7 @@ const RoutePanel = React.memo(({
               <button
                 onClick={handleCalculateRoute}
                 disabled={calculating}
+                aria-busy={calculating}
                 className="btn-epic-pill"
                 style={{ flex: 1, justifyContent: 'center', padding: '0.55rem 1rem', fontSize: '0.85rem' }}
               >
@@ -190,6 +196,7 @@ const RoutePanel = React.memo(({
           </div>
         </motion.div>
       )}
+      </AnimatePresence>
     </div>
   );
 });

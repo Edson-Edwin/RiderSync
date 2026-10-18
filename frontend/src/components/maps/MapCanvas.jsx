@@ -3,6 +3,7 @@ import React, { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { apiFetch } from '../../api';
+import { prefersReducedMotion } from '../../lib/motion';
 
 // Bundle the worker and its shared modules instead of relying on a node_modules-relative URL.
 maplibregl.setWorkerUrl(workerUrl);
@@ -224,7 +225,7 @@ const MapCanvas = React.memo(({
 
   useEffect(() => {
     if (mapRef.current) {
-      mapRef.current.easeTo({ pitch: is3D ? 60 : 0, duration: 800 });
+      mapRef.current.easeTo({ pitch: is3D ? 60 : 0, duration: prefersReducedMotion() ? 0 : 380 });
     }
   }, [is3D]);
 

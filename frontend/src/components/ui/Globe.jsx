@@ -661,7 +661,9 @@ function Globe({
     }
     globeGroup.add(continentOutlineGroup);
     markerMeshes.forEach((mesh) => globeGroup.add(mesh));
+    let visible = true;
     const animate = () => {
+      if (disposed || document.hidden || !visible) { animationFrameId = null; return; }
       let needsRender = false;
       const threshold = 0.01;
       if (!isDragging && rotationSpeed !== 0 && (!stopOnHover || !isHovering)) {
@@ -708,13 +710,23 @@ function Globe({
       }
     };
     const startAnimation = () => {
-      if (animationFrameId === null) {
+      if (!disposed && visible && !document.hidden && animationFrameId === null) {
         animationFrameId = requestAnimationFrame(animate);
       }
     };
-    if (rotationSpeed !== 0) {
-      startAnimation();
-    }
+    const visibility = () => {
+      if (document.hidden || !visible) {
+        if (animationFrameId !== null) cancelAnimationFrame(animationFrameId);
+        animationFrameId = null;
+      } else startAnimation();
+    };
+    const observer = new IntersectionObserver(entries => {
+      visible = entries[0]?.isIntersecting ?? false;
+      visibility();
+    });
+    observer.observe(container);
+    document.addEventListener('visibilitychange', visibility);
+    if (rotationSpeed !== 0) startAnimation();
     const handleMouseDown = (event) => {
       isDragging = true;
       velocity.x = 0;
@@ -782,6 +794,8 @@ function Globe({
       canvas.removeEventListener("mousedown", handleMouseDown);
       canvas.removeEventListener("mousemove", handleMouseMove);
       resizeObserver.disconnect();
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', visibility);
       const geometries = new Set();
       const materials = new Set();
       scene.traverse((object) => {

@@ -1,8 +1,10 @@
+import useReducedMotion from '../../hooks/useReducedMotion';
 import React, { useRef } from 'react';
 import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 
 export function Tilt({ children, rotationFactor = 15, isRevese = false, className = '' }) {
   const ref = useRef(null);
+  const reduced = useReducedMotion();
 
   const x = useMotionValue(0);
   const y = useMotionValue(0);
@@ -22,7 +24,7 @@ export function Tilt({ children, rotationFactor = 15, isRevese = false, classNam
   );
 
   const handleMouseMove = (e) => {
-    if (!ref.current) return;
+    if (!ref.current || reduced || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
     const rect = ref.current.getBoundingClientRect();
     const width = rect.width;
     const height = rect.height;
@@ -48,8 +50,8 @@ export function Tilt({ children, rotationFactor = 15, isRevese = false, classNam
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       style={{
-        rotateX,
-        rotateY,
+        rotateX: reduced ? 0 : rotateX,
+        rotateY: reduced ? 0 : rotateY,
         transformStyle: 'preserve-3d',
       }}
       className={className}

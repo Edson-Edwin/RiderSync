@@ -492,7 +492,7 @@ export default function GeospatialExplorer({
   }, [waypoints, isNavigating, handleCalculateRoute]);
 
   return (
-    <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh', zIndex: 1000, overflow: 'hidden', background: '#0f172a' }}>
+    <div className="ride-map-view" style={{ position: 'fixed', inset: 0, width: '100%', height: '100dvh', zIndex: 1000, overflow: 'hidden', background: '#0f172a' }}>
 
       <MapCanvas
         mapStyle={mapStyle}

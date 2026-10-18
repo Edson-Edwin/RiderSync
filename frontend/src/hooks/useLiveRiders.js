@@ -1,3 +1,4 @@
+import { createMarkerMotion } from '../lib/markerMotion';
 import { escapeHtml, safeImageUrl } from '../lib/safeHtml';
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { TrackingAPI } from '../api';
@@ -19,6 +20,16 @@ const RIDER_COLORS = [
 
 export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
   const liveRiderMarkersRef = useRef({});
+  const markerMotionRef = useRef(null);
+  if (!markerMotionRef.current) markerMotionRef.current = createMarkerMotion();
+  const removeRiderMarker = useCallback(id => {
+    const marker = liveRiderMarkersRef.current[id];
+    if (marker) {
+      markerMotionRef.current.remove(marker);
+      marker.remove();
+      delete liveRiderMarkersRef.current[id];
+    }
+  }, []);
   const riderColorMapRef = useRef({});
   const colorIndexRef = useRef(0);
   const lastUpdatedRef = useRef({});
@@ -117,14 +128,14 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     lastTimestampRef.current[userId] = state;
     lastReceivedRef.current[userId] = performance.now();
     if (state.speed === -1) {
-      liveRiderMarkersRef.current[userId]?.remove();
-      delete liveRiderMarkersRef.current[userId];
+      removeRiderMarker(userId);
       lastUpdatedRef.current[userId] = performance.now();
       updateRiderCount();
       return;
     }
     const heading = Number(loc.heading) || 0;
-    const { displayName, isMe } = getRiderInfo(userId);
+    const { displayName, isMe, profilePictureUrl } = getRiderInfo(userId);
+    const appearance = JSON.stringify([displayName, safeImageUrl(profilePictureUrl)]);
     const color = getRiderColor(userId);
     const speed = Number(loc.speed_kmh ?? loc.speedKmh ?? loc.speed) || 0;
 
@@ -146,6 +157,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       wrapper.className = 'gmaps-rider-wrapper';
       wrapper.dataset.riderId = userId;
       wrapper.innerHTML = getMarkerHtml(heading, userId);
+      wrapper.dataset.riderAppearance = appearance;
       marker = new maplibregl.Marker({ element: wrapper })
         .setLngLat([lon, lat])
         .setPopup(new maplibregl.Popup({ offset: 25, closeButton: false }).setHTML(popupHtml))
@@ -160,20 +172,28 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       liveRiderMarkersRef.current[userId] = marker;
       riderColorMapRef.current[userId] = color;
     } else {
-      marker.setLngLat([lon, lat]);
+      markerMotionRef.current.move(marker, [lon, lat], isMe ? 350 : 600);
       const el = marker.getElement();
-      if (el) el.innerHTML = getMarkerHtml(heading, userId);
+      if (el && el.dataset.riderAppearance !== appearance) {
+        el.innerHTML = getMarkerHtml(heading, userId);
+        el.dataset.riderAppearance = appearance;
+      }
+      const beam = el?.querySelector('.gmaps-torch-beam');
+      const ring = el?.querySelector('.gmaps-direction-ring');
+      if (beam) beam.style.transform = `rotate(${heading}deg)`;
+      if (ring) ring.style.transform = `rotate(${heading}deg)`;
       marker.getPopup().setHTML(popupHtml);
     }
     
     lastUpdatedRef.current[userId] = performance.now();
     updateRiderCount();
-  }, [getRiderInfo, getRiderColor, getMarkerHtml, updateRiderCount]);
+  }, [getRiderInfo, getRiderColor, getMarkerHtml, updateRiderCount, removeRiderMarker]);
   
   const rideId = rideToLoad?.id;
 
   useEffect(() => {
     // Clean up markers if ride changes
+    markerMotionRef.current.clear();
     Object.values(liveRiderMarkersRef.current).forEach(marker => marker.remove());
     liveRiderMarkersRef.current = {};
     lastUpdatedRef.current = {};
@@ -206,8 +226,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
             if (id === String(user?.id) || id === 'my-live-gps' || present.has(id)) return;
             // A stream update arriving during this request is newer than the snapshot.
             if (lastReceivedRef.current[id] >= startedAt) return;
-            liveRiderMarkersRef.current[id].remove();
-            delete liveRiderMarkersRef.current[id];
+            removeRiderMarker(id);
           });
           updateRiderCount();
           setConnectionStatus(streamOpen ? 'live' : 'refreshing');
@@ -260,7 +279,10 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       console.warn('Failed to setup SSE stream:', err.message);
     }
     const refreshInterval = setInterval(fetchLiveLocations, 10000);
-    const refreshOnResume = () => { if (document.visibilityState !== 'hidden') void fetchLiveLocations(); };
+    const refreshOnResume = () => {
+      if (document.visibilityState === 'hidden') markerMotionRef.current.finish();
+      else void fetchLiveLocations();
+    };
     document.addEventListener('visibilitychange', refreshOnResume);
     window.addEventListener('online', refreshOnResume);
     
@@ -271,8 +293,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
         if (now - lastUpdatedRef.current[userId] > 2 * 60 * 1000) {
           const marker = liveRiderMarkersRef.current[userId];
           if (marker) {
-            marker.remove();
-            delete liveRiderMarkersRef.current[userId];
+            removeRiderMarker(userId);
           }
           delete lastUpdatedRef.current[userId];
           delete lastTimestampRef.current[userId];
@@ -292,6 +313,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       if (eventSource) {
         eventSource.close();
       }
+      markerMotionRef.current.clear();
       Object.values(liveRiderMarkersRef.current).forEach(marker => marker.remove());
       liveRiderMarkersRef.current = {};
       riderColorMapRef.current = {};
@@ -301,7 +323,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       colorIndexRef.current = 0;
       clearInterval(staleInterval);
     };
-  }, [rideId, mapRef, renderRiderMarkerOnMap, mapLoaded, user?.id, updateRiderCount]);
+  }, [rideId, mapRef, renderRiderMarkerOnMap, mapLoaded, user?.id, updateRiderCount, removeRiderMarker]);
 
   const renderGoogleMapsTorchMarker = useCallback((map, telemetry) => {
     if (!map || !telemetry || telemetry.lat == null || telemetry.lon == null || !Number.isFinite(Number(telemetry.lat)) || !Number.isFinite(Number(telemetry.lon)) || Math.abs(Number(telemetry.lat)) > 90 || Math.abs(Number(telemetry.lon)) > 180) return;
@@ -342,7 +364,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
 
       liveRiderMarkersRef.current[userId] = marker;
     } else {
-      marker.setLngLat([telemetry.lon, telemetry.lat]);
+      markerMotionRef.current.move(marker, [lon, lat], 350);
       const wrapper = marker.getElement();
       const beam = wrapper.querySelector('.gmaps-torch-beam');
       const ring = wrapper.querySelector('.gmaps-direction-ring');
@@ -351,6 +373,8 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     }
   }, [getMarkerHtml, user?.id]);
 
+
+  useEffect(() => () => markerMotionRef.current.clear(), []);
 
   const fitAllRiders = useCallback(() => {
     if (!mapRef.current) return;

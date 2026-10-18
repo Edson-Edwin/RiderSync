@@ -111,7 +111,6 @@ export default function BikeCard({
         cursor: 'pointer',
         outline: selected ? '2px solid var(--accent-teal)' : 'none',
         outlineOffset: '2px',
-        transition: 'all 0.25s cubic-bezier(0.16,1,0.3,1)',
       }}
     >
       {/* Bike image or stylized placeholder */}
@@ -121,6 +120,8 @@ export default function BikeCard({
             src={listing.primaryImageUrl}
             alt={title}
             onError={() => setImgError(true)}
+            loading="lazy"
+            decoding="async"
             style={{
               width: '100%',
               height: '100%',

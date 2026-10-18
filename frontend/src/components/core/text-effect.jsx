@@ -1,5 +1,7 @@
+import useReducedMotion from '../../hooks/useReducedMotion';
 import React, { useRef } from 'react';
 import { motion, useInView } from 'framer-motion';
+import { motionEase } from '../../lib/motion';
 
 export function TextEffect({
   children,
@@ -13,8 +15,9 @@ export function TextEffect({
   const internalRef = useRef(null);
   const refToUse = triggerRef || internalRef;
   const isInView = useInView(refToUse, { once: true, amount: 0.1 });
+  const reduced = useReducedMotion();
 
-  if (!text) {
+  if (!text || reduced) {
     return <Component className={className}>{children}</Component>;
   }
 
@@ -25,7 +28,7 @@ export function TextEffect({
     visible: {
       opacity: 1,
       transition: {
-        staggerChildren: per === 'char' ? 0.035 : 0.12,
+        staggerChildren: Math.min(per === 'char' ? 0.025 : 0.045, 0.3 / words.length),
       },
     },
   };
@@ -35,7 +38,7 @@ export function TextEffect({
     visible: {
       opacity: 1,
       transition: {
-        staggerChildren: per === 'char' ? 0.035 : 0,
+        staggerChildren: per === 'char' ? 0.012 : 0,
       },
     },
   };
@@ -44,22 +47,22 @@ export function TextEffect({
     hidden: {
       opacity: 0,
       y: preset === 'slide' ? 12 : 0,
-      filter: preset === 'fade' ? 'blur(8px)' : 'none',
     },
     visible: {
       opacity: 1,
       y: 0,
-      filter: 'blur(0px)',
       transition: {
-        duration: 0.6,
-        ease: [0.25, 0.46, 0.45, 0.94],
+        duration: 0.32,
+        ease: motionEase,
       },
     },
   };
 
   return (
     <Component className={className}>
+      <span className="sr-only">{text}</span>
       <motion.span
+        aria-hidden="true"
         ref={!triggerRef ? internalRef : undefined}
         initial="hidden"
         animate={isInView ? 'visible' : 'hidden'}
@@ -69,10 +72,10 @@ export function TextEffect({
         {words.map((word, wordIndex) => (
           <motion.span
             key={wordIndex}
-            variants={wordVariants}
+            variants={per === 'word' ? itemVariants : wordVariants}
             className="inline-block whitespace-nowrap"
           >
-            {Array.from(word).map((char, charIndex) => (
+            {per === 'word' ? word : Array.from(word).map((char, charIndex) => (
               <motion.span
                 key={charIndex}
                 variants={itemVariants}

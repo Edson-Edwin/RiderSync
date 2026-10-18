@@ -1,5 +1,8 @@
+import useReducedMotion from '../../hooks/useReducedMotion';
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { panelTransition, fadeTransition } from '../../lib/motion';
+import useDialogAccessibility from '../../hooks/useDialogAccessibility';
 import {
   Users, Radio, Box, Layers, X, Sun, Moon, Mountain, Globe, Bike,
   Fuel, Wrench, Utensils, Hospital, CreditCard, ShoppingBag, Hotel,
@@ -38,10 +41,13 @@ const TelemetryOverlay = React.memo(({
   mapStyle,
   changeMapStyle
 }) => {
+  const layerRef = React.useRef(null);
+  const reduced = useReducedMotion();
+  useDialogAccessibility(showLayerModal, () => setShowLayerModal(false), layerRef);
   return (
     <>
       {hasRide && (
-        <div role="status" style={{ position: 'absolute', bottom: isNavigating ? '8rem' : '1.25rem', left: '1rem', zIndex: 1150, maxWidth: 'min(360px, calc(100vw - 90px))', padding: '0.75rem 1rem', borderRadius: '14px', background: 'rgba(255,255,255,0.96)', color: '#0f172a', boxShadow: '0 4px 16px rgba(0,0,0,0.15)', fontSize: '0.8rem' }}>
+        <div role="status" className={`map-live-status${isNavigating ? ' is-navigating' : ''}`} style={{ position: 'absolute', bottom: isNavigating ? '8rem' : '1.25rem', left: '1rem', zIndex: 1150, maxWidth: 'min(360px, calc(100vw - 90px))', padding: '0.75rem 1rem', borderRadius: '14px', background: 'rgba(255,255,255,0.96)', color: '#0f172a', boxShadow: '0 4px 16px rgba(0,0,0,0.15)', fontSize: '0.8rem' }}>
           <button onClick={fitAllRiders} style={{ border: 'none', background: 'none', padding: 0, color: '#0a5c53', cursor: 'pointer', fontWeight: 800 }}>
             {otherRiderCount ? `${otherRiderCount} other rider${otherRiderCount === 1 ? '' : 's'} live · Show riders` : 'No other live riders yet'}
           </button>
@@ -55,7 +61,7 @@ const TelemetryOverlay = React.memo(({
       )}
       {/* POI Category Chips */}
       {!isNavigating && !rideDraft && (
-        <div style={{ position: 'absolute', top: '1rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1150, width: '92%', maxWidth: '580px' }}>
+        <div className="map-poi-toolbar" style={{ position: 'absolute', top: '1rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1150, width: '92%', maxWidth: '580px' }}>
           <div className="poi-chips-scroll">
             <button className={`poi-chip-btn ${activePoiCategory === 'fuel' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('fuel')}>
               <Fuel size={14} color={activePoiCategory === 'fuel' ? '#fff' : '#ef4444'} /> Fuel
@@ -85,8 +91,8 @@ const TelemetryOverlay = React.memo(({
           initial={{ opacity: 0, y: -20 }}
           animate={{ opacity: 1, y: 0 }}
           style={{
-            position: 'absolute', top: '1.2rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1200,
-            width: '90%', maxWidth: '650px', background: 'rgba(15, 23, 42, 0.92)', backdropFilter: 'blur(20px)',
+            position: 'absolute', top: '1.2rem', left: '50%', x: '-50%', zIndex: 1200,
+            width: '90%', maxWidth: '650px', background: 'rgba(15, 23, 42, 0.92)', backdropFilter: 'blur(8px)',
             color: '#ffffff', borderRadius: '20px', padding: '1rem 1.4rem', border: '2px solid var(--accent-teal)',
             boxShadow: '0 16px 40px rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem'
           }}
@@ -131,7 +137,7 @@ const TelemetryOverlay = React.memo(({
             title="Back to Home"
             style={{
               width: '44px', height: '44px', borderRadius: '50%', background: 'rgba(255, 255, 255, 0.92)',
-              backdropFilter: 'blur(16px)', border: '1px solid rgba(255, 255, 255, 0.5)',
+              backdropFilter: 'blur(8px)', border: '1px solid rgba(255, 255, 255, 0.5)',
               boxShadow: '0 8px 24px rgba(10, 92, 83, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center',
               color: 'var(--accent-teal)', cursor: 'pointer'
             }}
@@ -146,7 +152,7 @@ const TelemetryOverlay = React.memo(({
         <motion.div
           initial={{ opacity: 0, y: -20 }}
           animate={{ opacity: 1, y: 0 }}
-          style={{ position: 'absolute', top: '1.2rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1200, width: '90%', maxWidth: '520px', background: '#0a5c53', color: '#ffffff', borderRadius: '20px', padding: '1rem 1.4rem', boxShadow: '0 12px 32px rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', gap: '1rem' }}
+          style={{ position: 'absolute', top: '1.2rem', left: '50%', x: '-50%', zIndex: 1200, width: '90%', maxWidth: '520px', background: '#0a5c53', color: '#ffffff', borderRadius: '20px', padding: '1rem 1.4rem', boxShadow: '0 12px 32px rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', gap: '1rem' }}
         >
           <div style={{ background: '#ffffff', color: '#0a5c53', width: '46px', height: '46px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', flexShrink: 0 }}>
             <Navigation size={26} />
@@ -171,7 +177,7 @@ const TelemetryOverlay = React.memo(({
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          style={{ position: 'absolute', bottom: '1.5rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1200, width: '90%', maxWidth: '440px', background: 'rgba(15, 23, 42, 0.92)', backdropFilter: 'blur(16px)', color: '#ffffff', borderRadius: '24px', padding: '1.2rem 1.5rem', border: '1px solid rgba(255,255,255,0.15)', boxShadow: '0 16px 40px rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+          style={{ position: 'absolute', bottom: '1.5rem', left: '50%', x: '-50%', zIndex: 1200, width: '90%', maxWidth: '440px', background: 'rgba(15, 23, 42, 0.92)', backdropFilter: 'blur(8px)', color: '#ffffff', borderRadius: '24px', padding: '1.2rem 1.5rem', border: '1px solid rgba(255,255,255,0.15)', boxShadow: '0 16px 40px rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
         >
           <div>
             <div style={{ fontSize: '1.6rem', fontWeight: '800', color: 'var(--accent-teal)' }}>
@@ -240,11 +246,17 @@ const TelemetryOverlay = React.memo(({
       {/* Map Layer Switcher Modal */}
       <AnimatePresence>
         {showLayerModal && (
-          <div className="modal-overlay" onClick={() => setShowLayerModal(false)}>
+          <motion.div className="modal-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={fadeTransition} onClick={() => setShowLayerModal(false)}>
             <motion.div
-              initial={{ opacity: 0, y: 50 }}
+              ref={layerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Map Layer Style"
+              tabIndex={-1}
+              initial={{ opacity: 0, y: reduced ? 0 : 24 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 50 }}
+              exit={{ opacity: 0, y: reduced ? 0 : 16 }}
+              transition={reduced ? fadeTransition : panelTransition}
               onClick={(e) => e.stopPropagation()}
               style={{
                 width: '100%',
@@ -257,7 +269,7 @@ const TelemetryOverlay = React.memo(({
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.2rem' }}>
                 <h3 style={{ fontSize: '1.1rem', fontWeight: '800', color: 'var(--accent-teal)' }}>Map Layer Style</h3>
-                <button onClick={() => setShowLayerModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
+                <button aria-label="Close map layers" onClick={() => setShowLayerModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
                   <X size={20} />
                 </button>
               </div>
@@ -301,7 +313,7 @@ const TelemetryOverlay = React.memo(({
                 })}
               </div>
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
     </>

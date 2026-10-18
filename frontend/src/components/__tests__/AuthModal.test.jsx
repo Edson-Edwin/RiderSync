@@ -26,9 +26,9 @@ vi.mock('framer-motion', async (importOriginal) => {
     ...actual,
     AnimatePresence: ({ children }) => <>{children}</>,
     motion: {
-      div: ({ children, ...props }) => <div {...props}>{children}</div>,
-      button: ({ children, ...props }) => <button {...props}>{children}</button>,
-      h2: ({ children, ...props }) => <h2 {...props}>{children}</h2>,
+      div: React.forwardRef(({ children, initial, animate, transition, exit, variants, ...props }, ref) => <div ref={ref} {...props}>{children}</div>),
+      button: React.forwardRef(({ children, initial, animate, transition, ...props }, ref) => <button ref={ref} {...props}>{children}</button>),
+      h2: React.forwardRef(({ children, initial, animate, transition, ...props }, ref) => <h2 ref={ref} {...props}>{children}</h2>),
     }
   };
 });

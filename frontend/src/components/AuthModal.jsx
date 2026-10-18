@@ -1,5 +1,8 @@
+import useReducedMotion from '../hooks/useReducedMotion';
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
+import { panelTransition, fadeTransition } from '../lib/motion';
+import useDialogAccessibility from '../hooks/useDialogAccessibility';
 import { X, Eye, EyeOff } from 'lucide-react';
 import { AuthAPI } from '../api';
 const Globe = React.lazy(() => import('./ui/Globe'));
@@ -8,6 +11,9 @@ import { TextLoop } from './core/text-loop';
 const GLOBE_DOTS = { color: "#0a0a0a", size: 5, density: 8, allDots: false };
 
 export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
+  const reduced = useReducedMotion();
+  const contentRef = React.useRef(null);
+  useDialogAccessibility(isOpen, onClose, contentRef);
   const [showGlobe, setShowGlobe] = React.useState(false);
 
   React.useEffect(() => {
@@ -206,14 +212,16 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   return (
     <div
       className="modal-overlay"
+      aria-hidden={!isOpen}
+      inert={!isOpen ? '' : undefined}
       onClick={onClose}
       style={{
         background: 'rgba(0, 0, 0, 0.7)',
-        backdropFilter: 'blur(16px)',
+        backdropFilter: 'blur(8px)',
         opacity: isOpen ? 1 : 0,
         pointerEvents: isOpen ? 'auto' : 'none',
         visibility: isOpen ? 'visible' : 'hidden',
-        transition: 'opacity 0.3s ease, visibility 0.3s',
+        transition: isOpen ? 'opacity 160ms ease' : 'opacity 160ms ease, visibility 0ms linear 160ms',
         position: 'fixed',
         inset: 0,
         zIndex: 9999,
@@ -223,8 +231,14 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
       }}
     >
       <motion.div
-        initial="false"
-        animate={{ opacity: isOpen ? 1 : 0, scale: isOpen ? 1 : 0.95, y: isOpen ? 0 : 15 }}
+        ref={contentRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="RiderSync account"
+        tabIndex={-1}
+        initial={false}
+        animate={{ opacity: isOpen ? 1 : 0, scale: isOpen || reduced ? 1 : 0.98, y: isOpen || reduced ? 0 : 12 }}
+        transition={reduced ? fadeTransition : panelTransition}
         onClick={(e) => e.stopPropagation()}
         style={{
           width: '100%',
@@ -240,7 +254,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         }}
       >
         {/* Close Modal Button */}
-        <button
+        <button aria-label="Close account dialog"
           onClick={onClose}
           style={{
             position: 'absolute',
@@ -341,6 +355,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
                   >
                     <React.Suspense fallback={null}>
                       <Globe
+                        speed={reduced ? 0 : 1}
                         dots={GLOBE_DOTS}
                         oceanColor="#ffffff"
                         outlineColor="#e5e7eb"

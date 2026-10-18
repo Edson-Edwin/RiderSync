@@ -1,37 +1,40 @@
 "use client";
+import useReducedMotion from '../hooks/useReducedMotion';
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { motion, AnimatePresence } from "framer-motion";
+import { fadeTransition, motionTransition } from "../lib/motion";
 import { cn } from "@/lib/utils";
 import { useAuth } from '../context/AuthContext';
 
 export default function Navbar({ onOpenAuth }) {
   const { user, handleLogout } = useAuth();
+  const reduced = useReducedMotion();
   const [hidden, setHidden] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
   const location = useLocation();
 
   useEffect(() => {
-    let lastScrollY = window.scrollY;
-    
-    const handleScroll = () => {
-      const currentScrollY = window.scrollY;
-      
-      // Hide if scrolling down and past the top 50px
-      if (currentScrollY > lastScrollY && currentScrollY > 50) {
-        setHidden(true);
-        setDropdownOpen(false);
-      } 
-      // Show if scrolling up
-      else if (currentScrollY < lastScrollY) {
-        setHidden(false);
-      }
-      
-      lastScrollY = currentScrollY;
+    let anchor = window.scrollY;
+    let frame = null;
+    const update = () => {
+      frame = null;
+      const current = Math.max(0, window.scrollY);
+      // Small trackpad/touch reversals should not flicker the navigation.
+      if (current < 50) { setHidden(false); anchor = current; return; }
+      if (Math.abs(current - anchor) < 12) return;
+      const down = current > anchor;
+      setHidden(down);
+      if (down) setDropdownOpen(false);
+      anchor = current;
     };
-
+    const handleScroll = () => { if (frame === null) frame = requestAnimationFrame(update); };
     window.addEventListener("scroll", handleScroll, { passive: true });
-    return () => window.removeEventListener("scroll", handleScroll);
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
   }, []);
 
   useEffect(() => {
@@ -74,7 +77,7 @@ export default function Navbar({ onOpenAuth }) {
   return (
     <header 
       className={cn(
-        "fixed top-0 inset-x-0 z-50 flex justify-center bg-white/80 backdrop-blur-xl border-b border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.02)] transition-all ease-in-out duration-300",
+        "fixed top-0 inset-x-0 z-50 flex justify-center bg-white/80 backdrop-blur-xl border-b border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.02)] transition-[transform,opacity] ease-out duration-200",
         hidden ? "-translate-y-full opacity-0 pointer-events-none" : "translate-y-0 opacity-100 pointer-events-auto"
       )}
     >
@@ -103,11 +106,12 @@ export default function Navbar({ onOpenAuth }) {
               {navItems.map((item) => {
               const isActive = item.path === '/rent'
                   ? location.pathname.startsWith('/rent')
-                  : location.pathname === item.path;
+                  : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
                 return (
                   <li key={item.path} className="relative">
                     <Link
                       to={item.path}
+                      aria-current={isActive ? "page" : undefined}
                       className={cn(
                         "relative z-10 px-4 py-2 flex items-center rounded-full cursor-pointer",
                         "text-[16px] font-medium transition-colors duration-200",
@@ -118,6 +122,7 @@ export default function Navbar({ onOpenAuth }) {
                       )}
                       style={{ fontSize: '16.5px' }}
                     >
+                      {isActive && <motion.span layoutId="nav-selection" className="absolute inset-0 rounded-full bg-zinc-100 -z-10" transition={reduced ? { duration: 0 } : motionTransition} />}
                       {item.label}
                     </Link>
                   </li>
@@ -144,8 +149,9 @@ export default function Navbar({ onOpenAuth }) {
               </button>
               
               {/* Dropdown Menu */}
+              <AnimatePresence>
               {dropdownOpen && (
-                <div className="absolute top-full right-0 mt-2 w-56 bg-white rounded-xl shadow-lg border border-black/[0.08] overflow-hidden flex flex-col py-1 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+                <motion.div initial={{ opacity: 0, y: reduced ? 0 : -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: reduced ? 0 : -4 }} transition={fadeTransition} className="absolute top-full right-0 mt-2 w-56 bg-white rounded-xl shadow-lg border border-black/[0.08] overflow-hidden flex flex-col py-1 z-50">
                   <Link 
                     to="/profile"
                     onClick={() => setDropdownOpen(false)}
@@ -175,13 +181,14 @@ export default function Navbar({ onOpenAuth }) {
                       <span className="text-xs text-zinc-500">Sign out of your RiderSync account</span>
                     </div>
                   </button>
-                </div>
+                </motion.div>
               )}
+              </AnimatePresence>
             </div>
           ) : (
             <button
               onClick={onOpenAuth}
-              className="bg-black text-white text-[15px] font-medium rounded-2xl hover:bg-zinc-800 transition-all cursor-pointer shadow-md"
+              className="bg-black text-white text-[15px] font-medium rounded-2xl hover:bg-zinc-800 transition-colors cursor-pointer shadow-md"
               style={{ padding: '12px 32px' }}
             >
               Start riding

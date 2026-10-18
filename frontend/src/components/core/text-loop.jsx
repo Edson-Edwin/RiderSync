@@ -1,3 +1,4 @@
+import useReducedMotion from '../../hooks/useReducedMotion';
 import React, { useState, useEffect, Children } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -9,14 +10,18 @@ export function TextLoop({
   variants,
 }) {
   const items = Children.toArray(children);
+  const reduced = useReducedMotion();
   const [index, setIndex] = useState(0);
 
   useEffect(() => {
+    if (reduced || items.length < 2) return;
     const timer = setInterval(() => {
       setIndex((current) => (current + 1) % items.length);
     }, interval);
-    return () => clearInterval(timer);
-  }, [items.length, interval]);
+    if (reduced) return <span className={className}>{items[0]}</span>;
+
+  return () => clearInterval(timer);
+  }, [items.length, interval, reduced]);
 
   return (
     <div className={`relative inline-block ${className || ''}`}>

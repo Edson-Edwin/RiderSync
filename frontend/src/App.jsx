@@ -48,11 +48,9 @@ const OwnerAnalyticsView = lazy(() => import('./components/rent/owner/OwnerAnaly
 // Global fallback loader for lazy loading
 function GlobalLoader() {
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-teal)' }}>
-      <div style={{ textAlign: 'center' }}>
-        <div style={{ fontSize: '2.5rem', animation: 'spin 2s linear infinite' }}>↻</div>
-        <p style={{ marginTop: '1rem', fontWeight: '700', fontFamily: 'var(--font-display)', letterSpacing: '0.05em' }}>LOADING ASSETS...</p>
-      </div>
+    <div className="app-route-loading" role="status" aria-live="polite">
+      <div className="app-loading-bar" aria-hidden="true" />
+      <p>Getting your next view ready…</p>
     </div>
   );
 }

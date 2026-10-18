@@ -1,10 +1,12 @@
 "use client";
+import useReducedMotion from '../../hooks/useReducedMotion';
 
 import { gsap } from "gsap";
 import React, { useEffect, useRef } from "react";
 
 export const CrowdCanvas = ({ src, rows = 15, cols = 7 }) => {
   const canvasRef = useRef(null);
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -15,7 +17,7 @@ export const CrowdCanvas = ({ src, rows = 15, cols = 7 }) => {
 
     let disposed = false;
     let visible = true;
-    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    let initialized = false;
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
     const config = {
       src,
@@ -230,7 +232,14 @@ export const CrowdCanvas = ({ src, rows = 15, cols = 7 }) => {
       initCrowd();
     };
 
-    const visibility = () => { crowd.forEach(peep => peep.walk?.paused(!visible || document.hidden || reducedMotion)); };
+    const visibility = () => {
+      if (!initialized) return;
+      const paused = !visible || document.hidden || reducedMotion;
+      crowd.forEach(peep => peep.walk?.paused(paused));
+      gsap.ticker.remove(render);
+      if (!paused) gsap.ticker.add(render);
+      else if (visible && !document.hidden) render();
+    };
     const observer = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(entries => {
       visible = entries[0]?.isIntersecting ?? false;
       visibility();
@@ -241,14 +250,14 @@ export const CrowdCanvas = ({ src, rows = 15, cols = 7 }) => {
       if (disposed) return;
       createPeeps();
       resize();
+      initialized = true;
       visibility();
-      gsap.ticker.add(render);
     };
 
     img.onload = init;
     img.src = config.src;
 
-    const handleResize = () => resize();
+    const handleResize = () => { resize(); visibility(); };
     window.addEventListener("resize", handleResize);
 
     return () => {
@@ -262,7 +271,7 @@ export const CrowdCanvas = ({ src, rows = 15, cols = 7 }) => {
         if (peep.walk) peep.walk.kill();
       });
     };
-  }, []);
+  }, [src, rows, cols, reducedMotion]);
 
   return (
     <canvas ref={canvasRef} className="absolute bottom-0 h-full max-h-[30vh] md:max-h-[40vh] w-full pointer-events-none z-10" />

@@ -1,5 +1,8 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import useReducedMotion from '../../hooks/useReducedMotion';
+import React, { createContext, useContext, useState, useRef, useId } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { panelTransition, fadeTransition } from '../../lib/motion';
+import useDialogAccessibility from '../../hooks/useDialogAccessibility';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -9,6 +12,8 @@ const DialogContext = createContext({
 });
 
 export function Dialog({ children, open: controlledOpen, onOpenChange }) {
+  const titleId = useId();
+  const descriptionId = useId();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const isControlled = controlledOpen !== undefined;
   const open = isControlled ? controlledOpen : uncontrolledOpen;
@@ -22,18 +27,8 @@ export function Dialog({ children, open: controlledOpen, onOpenChange }) {
     }
   };
 
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && open) {
-        setOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open]);
-
   return (
-    <DialogContext.Provider value={{ open, setOpen }}>
+    <DialogContext.Provider value={{ open, setOpen, titleId, descriptionId }}>
       {children}
     </DialogContext.Provider>
   );
@@ -51,7 +46,7 @@ export function DialogTrigger({ className, children, onClick, ...props }) {
     <button
       type="button"
       className={cn(
-        'inline-flex items-center justify-center rounded-xl font-medium transition-all duration-200 cursor-pointer',
+        'inline-flex items-center justify-center rounded-xl font-medium transition-colors duration-200 cursor-pointer',
         className
       )}
       onClick={handleClick}
@@ -63,7 +58,10 @@ export function DialogTrigger({ className, children, onClick, ...props }) {
 }
 
 export function DialogContent({ className, children, ...props }) {
-  const { open, setOpen } = useContext(DialogContext);
+  const { open, setOpen, titleId, descriptionId } = useContext(DialogContext);
+  const contentRef = useRef(null);
+  const reduced = useReducedMotion();
+  useDialogAccessibility(open, () => setOpen(false), contentRef);
 
   return (
     <AnimatePresence>
@@ -74,17 +72,23 @@ export function DialogContent({ className, children, ...props }) {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={fadeTransition}
             className="fixed inset-0 bg-black/40 backdrop-blur-sm"
             onClick={() => setOpen(false)}
           />
 
           {/* Modal Content */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            ref={contentRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            aria-describedby={descriptionId}
+            tabIndex={-1}
+            initial={{ opacity: 0, scale: reduced ? 1 : 0.98, y: reduced ? 0 : 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 10 }}
-            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, scale: reduced ? 1 : 0.98, y: reduced ? 0 : 8 }}
+            transition={reduced ? fadeTransition : panelTransition}
             className={cn(
               'relative z-10 w-full max-w-md bg-white p-6 border border-zinc-200 rounded-2xl shadow-2xl text-zinc-900',
               className
@@ -108,8 +112,10 @@ export function DialogHeader({ className, children, ...props }) {
 }
 
 export function DialogTitle({ className, children, ...props }) {
+  const { titleId } = useContext(DialogContext);
   return (
     <h3
+      id={titleId}
       className={cn('text-xl font-bold tracking-tight text-zinc-900', className)}
       {...props}
     >
@@ -119,8 +125,10 @@ export function DialogTitle({ className, children, ...props }) {
 }
 
 export function DialogDescription({ className, children, ...props }) {
+  const { descriptionId } = useContext(DialogContext);
   return (
     <p
+      id={descriptionId}
       className={cn('text-sm text-zinc-600', className)}
       {...props}
     >
@@ -168,7 +176,7 @@ export function DialogBasic({ triggerText = "Download for Linux" }) {
 
   return (
     <Dialog>
-      <DialogTrigger className="inline-flex items-center gap-2 bg-zinc-950 px-6 py-3 text-sm font-medium text-white hover:bg-zinc-800 transition-all rounded-full border border-zinc-950 shadow-sm cursor-pointer">
+      <DialogTrigger className="inline-flex items-center gap-2 bg-zinc-950 px-6 py-3 text-sm font-medium text-white hover:bg-zinc-800 transition-colors rounded-full border border-zinc-950 shadow-sm cursor-pointer">
         <span className="font-mono text-xs text-zinc-400">&gt;_</span>
         <span>{triggerText}</span>
       </DialogTrigger>
@@ -205,7 +213,7 @@ export function DialogBasic({ triggerText = "Download for Linux" }) {
               placeholder="Enter your email"
             />
             <button
-              className="inline-flex items-center justify-center self-end rounded-lg bg-black px-4 py-2 text-sm font-medium text-zinc-50 hover:bg-zinc-800 transition-all cursor-pointer"
+              className="inline-flex items-center justify-center self-end rounded-lg bg-black px-4 py-2 text-sm font-medium text-zinc-50 hover:bg-zinc-800 transition-colors cursor-pointer"
               type="submit"
             >
               Join now

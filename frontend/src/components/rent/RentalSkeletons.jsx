@@ -6,24 +6,10 @@
 import React from 'react';
 
 const pulse = {
-  background: 'linear-gradient(90deg, #e5e7eb 25%, #f3f4f6 50%, #e5e7eb 75%)',
-  backgroundSize: '200% 100%',
-  animation: 'rental-skeleton-pulse 1.5s ease-in-out infinite',
+  background: '#e5e7eb',
+  animation: 'rental-skeleton-pulse 1.2s ease-in-out infinite alternate',
   borderRadius: '6px',
 };
-
-// Inject keyframes once
-if (typeof document !== 'undefined' && !document.getElementById('rental-skeleton-styles')) {
-  const style = document.createElement('style');
-  style.id = 'rental-skeleton-styles';
-  style.textContent = `
-    @keyframes rental-skeleton-pulse {
-      0%   { background-position: 200% 0; }
-      100% { background-position: -200% 0; }
-    }
-  `;
-  document.head.appendChild(style);
-}
 
 export function BikeCardSkeleton() {
   return (
