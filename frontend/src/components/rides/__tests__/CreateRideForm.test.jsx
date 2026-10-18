@@ -14,17 +14,6 @@ vi.mock('../../../api', async (importOriginal) => {
   };
 });
 
-vi.mock('framer-motion', async (importOriginal) => {
-  const actual = await importOriginal();
-  return {
-    ...actual,
-    motion: {
-      div: ({ children, ...props }) => <div {...props}>{children}</div>,
-    },
-    AnimatePresence: ({ children }) => <>{children}</>,
-  };
-});
-
 describe('CreateRideForm', () => {
   const mockOnStartMapRideDraft = vi.fn();
   const mockOnRideCreated = vi.fn();
@@ -32,7 +21,7 @@ describe('CreateRideForm', () => {
 
   const fillRequiredFields = () => {
     fireEvent.change(screen.getByLabelText(/Ride Title/), { target: { value: 'My Test Ride' } });
-    fireEvent.change(screen.getByLabelText(/Ride Date & Time/), { target: { value: '2099-09-12' } });
+    fireEvent.change(screen.getByLabelText(/Ride Date & Time/).closest('.app-date-field').querySelector('input'), { target: { value: '2099-09-12' } });
   };
 
   const fillRouteFields = async () => {
@@ -99,7 +88,7 @@ describe('CreateRideForm', () => {
   it('rejects a past date and time via onError', () => {
     render(<CreateRideForm onRideCreated={mockOnRideCreated} onError={mockOnError} />);
     fireEvent.change(screen.getByLabelText(/Ride Title/), { target: { value: 'Past Ride' } });
-    fireEvent.change(screen.getByLabelText(/Ride Date & Time/), { target: { value: '2020-01-01' } });
+    fireEvent.change(screen.getByLabelText(/Ride Date & Time/).closest('.app-date-field').querySelector('input'), { target: { value: '2020-01-01' } });
     fireEvent.click(screen.getByRole('button', { name: /Next: Route Details/i }));
     expect(mockOnError).toHaveBeenCalledWith('Ride date and departure time must be in the future.');
   });

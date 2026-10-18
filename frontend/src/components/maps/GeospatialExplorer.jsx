@@ -1,3 +1,4 @@
+import { localDateTimeToISO } from '../../lib/localDate';
 import { escapeHtml } from '../../lib/safeHtml';
 import React, { useState, useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
@@ -408,6 +409,7 @@ export default function GeospatialExplorer({
 
       const payload = {
         title: rideDraft.title,
+        scheduled_at: rideDraft.rideDate ? localDateTimeToISO(rideDraft.rideDate, rideDraft.rideTime || '08:30') : rideDraft.scheduled_at || null,
         description: rideDraft.description || '',
         privacy: rideDraft.privacy || 'PUBLIC',
         vehicle_profile: rideDraft.vehicleProfile || 'motorcycle',

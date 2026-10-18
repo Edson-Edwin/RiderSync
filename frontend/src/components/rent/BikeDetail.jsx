@@ -1,3 +1,5 @@
+import DateField from '../core/DateField';
+import { formatLocalDate, addLocalDays } from '../../lib/localDate';
 /**
  * BikeDetail.jsx — Single listing details + booking flow.
  *
@@ -77,8 +79,8 @@ function BookingForm({ listing, onSuccess }) {
   const minEndDate = startDate 
     ? (pricingUnit === 'HOURLY' 
         ? startDate 
-        : new Date(new Date(startDate).getTime() + 86400000).toISOString().slice(0, 10))
-    : new Date().toISOString().slice(0, 10);
+        : addLocalDays(startDate, 1))
+    : formatLocalDate(new Date());
 
   const createBooking = useCreateBookingMutation();
 
@@ -257,17 +259,7 @@ function BookingForm({ listing, onSuccess }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '16px' }}>
         <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: pricingUnit === 'HOURLY' ? '1fr 1fr' : '1fr', gap: '10px' }}>
           <div>
-            <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '6px' }}>
-              Start Date
-            </label>
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              min={new Date().toISOString().slice(0, 10)}
-              style={{ width: '100%', padding: '9px 10px', border: '1px solid var(--border-color)', borderRadius: '8px', fontSize: '13px', background: 'var(--bg-card)', color: 'var(--text-main)', outline: 'none' }}
-              aria-label="Start date"
-            />
+            <DateField label="Start Date" aria-label="Start date" value={startDate} onChange={setStartDate} min={formatLocalDate(new Date())} required />
           </div>
           {pricingUnit === 'HOURLY' && (
             <div>
@@ -287,17 +279,7 @@ function BookingForm({ listing, onSuccess }) {
 
         <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: pricingUnit === 'HOURLY' ? '1fr 1fr' : '1fr', gap: '10px' }}>
           <div>
-            <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '6px' }}>
-              End Date
-            </label>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              min={minEndDate}
-              style={{ width: '100%', padding: '9px 10px', border: '1px solid var(--border-color)', borderRadius: '8px', fontSize: '13px', background: 'var(--bg-card)', color: 'var(--text-main)', outline: 'none' }}
-              aria-label="End date"
-            />
+            <DateField label="End Date" aria-label="End date" value={endDate} onChange={setEndDate} min={minEndDate} required />
           </div>
           {pricingUnit === 'HOURLY' && (
             <div>

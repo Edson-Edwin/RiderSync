@@ -1,3 +1,4 @@
+import DateField from '../../core/DateField';
 import React, { useState, useEffect } from 'react';
 import {
   useMyAgencyQuery,
@@ -300,7 +301,7 @@ export default function OwnerAgencyView() {
               />
             </div>
 
-            {[['licenseNumber', 'License / Trade Number', 'text'], ['licensingAuthority', 'Licensing Authority', 'text'], ['licenseValidity', 'License Valid Until', 'date'], ['address', 'Depot Address', 'text']].map(([field, label, type]) => <div key={field}>
+            {[['licenseNumber', 'License / Trade Number', 'text'], ['licensingAuthority', 'Licensing Authority', 'text'], ['licenseValidity', 'License Valid Until', 'date'], ['address', 'Depot Address', 'text']].map(([field, label, type]) => type === 'date' ? <DateField key={field} id={`agency-profile-${field}`} name={field} label={label} value={formData[field]} onChange={value => setFormData(previous => ({ ...previous, [field]: value }))} /> : <div key={field}>
               <label htmlFor={`agency-profile-${field}`} style={{ display: 'block', marginBottom: 8, fontWeight: 700 }}>{label}</label>
               <input id={`agency-profile-${field}`} type={type} className="input-faang" value={formData[field]} maxLength={field === 'address' ? 4000 : 255} onChange={e => setFormData(previous => ({ ...previous, [field]: e.target.value }))} />
             </div>)}

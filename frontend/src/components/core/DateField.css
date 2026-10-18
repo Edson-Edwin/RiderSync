@@ -1,0 +1,29 @@
+.app-date-field {
+  position: relative;
+  min-width: 0;
+  width: 100%;
+  --accent: #0a5c53;
+  --accent-strong: #084b43;
+  --accent-subtle: #0a5c5314;
+  --accent-foreground: #fff;
+  --control-height-md: 44px;
+  --font-sans: inherit;
+}
+.app-date-field .date-validation-value {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none;
+  clip-path: inset(50%);
+}
+.app-date-field[data-invalid] button[aria-haspopup='dialog'] { border-color: #b42318; }
+.app-date-field button, .app-date-field select { touch-action: manipulation; }
+.app-date-field button[aria-haspopup='dialog'] { min-width: 0; }
+@media (max-width: 767px) {
+  .app-date-field button[aria-haspopup='dialog'] { font-size: 14px; padding-inline: 9px; gap: 6px; }
+}
+
+.ride-date-field label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }

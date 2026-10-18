@@ -3,6 +3,8 @@ import { motion } from 'framer-motion';
 import { Save, KeyRound } from 'lucide-react';
 import { UserAPI } from '../api';
 import { useAuth } from '../context/AuthContext';
+import DateField from './core/DateField';
+import { formatLocalDate } from '../lib/localDate';
 import { safeImageUrl } from '../lib/safeHtml';
 
 const profileFields = [
@@ -104,9 +106,9 @@ export default function ProfileView({ onProfileUpdated }) {
           {loading && <p role="status">Loading your profile…</p>}
           <form onSubmit={saveProfile} aria-label="Rider profile">
             <fieldset disabled={loading || Boolean(loadError) || saving} style={{ border: 0, padding: 0, minWidth: 0, display: 'grid', gap: 16 }}>
-              {profileFields.map(([name, label, type, autoComplete, maxLength]) => <div key={name}>
+              {profileFields.map(([name, label, type, autoComplete, maxLength]) => type === 'date' ? <DateField key={name} id={`profile-${name}`} name={name} label={label} value={form[name]} onChange={value => setForm(previous => ({ ...previous, [name]: value }))} max={formatLocalDate(new Date())} /> : <div key={name}>
                 <label className="input-label-faang" htmlFor={`profile-${name}`}>{label}</label>
-                <input id={`profile-${name}`} name={name} className="input-faang" type={type} autoComplete={autoComplete} maxLength={maxLength} value={form[name]} onChange={change} required={name === 'full_name'} max={type === 'date' ? new Date().toLocaleDateString('en-CA') : undefined} />
+                <input id={`profile-${name}`} name={name} className="input-faang" type={type} autoComplete={autoComplete} maxLength={maxLength} value={form[name]} onChange={change} required={name === 'full_name'} />
               </div>)}
               {[['blood_group', 'Blood Group', ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']], ['gender', 'Gender', ['Male', 'Female', 'Other', 'Prefer not to say']]].map(([name, label, values]) => <div key={name}>
                 <label className="input-label-faang" htmlFor={`profile-${name}`}>{label}</label>

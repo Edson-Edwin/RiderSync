@@ -20,10 +20,11 @@ it('loads complete details and saves all edits without a parent callback', async
   expect(screen.getByLabelText('Phone Number')).toHaveValue(profile.phone_number);
   expect(screen.getByLabelText('Blood Group')).toHaveValue('O+');
   expect(screen.getByLabelText('Gender')).toHaveValue('Female');
-  expect(screen.getByLabelText('Date of Birth')).toHaveValue(profile.date_of_birth);
+  expect(screen.getByLabelText('Date of Birth')).toHaveTextContent('Apr 5, 1999');
   const u = userEvent.setup();
   await u.clear(screen.getByLabelText('Full Name')); await u.type(screen.getByLabelText('Full Name'), 'Updated Rider');
-  await u.clear(screen.getByLabelText('Date of Birth'));
+  await u.click(screen.getByLabelText('Date of Birth'));
+  await u.click(screen.getByRole('button', { name: 'Clear', exact: true }));
   const updated = { ...profile, full_name: 'Updated Rider', date_of_birth: null };
   UserAPI.updateProfile.mockResolvedValue(updated);
   await u.click(screen.getByRole('button', { name: 'Save Profile Changes' }));
@@ -67,5 +68,3 @@ it('requires fresh sign-in only after a successful password change', async () =>
   expect(auth.setAuthNotice).toHaveBeenCalledWith('Password updated. Sign in with your new password.');
   expect(auth.setShowAuthModal).toHaveBeenCalledWith(true);
 });
-
-vi.mock('framer-motion', () => ({ motion: { section: ({ children, initial, animate, exit, transition, ...props }) => <section {...props}>{children}</section> }, AnimatePresence: ({ children }) => <>{children}</> }));

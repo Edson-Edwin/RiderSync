@@ -1,3 +1,5 @@
+import DateField from './core/DateField';
+import { formatLocalDate, parseLocalDate } from '../lib/localDate';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Camera, ChevronRight, Check, CheckCircle2, Plus, Trash2 } from 'lucide-react';
@@ -58,7 +60,8 @@ export default function ProfileStepper({ user, onComplete }) {
 
   useEffect(() => {
     if (formData.dateOfBirth) {
-      const dob = new Date(formData.dateOfBirth);
+      const dob = parseLocalDate(formData.dateOfBirth);
+      if (!dob) { setDobError('Choose a valid date of birth.'); return; }
       const today = new Date();
       let age = today.getFullYear() - dob.getFullYear();
       const m = today.getMonth() - dob.getMonth();
@@ -333,8 +336,7 @@ export default function ProfileStepper({ user, onComplete }) {
                   </div>
 
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Date of Birth</label>
-                    <input type="date" name="dateOfBirth" value={formData.dateOfBirth} onChange={handleChange} required style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: `1px solid ${dobError ? '#ef4444' : '#d1d5db'}`, background: '#ffffff', color: '#111827', outline: 'none' }} />
+                    <DateField label="Date of Birth" name="dateOfBirth" value={formData.dateOfBirth} onChange={value => setFormData(previous => ({ ...previous, dateOfBirth: value }))} required max={formatLocalDate(new Date())} invalid={Boolean(dobError)} />
                     <AnimatePresence>
                       {dobError && (
                         <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} style={{ color: '#ef4444', fontSize: '0.75rem', marginTop: '0.5rem', fontWeight: '500' }}>

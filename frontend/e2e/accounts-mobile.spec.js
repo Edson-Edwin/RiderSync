@@ -1,3 +1,4 @@
+import { chooseDate } from './fixtures/datePicker';
 import { test, expect } from '@playwright/test';
 import { installMobileFixtures, mobileUser, mobileListing } from './fixtures/mobile';
 
@@ -25,14 +26,15 @@ test('profile edits survive reload and password changes lead to fresh sign-in', 
   await page.getByLabel('Full Name').fill('Updated Mobile Rider');
   await page.getByLabel('Phone Number').fill('+919800000001');
   await page.getByLabel('Address', { exact: true }).fill('Updated Kochi Address');
-  await page.getByLabel('Date of Birth').fill('');
+  await page.getByLabel('Date of Birth', { exact: true }).click();
+  await page.getByRole('dialog', { name: 'Date of Birth calendar' }).getByRole('button', { name: 'Clear', exact: true }).click();
   await page.getByRole('button', { name: 'Save Profile Changes' }).click();
   await expect(page.getByText('Profile updated successfully.')).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Full Name')).toHaveValue('Updated Mobile Rider');
   await expect(page.getByLabel('Phone Number')).toHaveValue('+919800000001');
   await expect(page.getByLabel('Address', { exact: true })).toHaveValue('Updated Kochi Address');
-  await expect(page.getByLabel('Date of Birth')).toHaveValue('');
+  await expect(page.getByLabel('Date of Birth', { exact: true })).toContainText('Select a date');
   await page.getByLabel('Current Password').fill('wrong-password');
   await page.getByLabel('New Password', { exact: true }).fill('UpdatedPassword123!');
   await page.getByLabel('Confirm New Password').fill('UpdatedPassword123!');
@@ -63,12 +65,14 @@ test('agency profile is reachable, editable, readable and survives reload', asyn
   await expect(page.getByLabel('Agency / Business Name')).toHaveValue('Touring Rentals');
   await page.getByLabel('Agency / Business Name').fill('Apex 24 Rentals');
   await page.getByLabel('Depot Address').fill('New Kochi Depot');
+  await chooseDate(page, 'License Valid Until', '2030-12-31');
   await page.getByLabel('Latitude', { exact: true }).fill('9.123456789999');
   await page.getByRole('button', { name: 'Update Agency Details' }).click();
   await expect(page.getByText('Agency profile updated successfully.')).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Agency / Business Name')).toHaveValue('Apex 24 Rentals');
   await expect(page.getByLabel('Depot Address')).toHaveValue('New Kochi Depot');
+  await expect(page.getByLabel('License Valid Until', { exact: true })).toContainText('Dec 31, 2030');
   await expect(page.getByLabel('Latitude', { exact: true })).toHaveValue('9.123456789999');
   expect(await page.getByLabel('Latitude', { exact: true }).evaluate(el => getComputedStyle(el).color)).not.toBe('rgb(255, 255, 255)');
   expect(await page.locator('main').first().evaluate(el => el.scrollWidth)).toBeLessThanOrEqual(391);

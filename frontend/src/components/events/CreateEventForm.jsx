@@ -1,3 +1,5 @@
+import DateField from '../core/DateField';
+import { formatLocalDate } from '../../lib/localDate';
 import { uploadImage } from '../../lib/uploadImage';
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link, useParams } from 'react-router-dom';
@@ -235,9 +237,9 @@ export default function CreateEventForm() {
       setIsLoading(true);
       eventsApi.getEvent(id)
         .then((eventData) => {
-          const startDateStr = eventData.start_at ? new Date(eventData.start_at).toISOString().split('T')[0] : '';
+          const startDateStr = eventData.start_at ? formatLocalDate(new Date(eventData.start_at)) : '';
           const startTimeStr = eventData.start_at ? new Date(eventData.start_at).toTimeString().substring(0, 5) : '';
-          const endDateStr = eventData.end_at ? new Date(eventData.end_at).toISOString().split('T')[0] : '';
+          const endDateStr = eventData.end_at ? formatLocalDate(new Date(eventData.end_at)) : '';
           const endTimeStr = eventData.end_at ? new Date(eventData.end_at).toTimeString().substring(0, 5) : '';
 
           setFormData({
@@ -551,8 +553,7 @@ export default function CreateEventForm() {
 
             <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
               <div>
-                <label style={labelStyle}>Start Date *</label>
-                <input type="date" name="start_date" value={formData.start_date} min={!isEditMode ? new Date().toISOString().split('T')[0] : undefined} onChange={handleChange} style={inputStyle} />
+                <DateField label="Start Date *" name="start_date" value={formData.start_date} min={!isEditMode ? formatLocalDate(new Date()) : undefined} onChange={value => setFormData(previous => ({ ...previous, start_date: value }))} />
               </div>
               <div>
                 <label style={labelStyle}>Start Time *</label>
@@ -561,8 +562,7 @@ export default function CreateEventForm() {
               {errors.start_at && <div style={{ gridColumn: 'span 2', color: '#ef4444', fontSize: '12px' }}>{errors.start_at}</div>}
 
               <div>
-                <label style={labelStyle}>End Date (Optional)</label>
-                <input type="date" name="end_date" value={formData.end_date} min={!isEditMode ? (formData.start_date || new Date().toISOString().split('T')[0]) : undefined} onChange={handleChange} style={inputStyle} />
+                <DateField label="End Date (Optional)" name="end_date" value={formData.end_date} min={formData.start_date || (!isEditMode ? formatLocalDate(new Date()) : undefined)} onChange={value => setFormData(previous => ({ ...previous, end_date: value }))} />
               </div>
               <div>
                 <label style={labelStyle}>End Time (Optional)</label>

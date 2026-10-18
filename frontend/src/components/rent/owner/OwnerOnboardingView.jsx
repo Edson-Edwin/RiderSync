@@ -1,3 +1,4 @@
+import DateField from '../../core/DateField';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
@@ -396,16 +397,7 @@ export default function OwnerOnboardingView() {
                 />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#09090b', marginBottom: '6px' }}>License Validity *</label>
-                <input
-                  type="date"
-                  required
-                  value={licenseValidity}
-                  onChange={(e) => setLicenseValidity(e.target.value)}
-                  onFocus={handleFocus}
-                  onBlur={handleBlur}
-                  style={{ ...inputStyle, background: '#fff' }}
-                />
+                <DateField label="License Validity *" name="licenseValidity" required value={licenseValidity} onChange={setLicenseValidity} />
               </div>
             </div>
 

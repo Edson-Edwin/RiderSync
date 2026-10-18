@@ -1,3 +1,5 @@
+import DateField from '../core/DateField';
+import { formatLocalDate, localDateTimeToISO } from '../../lib/localDate';
 import { uploadImage } from '../../lib/uploadImage';
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -37,8 +39,8 @@ export default function CreateRideForm({
   // Default to tomorrow's date at 08:30 AM so it is strictly in the future
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = tomorrow.toISOString().split('T')[0];
-  const todayStr = new Date().toISOString().split('T')[0];
+  const tomorrowStr = formatLocalDate(tomorrow);
+  const todayStr = formatLocalDate(new Date());
 
   const [rideDate, setRideDate] = useState(tomorrowStr);
   const [rideTime, setRideTime] = useState('08:30');
@@ -124,7 +126,7 @@ export default function CreateRideForm({
         };
       }));
 
-      const scheduledAt = (rideDate && rideTime) ? new Date(`${rideDate}T${rideTime}:00Z`).toISOString() : null;
+      const scheduledAt = localDateTimeToISO(rideDate, rideTime);
 
       const payload = {
         title,
@@ -275,31 +277,11 @@ export default function CreateRideForm({
               </div>
 
               <div>
-                <label htmlFor="rideDate" style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
+                <div style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
                   Ride Date & Time
-                </label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                  {/* Date Input */}
-                  <input
-                    id="rideDate"
-                    aria-label="Ride Date & Time"
-                    type="date"
-                    min={todayStr}
-                    value={rideDate}
-                    onChange={(e) => setRideDate(e.target.value)}
-                    style={{
-                      width: '100%',
-                      boxSizing: 'border-box',
-                      padding: '9px 8px',
-                      background: '#f9fafb',
-                      border: '1px solid #e5e7eb',
-                      borderRadius: '9px',
-                      fontSize: '13px',
-                      color: '#111827',
-                      outline: 'none',
-                      cursor: 'pointer'
-                    }}
-                  />
+                </div>
+                <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <DateField id="rideDate" label="Ride Date & Time" name="rideDate" min={todayStr} value={rideDate} onChange={setRideDate} required className="ride-date-field" />
 
                   {/* Interactive Clock Time Picker Button */}
                   <button
