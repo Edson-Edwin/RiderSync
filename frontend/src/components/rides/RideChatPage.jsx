@@ -45,6 +45,7 @@ function RideChat({ rideId, user }) {
     catch(e) { setActionError(e.message); } finally { setActionBusy(false); }
   };
   const [draft, setDraft] = useState(''), [clearThrough, setClearThrough] = useState(null), [unseen, setUnseen] = useState(false);
+  const [historyPositioned, setHistoryPositioned] = useState(false);
   const dialogRef = useRef(null), clearButtonRef = useRef(null);
   useDialogAccessibility(clearThrough !== null, () => { if (!chat.clearing) setClearThrough(null); }, dialogRef, clearButtonRef);
   const logRef = useRef(null), nearBottom = useRef(true), restoring = useRef(null), textRef = useRef(null);
@@ -54,11 +55,19 @@ function RideChat({ rideId, user }) {
   const scrollToBottom = () => { if (logRef.current) { logRef.current.scrollTop = logRef.current.scrollHeight; nearBottom.current = true; setUnseen(false); } };
   useLayoutEffect(() => {
     const log = logRef.current; if (!log) return;
+    if (!chat.ready || chat.loading) return;
+    if (!historyPositioned) {
+      // Position only after history is ready, then recheck after the browser's
+      // first layout. Read receipts must not observe the temporary top position.
+      scrollToBottom();
+      const frame = requestAnimationFrame(() => { scrollToBottom(); setHistoryPositioned(true); });
+      return () => cancelAnimationFrame(frame);
+    }
     if (restoring.current && !chat.loadingOlder) { log.scrollTop = restoring.current.top + log.scrollHeight - restoring.current.height; restoring.current = null; }
     else if (nearBottom.current) scrollToBottom();
     else setUnseen(true);
-  }, [chat.messages, chat.outbox, chat.loadingOlder]);
-  useChatVisibility({ logRef, messages: chat.messages, userId: user.id, canRead: !search && !pinnedOnly && clearThrough === null && chat.ready && !chat.loading,
+  }, [chat.messages, chat.outbox, chat.loadingOlder, chat.ready, chat.loading, historyPositioned]);
+  useChatVisibility({ logRef, messages: chat.messages, userId: user.id, canRead: historyPositioned && !search && !pinnedOnly && clearThrough === null && chat.ready && !chat.loading,
     acknowledgeRead: chat.acknowledgeRead, setVisibleOwn: chat.setVisibleOwn });
   const submit = event => {
     event.preventDefault();

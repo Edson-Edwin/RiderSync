@@ -7,14 +7,18 @@ const routes = ['/', '/rides', '/garage', '/contacts', '/profile', '/setup-profi
 for (const width of [320, 390, 768, 1280]) {
   test.describe(`${width}px responsive routes`, () => {
     test.use({ viewport: { width, height: 844 }, geolocation: { latitude: 9.93, longitude: 76.26 }, permissions: ['geolocation'], hasTouch: width < 1024 });
-    test('populated routes fit the viewport without page errors or clipped layouts', async ({ page }) => {
+    test('populated routes fit the viewport without page errors or clipped layouts', async ({ context }, testInfo) => {
       test.setTimeout(120000);
-      await installMobileFixtures(page);
       const errors = [];
-      page.on('pageerror', error => errors.push(error.message));
-      page.on('console', message => { if (message.type() === 'error') console.log(`Browser error: ${message.text()}`); });
       for (const path of routes) {
         await test.step(path, async () => {
+          // Each route is a separate layout check. Isolate its document so
+          // unloading one screen cannot abort requests in the next check.
+          const page = await context.newPage();
+          await installMobileFixtures(page);
+          const onError = error => errors.push(`${path}: ${error.message}`);
+          page.on('pageerror', onError);
+          try {
           await page.goto(path);
           await expect(page.locator('main').first().getByRole('heading').first()).toBeVisible();
           if (path === '/rental-owner/dashboard') await expect(page.getByText('Gross Revenue', { exact: true })).toBeVisible();
@@ -38,6 +42,13 @@ for (const width of [320, 390, 768, 1280]) {
           expect.soft(overflow.content, `${path} content overflows at ${width}px`).toBeLessThanOrEqual(overflow.available + 1);
           expect.soft(await page.locator('header').first().evaluate(el => el.scrollWidth), `${path} navigation overflows at ${width}px`).toBeLessThanOrEqual(overflow.available + 1);
           if (path === '/rides' && width === 390) await page.screenshot({ path: '/tmp/ridersync-mobile-rides.png' });
+          } catch (error) {
+            await testInfo.attach(`layout-${path.replaceAll('/', '_')}`, { body: await page.screenshot(), contentType: 'image/png' });
+            throw error;
+          } finally {
+            page.off('pageerror', onError);
+            await page.close();
+          }
         });
       }
       expect(errors).toEqual([]);
