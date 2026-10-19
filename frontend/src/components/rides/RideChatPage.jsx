@@ -31,10 +31,11 @@ function RideChat({ rideId, user }) {
   useEffect(() => () => { searchGeneration.current++; }, []);
   useEffect(() => { const timer = setTimeout(() => setSearchQuery(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
   useEffect(() => {
-    searchGeneration.current++;
+    const generation = ++searchGeneration.current;
     if (!searchQuery && !pinnedOnly) { setResults(null); setSearchBusy(false); return; }
     const controller = new AbortController(); setSearchBusy(true); setActionError('');
-    ChatAPI.messages(rideId, { query: searchQuery, pinned: pinnedOnly, signal: controller.signal }).then(page => { if (!controller.signal.aborted) setResults(page); }).catch(e => { if (!controller.signal.aborted) setActionError(e.message); }).finally(() => { if (!controller.signal.aborted) setSearchBusy(false); });
+    const current = () => !controller.signal.aborted && generation === searchGeneration.current;
+    ChatAPI.messages(rideId, { query: searchQuery, pinned: pinnedOnly, signal: controller.signal }).then(page => { if (current()) setResults(page); }).catch(e => { if (current()) setActionError(e.message); }).finally(() => { if (current()) setSearchBusy(false); });
     return () => controller.abort();
   }, [rideId, searchQuery, pinnedOnly]);
   const action = async (message, kind, enabled, emoji) => {
@@ -132,7 +133,7 @@ function RideChat({ rideId, user }) {
     {clearThrough !== null && <div className="chat-confirm-backdrop" onClick={() => !chat.clearing && setClearThrough(null)}>
       <div ref={dialogRef} tabIndex={-1} className="chat-confirm" role="dialog" aria-modal="true" aria-labelledby="chat-clear-title" onClick={event => event.stopPropagation()}>
         <h2 id="chat-clear-title">Clear chat for me?</h2><p>This clears your current history on your devices. Other riders keep their messages. New messages will still arrive.</p>
-        <div><button disabled={chat.clearing} onClick={() => setClearThrough(null)}>Cancel</button><button disabled={chat.clearing} onClick={async () => { if (await chat.clear(clearThrough)) setClearThrough(null); }}>{chat.clearing ? 'Clearing…' : 'Clear for me'}</button></div>
+        <div><button disabled={chat.clearing} onClick={() => setClearThrough(null)}>Cancel</button><button disabled={chat.clearing} onClick={async () => { if (await chat.clear(clearThrough)) { searchGeneration.current++; setClearThrough(null); setSearch(''); setSearchQuery(''); setPinnedOnly(false); setResults(null); setSearchBusy(false); setReply(null); } }}>{chat.clearing ? 'Clearing…' : 'Clear for me'}</button></div>
       </div>
     </div>}
   </section>;

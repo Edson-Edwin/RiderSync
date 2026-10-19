@@ -5,10 +5,11 @@ import {
   mobileRide,
 } from "./fixtures/mobile";
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
-test("chat replies, mentions, reactions, pins, search and meeting cards persist across reload", async ({
+test("chat features persist across reload and clearing removes filtered history", async ({
   page,
 }) => {
   await installMobileFixtures(page);
+  let clearedThrough = "0";
   const messages = [
     {
       id: "message-one",
@@ -52,6 +53,10 @@ test("chat replies, mentions, reactions, pins, search and meeting cards persist 
       body =
         r.request().method() === "POST" ? r.request().postDataJSON() : null;
     if (path === "events") return r.fulfill({ status: 503, json: {} });
+    if (path === "clear") {
+      clearedThrough = body.through_sequence;
+      return r.fulfill({ json: { cleared_through: clearedThrough } });
+    }
     if (path === "messages") {
       if (body) {
         const metadata = { ...body.metadata };
@@ -80,10 +85,11 @@ test("chat replies, mentions, reactions, pins, search and meeting cards persist 
       return r.fulfill({
         json: {
           version: 2,
-          cleared_through: "0",
+          cleared_through: clearedThrough,
           has_more: false,
           messages: messages.filter(
             (m) =>
+              Number(m.sequence) > Number(clearedThrough) &&
               (!q || m.content.toLowerCase().includes(q.toLowerCase())) &&
               (!pinned || m.pinned),
           ),
@@ -132,4 +138,13 @@ test("chat replies, mentions, reactions, pins, search and meeting cards persist 
   await page.getByRole("searchbox").fill("");
   await page.getByRole("button", { name: "Pinned messages" }).click();
   await expect(page.locator(".chat-content")).toHaveCount(1);
+  await page.getByRole("button", { name: "Clear chat for me" }).click();
+  await page.getByRole("button", { name: "Clear for me", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator(".chat-content")).toHaveCount(0);
+  await expect(page.getByRole("searchbox")).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Pinned messages" })).toHaveAttribute("aria-pressed", "false");
+  await page.reload();
+  await expect(page.locator(".chat-content")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeEnabled();
 });
