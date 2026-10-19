@@ -259,9 +259,9 @@ function Month({ month, range, tabbable, today, minDate, maxDate, weekStartsOn, 
 }
 
 /** The visible months travel together; a leaving set turns inert so focus and queries only find the current one. */
-function Months({ children, direction, reduced }: { children: ReactNode; direction: number; reduced: boolean }) {
+function Months({ children, direction, reduced, viewKey }: { children: ReactNode; direction: number; reduced: boolean; viewKey: string }) {
   const present = useIsPresent();
-  return <motion.div className={styles.months} data-current={present || undefined} inert={present ? undefined : ""} custom={direction}
+  return <motion.div className={styles.months} data-current={present || undefined} data-month-view={viewKey} inert={present ? undefined : ""} custom={direction}
     variants={reduced ? fade : slide} initial="enter" animate="center" exit="exit">{children}</motion.div>;
 }
 
@@ -473,10 +473,19 @@ export function DateRangePicker({ value, defaultValue = null, onChange, label = 
     if (!target) return;
     if (target === "trigger" && !open) { pendingFocus.current = null; triggerRef.current?.focus({ preventScroll: true }); return; }
     if (target === "day" && open) {
-      const node = panelRef.current?.querySelector<HTMLButtonElement>(`[data-current] [data-date="${focusKey}"]`);
-      if (node) { pendingFocus.current = null; node.focus({ preventScroll: true }); }
+      const focusDay = () => {
+        if (pendingFocus.current !== "day") return;
+        // AnimatePresence may still expose the outgoing months during this
+        // layout effect. Select the incoming view, never a departing duplicate.
+        const node = panelRef.current?.querySelector<HTMLButtonElement>(`[data-month-view="${keyOf(view)}-${count}"] [data-date="${focusKey}"]`);
+        node?.focus({ preventScroll: true });
+        if (node && document.activeElement === node) pendingFocus.current = null;
+      };
+      focusDay();
+      const frame = requestAnimationFrame(focusDay);
+      return () => cancelAnimationFrame(frame);
     }
-  }, [focusKey, open, view, compact]);
+  }, [focusKey, open, view, compact, count]);
 
   useEffect(() => {
     if (!open) return;
@@ -625,7 +634,7 @@ export function DateRangePicker({ value, defaultValue = null, onChange, label = 
                 disabled={Boolean(maxDate && monthDiff(addMonths(view, count - 1), maxDate) >= 0)}><ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" /></button>
               <div className={styles.viewport}>
                 <AnimatePresence initial={false} mode="popLayout" custom={direction}>
-                  <Months key={`${keyOf(view)}-${count}`} direction={direction} reduced={reduced}>
+                  <Months key={`${keyOf(view)}-${count}`} viewKey={`${keyOf(view)}-${count}`} direction={direction} reduced={reduced}>
                     {visible.map(month => <Month key={keyOf(month)} month={month} range={shown} tabbable={tabbable} today={today} minDate={minDate} maxDate={maxDate}
                       weekStartsOn={weekStartsOn} reduced={reduced} formatters={formatters} idBase={uid}
                       onPick={pick} onHover={date => { if (anchor) setHover(date); }} onKey={onDayKey} onFocusDay={date => setFocusKey(keyOf(date))} />)}
