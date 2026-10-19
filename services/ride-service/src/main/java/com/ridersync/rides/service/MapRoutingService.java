@@ -26,7 +26,7 @@ public class MapRoutingService {
     private record UpstreamRequest(URI uri, HttpMethod method, Object body) {}
     private final java.util.concurrent.ConcurrentHashMap<UpstreamRequest, java.util.concurrent.CompletableFuture<JsonNode>> inFlight = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, Cached> cache = Collections.synchronizedMap(new LinkedHashMap<>(256, .75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String, Cached> entry) { return size() > 256; }
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Cached> entry) { return size() > 266; }
     });
 
     public MapRoutingService(@Value("${routing.provider:graphhopper}") String provider,
@@ -46,8 +46,8 @@ public class MapRoutingService {
     }
 
     public Map<String, Object> calculate(Request request) {
-        if (request == null || request.waypoints() == null || request.waypoints().size() < 2 || request.waypoints().size() > 25)
-            throw badRequest("Choose between 2 and 25 stops");
+        if (request == null || request.waypoints() == null || request.waypoints().size() < 2 || request.waypoints().size() > 26)
+            throw badRequest("Choose between 2 and 26 stops");
         for (Point point : request.waypoints()) {
             if (point == null) throw badRequest("Invalid stop");
             validateCoordinate(point.latitude(), point.longitude());
@@ -64,7 +64,7 @@ public class MapRoutingService {
         if (cached != null) return cached;
         JsonNode geometry, summary, instructions;
         double distance, duration;
-        List<Map<String, String>> steps = new ArrayList<>();
+        List<Map<String, Object>> steps = new ArrayList<>();
         if ("openrouteservice".equals(provider)) {
             if (routingKey.isBlank()) throw unavailable("Road routing is not configured");
             HttpHeaders headers = new HttpHeaders();
@@ -80,7 +80,7 @@ public class MapRoutingService {
             duration = summary.path("duration").asDouble(-1);
             for (JsonNode segment : feature.path("properties").path("segments"))
                 for (JsonNode step : segment.path("steps"))
-                    if (step.path("instruction").isTextual()) steps.add(Map.of("text", step.path("instruction").asText()));
+                    if (step.path("instruction").isTextual()) steps.add(Map.of("text", step.path("instruction").asText(), "interval", step.path("way_points"), "distance_meters", step.path("distance").asDouble(), "duration_seconds", step.path("duration").asDouble()));
         } else {
             String localProfile = switch (profile) { case "bike", "foot" -> profile; default -> "car"; };
             var url = UriComponentsBuilder.fromHttpUrl(graphhopperUrl + "/route")
@@ -92,7 +92,7 @@ public class MapRoutingService {
             duration = path.path("time").asDouble(-1000) / 1000;
             instructions = path.path("instructions");
             for (JsonNode step : instructions)
-                if (step.path("text").isTextual()) steps.add(Map.of("text", step.path("text").asText()));
+                if (step.path("text").isTextual()) steps.add(Map.of("text", step.path("text").asText(), "interval", step.path("interval"), "distance_meters", step.path("distance").asDouble(), "duration_seconds", step.path("time").asDouble() / 1000));
         }
         if (!"LineString".equals(geometry.path("type").asText()) || !geometry.path("coordinates").isArray()
                 || geometry.path("coordinates").size() < 2 || !Double.isFinite(distance) || distance < 0 || !Double.isFinite(duration) || duration < 0)

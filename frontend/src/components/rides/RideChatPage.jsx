@@ -1,7 +1,9 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Check, CheckCheck, Clock3, Send, Trash2 } from 'lucide-react';
+import { ChatAPI } from '../../chatApi';
+import { normalizeWaypoints } from '../../lib/navigation';
 import { RidesAPI } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import useDialogAccessibility from '../../hooks/useDialogAccessibility';
@@ -21,6 +23,26 @@ function localTime(timestamp) {
 }
 function RideChat({ rideId, user }) {
   const chat = useRideChat(rideId, user.id);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [reply, setReply] = useState(null), [mentions, setMentions] = useState([]), [meeting, setMeeting] = useState(null);
+  const [search, setSearch] = useState(''), [searchQuery, setSearchQuery] = useState(''), [pinnedOnly, setPinnedOnly] = useState(false), [actionError, setActionError] = useState(''), [actionBusy, setActionBusy] = useState(false);
+  const [results, setResults] = useState(null), [searchBusy, setSearchBusy] = useState(false);
+  const searchGeneration = useRef(0);
+  useEffect(() => () => { searchGeneration.current++; }, []);
+  useEffect(() => { const timer = setTimeout(() => setSearchQuery(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
+  useEffect(() => {
+    searchGeneration.current++;
+    if (!searchQuery && !pinnedOnly) { setResults(null); setSearchBusy(false); return; }
+    const controller = new AbortController(); setSearchBusy(true); setActionError('');
+    ChatAPI.messages(rideId, { query: searchQuery, pinned: pinnedOnly, signal: controller.signal }).then(page => { if (!controller.signal.aborted) setResults(page); }).catch(e => { if (!controller.signal.aborted) setActionError(e.message); }).finally(() => { if (!controller.signal.aborted) setSearchBusy(false); });
+    return () => controller.abort();
+  }, [rideId, searchQuery, pinnedOnly]);
+  const action = async (message, kind, enabled, emoji) => {
+    if (actionBusy) return; setActionBusy(true); setActionError('');
+    const generation = searchGeneration.current;
+    try { await ChatAPI.action(rideId, message.id, kind, enabled, emoji); chat.retry(); if (pinnedOnly || searchQuery) { const page = await ChatAPI.messages(rideId, { query: searchQuery, pinned: pinnedOnly }); if (generation === searchGeneration.current) setResults(page); } }
+    catch(e) { setActionError(e.message); } finally { setActionBusy(false); }
+  };
   const [draft, setDraft] = useState(''), [clearThrough, setClearThrough] = useState(null), [unseen, setUnseen] = useState(false);
   const dialogRef = useRef(null), clearButtonRef = useRef(null);
   useDialogAccessibility(clearThrough !== null, () => { if (!chat.clearing) setClearThrough(null); }, dialogRef, clearButtonRef);
@@ -35,52 +57,74 @@ function RideChat({ rideId, user }) {
     else if (nearBottom.current) scrollToBottom();
     else setUnseen(true);
   }, [chat.messages, chat.outbox, chat.loadingOlder]);
-  useChatVisibility({ logRef, messages: chat.messages, userId: user.id, canRead: clearThrough === null && chat.ready && !chat.loading,
+  useChatVisibility({ logRef, messages: chat.messages, userId: user.id, canRead: !search && !pinnedOnly && clearThrough === null && chat.ready && !chat.loading,
     acknowledgeRead: chat.acknowledgeRead, setVisibleOwn: chat.setVisibleOwn });
   const submit = event => {
     event.preventDefault();
     if (!draft.trim() || chat.sending || chat.loading || !chat.ready || chat.denied || new TextEncoder().encode(draft.trim()).length > 2048) return;
-    const text = draft; setDraft(''); nearBottom.current = true; void chat.send(text);
+    const text = draft; setDraft(''); nearBottom.current = true; void chat.send(text, undefined, { ...(reply && { reply_to: reply.id }), ...(mentions.length && { mentions: mentions.filter(id => { const p = participantsById.get(id); return text.includes(`@${p?.fullName || p?.full_name || 'Rider'}`); }) }), ...(meeting && { meeting }) }); setReply(null); setMentions([]); setMeeting(null);
   };
   useLayoutEffect(() => { const input = textRef.current; if (input) { input.style.height = 'auto'; input.style.height = `${Math.min(120, input.scrollHeight)}px`; } }, [draft]);
   const older = async () => { const log = logRef.current; restoring.current = { top: log.scrollTop, height: log.scrollHeight }; await chat.loadOlder(); };
+  const displayed = searchQuery || pinnedOnly ? results?.messages || [] : chat.messages;
+  const leader = String(ride?.creatorId || ride?.creator_id) === String(user.id);
   const bytes = new TextEncoder().encode(draft.trim()).length;
-  return <section className="ride-chat" aria-label="Ride group chat">
+  return <section className="ride-chat" data-tools-open={toolsOpen} aria-label="Ride group chat">
     <header className="chat-header">
       <Link to={`/rides/${rideId}`} aria-label="Back to ride"><ArrowLeft size={22} /></Link>
       <div><h1>{ride?.title || 'Ride group chat'}</h1><p>{participants.filter(p => p.status === 'ACCEPTED').length || 'Ride'} members · {chat.streamState === 'live' ? 'Live updates' : 'Reconnecting · messages refresh automatically'}</p></div>
+      <button className="chat-compact-tools" aria-expanded={toolsOpen} onClick={() => setToolsOpen(v => !v)}>Tools</button>
       <button ref={clearButtonRef} type="button" className="chat-clear" aria-label="Clear chat for me" title="Clear chat for me" disabled={chat.loading || !chat.ready || chat.denied || chat.sending || chat.clearing} onClick={() => setClearThrough(chat.messages.at(-1)?.sequence || '0')}><Trash2 size={19} /></button>
     </header>
+    <div className="chat-tools chat-search-tools"><label>Search messages<input type="search" value={search} maxLength={200} onChange={e => setSearch(e.target.value)} placeholder="Search this ride" /></label><button type="button" aria-pressed={pinnedOnly} onClick={() => setPinnedOnly(v => !v)}>Pinned messages</button></div>
+    {searchBusy && <p role="status">Searching messages…</p>}
+    {actionError && <p role="alert">{actionError}</p>}
+    {(searchQuery || pinnedOnly) && results && !displayed.length && <p>No matching messages.</p>}
+    {(searchQuery || pinnedOnly) && results?.has_more && <button disabled={searchBusy} onClick={async () => { const generation = searchGeneration.current; setSearchBusy(true); try { const page = await ChatAPI.messages(rideId, { query: searchQuery, pinned: pinnedOnly, before: results.messages[0]?.sequence }); if (generation === searchGeneration.current) setResults(previous => ({ ...page, messages: [...page.messages, ...(previous?.messages || [])] })); } catch(e) {setActionError(e.message);} finally {setSearchBusy(false);} }}>Earlier search results</button>}
     {chat.notice && <p className="chat-notice" role="status">{chat.notice}</p>}
     {chat.error && <div className="chat-error" role="alert"><span>{chat.error}</span>{!chat.denied && <button type="button" onClick={chat.retry}>Retry connection</button>}</div>}
     <div ref={logRef} className="chat-message-log" role="log" aria-label="Ride messages" aria-live="polite" aria-relevant="additions" onScroll={() => { const log = logRef.current; nearBottom.current = log.scrollHeight - log.scrollTop - log.clientHeight < 70; if (nearBottom.current) setUnseen(false); }}>
-      {chat.hasMore && <button className="chat-load-older" disabled={chat.loadingOlder} onClick={older}>{chat.loadingOlder ? 'Loading earlier messages…' : 'Load earlier messages'}</button>}
+      {!searchQuery && !pinnedOnly && chat.hasMore && <button className="chat-load-older" disabled={chat.loadingOlder} onClick={older}>{chat.loadingOlder ? 'Loading earlier messages…' : 'Load earlier messages'}</button>}
       {chat.loading && <p role="status">Loading ride messages…</p>}
       {chat.ready && !chat.loading && !chat.messages.length && !chat.outbox.length && !chat.denied && <p className="chat-empty">No messages yet. Say hello to your ride group.</p>}
-      {chat.messages.map((message, index) => {
+      {displayed.map((message, index) => {
         const mine = message.sender_id === user.id;
         const participant = participantsById.get(message.sender_id);
         const verifiedName = message.sender_name && message.sender_name !== 'Unknown' ? message.sender_name : participant?.fullName || participant?.full_name;
         const sender = mine ? 'You' : verifiedName || `Rider ${message.sender_id.slice(0, 8)}`;
         const day = new Date(message.timestamp).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
-        const previousDay = index ? new Date(chat.messages[index - 1].timestamp).toDateString() : '';
+        const previousDay = index ? new Date(displayed[index - 1].timestamp).toDateString() : '';
         return <React.Fragment key={message.id}>
           {new Date(message.timestamp).toDateString() !== previousDay && <p className="chat-day">{day}</p>}
           <article className={`chat-bubble ${mine ? 'chat-own' : 'chat-other'}`} data-message-id={message.id} data-sender-id={message.sender_id}>
             <strong className="chat-sender">{sender}</strong>
+            {message.pinned && <span className="chat-pin-label">Pinned by ride leader</span>}
+            {message.metadata?.reply && <blockquote><strong>{message.metadata.reply.sender || 'Rider'}</strong><p>{message.metadata.reply.content}</p></blockquote>}
+            {message.metadata?.mentions?.includes(user.id) && <span className="chat-pin-label">You were mentioned</span>}
             <p className="chat-content">{message.content}</p>
+            {message.metadata?.meeting && <a className="chat-meeting" href={`https://www.google.com/maps/dir/?api=1&destination=${message.metadata.meeting.latitude},${message.metadata.meeting.longitude}`} target="_blank" rel="noopener noreferrer"><strong>📍 {message.metadata.meeting.name}</strong><span>{message.metadata.meeting.latitude.toFixed(6)}, {message.metadata.meeting.longitude.toFixed(6)}</span><span>Open directions ↗</span></a>}
+            <div className="chat-reactions">{Object.entries(message.reactions || {}).map(([emoji,ids]) => <button key={emoji} aria-pressed={ids.includes(user.id)} disabled={actionBusy} onClick={() => action(message,'reaction',!ids.includes(user.id),emoji)}>{emoji} {ids.length}</button>)}</div>
+            <div className="chat-message-actions"><button type="button" onClick={() => { setReply(message); textRef.current?.focus(); }}>Reply</button>
+              <select aria-label={`React to message from ${sender}`} disabled={actionBusy} value="" onChange={e => { if(e.target.value) void action(message,'reaction',true,e.target.value); }}><option value="">React</option>{['👍','❤️','😂','😮','🙏','✅'].map(emoji => <option key={emoji}>{emoji}</option>)}</select>
+              {leader && <button disabled={actionBusy} onClick={() => action(message,'pin',!message.pinned)}>{message.pinned ? 'Unpin' : 'Pin'}</button>}
+            </div>
             <footer className="chat-message-meta"><time dateTime={message.timestamp} title={new Date(message.timestamp).toLocaleString()}>{localTime(message.timestamp)}</time>{mine && <MessageTick message={message} />}</footer>
           </article>
         </React.Fragment>;
       })}
       {chat.outbox.map(item => <article className="chat-bubble chat-own chat-outbox" key={item.key}><strong className="chat-sender">You</strong><p className="chat-content">{item.content}</p>
-        {item.state === 'pending' ? <span className="chat-message-meta" role="status"><Clock3 size={14} />Sending…</span> : <div className="chat-send-failure"><span>{item.error || 'Message could not be sent.'}</span><button disabled={chat.sending} onClick={() => chat.send(item.content, item.key)}>Retry message</button></div>}
+        {item.state === 'pending' ? <span className="chat-message-meta" role="status"><Clock3 size={14} />Sending…</span> : <div className="chat-send-failure"><span>{item.error || 'Message could not be sent.'}</span><button disabled={chat.sending} onClick={() => chat.send(item.content, item.key, item.metadata)}>Retry message</button></div>}
       </article>)}
     </div>
     {unseen && <button type="button" className="chat-new-messages" onClick={scrollToBottom}>Jump to latest messages ↓</button>}
+    {reply && <div className="chat-reply-draft">Replying to {reply.sender_name || 'Rider'}: {reply.content.slice(0,120)}<button onClick={() => setReply(null)}>Cancel reply</button></div>}
+    <div className="chat-tools chat-sharing-tools">
+      <label>Mention rider<select value="" onChange={e => { if (!e.target.value) return; const id=e.target.value, p=participantsById.get(id); setMentions(current => [...new Set([...current,id])]); setDraft(text => `${text}${text ? ' ' : ''}@${p?.fullName || p?.full_name || 'Rider'} `); }}><option value="">Choose rider</option>{participants.filter(p => p.status==='ACCEPTED' && String(p.userId || p.user_id)!==user.id).map(p => <option value={p.userId || p.user_id} key={p.userId || p.user_id}>{p.fullName || p.full_name || 'Rider'}</option>)}</select></label>
+      <label>Share ride stop<select value={meeting ? JSON.stringify(meeting) : ''} onChange={e => { const value=e.target.value ? JSON.parse(e.target.value) : null; setMeeting(value); if(value && !draft.trim()) setDraft(`Meet at ${value.name}`); }}><option value="">No meeting card</option>{normalizeWaypoints(ride).map(w => <option key={w.id} value={JSON.stringify({latitude:w.lat,longitude:w.lon,name:w.name})}>{w.name}</option>)}</select></label>
+    </div>
     <form className="chat-composer" aria-label="Send a group message" onSubmit={submit}>
       <label className="chat-visually-hidden" htmlFor="ride-chat-message">Message</label>
-      <textarea ref={textRef} id="ride-chat-message" value={draft} onChange={event => setDraft(event.target.value)} rows={1} placeholder="Message your ride group…" disabled={chat.loading || !chat.ready || chat.denied || chat.clearing} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !window.matchMedia('(pointer: coarse)').matches) { event.preventDefault(); event.currentTarget.form.requestSubmit(); } }} />
+      <textarea ref={textRef} id="ride-chat-message" onFocus={() => setToolsOpen(false)} value={draft} onChange={event => setDraft(event.target.value)} rows={1} placeholder="Message your ride group…" disabled={chat.loading || !chat.ready || chat.denied || chat.clearing} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !window.matchMedia('(pointer: coarse)').matches) { event.preventDefault(); event.currentTarget.form.requestSubmit(); } }} />
       <button type="submit" aria-label="Send message" disabled={!draft.trim() || bytes > 2048 || chat.sending || chat.loading || !chat.ready || chat.denied || chat.clearing}><Send size={21} /></button>
       {bytes > 1800 && <span className={bytes > 2048 ? 'chat-byte-limit' : ''}>{bytes}/2048 bytes</span>}
     </form>

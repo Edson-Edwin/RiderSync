@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -312,10 +313,13 @@ type OSRMResponse struct {
 		} `json:"geometry"`
 		Legs []struct {
 			Steps []struct {
-				Name     string `json:"name"`
+				Name     string  `json:"name"`
+				Distance float64 `json:"distance"`
+				Duration float64 `json:"duration"`
 				Maneuver struct {
-					Type     string `json:"type"`
-					Modifier string `json:"modifier"`
+					Type     string    `json:"type"`
+					Location []float64 `json:"location"`
+					Modifier string    `json:"modifier"`
 				} `json:"maneuver"`
 			} `json:"steps"`
 		} `json:"legs"`
@@ -323,15 +327,22 @@ type OSRMResponse struct {
 }
 
 type FrontendRouteResponse struct {
-	Geometry struct {
+	Approximate bool `json:"approximate"`
+	Geometry    struct {
 		Type        string      `json:"type"`
 		Coordinates [][]float64 `json:"coordinates"`
 	} `json:"geometry"`
-	DistanceMeters float64 `json:"distance_meters"`
-	EtaFormatted   string  `json:"eta_formatted"`
-	Instructions   []struct {
-		Text string `json:"text"`
-	} `json:"instructions"`
+	DistanceMeters  float64            `json:"distance_meters"`
+	DurationSeconds float64            `json:"duration_seconds"`
+	EtaFormatted    string             `json:"eta_formatted"`
+	Instructions    []RouteInstruction `json:"instructions"`
+}
+
+type RouteInstruction struct {
+	Text            string  `json:"text"`
+	Interval        []int   `json:"interval,omitempty"`
+	DistanceMeters  float64 `json:"distance_meters"`
+	DurationSeconds float64 `json:"duration_seconds"`
 }
 
 // Haversine formula for straight-line fallback
@@ -473,9 +484,7 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		frontendResp.Geometry.Type = "LineString"
 		frontendResp.Geometry.Coordinates = coords
-		frontendResp.Instructions = []struct {
-			Text string `json:"text"`
-		}{
+		frontendResp.Instructions = []RouteInstruction{
 			{Text: "Start"},
 			{Text: "Continue to destination"},
 			{Text: "Arrive at destination"},
@@ -506,9 +515,7 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 			}
 			frontendResp.Geometry.Type = "LineString"
 			frontendResp.Geometry.Coordinates = coords
-			frontendResp.Instructions = []struct {
-				Text string `json:"text"`
-			}{
+			frontendResp.Instructions = []RouteInstruction{
 				{Text: "Start"},
 				{Text: "Continue to destination"},
 				{Text: "Arrive at destination"},
@@ -525,28 +532,53 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 			}
 
 			frontendResp = FrontendRouteResponse{
-				DistanceMeters: route.Distance,
-				EtaFormatted:   etaStr,
+				DistanceMeters:  route.Distance,
+				DurationSeconds: route.Duration,
+				EtaFormatted:    etaStr,
 			}
 			frontendResp.Geometry.Type = route.Geometry.Type
 			frontendResp.Geometry.Coordinates = route.Geometry.Coordinates
 
-			if len(route.Legs) > 0 {
-				for _, step := range route.Legs[0].Steps {
-					instruction := fmt.Sprintf("%s %s %s", step.Maneuver.Type, step.Maneuver.Modifier, step.Name)
-					frontendResp.Instructions = append(frontendResp.Instructions, struct {
-						Text string `json:"text"`
-					}{Text: instruction})
+			lastIndex := 0
+			for _, leg := range route.Legs {
+				for _, step := range leg.Steps {
+					instruction := strings.TrimSpace(fmt.Sprintf("%s %s %s", step.Maneuver.Type, step.Maneuver.Modifier, step.Name))
+					entry := RouteInstruction{Text: instruction, DistanceMeters: step.Distance, DurationSeconds: step.Duration}
+					if len(step.Maneuver.Location) >= 2 {
+						best := math.Inf(1)
+						index := lastIndex
+						for i := lastIndex; i < len(route.Geometry.Coordinates); i++ {
+							coord := route.Geometry.Coordinates[i]
+							if len(coord) < 2 {
+								continue
+							}
+							d := haversine(coord[1], coord[0], step.Maneuver.Location[1], step.Maneuver.Location[0])
+							if d < best {
+								best = d
+								index = i
+							}
+							if d < 0.1 {
+								break
+							}
+						}
+						if best < 30 {
+							entry.Interval = []int{index, len(route.Geometry.Coordinates) - 1}
+							lastIndex = index
+							if n := len(frontendResp.Instructions); n > 0 && len(frontendResp.Instructions[n-1].Interval) == 2 {
+								frontendResp.Instructions[n-1].Interval[1] = index
+							}
+						}
+					}
+					frontendResp.Instructions = append(frontendResp.Instructions, entry)
 				}
 			}
 			if len(frontendResp.Instructions) == 0 {
-				frontendResp.Instructions = append(frontendResp.Instructions, struct {
-					Text string `json:"text"`
-				}{Text: "Continue along route"})
+				frontendResp.Instructions = append(frontendResp.Instructions, RouteInstruction{Text: "Continue along route"})
 			}
 		}
 	}
 
+	frontendResp.Approximate = isFallback
 	respJSON, _ := json.Marshal(frontendResp)
 
 	// Cache result (10 days TTL for successful routes, 1 day for fallbacks)

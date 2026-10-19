@@ -55,7 +55,7 @@ func main() {
 	srv := startHTTPServer(port)
 	defer srv.Close()
 
-	topics := []string{"otp.requested", "password.reset.requested"}
+	topics := []string{"otp.requested", "password.reset.requested", "security.login"}
 	reader := kafka.NewReader(kafka.ReaderConfig{
 		Brokers:        platform.Brokers(),
 		Dialer:         dialer,
@@ -244,6 +244,9 @@ func handleMessageContext(ctx context.Context, m kafka.Message) error {
 	if otp, ok := payload["otp"].(string); ok {
 		subject = "Your RiderSync Verification Code"
 		body = fmt.Sprintf("Welcome to RiderSync!\n\nYour OTP is: %s\n\nThis code will expire in 10 minutes.", otp)
+	} else if device, ok := payload["device"].(string); ok && m.Topic == "security.login" {
+		subject = "New sign-in to RiderSync"
+		body = fmt.Sprintf("Your account was signed in at %v from %s. If this was not you, change your password and review active sessions in RiderSync.", payload["time"], device)
 	} else if token, ok := payload["resetToken"].(string); ok {
 		subject = "RiderSync Password Reset"
 		body = fmt.Sprintf("You requested a password reset.\n\nYour reset token is: %s\n\nThis token will expire in 1 hour.", token)

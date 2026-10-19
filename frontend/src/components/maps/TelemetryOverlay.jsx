@@ -1,5 +1,6 @@
 import useReducedMotion from '../../hooks/useReducedMotion';
 import React from 'react';
+import { formatDuration, formatDistance } from '../../lib/navigation';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { panelTransition, fadeTransition } from '../../lib/motion';
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 
 const TelemetryOverlay = React.memo(({
+  navigation,
   isNavigating,
   rideDraft,
   onCancelRideDraft,
@@ -161,7 +163,7 @@ const TelemetryOverlay = React.memo(({
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: '0.8rem', textTransform: 'uppercase', opacity: 0.8, fontWeight: '700' }}>Next Maneuver</div>
             <div style={{ fontSize: '1.1rem', fontWeight: '800', marginTop: '0.1rem' }}>
-              {routeResult?.instructions?.[0]?.text || 'Head towards destination along route'}
+              {navigation?.arrived ? 'You have arrived' : navigation?.busy ? 'Updating your route…' : navigation?.error || navigation?.progress?.instruction?.text || 'Follow the route to your next stop'}
             </div>
           </div>
           <button
@@ -182,10 +184,10 @@ const TelemetryOverlay = React.memo(({
         >
           <div>
             <div style={{ fontSize: '1.6rem', fontWeight: '800', color: 'var(--accent-teal)' }}>
-              {routeResult?.eta_formatted || '45 mins'}
+              {formatDuration(navigation?.progress?.remainingSeconds)}
             </div>
             <div style={{ fontSize: '0.85rem', color: '#94a3b8', marginTop: '0.1rem' }}>
-              {((routeResult?.distance_meters || 0) / 1000).toFixed(1)} km remaining
+              {formatDistance(navigation?.progress?.remaining ?? routeResult?.distance_meters ?? 0)} remaining
             </div>
           </div>
 

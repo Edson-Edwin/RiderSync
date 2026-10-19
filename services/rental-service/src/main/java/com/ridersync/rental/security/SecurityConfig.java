@@ -28,6 +28,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers("/api/v1/rent/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/rent/agencies/me", "/api/v1/rent/bikes/my/listings").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/rent/bikes", "/api/v1/rent/bikes/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/rent/agencies", "/api/v1/rent/agencies/**").permitAll()

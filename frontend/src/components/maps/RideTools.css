@@ -1,0 +1,114 @@
+.ride-tools {
+  position: absolute;
+  right: 1rem;
+  top: 5rem;
+  z-index: 1200;
+  color: #0f172a;
+  max-width: min(330px, calc(100vw - 2rem));
+}
+.ride-tools > button {
+  float: right;
+}
+.ride-tools section,
+.rider-details {
+  background: #fff;
+  border-radius: 18px;
+  padding: 16px;
+  box-shadow: 0 8px 30px #0f172a26;
+}
+.ride-tools section {
+  clear: both;
+  max-height: 65dvh;
+  overflow: auto;
+}
+.ride-tools button,
+.route-publish-controls button,
+.rider-details button {
+  min-height: 44px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 8px 12px;
+  background: #f8fafc;
+  color: #0a5c53;
+  cursor: pointer;
+}
+.quick-statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+}
+.ride-tool-backdrop {
+  position: fixed;
+  inset: 0;
+  background: #0f172a77;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  z-index: 3000;
+}
+.ride-tool-backdrop section {
+  width: min(420px, 100%);
+  max-height: 90dvh;
+  display: grid;
+  gap: 12px;
+}
+.ride-tool-backdrop select {
+  display: block;
+  max-width: 100%;
+  padding: 12px;
+}
+.rider-details {
+  position: absolute;
+  left: 50%;
+  top: 5rem;
+  transform: translateX(-50%);
+  z-index: 1600;
+  width: min(320px, 90vw);
+  color: #0f172a;
+}
+.rider-details > button {
+  float: right;
+}
+.route-publish-controls {
+  font-size: 12px;
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+.route-publish-controls button {
+  margin: 4px;
+}
+.ride-tools h2 {
+  font-size: 18px;
+}
+.ride-tools a {
+  color: #075e54;
+  text-decoration: underline;
+}
+@media (max-width: 600px) {
+  .ride-tools {
+    top: 4.5rem;
+    right: 0.5rem;
+  }
+  .ride-tools > section {
+    max-height: 45dvh;
+  }
+  .rider-details {
+    top: 4.5rem;
+  }
+}
+
+@media (max-width: 767px) {
+  .ride-tools {
+    top: 4.5rem;
+    left: 1rem;
+    right: auto;
+    z-index: 1600;
+  }
+  .ride-tools > button {
+    float: left;
+  }
+  .ride-tools section {
+    max-height: 55dvh;
+  }
+}

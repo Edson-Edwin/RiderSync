@@ -45,8 +45,8 @@ class AuthNotifier extends StateNotifier<bool> {
     }
   }
 
-  Future<void> login(String email, String password) async {
-    await _repository.login(email, password);
+  Future<void> login(String email, String password, {String? code}) async {
+    await _repository.login(email, password, code: code);
     if (mounted) {
       _resetData();
       state = true;

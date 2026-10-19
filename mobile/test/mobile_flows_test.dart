@@ -97,9 +97,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Welcome back.'), findsOneWidget);
     expect(find.text('Google'), findsNothing);
+    await tester.ensureVisible(find.text('Sign in'));
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
     expect(find.text('Enter a valid email address'), findsOneWidget);
+    await tester.ensureVisible(find.text('Forgot password?'));
     await tester.tap(find.text('Forgot password?'));
     await tester.pumpAndSettle();
     expect(find.text('Send reset instructions'), findsOneWidget);

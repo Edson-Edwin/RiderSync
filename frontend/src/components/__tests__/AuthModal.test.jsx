@@ -62,6 +62,19 @@ describe('AuthModal Component', () => {
     await act(async () => complete({ user: { id: 'test' } }));
   });
 
+  it('opens the authenticator input after an MFA challenge and includes its code on retry', async () => {
+    AuthAPI.login.mockRejectedValueOnce(new Error('Enter a fresh authenticator code or an unused recovery code'));
+    const { container } = render(<AuthModal isOpen onClose={mockOnClose} onAuthSuccess={mockOnAuthSuccess} />);
+    fireEvent.change(screen.getByPlaceholderText(/Enter your username or email/i), { target: { value: 'rider@example.com' } });
+    fireEvent.change(screen.getByPlaceholderText(/Enter your password/i), { target: { value: 'Password123!' } });
+    await act(async () => fireEvent.submit(container.querySelector('form')));
+    expect(container.querySelector('details')).toHaveAttribute('open');
+    fireEvent.change(screen.getByLabelText(/Authenticator or recovery code/), { target: { value: '123456' } });
+    AuthAPI.login.mockResolvedValueOnce({ user: { id: 'rider' } });
+    await act(async () => fireEvent.submit(container.querySelector('form')));
+    expect(AuthAPI.login).toHaveBeenLastCalledWith('rider@example.com', 'Password123!', '123456');
+  });
+
   it('waits before resending and clears the superseded code after resend', async () => {
     vi.useFakeTimers();
     AuthAPI.register.mockResolvedValueOnce({ message: 'OTP queued' });
@@ -124,7 +137,7 @@ describe('AuthModal Component', () => {
 
     // Assert API call
     await waitFor(() => {
-      expect(AuthAPI.login).toHaveBeenCalledWith('test@example.com', 'password123');
+      expect(AuthAPI.login).toHaveBeenCalledWith('test@example.com', 'password123', '');
     });
 
     // Assert success callback

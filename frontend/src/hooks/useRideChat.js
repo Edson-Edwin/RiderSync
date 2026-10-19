@@ -104,16 +104,16 @@ export default function useRideChat(rideId, userId) {
   const acknowledgeRead = useCallback(ids => sessionRef.current?.ack(ids, 'read'), []);
   const setVisibleOwn = useCallback(ids => { visibleOwn.current = ids; }, []);
   const retry = useCallback(() => sessionRef.current?.refresh(), []);
-  const send = useCallback(async (content, retryKey) => {
+  const send = useCallback(async (content, retryKey, metadata) => {
     const session = sessionRef.current;
     if (!session || session.sending || session.clearing || denied || loading || !ready) return false;
     const text = content.trim();
     if (!text || new TextEncoder().encode(text).length > 2048) { setError('Messages must contain 1–2048 bytes.'); return false; }
     const key = retryKey || crypto.randomUUID();
     session.sending = true; setSending(true);
-    setOutbox(current => [...current.filter(item => item.key !== key), { key, content: text, state: 'pending' }]);
+    setOutbox(current => [...current.filter(item => item.key !== key), { key, content: text, metadata, state: 'pending' }]);
     try {
-      const saved = await ChatAPI.send(rideId, text, key, session.controller.signal);
+      const saved = await ChatAPI.send(rideId, text, key, session.controller.signal, metadata);
       if (sessionRef.current !== session) return false;
       setMessages(current => mergeChatMessages(current, [saved], session.cutoff));
       setOutbox(current => current.filter(item => item.key !== key));

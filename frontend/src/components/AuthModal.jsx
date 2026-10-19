@@ -27,6 +27,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
         setMode('login');
         setEmail('');
         setPassword('');
+        setAuthenticatorCode(''); setShowAuthenticator(false);
         setFullName('');
         setPhoneNumber('');
         setError(null);
@@ -45,6 +46,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
     }
   }, [isOpen, compact]);
 
+  const [authenticatorCode, setAuthenticatorCode] = useState('');
+  const [showAuthenticator, setShowAuthenticator] = useState(false);
   const [mode, setMode] = useState('login'); // 'login' | 'register' | 'otp'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -124,7 +127,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
         return;
       }
       if (mode === 'login') {
-        const res = await AuthAPI.login(email, password);
+        const res = await AuthAPI.login(email, password, authenticatorCode);
         onAuthSuccess(res.user);
         onClose();
       } else if (mode === 'register') {
@@ -158,6 +161,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
       }
 
       setError(friendlyError);
+      if (/authenticator|recovery code/i.test(friendlyError)) setShowAuthenticator(true);
     } finally {
       authRequestPending.current = false;
       setLoading(false);
@@ -600,6 +604,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
                             </span>
                           </div>
                         )}
+                        {mode === 'login' && <details open={showAuthenticator} onToggle={e => setShowAuthenticator(e.currentTarget.open)}><summary>Use two-step verification</summary><label className="input-label-faang">Authenticator or recovery code (if enabled)<input className="input-faang" autoComplete="one-time-code" maxLength={32} value={authenticatorCode} onChange={e => setAuthenticatorCode(e.target.value.trim())} /></label></details>}
                         {mode === 'login' && (
                           <div style={{ textAlign: 'right', marginTop: '0.35rem' }}>
                             <button

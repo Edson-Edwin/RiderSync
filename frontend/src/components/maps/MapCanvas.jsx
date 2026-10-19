@@ -19,6 +19,8 @@ const MapCanvas = React.memo(({
   readOnly = false,
   participantLocations = []
 }) => {
+  const interaction = useRef(null);
+  interaction.current = { readOnly, setWaypoints, updateWaypointMarkers, handleCalculateRoute };
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const clickPopupRef = useRef(null);
@@ -118,8 +120,10 @@ const MapCanvas = React.memo(({
     map.on('load', () => {
       updateWaypointMarkers(map, waypoints);
 
-      if (!readOnly) {
+      {
         map.on('click', async (e) => {
+          if (interaction.current.readOnly) return;
+          const { setWaypoints, updateWaypointMarkers, handleCalculateRoute } = interaction.current;
           const { lng, lat } = e.lngLat;
           let placeName = `Point (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
 
@@ -128,6 +132,7 @@ const MapCanvas = React.memo(({
             if (rev && rev.name) placeName = rev.name;
           } catch (_) { }
 
+          if (interaction.current.readOnly) return;
           if (clickPopupRef.current) clickPopupRef.current.remove();
 
           const popupNode = document.createElement('div');
@@ -152,6 +157,7 @@ const MapCanvas = React.memo(({
 
           setTimeout(() => {
             document.getElementById('btn-set-start')?.addEventListener('click', () => {
+              if (interaction.current.readOnly) return;
               setWaypoints((prev) => {
                 const updated = [...prev];
                 if (updated.length === 0) {
@@ -167,6 +173,7 @@ const MapCanvas = React.memo(({
             });
 
             document.getElementById('btn-add-stop')?.addEventListener('click', () => {
+              if (interaction.current.readOnly) return;
               setWaypoints((prev) => {
                 let updated;
                 if (prev.length <= 1) {
@@ -186,6 +193,7 @@ const MapCanvas = React.memo(({
             });
 
             document.getElementById('btn-set-dest')?.addEventListener('click', () => {
+              if (interaction.current.readOnly) return;
               setWaypoints((prev) => {
                 const updated = [...prev];
                 if (updated.length === 0) {

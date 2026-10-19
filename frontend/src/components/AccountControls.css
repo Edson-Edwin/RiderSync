@@ -1,0 +1,88 @@
+.account-controls,
+.help-page,
+.admin-operations {
+  padding: clamp(16px, 3vw, 28px);
+  margin: 24px auto;
+  background: var(--bg-card, #fff);
+  border: 1px solid #dbe5e3;
+  border-radius: 20px;
+  color: var(--text-main, #0f172a);
+  max-width: 1000px;
+  overflow-wrap: anywhere;
+}
+.account-controls h4,
+.help-page h2 {
+  margin-top: 24px;
+}
+.account-controls p,
+.help-page p,
+.admin-operations p {
+  line-height: 1.6;
+  margin: 10px 0;
+}
+.account-controls label,
+.help-page label,
+.admin-operations label {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+}
+.account-controls input,
+.help-page input,
+.help-page select,
+.help-page textarea,
+.admin-operations textarea,
+.admin-operations select {
+  padding: 12px;
+  border: 1px solid #b6c9c5;
+  border-radius: 10px;
+  max-width: 100%;
+  background: var(--bg-main, #fff);
+  color: inherit;
+  min-width: 0;
+}
+.account-controls button,
+.help-page button,
+.admin-operations button {
+  padding: 10px 14px;
+  min-height: 44px;
+  border: 1px solid #0a5c53;
+  border-radius: 10px;
+  background: #0a5c53;
+  color: #fff;
+  margin: 4px 4px 4px 0;
+  cursor: pointer;
+}
+.account-controls button:disabled,
+.help-page button:disabled,
+.admin-operations button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.account-controls article,
+.admin-operations article,
+.help-page article {
+  padding: 14px;
+  border-bottom: 1px solid #dbe5e3;
+}
+.account-controls small {
+  display: block;
+}
+.account-controls pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.help-page nav {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.help-page a {
+  color: #087f71;
+  text-decoration: underline;
+}
+.admin-operation-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}

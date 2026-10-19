@@ -27,6 +27,7 @@ export default function AgencyDetail() {
     <div className="glass-panel" style={{ padding: 24, marginBottom: 24 }}>
       {agency.address && <p>{agency.address}</p>}
       {agency.contactInfo && <p style={{ whiteSpace: 'pre-wrap', marginTop: 12 }}>{agency.contactInfo}</p>}
+      <p>Platform review: {agency.verificationStatus || 'PENDING'}</p>
       {agency.licenseNumber && <p style={{ marginTop: 12 }}>License / Trade Number: {agency.licenseNumber}</p>}
       {agency.licensingAuthority && <p>Licensing Authority: {agency.licensingAuthority}</p>}
     </div>

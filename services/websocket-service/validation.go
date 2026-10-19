@@ -14,6 +14,9 @@ func validateLocationBroadcast(msg *LocationBroadcast, authUserID string) error 
 	if strings.TrimSpace(msg.UserID) == "" || len(msg.UserID) > 128 || msg.UserID != authUserID {
 		return errors.New("user_id does not match authenticated user")
 	}
+	if msg.Accuracy != nil && (math.IsNaN(*msg.Accuracy) || math.IsInf(*msg.Accuracy, 0) || *msg.Accuracy < 0 || *msg.Accuracy > 100000) {
+		return errors.New("invalid GPS accuracy")
+	}
 	for _, value := range []float64{msg.Latitude, msg.Longitude, msg.SpeedKmh, msg.Heading} {
 		if math.IsNaN(value) || math.IsInf(value, 0) {
 			return errors.New("telemetry values must be finite")

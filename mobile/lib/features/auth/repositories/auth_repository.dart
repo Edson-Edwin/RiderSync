@@ -6,10 +6,10 @@ final authRepositoryProvider =
     Provider<AuthRepository>((ref) => AuthRepository());
 
 class AuthRepository {
-  Future<void> login(String email, String password) async {
+  Future<void> login(String email, String password, {String? code}) async {
     final response = await ApiClient.post(
       '/auth/login',
-      body: {'email': email, 'password': password},
+      body: {'email': email, 'password': password, if (code != null && code.isNotEmpty) 'code': code},
       requiresAuth: false,
     );
 

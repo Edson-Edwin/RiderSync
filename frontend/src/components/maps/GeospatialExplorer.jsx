@@ -5,10 +5,14 @@ import * as maplibregl from 'maplibre-gl';
 import { apiFetch, RidesAPI, TrackingAPI } from '../../api';
 import { CheckCircle2, X } from 'lucide-react';
 
+import RideTools, { RiderDetails } from './RideTools';
 import MapCanvas from './MapCanvas';
 import RoutePanel from './RoutePanel';
 import TelemetryOverlay from './TelemetryOverlay';
 
+import { useAuth } from '../../context/AuthContext';
+import { normalizeWaypoints } from '../../lib/navigation';
+import useRideNavigation from '../../hooks/useRideNavigation';
 import useMapRouting from '../../hooks/useMapRouting';
 import useLiveRiders from '../../hooks/useLiveRiders';
 import useLocationAutocomplete from '../../hooks/useLocationAutocomplete';
@@ -17,6 +21,7 @@ import { useLiveTracking } from '../../context/LiveTrackingContext';
 export default function GeospatialExplorer({
   onBackToHome,
   rideToLoad = null,
+  onRideUpdated = null,
   rideDraft = null,
   onCancelRideDraft = null,
   onRideCreatedSuccess = null
@@ -35,7 +40,13 @@ export default function GeospatialExplorer({
   const [isPanelCollapsed, setIsPanelCollapsed] = useState(false);
   const [showLayerModal, setShowLayerModal] = useState(false);
 
-  const [isNavigating, setIsNavigating] = useState(false);
+  const { user } = useAuth();
+  const isLeader = String(rideToLoad?.creatorId || rideToLoad?.creator_id) === String(user?.id);
+  const [editing, setEditing] = useState(false);
+  const editRevision = useRef(null);
+  const editable = !rideToLoad?.id || (isLeader && editing);
+  const [savingRoute, setSavingRoute] = useState(false);
+  const [routeNotice, setRouteNotice] = useState('');
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [activePoiCategory, setActivePoiCategory] = useState(null);
   const [poiScanning, setPoiScanning] = useState(false);
@@ -51,7 +62,9 @@ export default function GeospatialExplorer({
   const [showInstructionsList, setShowInstructionsList] = useState(false);
 
   const { calculating, routeResult, error, handleCalculateRoute, renderRouteOnMap } = useMapRouting();
-  const { renderGoogleMapsTorchMarker, fitAllRiders, otherRiderCount, connectionStatus, connectionError } = useLiveRiders(rideToLoad, mapRef, mapLoaded);
+  const navigation = useRideNavigation({ mapRef, waypoints, calculate: handleCalculateRoute, location: myLatestLocation, voiceEnabled });
+  const isNavigating = navigation.active;
+  const { renderGoogleMapsTorchMarker, fitAllRiders, otherRiderCount, connectionStatus, connectionError, selectedRider, closeRiderDetails } = useLiveRiders(rideToLoad, mapRef, mapLoaded);
 
   const {
     activeQuery, setActiveQuery, searchResults, setSearchResults,
@@ -60,53 +73,24 @@ export default function GeospatialExplorer({
 
   useEffect(() => {
     if (rideToLoad && rideToLoad.waypoints && rideToLoad.waypoints.length > 0 && mapLoaded) {
-      const loadedWps = rideToLoad.waypoints.map((wp, idx) => {
-        let parsedLat = wp.latitude !== undefined ? parseFloat(wp.latitude) : (wp.lat !== undefined ? parseFloat(wp.lat) : null);
-        let parsedLon = wp.longitude !== undefined ? parseFloat(wp.longitude) : (wp.lng !== undefined ? parseFloat(wp.lng) : (wp.lon !== undefined ? parseFloat(wp.lon) : null));
-
-        if (!Number.isFinite(parsedLat) || Math.abs(parsedLat) > 90) parsedLat = null;
-        if (!Number.isFinite(parsedLon) || Math.abs(parsedLon) > 180) parsedLon = null;
-
-        return {
-          id: String(idx + 1),
-          name: wp.name || wp.locationName || wp.location_name || `Stop ${idx + 1}`,
-          lat: parsedLat,
-          lon: parsedLon
-        };
-      });
+      if (editing) return;
+      const loadedWps = normalizeWaypoints(rideToLoad);
       setWaypoints(loadedWps);
 
       if (mapRef.current) {
         updateWaypointMarkers(mapRef.current, loadedWps);
 
-        const savedGeometry = rideToLoad.route_geometry || rideToLoad.polyline || rideToLoad.encoded_polyline;
-        if (savedGeometry) {
-          try {
-            let geom = savedGeometry;
-            if (typeof geom === 'string') {
-              geom = JSON.parse(geom);
-            }
-            if (!geom || !geom.coordinates || !Array.isArray(geom.coordinates)) {
-              throw new Error("Parsed geometry is missing valid coordinates array");
-            }
-            renderRouteOnMap({ geometry: geom }, mapRef.current, isNavigating);
-          } catch (e) {
-            console.warn("Failed to parse saved route geometry, falling back to calculation.", e.message);
-            handleCalculateRoute(mapRef.current, loadedWps, isNavigating);
-          }
-        } else {
-          handleCalculateRoute(mapRef.current, loadedWps, isNavigating);
-        }
+        if (!isNavigating) handleCalculateRoute(mapRef.current, loadedWps, false);
 
         const validStops = loadedWps.filter(w => w.lat !== null && w.lon !== null);
-        if (validStops.length) {
+        if (validStops.length && !isNavigating) {
           const bounds = new maplibregl.LngLatBounds();
           validStops.forEach((w) => bounds.extend([w.lon, w.lat]));
           mapRef.current.fitBounds(bounds, { padding: 80, maxZoom: 14 });
         }
       }
     }
-  }, [rideToLoad, mapLoaded]);
+  }, [rideToLoad?.updatedAt, rideToLoad?.updated_at, rideToLoad?.id, mapLoaded, editing]);
 
   useEffect(() => {
     if (navigator.geolocation) {
@@ -114,7 +98,7 @@ export default function GeospatialExplorer({
         (pos) => {
           const lat = pos.coords.latitude;
           const lon = pos.coords.longitude;
-          myTelemetryRef.current = { lat, lon, heading: pos.coords.heading || 0 };
+          myTelemetryRef.current = { lat, lon, heading: pos.coords.heading || 0, accuracy: pos.coords.accuracy, receivedAt: performance.now(), speed: (pos.coords.speed || 0) * 3.6 };
           if (mapRef.current && (!rideToLoad || !rideToLoad.waypoints)) {
             mapRef.current.easeTo({ center: [lon, lat], zoom: 12.5 });
           }
@@ -125,7 +109,7 @@ export default function GeospatialExplorer({
         { timeout: 5000, maximumAge: 60000, enableHighAccuracy: true }
       );
     }
-  }, [rideToLoad, renderGoogleMapsTorchMarker]);
+  }, [rideToLoad?.id, renderGoogleMapsTorchMarker]);
 
   const updateWaypointMarkers = React.useCallback((map, wps) => {
     waypointMarkersRef.current.forEach((m) => m.remove());
@@ -152,9 +136,9 @@ export default function GeospatialExplorer({
       el.style.border = '2px solid #ffffff';
       el.innerText = isStart ? 'S' : isEnd ? 'E' : String(idx);
 
-      const marker = new maplibregl.Marker({ element: el, draggable: true })
+      const marker = new maplibregl.Marker({ element: el, draggable: editable })
         .setLngLat([wp.lon, wp.lat])
-        .setPopup(new maplibregl.Popup().setHTML(`<b>${isStart ? 'Starting Point' : isEnd ? 'Destination' : 'Stop ' + idx}</b><br/>${escapeHtml(wp.name)}<br/><span style="font-size:10px; color:#64748b;">📍 Drag pin on map to adjust location</span>`))
+        .setPopup(new maplibregl.Popup().setHTML(`<b>${isStart ? 'Starting Point' : isEnd ? 'Destination' : 'Stop ' + idx}</b><br/>${escapeHtml(wp.name)}<br/><span style="font-size:10px; color:#64748b;">${editable ? 'Drag pin to adjust the route' : 'Shared ride waypoint'}</span>`))
         .addTo(map);
 
       marker.on('dragend', async () => {
@@ -181,7 +165,7 @@ export default function GeospatialExplorer({
 
       waypointMarkersRef.current.push(marker);
     });
-  }, [isNavigating, handleCalculateRoute]);
+  }, [isNavigating, handleCalculateRoute, editable]);
 
 
 
@@ -201,6 +185,14 @@ export default function GeospatialExplorer({
     }
   }, [myLatestLocation, isNavigating, renderGoogleMapsTorchMarker, rideToLoad?.id, trackingRideId]);
 
+  useEffect(() => {
+    if (mapLoaded && mapRef.current) updateWaypointMarkers(mapRef.current, waypoints);
+  }, [editable, mapLoaded]);
+  useEffect(() => {
+    if (!mapLoaded || !mapRef.current) return;
+    const map = mapRef.current, restore = () => { if (routeResult) renderRouteOnMap(routeResult, map, isNavigating); };
+    map.on('style.load', restore); return () => map.off('style.load', restore);
+  }, [mapLoaded, routeResult, renderRouteOnMap, isNavigating]);
   const autoStartedTracking = useRef(null);
 
   useEffect(() => {
@@ -226,40 +218,36 @@ export default function GeospatialExplorer({
     }
   }, [isTracking, trackingRideId, rideToLoad, startTracking, stopTracking]);
 
-  const handleStartNavigation = React.useCallback(() => {
-    setIsNavigating(true);
-    setIsPanelCollapsed(true);
+  const handleStartNavigation = React.useCallback(async () => {
+    if (editing) { setRouteNotice('Save or cancel your route edits before navigating.'); return; }
     if (!(isTracking && trackingRideId === rideToLoad?.id)) toggleLiveGpsTracking();
-
-    if (voiceEnabled && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-        const text = routeResult?.instructions?.[0]?.text || 'Navigation started.';
-        const utterance = new SpeechSynthesisUtterance(text);
-        window.speechSynthesis.speak(utterance);
-      } catch (_) { }
-    }
-
-    if (mapRef.current) {
-      const startPoint = waypoints[0];
-      mapRef.current.flyTo({
-        center: [startPoint.lon, startPoint.lat],
-        zoom: 17,
-        pitch: 65,
-        bearing: myTelemetryRef.current?.heading || 0,
-        duration: 1200
-      });
-    }
-  }, [isTracking, toggleLiveGpsTracking, voiceEnabled, routeResult, waypoints]);
+    if (await navigation.start()) setIsPanelCollapsed(true);
+  }, [editing, isTracking, trackingRideId, rideToLoad?.id, toggleLiveGpsTracking, navigation.start]);
 
   const handleStopNavigation = React.useCallback(() => {
-    setIsNavigating(false);
-    setIsPanelCollapsed(false);
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    if (mapRef.current) {
-      mapRef.current.easeTo({ pitch: 0, zoom: 11, bearing: 0 });
-    }
-  }, []);
+    navigation.stop(); setIsPanelCollapsed(false);
+    handleCalculateRoute(mapRef.current, waypoints, false);
+    mapRef.current?.easeTo({ pitch: 0, zoom: 11, bearing: 0 });
+  }, [navigation.stop, handleCalculateRoute, waypoints]);
+
+  const saveSharedRoute = async () => {
+    if (!isLeader || savingRoute) return;
+    setSavingRoute(true); setRouteNotice('');
+    try {
+      if (waypoints.length < 2 || waypoints.some(w => w.lat == null || w.lon == null)) throw new Error('Choose valid locations for every stop.');
+      const updated = await RidesAPI.update(rideToLoad.id, {
+        title: rideToLoad.title, description: rideToLoad.description,
+        privacy: rideToLoad.privacy, image_url: rideToLoad.imageUrl || rideToLoad.image_url,
+        vehicle_profile: rideToLoad.vehicleProfile || rideToLoad.vehicle_profile || 'motorcycle',
+        scheduled_at: rideToLoad.scheduledAt || rideToLoad.scheduled_at,
+        expected_updated_at: editRevision.current,
+        start_location_name: waypoints[0].name, end_location_name: waypoints.at(-1).name,
+        waypoints: waypoints.map((w, i) => ({ sequence_order: i, location_name: w.name, latitude: w.lat, longitude: w.lon, is_stopover: i > 0 && i < waypoints.length - 1 })),
+      });
+      onRideUpdated?.(updated); setEditing(false); setRouteNotice('Route saved. Riders receive the updated start, checkpoints and destination automatically.');
+    } catch (e) { setRouteNotice(e.message || 'Unable to save route. Your edits are preserved.'); }
+    finally { setSavingRoute(false); }
+  };
 
   const fetchNearbyOsmPois = React.useCallback(async (categoryKey) => {
     if (!mapRef.current) return;
@@ -337,6 +325,7 @@ export default function GeospatialExplorer({
           marker.getElement().addEventListener('click', () => {
             setTimeout(() => {
               document.getElementById('btn-add-poi-stop')?.addEventListener('click', () => {
+                if (!editable) return;
                 const newStop = { id: String(Date.now()), name, lat, lon };
                 setWaypoints((prev) => {
                   const updated = [...prev.slice(0, prev.length - 1), newStop, prev[prev.length - 1]];
@@ -357,7 +346,7 @@ export default function GeospatialExplorer({
     } finally {
       setPoiScanning(false);
     }
-  }, [activePoiCategory, isNavigating, handleCalculateRoute, updateWaypointMarkers]);
+  }, [activePoiCategory, isNavigating, handleCalculateRoute, updateWaypointMarkers, editable]);
 
   const clearOverpassMarkers = React.useCallback(() => {
     overpassMarkersRef.current.forEach((m) => m.remove());
@@ -498,6 +487,7 @@ export default function GeospatialExplorer({
     <div className="ride-map-view" style={{ position: 'fixed', inset: 0, width: '100%', height: '100dvh', zIndex: 1000, overflow: 'hidden', background: '#0f172a' }}>
 
       <MapCanvas
+        readOnly={!editable || isNavigating}
         mapStyle={mapStyle}
         is3D={is3D}
         waypoints={waypoints}
@@ -507,7 +497,10 @@ export default function GeospatialExplorer({
         onMapInit={handleMapInit}
       />
 
+      <RiderDetails rider={selectedRider} connection={connectionStatus} onClose={closeRiderDetails} />
+      {rideToLoad?.id && <RideTools ride={rideToLoad} userId={user?.id} waypoints={normalizeWaypoints(rideToLoad)} />}
       <TelemetryOverlay
+        navigation={navigation}
         isNavigating={isNavigating}
         rideDraft={rideDraft}
         onCancelRideDraft={onCancelRideDraft}
@@ -542,6 +535,15 @@ export default function GeospatialExplorer({
 
       {!isNavigating && (
         <RoutePanel
+          editable={editable}
+          isLeader={isLeader}
+          hasRide={!!rideToLoad?.id}
+          editing={editing}
+          onEdit={() => { editRevision.current = rideToLoad.updatedAt || rideToLoad.updated_at; setEditing(true); setRouteNotice(''); }}
+          onCancelEdit={() => setEditing(false)}
+          onSave={saveSharedRoute}
+          saving={savingRoute}
+          notice={routeNotice}
           isPanelCollapsed={isPanelCollapsed}
           setIsPanelCollapsed={setIsPanelCollapsed}
           routeResult={routeResult}
@@ -558,8 +560,8 @@ export default function GeospatialExplorer({
           handleRemoveStopover={handleRemoveStopover}
           handleAddStopover={handleAddStopover}
           handleCalculateRoute={handleRoutePanelCalculate}
-          calculating={calculating}
-          error={error || searchError}
+          calculating={calculating || navigation.busy}
+          error={navigation.error || error || searchError}
           searching={searching}
           handleStartNavigation={handleStartNavigation}
         />

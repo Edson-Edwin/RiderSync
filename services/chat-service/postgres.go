@@ -102,6 +102,11 @@ func openChatDB(ctx context.Context, uri string) (*pgxpool.Pool, error) {
  CREATE INDEX IF NOT EXISTS messages_room_time ON chat_schema.messages(ride_id,created_at DESC,id DESC);
  ALTER TABLE chat_schema.messages ADD COLUMN IF NOT EXISTS sequence bigserial;
  ALTER TABLE chat_schema.messages ADD COLUMN IF NOT EXISTS sender_name text NOT NULL DEFAULT '';
+ ALTER TABLE chat_schema.messages ADD COLUMN IF NOT EXISTS metadata jsonb NOT NULL DEFAULT '{}';
+ ALTER TABLE chat_schema.messages ADD COLUMN IF NOT EXISTS pinned boolean NOT NULL DEFAULT false;
+ CREATE TABLE IF NOT EXISTS chat_schema.reactions (
+ message_id text NOT NULL REFERENCES chat_schema.messages(id) ON DELETE CASCADE,
+ user_id text NOT NULL, emoji text NOT NULL, PRIMARY KEY(message_id,user_id));
  CREATE UNIQUE INDEX IF NOT EXISTS messages_sequence ON chat_schema.messages(sequence);
  CREATE INDEX IF NOT EXISTS messages_room_sequence ON chat_schema.messages(ride_id,sequence DESC);
  CREATE TABLE IF NOT EXISTS chat_schema.message_recipients (

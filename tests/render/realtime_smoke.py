@@ -78,7 +78,7 @@ def main():
   for _ in range(60):
    try:docker('exec',prefix+'-kafka','kafka-topics','--bootstrap-server',prefix+'-kafka:9092','--list');break
    except subprocess.CalledProcessError:time.sleep(1)
-  for topic in ['ride-telemetry','otp.requested','password.reset.requested','notification.dlq']:
+  for topic in ['ride-telemetry','otp.requested','password.reset.requested','security.login','notification.dlq']:
    docker('exec',prefix+'-kafka','kafka-topics','--bootstrap-server',prefix+'-kafka:9092','--create','--if-not-exists','--topic',topic,'--partitions','1','--replication-factor','1')
   common={'PORT':'8080','JWT_SECRET':SECRET,'CORS_ORIGINS':'https://frontend.example','RIDE_SERVICE_URL':f'http://{prefix}-fixture:8080','REDIS_URL':f'redis://{prefix}-redis:6379','KAFKA_BOOTSTRAP_SERVERS':prefix+'-kafka:9092'}
   chat=start('chat','ridersync-render-chat:test',{**common,'DB_URL':f'postgres://test:test@{prefix}-db:5432/test?sslmode=disable'},limited=True)
@@ -119,7 +119,13 @@ def main():
    time.sleep(1)
   else:raise AssertionError('Notification backlog not delivered')
   assert '123456' in emails[0]['textContent']
-  print('PASS: notification backlog delivered after worker restart through HTTPS-provider adapter (local HTTP fixture)',flush=True)
+  publish('security.login',{'email':'rider@example.com','device':'Test phone','time':'2026-10-19T00:00:00Z'})
+  for _ in range(40):
+   emails=request(fixture,'/emails')[1]
+   if any(e.get('subject')=='New sign-in to RiderSync' for e in emails):break
+   time.sleep(1)
+  else:raise AssertionError('Login alert not delivered')
+  print('PASS: notification backlog and login alert delivered after worker restart through HTTPS-provider adapter (local HTTP fixture)',flush=True)
   # Real gateway verifies a local CA and routes to an HTTPS upstream. The shim
   # represents Render's TLS edge and forwards to the service containers.
   with tempfile.TemporaryDirectory(prefix='rs-gateway-') as temporary:

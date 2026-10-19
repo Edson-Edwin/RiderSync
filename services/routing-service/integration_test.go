@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -145,5 +147,50 @@ func TestIntegration_SearchCancelsUpstreamWithClient(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatal("disconnected client left a provider request running")
 		}
+	}
+}
+
+func TestIntegration_RouteInstructionsCoverEveryLegAndFallbackIsExplicit(t *testing.T) {
+	ctx := context.Background()
+	redisC, err := rediscontainer.RunContainer(ctx, testcontainers.WithImage("redis:7-alpine"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer redisC.Terminate(ctx)
+	addr, err := redisC.Endpoint(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldRedis, oldOSRM := rdb, osrmBaseURL
+	rdb = redis.NewClient(&redis.Options{Addr: addr})
+	defer func() { rdb.Close(); rdb = oldRedis; osrmBaseURL = oldOSRM }()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"code":"Ok","routes":[{"distance":220,"duration":90,"geometry":{"type":"LineString","coordinates":[[76,9],[76.001,9],[76.002,9]]},"legs":[{"steps":[{"name":"Start road","distance":110,"duration":30,"maneuver":{"type":"depart","location":[76,9]}},{"name":"Checkpoint","maneuver":{"type":"arrive","location":[76.001,9]}}]},{"steps":[{"name":"Finish road","distance":110,"duration":60,"maneuver":{"type":"depart","location":[76.001,9]}},{"name":"Destination","maneuver":{"type":"arrive","location":[76.002,9]}}]}]}]}`))
+	}))
+	defer upstream.Close()
+	osrmBaseURL = upstream.URL
+	body := `{"waypoints":[{"latitude":9,"longitude":76},{"latitude":9,"longitude":76.001},{"latitude":9,"longitude":76.002}],"vehicle_profile":"motorcycle"}`
+	call := func() FrontendRouteResponse {
+		w := httptest.NewRecorder()
+		handleCalculateRoute(w, httptest.NewRequest("POST", "/api/v1/routing/calculate-route", strings.NewReader(body)))
+		if w.Code != 200 {
+			t.Fatalf("route: %d %s", w.Code, w.Body.String())
+		}
+		var result FrontendRouteResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	result := call()
+	if result.Approximate || result.DurationSeconds != 90 || len(result.Instructions) != 4 || result.Instructions[0].Interval[1] != 1 || result.Instructions[2].Interval[0] != 1 || result.Instructions[2].Interval[1] != 2 {
+		t.Fatalf("lost route legs: %+v", result)
+	}
+	rdb.FlushDB(ctx)
+	upstream.Close()
+	result = call()
+	if !result.Approximate {
+		t.Fatal("straight-line fallback must be explicitly marked approximate")
 	}
 }

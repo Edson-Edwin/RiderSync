@@ -13,6 +13,10 @@ public class RefreshToken {
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     private UUID id;
+    @Column(name="last_used_at", nullable=false)
+    private ZonedDateTime lastUsedAt = ZonedDateTime.now();
+    public ZonedDateTime getLastUsedAt() { return lastUsedAt; }
+    public void setLastUsedAt(ZonedDateTime value) { lastUsedAt = value; }
 
     @Column(nullable = false, unique = true)
     private String token;

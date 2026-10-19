@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import ProfileView from '../ProfileView';
 import { UserAPI } from '../../api';
 import { useAuth } from '../../context/AuthContext';
+vi.mock('../AccountControls', () => ({ default: () => <section aria-label="Devices and privacy" /> }));
 vi.mock('../../api', () => ({ UserAPI: { getProfile: vi.fn(), updateProfile: vi.fn(), changePassword: vi.fn() } }));
 vi.mock('../../context/AuthContext', () => ({ useAuth: vi.fn() }));
 const profile = { id: 'rider-one', email: 'rider@example.com', full_name: 'Real Rider', phone_number: '+919876543210', nationality: 'Indian', blood_group: 'O+', gender: 'Female', date_of_birth: '1999-04-05', address: 'Kochi', is_verified: true };

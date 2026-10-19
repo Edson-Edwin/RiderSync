@@ -23,6 +23,7 @@ const getCategoryIcon = (cat) => {
 };
 
 const RoutePanel = React.memo(({
+  editable = true, isLeader, hasRide, editing, onEdit, onCancelEdit, onSave, saving, notice,
   isPanelCollapsed,
   setIsPanelCollapsed,
   routeResult,
@@ -49,6 +50,13 @@ const RoutePanel = React.memo(({
   return (
     <div className="mobile-bottom-sheet route-panel" style={{ position: 'absolute', top: '4.8rem', left: '1.2rem', zIndex: 1100, width: '390px', maxWidth: 'calc(100vw - 2.4rem)', background: 'rgba(255, 255, 255, 0.98)', borderRadius: '24px', border: '1px solid rgba(255, 255, 255, 0.6)', boxShadow: '0 12px 32px rgba(15, 23, 42, 0.16)', padding: '1.2rem' }}>
 
+      {notice && <p role="status">{notice}</p>}
+      {hasRide && <div className="route-publish-controls">
+        <p>Navigation starts at your GPS location, then follows the ride start, checkpoints and destination.</p>
+        {isLeader && !editing && <button type="button" onClick={onEdit}>Edit shared ride route</button>}
+        {editing && <><button type="button" onClick={onSave} disabled={saving}>{saving ? 'Saving…' : 'Publish route to all riders'}</button><button type="button" onClick={onCancelEdit} disabled={saving}>Cancel edits</button></>}
+        {!isLeader && <small>The ride leader manages these shared stops.</small>}
+      </div>}
       {error && <p role="alert" style={{ color: '#b91c1c', fontSize: 13 }}>{error}</p>}
       {searching && <p role="status" style={{ fontSize: 13 }}>Searching locations…</p>}
       <button type="button" aria-label={isPanelCollapsed ? 'Expand route planner' : 'Collapse route planner'} aria-expanded={!isPanelCollapsed} aria-controls={contentId} className="sheet-drag-handle" onClick={() => setIsPanelCollapsed(!isPanelCollapsed)} />
@@ -78,7 +86,7 @@ const RoutePanel = React.memo(({
         <motion.div id={contentId} className="route-panel-content" initial={{ opacity: 0, height: reduced ? 'auto' : 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: reduced ? 'auto' : 0 }} transition={reduced ? { duration: 0 } : motionTransition}>
 
           <div style={{ background: 'rgba(10, 92, 83, 0.08)', borderRadius: '10px', padding: '0.5rem 0.8rem', marginBottom: '0.8rem', fontSize: '0.75rem', color: 'var(--accent-teal)', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.4rem', border: '1px dashed var(--accent-teal)' }}>
-            <Sparkles size={14} /> Type place or click map to set Start 🟢 & Destination 🟠
+            <Sparkles size={14} /> {editable ? 'Type a place or click the map to set your stops' : 'Shared ride route'}
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginBottom: '1rem', position: 'relative' }}>
@@ -96,23 +104,26 @@ const RoutePanel = React.memo(({
                     </div>
 
                     <input
+                      readOnly={!editable}
+                      aria-label={isStart ? 'Ride starting point' : isEnd ? 'Ride destination' : `Checkpoint ${idx}`}
                       type="text"
                       value={isFocused ? activeQuery : wp.name}
                       onFocus={() => {
+                        if (!editable) return;
                         setActiveInputIndex(idx);
                         setActiveQuery(wp.name);
                       }}
                       onChange={(e) => {
                         setActiveQuery(e.target.value);
                         const copy = [...waypoints];
-                        copy[idx].name = e.target.value;
+                        copy[idx] = { ...copy[idx], name: e.target.value, lat: null, lon: null };
                         setWaypoints(copy);
                       }}
                       placeholder={isStart ? 'Choose starting point...' : isEnd ? 'Choose destination...' : `Stopover ${idx}...`}
                       style={{ flex: 1, minWidth: 0, border: 'none', background: 'transparent', fontWeight: '700', fontSize: '0.85rem', color: '#0f172a', outline: 'none' }}
                     />
 
-                    {isStart && (
+                    {isStart && editable && (
                       <button
                         onClick={handleUseCurrentLocationAsStart}
                         title="Use My GPS Location"
@@ -122,7 +133,7 @@ const RoutePanel = React.memo(({
                       </button>
                     )}
 
-                    {!isStart && !isEnd && (
+                    {!isStart && !isEnd && editable && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
                         <button onClick={() => handleMoveWaypoint(idx, -1)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
                           <UpIcon size={14} />
@@ -144,6 +155,7 @@ const RoutePanel = React.memo(({
                         {searchResults.map((item, sIdx) => (
                           <button type="button"
                             key={sIdx}
+                            onMouseDown={event => event.preventDefault()}
                             onClick={() => handleSelectSearchResult(item, idx)}
                             style={{ width: '100%', textAlign: 'left', border: 'none', background: 'transparent', padding: '0.5rem 0.7rem', borderRadius: '8px', cursor: 'pointer', fontSize: '0.82rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.6rem' }}
                             onMouseEnter={(e) => (e.currentTarget.style.background = '#e6f2f0')}
@@ -166,6 +178,7 @@ const RoutePanel = React.memo(({
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
             <div style={{ display: 'flex', gap: '0.6rem' }}>
               <button
+                disabled={!editable || waypoints.length >= 25}
                 onClick={handleAddStopover}
                 style={{ background: 'rgba(10, 92, 83, 0.1)', color: 'var(--accent-teal)', border: '1px solid var(--accent-teal)', padding: '0.55rem 0.8rem', borderRadius: '12px', fontSize: '0.82rem', fontWeight: '800', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
               >
@@ -185,7 +198,7 @@ const RoutePanel = React.memo(({
 
             <button
               onClick={handleStartNavigation}
-              disabled={!routeResult || calculating}
+              disabled={!routeResult || calculating || editing}
               style={{ background: '#10b981', color: '#ffffff', border: 'none', padding: '0.8rem', borderRadius: '14px', fontWeight: '800', fontSize: '1rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', boxShadow: '0 6px 20px rgba(16, 185, 129, 0.4)' }}
             >
               <Play size={18} /> START RIDE NAVIGATION

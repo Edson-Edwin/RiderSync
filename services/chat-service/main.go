@@ -18,19 +18,22 @@ import (
 )
 
 type ChatMessage struct {
-	ID             string    `json:"id"`
-	ClientID       string    `json:"client_id,omitempty"`
-	RideID         string    `json:"ride_id"`
-	SenderID       string    `json:"sender_id"`
-	SenderName     string    `json:"sender_name"`
-	Content        string    `json:"content"`
-	Timestamp      time.Time `json:"timestamp"`
-	Sequence       int64     `json:"sequence,string"`
-	RecipientCount int       `json:"recipient_count"`
-	DeliveredCount int       `json:"delivered_count"`
-	ReadCount      int       `json:"read_count"`
-	DeliveredToMe  bool      `json:"delivered_to_me"`
-	ReadByMe       bool      `json:"read_by_me"`
+	Metadata       MessageMetadata     `json:"metadata"`
+	Reactions      map[string][]string `json:"reactions,omitempty"`
+	Pinned         bool                `json:"pinned"`
+	ID             string              `json:"id"`
+	ClientID       string              `json:"client_id,omitempty"`
+	RideID         string              `json:"ride_id"`
+	SenderID       string              `json:"sender_id"`
+	SenderName     string              `json:"sender_name"`
+	Content        string              `json:"content"`
+	Timestamp      time.Time           `json:"timestamp"`
+	Sequence       int64               `json:"sequence,string"`
+	RecipientCount int                 `json:"recipient_count"`
+	DeliveredCount int                 `json:"delivered_count"`
+	ReadCount      int                 `json:"read_count"`
+	DeliveredToMe  bool                `json:"delivered_to_me"`
+	ReadByMe       bool                `json:"read_by_me"`
 }
 
 type ChatRoom struct {
@@ -97,6 +100,7 @@ func main() {
 	http.HandleFunc("/api/v1/chat/clear", handleClearChat)
 	http.HandleFunc("/api/v1/chat/events", handleChatEvents)
 	http.HandleFunc("/api/v1/chat/inbox", handleInbox)
+	http.HandleFunc("/api/v1/chat/actions", handleChatAction)
 
 	// Room membership and metadata are read from the ride service on demand.
 

@@ -13,6 +13,7 @@ export default function OwnerAuthView() {
   const registerAgencyMutation = useRegisterAgencyMutation();
   const { data: ownerStatus, isLoading: ownerLoading, isError: ownerError, refetch: retryOwner } = useOwnerStatusQuery({ enabled: Boolean(user) });
 
+  const [authenticatorCode, setAuthenticatorCode] = useState('');
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
@@ -93,7 +94,7 @@ export default function OwnerAuthView() {
     setLoading(true);
     try {
       if (isLogin) {
-        const res = await AuthAPI.login(email, password);
+        const res = await AuthAPI.login(email, password, authenticatorCode);
         handleAuthSuccess(res.user);
         // Resolve current owner status before choosing dashboard or onboarding.
       } else {
@@ -239,6 +240,7 @@ export default function OwnerAuthView() {
                 </p>
 
                 <form onSubmit={handleAuthSubmit}>
+<label style={{display:'grid',gap:6,marginBottom:12}}>Authenticator or recovery code (if enabled)<input autoComplete="one-time-code" maxLength={32} value={authenticatorCode} onChange={e=>setAuthenticatorCode(e.target.value.trim())}/></label>
                   {!isLogin && (
                     <>
                       <div style={{ marginBottom: nameError ? '4px' : '16px' }}>

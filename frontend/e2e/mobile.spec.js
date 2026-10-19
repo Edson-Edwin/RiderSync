@@ -12,6 +12,7 @@ for (const width of [320, 390, 768, 1280]) {
       await installMobileFixtures(page);
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
+      page.on('console', message => { if (message.type() === 'error') console.log(`Browser error: ${message.text()}`); });
       for (const path of routes) {
         await test.step(path, async () => {
           await page.goto(path);

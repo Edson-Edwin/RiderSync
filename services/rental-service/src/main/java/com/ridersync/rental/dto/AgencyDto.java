@@ -4,6 +4,9 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 public class AgencyDto {
+    private String verificationStatus;
+    public String getVerificationStatus() { return verificationStatus; }
+    public void setVerificationStatus(String value) { verificationStatus=value; }
     private UUID id;
     private UUID ownerUserId;
     private String name;

@@ -409,4 +409,13 @@ class RideServiceTest {
         assertEquals("ACCEPTED",rideService.acceptParticipant(id,user,user).getStatus());
     }
 
+    @Test void staleLeaderEditsAreRejectedBeforeRouting() {
+        UUID id=UUID.randomUUID(), owner=UUID.randomUUID();
+        Ride ride=Ride.builder().id(id).creatorId(owner).title("Shared ride").build();
+        ride.setUpdatedAt(java.time.ZonedDateTime.now());
+        when(rideRepository.findByIdWithWaypoints(id)).thenReturn(Optional.of(ride));
+        var request=new RideDto.CreateRideRequest();request.setExpectedUpdatedAt(ride.getUpdatedAt().minusSeconds(5));
+        assertEquals(409,assertThrows(ResponseStatusException.class,()->rideService.updateRide(id,owner,request)).getStatusCode().value());
+        verifyNoInteractions(graphHopperClient);
+    }
 }

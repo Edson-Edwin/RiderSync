@@ -58,7 +58,7 @@ promotion. Resync references after secret rotation, then redeploy dependents.
 
 Kafka uses TLS with hostname verification, optional `KAFKA_CA_PEM`, and
 SCRAM-SHA-256 by default. A comma-separated bootstrap list is supported. Create
-these **nine** topics before starting the applications:
+these **ten** topics before starting the applications:
 
 ```
 user.created
@@ -69,13 +69,14 @@ events.integration
 ride-telemetry
 otp.requested
 password.reset.requested
+security.login
 notification.dlq
 ```
 
 The earlier five-topic free-broker design does not fit this topology. Select a
 broker tier that supports all topics, retention, continuous operation and required
 throughput. Use broker ACLs: only realtime may produce `ride-telemetry`; GPS only
-consumes it. Notification workers consume the two email topics and produce the
+consumes it. Notification workers consume the three email topics and produce the
 DLQ. Restrict DLQ access because payloads contain email addresses and expiring
 credentials. Use short retention for email/DLQ topics and an explicit expiration
 policy for the product. Use replicated topics for broker failure resilience.

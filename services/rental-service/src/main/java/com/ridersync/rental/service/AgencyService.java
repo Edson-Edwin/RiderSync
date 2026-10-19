@@ -73,6 +73,7 @@ public class AgencyService {
         Agency agency = agencyRepository.findByOwnerUserId(ownerUserId)
                 .orElseThrow(() -> new IllegalArgumentException("No agency found for user"));
 
+        agency.setVerificationStatus("PENDING");
         if (dto.getName() != null) agency.setName(dto.getName());
         if (dto.getContactInfo() != null) agency.setContactInfo(dto.getContactInfo());
         if (dto.getLicenseNumber() != null) agency.setLicenseNumber(dto.getLicenseNumber());
@@ -136,6 +137,7 @@ public class AgencyService {
     public AgencyDto toDto(Agency agency) {
         AgencyDto dto = new AgencyDto();
         dto.setId(agency.getId());
+        dto.setVerificationStatus(agency.getLicenseValidity()!=null && agency.getLicenseValidity().isBefore(java.time.LocalDate.now()) ? "EXPIRED" : agency.getVerificationStatus());
         dto.setOwnerUserId(agency.getOwnerUserId());
         dto.setName(agency.getName());
         dto.setContactInfo(agency.getContactInfo());

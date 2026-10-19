@@ -38,7 +38,7 @@ public class OutboxEventProcessor {
         if (emailDelivery != null) {
             // Email must not be starved by a backlog of unavailable Kafka events.
             events.addAll(outboxEventRepository.findTop50ByPublishedFalseAndTopicInOrderByCreatedAtAsc(
-                    List.of("otp.requested", "password.reset.requested")));
+                    List.of("otp.requested", "password.reset.requested", "security.login")));
         }
         events.addAll(outboxEventRepository.findTop50ByPublishedFalseOrderByCreatedAtAsc());
         if (events.isEmpty()) {

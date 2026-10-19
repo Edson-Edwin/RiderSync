@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api';
 import * as maplibregl from 'maplibre-gl';
 
@@ -9,7 +9,7 @@ export default function useMapRouting() {
   const [routeResult, setRouteResult] = useState(null);
   const [error, setError] = useState(null);
 
-  const renderRouteOnMap = (routeData, map, isNavigating) => {
+  const renderRouteOnMap = useCallback((routeData, map, isNavigating) => {
     if (!map || !routeData || !routeData.geometry || !Array.isArray(routeData.geometry.coordinates)) {
       console.warn("Invalid routeData or missing coordinates array:", routeData);
       return;
@@ -61,9 +61,9 @@ export default function useMapRouting() {
     } else {
       map.once('idle', applyLayers);
     }
-  };
+  }, []);
 
-  const handleCalculateRoute = async (targetMap, waypoints, isNavigating) => {
+  const handleCalculateRoute = useCallback(async (targetMap, waypoints, isNavigating) => {
     const validWps = (waypoints || []).filter(w => w.lat !== null && w.lon !== null && w.lat !== undefined && w.lon !== undefined);
     if (!validWps || validWps.length < 2) {
       activeRequest.current?.abort();
@@ -83,8 +83,10 @@ export default function useMapRouting() {
     activeRequest.current = controller;
     setCalculating(true);
     setError(null);
-    setRouteResult(null);
-    targetMap?.getSource('route')?.setData({ type: 'FeatureCollection', features: [] });
+    if (!isNavigating) {
+      setRouteResult(null);
+      targetMap?.getSource('route')?.setData({ type: 'FeatureCollection', features: [] });
+    }
     try {
       const payload = {
         waypoints: validWps.map((w) => ({ latitude: w.lat, longitude: w.lon })),
@@ -97,15 +99,17 @@ export default function useMapRouting() {
       });
 
       if (controller.signal.aborted || activeRequest.current !== controller) return;
+      if (isNavigating && (res?.approximate || /^Estimated/i.test(res?.eta_formatted || ''))) throw new Error('Road routing is unavailable. A straight-line estimate cannot be used for navigation.');
       if (!res?.geometry || !Array.isArray(res.geometry.coordinates) || res.geometry.coordinates.length < 2) throw new Error('No road route was returned. Please retry.');
       setRouteResult(res);
       renderRouteOnMap(res, targetMap, isNavigating);
+      return res;
     } catch (err) {
       if (!controller.signal.aborted && activeRequest.current === controller) setError(err.message);
     } finally {
       if (activeRequest.current === controller) setCalculating(false);
     }
-  };
+  }, [renderRouteOnMap]);
 
   return {
     calculating,

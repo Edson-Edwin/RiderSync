@@ -7,6 +7,7 @@ import (
 )
 
 type LocationBroadcast struct {
+	Accuracy  *float64  `json:"accuracy,omitempty"`
 	RideID    string    `json:"ride_id"`
 	UserID    string    `json:"user_id"`
 	Latitude  float64   `json:"latitude"`

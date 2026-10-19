@@ -16,6 +16,10 @@ public class Agency {
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     private UUID id;
+    @Column(name="verification_status",nullable=false)
+    private String verificationStatus = "PENDING";
+    public String getVerificationStatus() { return verificationStatus; }
+    public void setVerificationStatus(String value) { verificationStatus=value; }
 
     @Column(name = "owner_user_id", nullable = false)
     private UUID ownerUserId;

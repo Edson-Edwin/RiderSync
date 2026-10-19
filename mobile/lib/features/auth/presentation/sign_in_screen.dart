@@ -16,13 +16,14 @@ class SignInScreen extends ConsumerStatefulWidget {
 
 class _SignInScreenState extends ConsumerState<SignInScreen> {
   final _form = GlobalKey<FormState>();
-  final _email = TextEditingController(), _password = TextEditingController();
+  final _email = TextEditingController(), _password = TextEditingController(), _code = TextEditingController();
   bool _busy = false, _obscure = true;
   String? _error;
   @override
   void dispose() {
     _email.dispose();
     _password.dispose();
+    _code.dispose();
     super.dispose();
   }
 
@@ -35,7 +36,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     try {
       await ref
           .read(authStateProvider.notifier)
-          .login(_email.text.trim(), _password.text);
+          .login(_email.text.trim(), _password.text, code: _code.text.trim());
       if (mounted) widget.onAuthSuccess();
     } catch (e) {
       if (mounted) setState(() => _error = friendlyError(e));
@@ -90,6 +91,17 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         validator: (s) => s == null || s.isEmpty
                             ? 'Enter your password'
                             : null),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                        controller: _code,
+                        autofillHints: const [AutofillHints.oneTimeCode],
+                        maxLength: 32,
+                        autocorrect: false,
+                        onFieldSubmitted: (_) => _login(),
+                        decoration: const InputDecoration(
+                            labelText: 'Authenticator or recovery code',
+                            helperText: 'Only required if two-step verification is enabled',
+                            prefixIcon: Icon(Icons.security))),
                     Align(
                         alignment: Alignment.centerRight,
                         child: TextButton(

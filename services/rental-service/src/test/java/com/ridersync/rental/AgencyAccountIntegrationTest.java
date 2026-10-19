@@ -83,4 +83,22 @@ class AgencyAccountIntegrationTest extends AbstractIntegrationTest {
         assertThat((Map)dashboard.get("overview")).containsEntry("completedRentals",1).containsEntry("pendingBookings",0).containsEntry("activeRentals",0);
     }
 
+    @Test void agencyVerificationRequiresIndependentAdminAndCurrentLicenceAndResetsAfterEdits() {
+        UUID ownerId=UUID.randomUUID(),adminId=UUID.randomUUID();String owner=token(ownerId);
+        String admin=Jwts.builder().subject(adminId.toString()).claim("role","ROLE_ADMIN").expiration(new java.util.Date(System.currentTimeMillis()+60000))
+            .signWith(Keys.hmacShaKeyFor("test-jwt-secret-at-least-32-characters-long-for-testing".getBytes(StandardCharsets.UTF_8))).compact();
+        String selfAdmin=Jwts.builder().subject(ownerId.toString()).claim("role","ROLE_ADMIN").expiration(new java.util.Date(System.currentTimeMillis()+60000))
+            .signWith(Keys.hmacShaKeyFor("test-jwt-secret-at-least-32-characters-long-for-testing".getBytes(StandardCharsets.UTF_8))).compact();
+        String id=(String)call(HttpMethod.POST,"/api/v1/rent/agencies",owner,Map.of("name","Review Agency")).getBody().get("id");
+        String path="/api/v1/rent/admin/agencies/"+id;var outcome=Map.of("status","VERIFIED","note","Licence checked against issuing authority");
+        assertThat(call(HttpMethod.PATCH,path,owner,outcome).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.PATCH,path,selfAdmin,outcome).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.PATCH,path,admin,outcome).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        call(HttpMethod.PATCH,"/api/v1/rent/agencies/me",owner,Map.of("licenseNumber","VALID-123","licensingAuthority","Transport Office","licenseValidity",java.time.LocalDate.now().plusYears(1).toString()));
+        assertThat(call(HttpMethod.PATCH,path,admin,outcome).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.GET,"/api/v1/rent/agencies/me",owner,null).getBody()).containsEntry("verificationStatus","VERIFIED");
+        call(HttpMethod.PATCH,"/api/v1/rent/agencies/me",owner,Map.of("licenseNumber","CHANGED-456"));
+        assertThat(call(HttpMethod.GET,"/api/v1/rent/agencies/me",owner,null).getBody()).containsEntry("verificationStatus","PENDING");
+    }
+
 }

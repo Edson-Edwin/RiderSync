@@ -16,8 +16,12 @@ public class RideDto {
         private Integer sequenceOrder;
         private String locationName;
         @NotNull
+        @jakarta.validation.constraints.DecimalMin("-90")
+        @jakarta.validation.constraints.DecimalMax("90")
         private Double latitude;
         @NotNull
+        @jakarta.validation.constraints.DecimalMin("-180")
+        @jakarta.validation.constraints.DecimalMax("180")
         private Double longitude;
         private Boolean isStopover = false;
 
@@ -48,6 +52,9 @@ public class RideDto {
     }
 
     public static class CreateRideRequest {
+        private ZonedDateTime expectedUpdatedAt;
+        public ZonedDateTime getExpectedUpdatedAt() { return expectedUpdatedAt; }
+        public void setExpectedUpdatedAt(ZonedDateTime value) { expectedUpdatedAt = value; }
         @NotBlank
         private String title;
         private String description;

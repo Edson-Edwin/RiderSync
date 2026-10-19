@@ -146,10 +146,10 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
 
 
 export const AuthAPI = {
-  login: async (email, password) => {
+  login: async (email, password, code) => {
     const res = await apiFetch('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, ...(code && { code }) }),
     });
     const token = res.accessToken || res.access_token;
     const refreshToken = res.refreshToken || res.refresh_token;
@@ -439,6 +439,7 @@ export const TrackingAPI = {
       latitude, longitude,
       speed_kmh: locationData.speed_kmh ?? locationData.speed ?? 0,
       heading: locationData.heading ?? 0,
+      accuracy: Number.isFinite(locationData.accuracy) ? locationData.accuracy : null,
       timestamp: await realtimeClock.timestampFor(locationData.timestamp, options),
     };
     // Live visibility must not wait for history storage or depend on its success.

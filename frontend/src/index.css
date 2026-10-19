@@ -2908,7 +2908,7 @@ h4,
 }
 
 .route-panel-content { overflow: hidden; }
-.route-panel-content:has(input:focus) { overflow: visible; }
+.route-panel-content:has(input:focus), .route-panel-content:has(.map-search-results) { overflow: visible; }
 .route-panel { isolation: isolate; }
 .map-search-results { animation: map-search-fade 120ms ease-out; }
 @keyframes map-search-fade { from { opacity: 0; } to { opacity: 1; } }

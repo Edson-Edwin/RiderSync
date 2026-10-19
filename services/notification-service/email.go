@@ -23,6 +23,9 @@ func sendHTTPS(ctx context.Context, m kafka.Message, payload map[string]interfac
 	if otp, ok := payload["otp"].(string); ok && otp != "" {
 		subject = "Your RiderSync verification code"
 		body = "Your verification code is: " + otp
+	} else if device, ok := payload["device"].(string); ok && m.Topic == "security.login" {
+		subject = "New sign-in to RiderSync"
+		body = fmt.Sprintf("Your account was signed in at %v from %s. If this was not you, change your password and review active sessions in RiderSync.", payload["time"], device)
 	} else if token, ok := payload["resetToken"].(string); ok && token != "" {
 		subject = "RiderSync password reset"
 		body = "Your password reset token is: " + token

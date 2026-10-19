@@ -30,6 +30,7 @@ for (const order of [['leader-one', 'rider-two'], ['rider-two', 'leader-one']]) 
             waypoints: [{ latitude: 9.93, longitude: 76.26, locationName: 'Start' }, { latitude: 10.0, longitude: 76.3, locationName: 'Finish' }],
             route_geometry: { type: 'LineString', coordinates: [[76.26, 9.93], [76.3, 10.0]] },
           } });
+          if (path.endsWith('/statuses')) return route.fulfill({ json: [] });
           if (path.endsWith('/participants')) return route.fulfill({ json: participants });
           if (path === '/api/v1/ws/clock') return route.fulfill({ json: { server_time: new Date().toISOString() } });
           if (path === `/api/v1/rides/${rideId}/locations`) {

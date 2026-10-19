@@ -46,7 +46,7 @@ public class RenderEmailDelivery {
     }
 
     public boolean supports(String topic) {
-        return "otp.requested".equals(topic) || "password.reset.requested".equals(topic);
+        return "security.login".equals(topic) || "otp.requested".equals(topic) || "password.reset.requested".equals(topic);
     }
 
     public void send(UUID eventId, String topic, String payload) throws Exception {
@@ -58,7 +58,7 @@ public class RenderEmailDelivery {
         }
         String email = data.path("email").asText();
         String credential = data.path("otp.requested".equals(topic) ? "otp" : "resetToken").asText();
-        if (email.isBlank() || credential.isBlank()) {
+        if (email.isBlank() || (!"security.login".equals(topic) && credential.isBlank())) {
             throw new IllegalArgumentException("Auth email event is missing required fields");
         }
         if ("otp.requested".equals(topic)) {
@@ -74,6 +74,10 @@ public class RenderEmailDelivery {
         String body = "otp.requested".equals(topic)
                 ? "Your verification code is: " + credential + "\nIt expires in 10 minutes."
                 : "Your password reset token is: " + credential + "\nIt expires in one hour.";
+        if ("security.login".equals(topic)) {
+            subject = "New sign-in to RiderSync";
+            body = "Your account was signed in at " + data.path("time").asText() + " from " + data.path("device").asText() + ". If this was not you, open RiderSync, change your password and review your active sessions.";
+        }
         Map<String, Object> request = Map.of(
                 "sender", Map.of("email", sender, "name", "RiderSync"),
                 "to", List.of(Map.of("email", email)),

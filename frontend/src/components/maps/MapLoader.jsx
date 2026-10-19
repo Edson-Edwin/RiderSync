@@ -1,73 +1,67 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { RidesAPI } from '../../api';
-import GeospatialExplorer from './GeospatialExplorer';
+import React, { useEffect, useState } from "react";
+import { useParams, useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { RidesAPI } from "../../api";
+import { useAuth } from "../../context/AuthContext";
+import GeospatialExplorer from "./GeospatialExplorer";
 
-export default function MapLoader({ onBackToHome }) {
-  const { rideId } = useParams();
-  const navigate = useNavigate();
-  const [rideToLoad, setRideToLoad] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
+export default function MapLoader({
+  onBackToHome,
+  rideToLoad,
+  setRideToLoad,
+  ...rest
+}) {
+  const { rideId } = useParams(),
+    navigate = useNavigate(),
+    { user } = useAuth(),
+    client = useQueryClient();
+  const [visible, setVisible] = useState(document.visibilityState !== "hidden");
   useEffect(() => {
-    if (!rideId) {
-      setLoading(false);
-      return;
-    }
-
-    const fetchRide = async () => {
-      try {
-        const ride = await RidesAPI.get(rideId);
-        
-        // Fetch participants so we can display their avatars and names on the map
-        try {
-          const partsRes = await RidesAPI.getParticipants(rideId);
-          ride.participants = partsRes || [];
-        } catch (partsErr) {
-          console.error("Failed to fetch participants for map view", partsErr);
-          ride.participants = [];
-        }
-
-        setRideToLoad(ride);
-      } catch (err) {
-        console.error('Failed to load ride for map:', err);
-        setError('Failed to load the selected ride. It may have been deleted or you lack permission.');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchRide();
-  }, [rideId]);
-
-  if (loading) {
+    const changed = () => setVisible(document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", changed);
+    return () => document.removeEventListener("visibilitychange", changed);
+  }, []);
+  const key = ["rides", "map", rideId, user?.id];
+  const {
+    data: ride,
+    error,
+    isPending,
+  } = useQuery({
+    queryKey: key,
+    enabled: !!rideId,
+    queryFn: () => RidesAPI.get(rideId),
+    refetchInterval: visible ? 5000 : false,
+    refetchOnWindowFocus: "always",
+    retry: 1,
+  });
+  const { data: participants = [] } = useQuery({
+    queryKey: ["rides", "map-participants", rideId, user?.id],
+    enabled: !!rideId,
+    queryFn: () => RidesAPI.listParticipants(rideId),
+    refetchInterval: visible ? 15000 : false,
+  });
+  if (rideId && isPending) return <p role="status">Loading ride map…</p>;
+  if (rideId && !ride && error)
     return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', background: '#0f172a', color: '#fff' }}>
-        <p>Loading Map Data...</p>
-      </div>
+      <section role="alert">
+        <h1>Ride map unavailable</h1>
+        <p>{error.message}</p>
+        <button onClick={() => navigate("/rides")}>Return to rides</button>
+      </section>
     );
-  }
-
-  if (error) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', height: '100%', background: '#0f172a', color: '#fff', padding: '2rem', textAlign: 'center' }}>
-        <h2 style={{ marginBottom: '1rem' }}>Map Error</h2>
-        <p style={{ color: '#ef4444', marginBottom: '2rem' }}>{error}</p>
-        <button 
-          onClick={() => navigate('/rides')} 
-          style={{ background: '#3b82f6', border: 'none', padding: '10px 20px', borderRadius: '8px', color: 'white', cursor: 'pointer', fontWeight: 'bold' }}
-        >
-          Return to Rides
-        </button>
-      </div>
-    );
-  }
-
   return (
     <GeospatialExplorer
-      onBackToHome={onBackToHome || (() => navigate('/'))}
-      rideToLoad={rideToLoad}
+      key={rideId || "solo"}
+      onBackToHome={onBackToHome || (() => navigate("/"))}
+      {...rest}
+      rideToLoad={
+        rideId ? (ride ? { ...ride, participants } : null) : rideToLoad
+      }
+      onRideUpdated={(updated) => {
+        setRideToLoad?.(updated);
+        client.setQueryData(key, updated);
+        client.invalidateQueries({ queryKey: ["rides"] });
+      }}
     />
   );
 }

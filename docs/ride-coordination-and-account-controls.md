@@ -1,0 +1,34 @@
+# Ride coordination and account controls
+
+## Delivered behavior
+
+- Starting navigation obtains a recent accurate GPS fix and calculates the rider's location → ride start → ordered checkpoints → destination. Personal navigation does not overwrite shared stops.
+- Route geometry determines remaining metres and the next maneuver. Remaining provider step durations determine ETA when available; otherwise duration scales with remaining geometry. This is an estimate, not live traffic prediction.
+- Poor fixes (accuracy over 100 m) do not advance navigation. Rerouting requires at least three off-route fixes spanning eight seconds, outside 60 m or twice reported accuracy, and has a 20-second cooldown. A failed reroute keeps the last route and reports the failure.
+- Leaders publish edits through the existing authorized ride endpoint, with the revision captured when editing starts. Conflicting edits return 409. Visible maps refresh shared routes every five seconds and participants every 15 seconds. Navigation recalculates through remaining stops after a change.
+- Rider details show update receipt age, supplied GPS accuracy, and the receiving connection state. Receipt age is not a guarantee of a new satellite fix. Quick statuses refresh every five seconds while visible and expire after 30 minutes. Need help does not contact emergency services.
+- Shared stops have a named landmark, coordinates, directions, a QR code and share/copy controls. Ride links continue to require membership where applicable; the external directions link itself is public.
+- Chat supports same-ride replies, accepted-member mentions, six reactions, up to five leader-pinned messages, paginated server search and meeting cards. Clear-chat boundaries still apply. Acknowledgements are separate from search views. Metadata survives idempotent retries and PostgreSQL persistence.
+- Devices list refresh sessions and permit owner-only revocation. Rotation preserves session IDs. Revocation and MFA changes prevent session renewal; already issued access tokens remain valid until expiry.
+- Authenticator enrollment requires the current password and a valid code. Secrets are encrypted; replayed TOTP codes and reused recovery codes are rejected. Ten one-use recovery codes are shown once. Web, agency web and Flutter sign-in accept authenticator/recovery codes. Enrollment is optional, including for privileged accounts; this release does not enforce enrollment by role.
+- Login alerts use the existing transactional outbox and email transport. Admin operations show authentication email handoff failures, not proof of end-recipient delivery.
+- Support includes moderation/dispute queues, recorded review decisions and audit history. Agency verification requires a separate administrator and current licence details; owner edits reset verification. Reviews do not issue refunds automatically.
+- Account export includes the profile, garage, emergency contacts and recent security/support records. Cross-service ride/chat/event/booking export is a support request. Deletion creates a tracked review request; it does not automatically erase cross-service records. Administrators must transfer responsibilities before requesting deletion.
+- Public privacy, terms, cancellation, support and location-sharing pages describe these implemented behaviors. Business retention rules and legal review remain operator responsibilities.
+
+## Deployment order
+
+1. Back up the database. Deploy auth, ride, rental, chat and realtime services before the frontend. Flyway applies auth V8, rental V8 and ride V9. Chat's idempotent schema initialization adds message metadata, pins and reactions. No manual SQL is needed when these service migrations are enabled.
+2. Configure a stable random `MFA_ENCRYPTION_KEY` on auth before enrolling users. Store it in the deployment secret manager and backup procedures. If absent, the existing JWT signing secret is the encryption-key input for compatibility. Changing either key used for encryption after enrollment requires a deliberate secret re-encryption/recovery procedure; never rotate it casually.
+3. Preserve database-backed chat, existing service authentication, HTTPS origins, email outbox transport, Redis, and routing-provider configuration. In broker-delivered email deployments, provision the `security.login` topic and grant the auth producer and notification consumer access before rollout. Hybrid direct HTTPS email needs no additional Kafka topic. There is no fake success response when a required provider is unavailable.
+4. Deploy the frontend. Existing clients can continue using the old chat payload and ride update contract; new fields are additive.
+5. Confirm using two actual accounts/devices: both share GPS, select each other's markers, exchange statuses, navigate from different starting positions, receive a leader edit, and exercise chat delivery/read receipts. Test GPS/network loss and recovery in a safe stationary or passenger-led session. Browser-emulated GPS tests do not certify road navigation or phone background behavior.
+6. Enroll a test administrator in MFA, save recovery codes, sign in again, revoke another session, and check login email handoff. Assign an operator to support/deletion/dispute queues before presenting them as a managed service.
+
+## Verification scope
+
+Java integration tests use isolated PostgreSQL/Redis containers; Go tests include persistence and race checks. Frontend unit tests exercise GPS geometry, progress, cancellation, noisy fixes, confirmed rerouting and route-update races. Playwright uses deterministic API fixtures for UI contracts, including phone Chromium and iPhone WebKit. These tests do not replace deployment checks against production routing, GPS, email or payment providers.
+
+The existing `RIDERSYNC_LIVE_E2E` full-gateway flow is opt-in and requires a seeded local gateway and email/OTP fixtures. It must not be represented as passing when skipped. Test results and CI outcome are reported with the commit rather than hard-coded here.
+
+Playwright is pinned to 1.63.0 because Linux WebKit r2370 in 1.64.1 can stall backdrop-filter rendering (https://github.com/microsoft/playwright/issues/43426). Re-evaluate the pin against a stable fixed browser release rather than relaxing browser assertions.

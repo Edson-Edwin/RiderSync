@@ -85,3 +85,24 @@ func TestExpiredCredentialIsNotSent(t *testing.T) {
 		t.Fatalf("expired message must be acknowledged without a provider call: %v", err)
 	}
 }
+
+func TestLoginAlertUsesConfiguredEmailDelivery(t *testing.T) {
+	t.Setenv("BREVO_API_KEY", "fixture-secret")
+	t.Setenv("EMAIL_FROM", "sender@example.com")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		json.NewDecoder(r.Body).Decode(&body)
+		if body["subject"] != "New sign-in to RiderSync" || !strings.Contains(body["textContent"].(string), "Test phone") {
+			t.Error("login alert missing device information")
+		}
+		if strings.Contains(body["textContent"].(string), "reset token") {
+			t.Error("login alert used password reset template")
+		}
+		w.WriteHeader(201)
+	}))
+	defer server.Close()
+	t.Setenv("EMAIL_API_URL", server.URL)
+	if err := handleMessage(kafka.Message{Topic: "security.login", Value: []byte(`{"email":"rider@example.com","device":"Test phone","time":"2026-10-19T00:00:00Z"}`)}); err != nil {
+		t.Fatal(err)
+	}
+}

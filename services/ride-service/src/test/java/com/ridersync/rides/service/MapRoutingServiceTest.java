@@ -48,10 +48,13 @@ class MapRoutingServiceTest {
             .andExpect(method(HttpMethod.POST)).andExpect(header("Authorization","private-key"))
             .andExpect(jsonPath("$.coordinates[0][0]").value(76.0)).andExpect(jsonPath("$.coordinates[0][1]").value(9.0))
             .andExpect(jsonPath("$.coordinates[1][0]").value(77.0)).andExpect(jsonPath("$.coordinates[1][1]").value(10.0))
-            .andRespond(withSuccess("{\"features\":[{\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[76,9],[76.5,9.5],[77,10]]},\"properties\":{\"summary\":{\"distance\":25000,\"duration\":2700},\"segments\":[{\"steps\":[{\"instruction\":\"Head north\"}]},{\"steps\":[{\"instruction\":\"Arrive\"}]}]}}]}",MediaType.APPLICATION_JSON));
+            .andRespond(withSuccess("{\"features\":[{\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[76,9],[76.5,9.5],[77,10]]},\"properties\":{\"summary\":{\"distance\":25000,\"duration\":2700},\"segments\":[{\"steps\":[{\"instruction\":\"Head north\",\"way_points\":[0,1],\"distance\":10000,\"duration\":1000}]},{\"steps\":[{\"instruction\":\"Arrive\"}]}]}}]}",MediaType.APPLICATION_JSON));
         var result=service.calculate(stops());
         assertEquals(25000.0,result.get("distance_meters"));
         assertEquals(2,((List<?>)result.get("instructions")).size());
+        var step = (java.util.Map<?,?>)((List<?>)result.get("instructions")).get(0);
+        assertEquals("[0,1]",step.get("interval").toString());
+        assertEquals(1000.0,step.get("duration_seconds"));
         assertEquals(result,service.calculate(stops()));
         upstream.verify();
     }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -33,14 +34,14 @@ func persistMessage(ctx context.Context, pool *pgxpool.Pool, msg ChatMessage, ke
 	}
 	var saved ChatMessage
 	saved.ClientID = key
-	err = tx.QueryRow(ctx, `INSERT INTO chat_schema.messages(id,ride_id,sender_id,sender_name,content,created_at,idempotency_key)
- VALUES($1,$2,$3,$4,$5,clock_timestamp(),$6) ON CONFLICT(sender_id,ride_id,idempotency_key)
- DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key RETURNING id,ride_id,sender_id,sender_name,content,created_at,sequence`, msg.ID, msg.RideID, msg.SenderID, msg.SenderName, msg.Content, optionalKey).
-		Scan(&saved.ID, &saved.RideID, &saved.SenderID, &saved.SenderName, &saved.Content, &saved.Timestamp, &saved.Sequence)
+	err = tx.QueryRow(ctx, `INSERT INTO chat_schema.messages(id,ride_id,sender_id,sender_name,content,created_at,idempotency_key,metadata)
+ VALUES($1,$2,$3,$4,$5,clock_timestamp(),$6,$7) ON CONFLICT(sender_id,ride_id,idempotency_key)
+ DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key RETURNING id,ride_id,sender_id,sender_name,content,created_at,sequence,metadata`, msg.ID, msg.RideID, msg.SenderID, msg.SenderName, msg.Content, optionalKey, msg.Metadata).
+		Scan(&saved.ID, &saved.RideID, &saved.SenderID, &saved.SenderName, &saved.Content, &saved.Timestamp, &saved.Sequence, &saved.Metadata)
 	if err != nil {
 		return ChatMessage{}, err
 	}
-	if saved.Content != msg.Content {
+	if saved.Content != msg.Content || !sameMetadata(saved.Metadata, msg.Metadata) {
 		return ChatMessage{}, errIdempotencyConflict
 	}
 	if saved.ID == msg.ID {
@@ -71,17 +72,18 @@ func persistMessage(ctx context.Context, pool *pgxpool.Pool, msg ChatMessage, ke
 
 const messageSelect = `SELECT m.id,m.ride_id,m.sender_id,m.sender_name,m.content,m.created_at,m.sequence,
  CASE WHEN m.sender_id=$2 THEN COALESCE(m.idempotency_key,'') ELSE '' END,
+ m.metadata,m.pinned, COALESCE((SELECT jsonb_object_agg(emoji,users) FROM (SELECT emoji,jsonb_agg(user_id ORDER BY user_id) users FROM chat_schema.reactions WHERE message_id=m.id GROUP BY emoji) reactions),'{}'::jsonb),
  count(r.user_id)::int,count(r.delivered_at)::int,count(r.read_at)::int,
  COALESCE(bool_or(r.user_id=$2 AND r.delivered_at IS NOT NULL),false),COALESCE(bool_or(r.user_id=$2 AND r.read_at IS NOT NULL),false)
  FROM recent m LEFT JOIN chat_schema.message_recipients r ON r.message_id=m.id
- GROUP BY m.id,m.ride_id,m.sender_id,m.sender_name,m.content,m.created_at,m.sequence,m.idempotency_key ORDER BY m.sequence`
+ GROUP BY m.id,m.ride_id,m.sender_id,m.sender_name,m.content,m.created_at,m.sequence,m.idempotency_key,m.metadata,m.pinned ORDER BY m.sequence`
 
 func scanChatMessage(row pgx.CollectableRow) (ChatMessage, error) {
 	var m ChatMessage
-	err := row.Scan(&m.ID, &m.RideID, &m.SenderID, &m.SenderName, &m.Content, &m.Timestamp, &m.Sequence, &m.ClientID, &m.RecipientCount, &m.DeliveredCount, &m.ReadCount, &m.DeliveredToMe, &m.ReadByMe)
+	err := row.Scan(&m.ID, &m.RideID, &m.SenderID, &m.SenderName, &m.Content, &m.Timestamp, &m.Sequence, &m.ClientID, &m.Metadata, &m.Pinned, &m.Reactions, &m.RecipientCount, &m.DeliveredCount, &m.ReadCount, &m.DeliveredToMe, &m.ReadByMe)
 	return m, err
 }
-func loadMessagePage(ctx context.Context, pool *pgxpool.Pool, ride, user string, before int64, beforeTime *time.Time) (messagePage, error) {
+func loadMessagePage(ctx context.Context, pool *pgxpool.Pool, ride, user string, before int64, beforeTime *time.Time, filters ...chatFilter) (messagePage, error) {
 	// Read the clear boundary and page in one repeatable snapshot. The boundary is
 	// returned so clients can discard older in-flight responses from other tabs.
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -94,7 +96,11 @@ func loadMessagePage(ctx context.Context, pool *pgxpool.Pool, ride, user string,
 	if err != nil {
 		return messagePage{}, err
 	}
-	rows, err := tx.Query(ctx, `WITH recent AS (SELECT * FROM chat_schema.messages WHERE ride_id=$1 AND sequence>$3 AND ($4::bigint=0 OR sequence<$4) AND ($5::timestamptz IS NULL OR created_at<$5) ORDER BY sequence DESC LIMIT 51) `+messageSelect, ride, user, cutoff, before, beforeTime)
+	filter := chatFilter{}
+	if len(filters) > 0 {
+		filter = filters[0]
+	}
+	rows, err := tx.Query(ctx, `WITH recent AS (SELECT * FROM chat_schema.messages WHERE ride_id=$1 AND sequence>$3 AND ($4::bigint=0 OR sequence<$4) AND ($5::timestamptz IS NULL OR created_at<$5) AND ($6='' OR position(lower($6) in lower(content)) > 0) AND (NOT $7 OR pinned) ORDER BY sequence DESC LIMIT 51) `+messageSelect, ride, user, cutoff, before, beforeTime, filter.Query, filter.Pinned)
 	if err != nil {
 		return messagePage{}, err
 	}
@@ -188,7 +194,8 @@ func loadUndelivered(ctx context.Context, pool *pgxpool.Pool, user string, rides
 }
 
 func loadReceiptStatus(ctx context.Context, pool *pgxpool.Pool, ride, user string, ids []string) ([]receiptStatus, error) {
-	rows, err := pool.Query(ctx, `SELECT m.id,count(r.user_id)::int,count(r.delivered_at)::int,count(r.read_at)::int FROM chat_schema.messages m LEFT JOIN chat_schema.message_recipients r ON r.message_id=m.id WHERE m.ride_id=$1 AND m.sender_id=$2 AND m.id=ANY($3::text[]) GROUP BY m.id`, ride, user, ids)
+	rows, err := pool.Query(ctx, `SELECT m.id,m.metadata,m.pinned, COALESCE((SELECT jsonb_object_agg(emoji,users) FROM (SELECT emoji,jsonb_agg(user_id ORDER BY user_id) users FROM chat_schema.reactions WHERE message_id=m.id GROUP BY emoji) reactions),'{}'::jsonb),
+ count(r.user_id)::int,count(r.delivered_at)::int,count(r.read_at)::int FROM chat_schema.messages m LEFT JOIN chat_schema.message_recipients r ON r.message_id=m.id WHERE m.ride_id=$1 AND m.sender_id=$2 AND m.id=ANY($3::text[]) GROUP BY m.id`, ride, user, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -202,4 +209,10 @@ func loadReceiptStatus(ctx context.Context, pool *pgxpool.Pool, ride, user strin
 		result = append(result, status)
 	}
 	return result, rows.Err()
+}
+
+func sameMetadata(a, b MessageMetadata) bool {
+	x, _ := json.Marshal(a)
+	y, _ := json.Marshal(b)
+	return string(x) == string(y)
 }

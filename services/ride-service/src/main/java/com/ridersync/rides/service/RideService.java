@@ -179,6 +179,8 @@ public class RideService {
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public RideDto.RideResponse updateRide(UUID rideId, UUID userId, RideDto.CreateRideRequest request) {
         var snapshot = readRouteSnapshot(rideId, userId);
+        if (request.getExpectedUpdatedAt() != null && !request.getExpectedUpdatedAt().toInstant().equals(snapshot.revision().toInstant()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The ride changed on another device. Reload the latest route before saving.");
         var result = graphHopperClient.calculateRoute(request.getWaypoints());
         return writeTransactions.execute(tx -> persistRideUpdate(rideId, userId, snapshot.revision(), request, result));
     }

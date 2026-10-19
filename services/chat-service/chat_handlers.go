@@ -119,8 +119,9 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == "POST" {
 		var input struct {
-			RideID  string `json:"ride_id"`
-			Content string `json:"content"`
+			RideID   string          `json:"ride_id"`
+			Content  string          `json:"content"`
+			Metadata MessageMetadata `json:"metadata"`
 		}
 		if !decodeChatBody(w, r, &input) {
 			return
@@ -143,7 +144,11 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 			chatError(w, 503, "Ride participants are unavailable. Please retry.")
 			return
 		}
-		msg := ChatMessage{ID: fmt.Sprintf("%x", randomMessageID()), RideID: input.RideID, SenderID: user, Content: input.Content, Timestamp: time.Now().UTC()}
+		if err := validateMessageMetadata(r, input.RideID, user, &input.Metadata, participants); err != nil {
+			chatError(w, 400, err.Error())
+			return
+		}
+		msg := ChatMessage{Metadata: input.Metadata, ID: fmt.Sprintf("%x", randomMessageID()), RideID: input.RideID, SenderID: user, Content: input.Content, Timestamp: time.Now().UTC()}
 		recipients := []chatRecipient{}
 		for _, p := range participants {
 			if p.ID == user {
@@ -195,12 +200,17 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 		}
 		before = &value
 	}
+	filter := chatFilter{Query: strings.TrimSpace(r.URL.Query().Get("q")), Pinned: r.URL.Query().Get("pinned") == "true"}
+	if len(filter.Query) > 200 {
+		chatError(w, 400, "Search must be at most 200 bytes")
+		return
+	}
 	var page messagePage
 	var err error
 	if chatDB != nil {
-		page, err = loadMessagePage(r.Context(), chatDB, ride, user, beforeSequence, before)
+		page, err = loadMessagePage(r.Context(), chatDB, ride, user, beforeSequence, before, filter)
 	} else {
-		page = store.messagePage(ride, user, beforeSequence, before)
+		page = store.messagePage(ride, user, beforeSequence, before, filter)
 	}
 	if err != nil {
 		chatError(w, 503, "Chat storage unavailable. Please retry.")

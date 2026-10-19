@@ -1,3 +1,4 @@
+import AccountControls from './AccountControls';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Save, KeyRound } from 'lucide-react';
@@ -135,6 +136,7 @@ export default function ProfileView({ onProfileUpdated }) {
           </form>
         </motion.section>
       </div>
+      <AccountControls />
     </div>
   );
 }

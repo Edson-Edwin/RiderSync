@@ -23,6 +23,8 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
   const markerMotionRef = useRef(null);
   if (!markerMotionRef.current) markerMotionRef.current = createMarkerMotion();
   const removeRiderMarker = useCallback(id => {
+    delete detailsRef.current[id];
+    setSelectedRider(current => current?.id === id ? null : current);
     const marker = liveRiderMarkersRef.current[id];
     if (marker) {
       markerMotionRef.current.remove(marker);
@@ -35,6 +37,9 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
   const lastUpdatedRef = useRef({});
   const lastTimestampRef = useRef({});
   const lastReceivedRef = useRef({});
+  const [selectedRider, setSelectedRider] = useState(null);
+  const detailsRef = useRef({});
+  const selectRider = useCallback(id => setSelectedRider(detailsRef.current[id] || null), []);
   const [otherRiderCount, setOtherRiderCount] = useState(0);
   const [connectionStatus, setConnectionStatus] = useState('connecting');
   const [connectionError, setConnectionError] = useState('');
@@ -133,6 +138,8 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       updateRiderCount();
       return;
     }
+    detailsRef.current[userId] = { id: userId, ...getRiderInfo(userId), accuracy: loc.accuracy, timestamp: loc.timestamp, receivedAt: performance.now(), speed: state.speed };
+    setSelectedRider(current => current?.id === userId ? detailsRef.current[userId] : current);
     const heading = Number(loc.heading) || 0;
     const { displayName, isMe, profilePictureUrl } = getRiderInfo(userId);
     const appearance = JSON.stringify([displayName, safeImageUrl(profilePictureUrl)]);
@@ -156,6 +163,9 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       const wrapper = document.createElement('div');
       wrapper.className = 'gmaps-rider-wrapper';
       wrapper.dataset.riderId = userId;
+      wrapper.tabIndex = 0; wrapper.setAttribute('role', 'button'); wrapper.setAttribute('aria-label', `Rider details: ${getRiderInfo(userId).displayName}`);
+      wrapper.addEventListener('click', () => selectRider(userId));
+      wrapper.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectRider(userId); } });
       wrapper.innerHTML = getMarkerHtml(heading, userId);
       wrapper.dataset.riderAppearance = appearance;
       marker = new maplibregl.Marker({ element: wrapper })
@@ -200,6 +210,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     lastTimestampRef.current = {};
     lastReceivedRef.current = {};
     setOtherRiderCount(0);
+    setSelectedRider(null); detailsRef.current = {};
     setConnectionStatus('connecting');
     setConnectionError('');
     let disposed = false;
@@ -331,6 +342,8 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     let marker = liveRiderMarkersRef.current[userId];
     const heading = Number(telemetry.heading) || 0;
     const speed = Number(telemetry.speed) || 0;
+    detailsRef.current[userId] = { id: userId, ...getRiderInfo(userId), accuracy: telemetry.accuracy, receivedAt: performance.now(), speed };
+    setSelectedRider(current => current?.id === userId ? detailsRef.current[userId] : current);
     
     lastUpdatedRef.current[userId] = performance.now();
 
@@ -341,6 +354,9 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       const wrapper = document.createElement('div');
       wrapper.className = 'gmaps-rider-wrapper';
       wrapper.dataset.riderId = userId;
+      wrapper.tabIndex = 0; wrapper.setAttribute('role', 'button'); wrapper.setAttribute('aria-label', `Rider details: ${getRiderInfo(userId).displayName}`);
+      wrapper.addEventListener('click', () => selectRider(userId));
+      wrapper.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectRider(userId); } });
       wrapper.innerHTML = getMarkerHtml(heading, userId);
 
       marker = new maplibregl.Marker({ element: wrapper })
@@ -390,6 +406,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
   }, [mapRef]);
 
   return {
+    selectedRider, closeRiderDetails: () => setSelectedRider(null),
     fitAllRiders,
     renderGoogleMapsTorchMarker,
     otherRiderCount,

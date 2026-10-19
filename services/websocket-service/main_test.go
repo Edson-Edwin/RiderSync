@@ -429,3 +429,13 @@ func TestHubRegisterUnregister(t *testing.T) {
 		t.Errorf("room should be deleted")
 	}
 }
+
+func TestLocationAccuracyValidation(t *testing.T) {
+	for _, value := range []float64{-1, 100001, 0, 5, 100} {
+		msg := LocationBroadcast{RideID: "r1", UserID: "u1", Latitude: 10, Longitude: 20, Timestamp: time.Now(), Accuracy: &value}
+		err := validateLocationBroadcast(&msg, "u1")
+		if (err != nil) != (value < 0 || value > 100000) {
+			t.Fatalf("accuracy %v: %v", value, err)
+		}
+	}
+}

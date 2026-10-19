@@ -209,6 +209,10 @@ public class AuthService {
         return String.valueOf(otp);
     }
 
+    private AccountSecurityService accountSecurity;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setAccountSecurity(AccountSecurityService service) { accountSecurity = service; }
+
     @Transactional
     public AuthDto.AuthResponse login(AuthDto.LoginRequest request, String ipAddress, String userAgent) {
         User user = userRepository.findByEmailForUpdate(request.getEmail())
@@ -226,6 +230,8 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Verify your email before signing in.");
         }
 
+        accountSecurity.verifyLogin(user.getId(), request.getCode());
+        accountSecurity.loginAlert(user, userAgent);
         String token = tokenProvider.generateToken(user.getId(), user.getEmail(), user.getRole());
         String refreshToken = UUID.randomUUID().toString();
         refreshTokenRepository.save(new RefreshToken(refreshToken, user.getId(), ZonedDateTime.now().plusDays(30), ipAddress, userAgent));
@@ -323,9 +329,12 @@ public class AuthService {
         }
 
         // Rotate token
-        refreshTokenRepository.delete(refreshToken);
         String newRefreshToken = UUID.randomUUID().toString();
-        refreshTokenRepository.save(new RefreshToken(newRefreshToken, user.getId(), ZonedDateTime.now().plusDays(30), ipAddress, userAgent));
+        refreshToken.setToken(newRefreshToken);
+        refreshToken.setExpiresAt(ZonedDateTime.now().plusDays(30));
+        refreshToken.setIpAddress(ipAddress); refreshToken.setUserAgent(userAgent);
+        refreshToken.setLastUsedAt(ZonedDateTime.now());
+        refreshTokenRepository.save(refreshToken);
 
         String token = tokenProvider.generateToken(user.getId(), user.getEmail(), user.getRole());
 

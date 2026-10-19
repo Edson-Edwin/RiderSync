@@ -1,3 +1,4 @@
+import HelpCenter from './components/HelpCenter';
 import { readBrowserStorage, writeBrowserStorage } from './lib/browserStorage';
 import React, { useEffect, Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, Link } from 'react-router-dom';
@@ -16,7 +17,7 @@ import StoragePolicy from './components/StoragePolicy';
 
 // Lazy-loaded routes
 const HeroSection = lazy(() => import('./components/HeroSection'));
-const GeospatialExplorer = lazy(() => import('./components/maps/GeospatialExplorer'));
+const MapLoader = lazy(() => import('./components/maps/MapLoader'));
 const GarageView = lazy(() => import('./components/GarageView'));
 const EmergencyContactsView = lazy(() => import('./components/EmergencyContactsView'));
 const ProfileView = lazy(() => import('./components/ProfileView'));
@@ -85,21 +86,7 @@ function RidesRouteWrapper(props) {
 
 // Wrapper to extract rideId from URL params and load ride for Map
 function MapRouteWrapper(props) {
-  const { rideId } = useParams();
-  const { rideToLoad, setRideToLoad, ...rest } = props;
-  const initial = rideToLoad && String(rideToLoad.id) === rideId ? rideToLoad : undefined;
-  const { data: ride, error, refetch } = useQuery({
-    queryKey: ['rides', 'map', rideId], queryFn: () => RidesAPI.get(rideId), enabled: Boolean(rideId),
-    initialData: initial, staleTime: 30000,
-  });
-  const { data: participants } = useQuery({
-    queryKey: ['rides', 'map-participants', rideId], queryFn: () => RidesAPI.listParticipants(rideId),
-    enabled: Boolean(ride?.id), staleTime: 30000,
-  });
-  useEffect(() => { if (ride) setRideToLoad(ride); }, [ride, setRideToLoad]);
-  if (error) return <div role="alert"><p>{error.message}</p><button onClick={() => refetch()}>Retry ride</button></div>;
-  const selected = rideId ? ride : rideToLoad;
-  return <GeospatialExplorer {...rest} rideToLoad={selected ? { ...selected, participants: participants || selected.participants } : null} />;
+  return <MapLoader {...props} />;
 }
 
 class MapErrorBoundary extends React.Component {
@@ -182,6 +169,8 @@ function InnerApp() {
             />
           } />
           
+          {['privacy','terms','cancellations','support','location-sharing'].map(path => <Route key={path} path={`/${path}`} element={<HelpCenter />} />)}
+          <Route path="/help/:topic?" element={<HelpCenter />} />
           <Route path="/storage" element={<StoragePolicy />} />
           <Route path="/join/:code" element={<JoinRoute />} />
 
@@ -361,7 +350,7 @@ function InnerApp() {
                 ridersync
               </span>
               <p style={{ fontSize: '0.88rem', color: '#52525b', marginTop: '0.8rem', lineHeight: 1.6 }}>
-                Intelligent World Motorcycle Group Riding Platform. Real-time PostGIS spatial routing, live group telemetry, and emergency SOS safety network.
+                Plan motorcycle rides, follow shared routes, and stay connected with your ride group.
               </p>
             </div>
             <div>
@@ -437,16 +426,16 @@ function InnerApp() {
             </div>
             <div>
               <h4 style={{ fontSize: '0.85rem', fontWeight: '700', color: '#09090b', marginBottom: '1rem', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Rider Support</h4>
-              <p style={{ fontSize: '0.88rem', color: '#52525b', lineHeight: 1.6 }}>24/7 Global SOS Emergency Network & Telemetry Dispatch.</p>
-              <div style={{ marginTop: '0.8rem', fontSize: '0.88rem', color: '#09090b', fontWeight: '600' }}>support@ridersync.app</div>
+              <p style={{ fontSize: '0.88rem', color: '#52525b', lineHeight: 1.6 }}>Ride help, account requests and booking disputes. For emergencies, use your phone’s emergency facilities.</p>
+              <div style={{ marginTop: '0.8rem', fontSize: '0.88rem', color: '#09090b', fontWeight: '600' }}><Link to="/support">Open support</Link></div>
             </div>
           </div>
           <div style={{ maxWidth: '1280px', margin: '0 auto', borderTop: '1px solid rgba(0, 0, 0, 0.08)', paddingTop: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', fontSize: '0.8rem', color: '#71717a' }}>
             <div>© 2026 RiderSync World Platform. All Rights Reserved.</div>
             <div style={{ display: 'flex', gap: '1.5rem' }}>
               <button type="button" onClick={openPreferences} style={{ border: 0, padding: 0, background: 'none', color: 'inherit', font: 'inherit', cursor: 'pointer' }}>Cookie settings</button>
-              <span>Terms of Service</span>
-              <span>Spatial Telemetry API</span>
+              <Link to="/terms">Terms of use</Link>
+              <Link to="/privacy">Privacy</Link><Link to="/cancellations">Cancellations</Link><Link to="/location-sharing">Location sharing</Link>
             </div>
           </div>
         </footer>

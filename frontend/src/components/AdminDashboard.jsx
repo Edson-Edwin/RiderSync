@@ -1,3 +1,4 @@
+import AdminOperations from './AdminOperations';
 import AppPagination from './core/AppPagination';
 import { useCollectionPage } from '../hooks/useCollectionPage';
 import React, { useState } from 'react';
@@ -201,10 +202,12 @@ export default function AdminDashboard() {
       <div className="admin-tabs" style={{ display: 'flex', gap: '1rem', marginBottom: '2.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem' }}>
         <TabButton active={activeTab === 'overview'} onClick={() => setActiveTab('overview')} icon={<BarChart2 size={18} />} label="Overview & Analytics" />
         <TabButton active={activeTab === 'users'} onClick={() => setActiveTab('users')} icon={<Users size={18} />} label="User Management" />
+        <TabButton active={activeTab === 'operations'} onClick={() => setActiveTab('operations')} icon={<ShieldCheck size={18} />} label="Operations" />
         <TabButton active={activeTab === 'health'} onClick={() => setActiveTab('health')} icon={<Server size={18} />} label="System Health" />
       </div>
 
       {/* OVERVIEW TAB */}
+      {activeTab === 'operations' && <AdminOperations />}
       {activeTab === 'overview' && (
         <div className="fade-in">
           {/* Stats Grid */}

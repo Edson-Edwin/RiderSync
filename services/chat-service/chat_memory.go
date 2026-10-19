@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -51,7 +52,7 @@ func (s *ChatStore) saveMessage(m ChatMessage, key string, recipients []chatReci
 	retryKey := m.SenderID + "\x00" + m.RideID + "\x00" + key
 	if key != "" {
 		if saved, ok := s.idempotency[retryKey]; ok {
-			if saved.Content != m.Content {
+			if saved.Content != m.Content || !sameMetadata(saved.Metadata, m.Metadata) {
 				return ChatMessage{}, errIdempotencyConflict
 			}
 			return s.withReceiptsLocked(saved, m.SenderID), nil
@@ -88,15 +89,22 @@ func (s *ChatStore) saveMessage(m ChatMessage, key string, recipients []chatReci
 	}
 	return s.withReceiptsLocked(m, m.SenderID), nil
 }
-func (s *ChatStore) messagePage(ride, user string, before int64, beforeTime *time.Time) messagePage {
+func (s *ChatStore) messagePage(ride, user string, before int64, beforeTime *time.Time, filters ...chatFilter) messagePage {
 	s.Lock()
 	defer s.Unlock()
 	s.initLocked()
 	s.pruneLocked(time.Now())
 	cutoff := s.cleared[ride][user]
+	filter := chatFilter{}
+	if len(filters) > 0 {
+		filter = filters[0]
+	}
 	messages := []ChatMessage{}
 	for _, m := range s.messages[ride] {
 		if m.Sequence <= cutoff || (before > 0 && m.Sequence >= before) || (beforeTime != nil && !m.Timestamp.Before(*beforeTime)) {
+			continue
+		}
+		if (filter.Pinned && !m.Pinned) || (filter.Query != "" && !strings.Contains(strings.ToLower(m.Content), strings.ToLower(filter.Query))) {
 			continue
 		}
 		messages = append(messages, s.withReceiptsLocked(m, user))

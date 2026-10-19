@@ -106,8 +106,8 @@ export const LiveTrackingProvider = ({ children }) => {
           heading = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
         } else heading = 0;
       }
-      session.last = { latitude, longitude, speed_kmh: speed, heading, timestamp: new Date().toISOString() };
-      setMyLatestLocation({ lat: latitude, lon: longitude, speed, heading });
+      session.last = { latitude, longitude, speed_kmh: speed, heading, accuracy: position.coords.accuracy, timestamp: new Date().toISOString() };
+      setMyLatestLocation({ lat: latitude, lon: longitude, speed, heading, accuracy: position.coords.accuracy, receivedAt, sourceTime });
       void sendLatest(session, session.last);
     };
     const locationError = (error) => {
