@@ -24,7 +24,11 @@ export async function rangeDay(calendar, value) {
   let delta = (year - current[0]) * 12 + month - current[1];
   while (delta !== 0) {
     const step = Math.abs(delta) >= 12 ? 12 : 1;
+    const previous = await active.getAttribute('data-date');
     await calendar.page().keyboard.press(`${step === 12 ? 'Shift+' : ''}${delta > 0 ? 'PageDown' : 'PageUp'}`);
+    // Wait for React to commit the new focus target before sending the next key.
+    await expect(active).not.toHaveAttribute('data-date', previous);
+    await expect(active).toBeFocused();
     delta += delta > 0 ? -step : step;
   }
   const day = calendar.locator(`[data-current] [data-date="${value}"]`);
