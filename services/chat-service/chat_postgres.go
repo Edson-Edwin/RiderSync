@@ -194,7 +194,7 @@ func loadUndelivered(ctx context.Context, pool *pgxpool.Pool, user string, rides
 }
 
 func loadReceiptStatus(ctx context.Context, pool *pgxpool.Pool, ride, user string, ids []string) ([]receiptStatus, error) {
-	rows, err := pool.Query(ctx, `SELECT m.id,m.metadata,m.pinned, COALESCE((SELECT jsonb_object_agg(emoji,users) FROM (SELECT emoji,jsonb_agg(user_id ORDER BY user_id) users FROM chat_schema.reactions WHERE message_id=m.id GROUP BY emoji) reactions),'{}'::jsonb),
+	rows, err := pool.Query(ctx, `SELECT m.id,
  count(r.user_id)::int,count(r.delivered_at)::int,count(r.read_at)::int FROM chat_schema.messages m LEFT JOIN chat_schema.message_recipients r ON r.message_id=m.id WHERE m.ride_id=$1 AND m.sender_id=$2 AND m.id=ANY($3::text[]) GROUP BY m.id`, ride, user, ids)
 	if err != nil {
 		return nil, err

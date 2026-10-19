@@ -44,6 +44,17 @@ func TestChatReceiptsHistoryClearAndCrossInstanceUpdates(t *testing.T) {
 		return n
 	}
 	first := send(ride + "-first")
+	assertStatus := func(delivered, read int) {
+		t.Helper()
+		statuses, err := loadReceiptStatus(ctx, pool, ride, "one", []string{first.ID})
+		if err != nil || len(statuses) != 1 {
+			t.Fatalf("sender receipt lookup: %+v %v", statuses, err)
+		}
+		if status := statuses[0]; status.ID != first.ID || status.Recipients != 2 || status.Delivered != delivered || status.Read != read {
+			t.Fatalf("sender receipt counts: %+v; want delivered=%d read=%d", status, delivered, read)
+		}
+	}
+	assertStatus(0, 0)
 	if first.RecipientCount != 2 || first.DeliveredCount != 0 || first.ReadCount != 0 || first.Timestamp.IsZero() {
 		t.Fatalf("false initial receipt: %+v", first)
 	}
@@ -56,14 +67,17 @@ func TestChatReceiptsHistoryClearAndCrossInstanceUpdates(t *testing.T) {
 	if m := page("one").Messages[0]; m.DeliveredCount != 1 || m.ReadCount != 1 {
 		t.Fatalf("wrong partial counts %+v", m)
 	}
+	assertStatus(1, 1)
 	ack("three", "delivered", first.ID)
 	if m := page("one").Messages[0]; m.DeliveredCount != 2 || m.ReadCount != 1 {
 		t.Fatalf("wrong delivered counts %+v", m)
 	}
+	assertStatus(2, 1)
 	ack("three", "read", first.ID)
 	if m := page("one").Messages[0]; m.ReadCount != 2 {
 		t.Fatal("missing read receipt")
 	}
+	assertStatus(2, 2)
 	if page("two").Messages[0].ClientID != "" || page("one").Messages[0].ClientID != first.ID {
 		t.Fatal("client retry key exposed to other users")
 	}
