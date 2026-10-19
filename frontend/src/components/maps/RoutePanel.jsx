@@ -48,20 +48,11 @@ const RoutePanel = React.memo(({
   const reduced = useReducedMotion();
   const contentId = React.useId();
   return (
-    <div className="mobile-bottom-sheet route-panel" style={{ position: 'absolute', top: '4.8rem', left: '1.2rem', zIndex: 1100, width: '390px', maxWidth: 'calc(100vw - 2.4rem)', background: 'rgba(255, 255, 255, 0.98)', borderRadius: '24px', border: '1px solid rgba(255, 255, 255, 0.6)', boxShadow: '0 12px 32px rgba(15, 23, 42, 0.16)', padding: '1.2rem' }}>
+    <div className={`mobile-bottom-sheet route-panel${isPanelCollapsed ? " is-collapsed" : ""}`} style={{ position: 'absolute', top: '4.8rem', left: '1.2rem', zIndex: 1100, width: '390px', maxWidth: 'calc(100vw - 2.4rem)', background: 'rgba(255, 255, 255, 0.98)', borderRadius: '24px', border: '1px solid rgba(255, 255, 255, 0.6)', boxShadow: '0 12px 32px rgba(15, 23, 42, 0.16)', padding: '1.2rem' }}>
 
-      {notice && <p role="status">{notice}</p>}
-      {hasRide && <div className="route-publish-controls">
-        <p>Navigation starts at your GPS location, then follows the ride start, checkpoints and destination.</p>
-        {isLeader && !editing && <button type="button" onClick={onEdit}>Edit shared ride route</button>}
-        {editing && <><button type="button" onClick={onSave} disabled={saving}>{saving ? 'Saving…' : 'Publish route to all riders'}</button><button type="button" onClick={onCancelEdit} disabled={saving}>Cancel edits</button></>}
-        {!isLeader && <small>The ride leader manages these shared stops.</small>}
-      </div>}
-      {error && <p role="alert" style={{ color: '#b91c1c', fontSize: 13 }}>{error}</p>}
-      {searching && <p role="status" style={{ fontSize: 13 }}>Searching locations…</p>}
       <button type="button" aria-label={isPanelCollapsed ? 'Expand route planner' : 'Collapse route planner'} aria-expanded={!isPanelCollapsed} aria-controls={contentId} className="sheet-drag-handle" onClick={() => setIsPanelCollapsed(!isPanelCollapsed)} />
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '0.8rem' }}>
+      <div className="route-panel-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '0.8rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <Compass size={20} color="var(--accent-teal)" />
           <span style={{ fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-main)' }}>
@@ -84,6 +75,16 @@ const RoutePanel = React.memo(({
       <AnimatePresence initial={false}>
       {!isPanelCollapsed && (
         <motion.div id={contentId} className="route-panel-content" initial={{ opacity: 0, height: reduced ? 'auto' : 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: reduced ? 'auto' : 0 }} transition={reduced ? { duration: 0 } : motionTransition}>
+          {notice && <p role="status">{notice}</p>}
+          {hasRide && <div className="route-publish-controls">
+            <p>Navigation starts at your GPS location, then follows the ride start, checkpoints and destination.</p>
+            {isLeader && !editing && <button type="button" onClick={onEdit}>Edit shared ride route</button>}
+            {editing && <><button type="button" onClick={onSave} disabled={saving}>{saving ? 'Saving…' : 'Publish route to all riders'}</button><button type="button" onClick={onCancelEdit} disabled={saving}>Cancel edits</button></>}
+            {!isLeader && <small>The ride leader manages these shared stops.</small>}
+          </div>}
+          {error && <p role="alert" style={{ color: '#b91c1c', fontSize: 13 }}>{error}</p>}
+          {searching && <p role="status" style={{ fontSize: 13 }}>Searching locations…</p>}
+
 
           <div style={{ background: 'rgba(10, 92, 83, 0.08)', borderRadius: '10px', padding: '0.5rem 0.8rem', marginBottom: '0.8rem', fontSize: '0.75rem', color: 'var(--accent-teal)', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.4rem', border: '1px dashed var(--accent-teal)' }}>
             <Sparkles size={14} /> {editable ? 'Type a place or click the map to set your stops' : 'Shared ride route'}
@@ -135,13 +136,13 @@ const RoutePanel = React.memo(({
 
                     {!isStart && !isEnd && editable && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
-                        <button onClick={() => handleMoveWaypoint(idx, -1)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
+                        <button aria-label={`Move checkpoint ${idx} earlier`} onClick={() => handleMoveWaypoint(idx, -1)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
                           <UpIcon size={14} />
                         </button>
-                        <button onClick={() => handleMoveWaypoint(idx, 1)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
+                        <button aria-label={`Move checkpoint ${idx} later`} onClick={() => handleMoveWaypoint(idx, 1)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
                           <DownIcon size={14} />
                         </button>
-                        <button onClick={() => handleRemoveStopover(idx)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#ef4444' }}>
+                        <button aria-label={`Remove checkpoint ${idx}`} onClick={() => handleRemoveStopover(idx)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#ef4444' }}>
                           <Trash2 size={14} />
                         </button>
                       </div>

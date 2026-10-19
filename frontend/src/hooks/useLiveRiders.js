@@ -1,3 +1,4 @@
+import { mapViewportPadding } from '../lib/mapViewport';
 import { createMarkerMotion } from '../lib/markerMotion';
 import { escapeHtml, safeImageUrl } from '../lib/safeHtml';
 import { useEffect, useRef, useCallback, useState } from 'react';
@@ -402,7 +403,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       bounds.extend(marker.getLngLat());
     });
     
-    mapRef.current.fitBounds(bounds, { padding: 80, maxZoom: 15 });
+    mapRef.current.fitBounds(bounds, { padding: mapViewportPadding(mapRef.current), maxZoom: 15 });
   }, [mapRef]);
 
   return {

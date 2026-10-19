@@ -11,9 +11,9 @@
 body:has([aria-modal="true"]:not([aria-hidden="true"], [aria-hidden="true"] *, [inert], [inert] *)) .storage-consent { visibility: hidden; }
 .storage-consent button:focus-visible, .storage-consent a:focus-visible { outline: 2px solid #087c54; outline-offset: 3px; }
 .storage-consent-map[data-mode="chip"] { right: 80px; }
-@media (max-width: 767px) {
+@media (max-width: 768px) {
   .storage-consent { --consent-bottom: calc(80px + env(safe-area-inset-bottom)); }
-  .storage-consent-map[data-mode="chip"] { right: 16px; --consent-bottom: calc(100px + env(safe-area-inset-bottom)); }
+  .storage-consent-map[data-mode="chip"] { right: 12px; top: 178px; bottom: auto; }
 }
 /* Short landscape screens must keep every consent action reachable. */
 .storage-consent [role="dialog"] { max-height: calc(100dvh - var(--consent-bottom) - 24px); overflow-y: auto; overscroll-behavior: contain; }
@@ -21,3 +21,6 @@ body:has([aria-modal="true"]:not([aria-hidden="true"], [aria-hidden="true"] *, [
 .storage-policy h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.2; }
 .storage-policy h2 { margin-top: 28px; font-size: 21px; }
 .storage-policy button { margin-top: 20px; padding: 12px 20px; border: 0; border-radius: 14px; background: var(--accent-teal, #087c54); color: white; cursor: pointer; }
+
+html[data-keyboard-open] body:has(.route-panel input:focus) .storage-consent-map[data-mode="chip"] { visibility: hidden; }
+body:has(.ride-map-view .maplibregl-popup) .storage-consent-map[data-mode="chip"] { visibility: hidden; }

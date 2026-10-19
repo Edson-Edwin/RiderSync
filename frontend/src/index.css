@@ -3047,7 +3047,7 @@ h4,
   .event-card { flex-direction: column; }
   .event-card > div:first-child { width: 100% !important; height: 140px !important; min-width: 0 !important; }
   .event-card > div { min-width: 0; }
-  .ride-map-view:has(.route-panel input:focus) .route-panel { max-height: calc(var(--app-viewport-height, 100dvh) - 96px) !important; bottom: 8px !important; }
+  html[data-keyboard-open] .ride-map-view:has(.route-panel input:focus) .route-panel { max-height: calc(var(--app-viewport-height, 100dvh) - 80px) !important; bottom: 8px !important; }
   html[data-keyboard-open] .ride-map-view:has(.route-panel input:focus) :is(.fab-dock, .map-live-status) { visibility: hidden; }
 }
 
@@ -3091,3 +3091,51 @@ h4,
   .owner-calendar-filters > div > div { min-width: 0; max-width: 100%; }
   .owner-calendar-filters select { flex: 1; min-width: 0; }
 }
+
+/* Keep the map available while planning; only the sheet body scrolls. */
+.map-live-details-toggle { display: none; }
+.route-panel-heading, .route-panel > .sheet-drag-handle { flex-shrink: 0; }
+@media (max-width: 768px) {
+  .ride-map-view .route-panel {
+    display: flex;
+    flex-direction: column;
+    bottom: 0 !important;
+    max-height: 46dvh !important;
+    overflow: hidden !important;
+    padding: 0 16px max(12px, env(safe-area-inset-bottom)) !important;
+  }
+  .route-panel .sheet-drag-handle { height: 24px; margin-bottom: 0; background: transparent; }
+  .route-panel .route-panel-heading { margin-bottom: 4px !important; flex-wrap: nowrap !important; gap: 4px !important; }
+  .route-panel-heading > div { gap: 4px !important; }
+  .route-panel-heading > div:last-child { flex-shrink: 0; }
+  .route-panel-heading > div:first-child > span { font-size: 0.85rem !important; }
+  .route-panel .route-panel-content {
+    min-height: 0;
+    overflow: auto !important;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: 4px 2px 12px;
+    scroll-padding-block: 12px;
+  }
+  .route-panel .map-search-results { position: relative !important; top: auto !important; margin-top: 4px; }
+  .map-live-status:not(.is-navigating) { padding: 4px 10px !important; max-width: calc(100vw - 80px) !important; }
+  .map-live-status-heading { display: flex; align-items: center; gap: 12px; }
+  .map-live-status-heading > button { min-height: 44px; }
+  .map-live-details-toggle {
+    display: inline-flex;
+    align-items: center;
+    background: transparent;
+    border: 0;
+    color: #0a5c53;
+    font-size: 12px;
+    text-decoration: underline;
+    padding: 0 4px;
+  }
+  .map-live-details-toggle.has-error { color: #b45309; font-weight: 700; }
+  .map-live-status:not(.is-expanded) .map-live-details { display: none; }
+  .map-live-status.is-expanded .map-live-details { padding-bottom: 8px; }
+  .ride-map-view .fab-dock { gap: 6px; }
+  .ride-map-view .fab-circle-btn { width: 44px; height: 44px; }
+}
+/* Place details above map controls so their close and waypoint actions remain usable. */
+.ride-map-view .maplibregl-popup { z-index: 1500; }

@@ -1,3 +1,4 @@
+import { mapViewportPadding } from '../../lib/mapViewport';
 import { localDateTimeToISO } from '../../lib/localDate';
 import { escapeHtml } from '../../lib/safeHtml';
 import React, { useState, useEffect, useRef } from 'react';
@@ -86,7 +87,7 @@ export default function GeospatialExplorer({
         if (validStops.length && !isNavigating) {
           const bounds = new maplibregl.LngLatBounds();
           validStops.forEach((w) => bounds.extend([w.lon, w.lat]));
-          mapRef.current.fitBounds(bounds, { padding: 80, maxZoom: 14 });
+          mapRef.current.fitBounds(bounds, { padding: mapViewportPadding(mapRef.current), maxZoom: 14 });
         }
       }
     }

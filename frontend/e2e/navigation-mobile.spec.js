@@ -238,3 +238,78 @@ test("a concurrent leader edit cannot silently overwrite a newer revision", asyn
     page.getByRole("button", { name: "Cancel edits" }),
   ).toBeVisible();
 });
+
+for (const viewport of [{ width: 320, height: 640 }, { width: 368, height: 796 }, { width: 390, height: 844 }, { width: 768, height: 844 }]) {
+  test(`map remains touchable with an expanded planner at ${viewport.width}px`, async ({ page, context }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await install(page);
+    await page.goto('/maps/ride-one');
+    await expect(page.getByLabel('Ride destination')).toHaveValue('Destination');
+    const sheet = page.locator('.route-panel');
+    await expect.poll(async () => (await sheet.boundingBox()).height).toBeLessThan(viewport.height * 0.47);
+    const cookie = page.getByRole('button', { name: 'Cookie settings', exact: true });
+    await expect(cookie).toBeVisible();
+    const cookieBounds = await cookie.boundingBox();
+    const status = await page.locator('.map-live-status').boundingBox();
+    expect(cookieBounds.x).toBeGreaterThanOrEqual(status.x + status.width);
+    const bounds = await sheet.boundingBox();
+    expect(bounds.y - (status.y + status.height)).toBeGreaterThan(120);
+    // Hit-test real map pixels: a visually blank gap must also accept map gestures.
+    const point = { x: viewport.width / 4, y: (bounds.y + status.y + status.height) / 2 };
+    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.classList.contains('maplibregl-canvas'), point)).toBe(true);
+    await page.getByRole('button', { name: 'Live sharing details' }).click();
+    await expect(page.getByText('Your location is shared with this ride', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Live sharing details' }).click();
+    await page.getByRole('button', { name: 'Edit shared ride route' }).click();
+    await page.getByRole('button', { name: 'Collapse route planner' }).last().click();
+    await expect(page.getByRole('button', { name: 'Publish route to all riders' })).toBeHidden();
+    await expect.poll(async () => (await sheet.boundingBox()).height).toBeLessThan(100);
+    await page.mouse.click(point.x, point.y);
+    await expect(page.locator('#btn-set-start')).toBeVisible();
+    await page.locator('.maplibregl-popup-close-button').click();
+    await page.getByRole('button', { name: 'Expand route planner' }).last().click();
+    await page.getByRole('button', { name: 'Cancel edits' }).click();
+    await page.getByRole('button', { name: 'Recalculate Route', exact: true }).click();
+    await expect.poll(async () => {
+      const markerBounds = await page.locator('.maplibregl-marker').filter({ hasText: /^(S|E|1)$/ }).evaluateAll(nodes => nodes.map(node => {
+        const rect = node.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom };
+      }));
+      const sheetBounds = await sheet.boundingBox();
+      return markerBounds.length === 3 && markerBounds.every(rect => rect.top >= status.y + status.height && rect.bottom <= sheetBounds.y);
+    }).toBe(true);
+    await page.getByRole('button', { name: 'START RIDE NAVIGATION' }).scrollIntoViewIfNeeded();
+    await expect(page.getByRole('button', { name: 'START RIDE NAVIGATION' })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath('map-planner-mobile.png') });
+    // Emulated GPS emits on configuration changes; supply a current fix after editing.
+    await context.setGeolocation({ latitude: 9.93, longitude: 76.26, accuracy: 10 });
+    await page.getByRole('button', { name: 'START RIDE NAVIGATION' }).click();
+    await expect(page.getByText('Continue to stop 1', { exact: true })).toBeVisible();
+  });
+}
+
+test('short phone viewport keeps destination results and cookie preferences reachable', async ({ page }) => {
+  await install(page);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.route('**/api/v1/geocoding/search**', route => route.fulfill({ json: { results: [
+    { name: 'Harbour meeting point', latitude: 9.933, longitude: 76.262 },
+  ] } }));
+  await page.goto('/maps/ride-one');
+  await page.getByRole('button', { name: 'Edit shared ride route' }).click();
+  // Exercise the constrained editing area without assuming a desktop-sized keyboard viewport.
+  await page.setViewportSize({ width: 320, height: 420 });
+  await page.getByLabel('Ride destination').fill('Harbour');
+  const result = page.getByRole('button', { name: 'Harbour meeting point Landmark' });
+  await result.scrollIntoViewIfNeeded();
+  await expect(result).toBeInViewport({ ratio: 1 });
+  await result.click();
+  await expect(page.getByLabel('Ride destination')).toHaveValue('Harbour meeting point');
+  await page.getByRole('button', { name: 'Publish route to all riders' }).click();
+  await expect(page.getByText(/Route saved/)).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.getByRole('button', { name: 'Cookie settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Cookies & storage', exact: true });
+  await dialog.getByRole('button', { name: 'Save choices', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Cookie settings', exact: true })).toBeInViewport({ ratio: 1 });
+});

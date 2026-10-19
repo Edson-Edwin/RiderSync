@@ -1,3 +1,4 @@
+import { mapViewportPadding } from '../lib/mapViewport';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api';
 import * as maplibregl from 'maplibre-gl';
@@ -49,7 +50,7 @@ export default function useMapRouting() {
         if (!isNavigating) {
           const bounds = new maplibregl.LngLatBounds();
           routeData.geometry.coordinates.forEach((coord) => bounds.extend(coord));
-          map.fitBounds(bounds, { padding: 100, maxZoom: 14 });
+          map.fitBounds(bounds, { padding: mapViewportPadding(map, 100), maxZoom: 14 });
         }
       } catch (e) {
         console.warn("Route rendering skipped because map is not ready:", e);
