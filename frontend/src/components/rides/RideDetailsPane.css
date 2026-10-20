@@ -1,10 +1,12 @@
 .ride-details-sheet { --foreground: #000; --text-secondary: #000; --text-muted: #000; --surface-raised: #fff; --surface-muted: #fff; --accent: #000; --accent-foreground: #fff; background: #fff; color: #000; }
-.ride-details-sheet button, .ride-details-content a, .ride-monochrome .decision-actions button { background: #000; color: #fff; border-color: #000; min-height: 44px; }
-.ride-details-sheet button:hover, .ride-details-sheet button:active { background: #000; color: #fff; }
-.ride-details-sheet button[data-grabber] span, .ride-details-sheet button[data-grabber]:hover span, .ride-details-sheet[data-dragging] button[data-grabber] span { background: #fff; }
+.ride-details-sheet button:not([data-grabber]), .ride-details-content a, .ride-monochrome .decision-actions button { background: #000; color: #fff; border-color: #000; min-height: 44px; }
+.ride-details-sheet button:not([data-grabber]):hover, .ride-details-sheet button:not([data-grabber]):active { background: #000; color: #fff; }
+.ride-details-sheet button[data-grabber] span, .ride-details-sheet button[data-grabber]:hover span, .ride-details-sheet[data-dragging] button[data-grabber] span { background: #a3a3a3; }
 .ride-details-content { color: #000; background: #fff; padding: 4px 0 24px; }
 .ride-details-content button, .ride-details-content a { display: inline-flex; gap: 7px; align-items: center; justify-content: center; padding: 10px 14px; border: 1px solid #000; border-radius: 14px; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
 .ride-details-content button:disabled { opacity: .55; cursor: wait; }
+.ride-details-content button.ride-details-stop-sharing { background: #dc2626; color: #fff; border-color: #dc2626; }
+.ride-details-content button.ride-details-stop-sharing:hover, .ride-details-content button.ride-details-stop-sharing:active { background: #b91c1c; border-color: #b91c1c; }
 .ride-details-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
 .ride-details-description { margin-bottom: 20px; white-space: pre-wrap; line-height: 1.6; }
 .ride-details-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; padding: 20px 0; margin: 0; border-block: 1px solid #ddd; }

@@ -34,6 +34,7 @@ for (const width of [320, 390, 1280]) {
     await expect(sheet).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await expect(sheet).toHaveCSS('color', 'rgb(0, 0, 0)');
     await expect(sheet.getByRole('button', { name: 'Expand sheet' })).toHaveAttribute('aria-expanded', 'false');
+    await expect(sheet.getByRole('button', { name: 'Expand sheet' })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await page.keyboard.press('PageDown');
     const grabber = sheet.getByRole('button', { name: 'Collapse sheet' }); await expect(grabber).toHaveAttribute('aria-expanded', 'true');
     const bounds = await sheet.boundingBox(); expect(bounds.x).toBeGreaterThanOrEqual(-1); expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1);
@@ -73,10 +74,12 @@ test('dragging the handle changes detents and dismisses without activating ride 
   const sheet = sheetFor(page); const grabber = sheet.getByRole('button', { name: 'Expand sheet' });
   await expect(sheet).toBeVisible(); await expect(sheet).toHaveCSS('opacity', '1');
   let box = await grabber.boundingBox();
-  await expect(grabber.locator('span')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(grabber).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(grabber.locator('span')).toHaveCSS('background-color', 'rgb(163, 163, 163)');
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, box.y - 340, { steps: 20 });
-  await expect(grabber.locator('span')).toHaveCSS('background-color', 'rgb(255, 255, 255)'); await page.mouse.up();
+  await expect(grabber).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(grabber.locator('span')).toHaveCSS('background-color', 'rgb(163, 163, 163)'); await page.mouse.up();
   await expect(sheet.getByRole('button', { name: 'Collapse sheet' })).toBeVisible();
   await sheet.getByRole('button', { name: 'Collapse sheet' }).focus(); await page.keyboard.press('End');
   await expect(grabber).toBeVisible(); box = await grabber.boundingBox();
@@ -106,8 +109,10 @@ test('sheet keeps sharing controls and map navigation working', async ({ page, c
   await context.grantPermissions(['geolocation']); await context.setGeolocation({ latitude: 9.93, longitude: 76.26 });
   await setup(page); await page.goto('/rides/ride-one'); const sheet = sheetFor(page); await expect(sheet).toBeVisible();
   await sheet.getByRole('button', { name: 'Expand sheet' }).click();
+  await expect(sheet.getByRole('button', { name: 'Stop Sharing' })).toHaveCSS('background-color', 'rgb(220, 38, 38)');
   await sheet.getByRole('button', { name: 'Stop Sharing' }).click();
   await expect(sheet.getByRole('button', { name: 'GPS Position: OFF' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'GPS Position: OFF' })).toHaveCSS('background-color', 'rgb(0, 0, 0)');
   await sheet.getByRole('button', { name: 'GPS Position: OFF' }).click(); await expect(sheet.getByRole('button', { name: 'Stop Sharing' })).toBeVisible();
   await sheet.getByRole('button', { name: 'View Map' }).click(); await expect(page).toHaveURL(/\/maps\/ride-one$/);
   await expect(page.getByLabel('Ride starting point')).toHaveValue('Kochi');
