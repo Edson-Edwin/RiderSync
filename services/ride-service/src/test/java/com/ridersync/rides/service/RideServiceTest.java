@@ -31,6 +31,33 @@ import static org.mockito.Mockito.*;
 @SuppressWarnings("null")
 class RideServiceTest {
 
+    @Test void deletedLeaderIsNotInventedAsAParticipantAndCannotGrantLeadership() {
+        UUID rideId=UUID.randomUUID(), member=UUID.randomUUID();
+        var ride=Ride.builder().id(rideId).creatorId(null).title("Retained ride").status("CANCELLED").privacy("PRIVATE").build();
+        var participant=RideParticipant.builder().userId(member).rideId(rideId).role("RIDER").status("ACCEPTED").build();
+        when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        when(participantRepository.findByRideId(rideId)).thenReturn(List.of(participant));
+        when(authServiceClient.getUsersBatch(List.of(member))).thenReturn(List.of(java.util.Map.of("id",member.toString(),"full_name","Remaining rider")));
+        var people=rideService.getRideParticipants(rideId);
+        assertEquals(1,people.size()); assertEquals(member,people.get(0).getUserId());
+        when(participantRepository.findByRideIdAndUserId(rideId,member)).thenReturn(Optional.of(participant));
+        assertEquals(403,assertThrows(ResponseStatusException.class,()->rideService.inviteUser(rideId,member,"friend@example.com")).getStatusCode().value());
+        verify(authServiceClient,never()).getUserByEmail(anyString());
+        rideService.leaveRide(rideId,member);
+        verify(participantRepository).deleteByRideIdAndUserId(rideId,member);
+    }
+
+    @Test void leaderlessPrivateHistoryIsReadableOnlyByRemainingMembers() {
+        UUID rideId=UUID.randomUUID(), member=UUID.randomUUID();
+        var ride=Ride.builder().id(rideId).creatorId(null).title("Private history").status("COMPLETED").privacy("PRIVATE").build();
+        when(rideRepository.findByIdWithWaypoints(rideId)).thenReturn(Optional.of(ride));
+        when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        when(participantRepository.findByRideIdAndUserId(rideId,member)).thenReturn(Optional.of(RideParticipant.builder().userId(member).rideId(rideId).status("ACCEPTED").build()));
+        assertNull(rideService.getRideById(rideId,member).getCreatorId());
+        assertEquals(401,assertThrows(ResponseStatusException.class,()->rideService.getRideById(rideId,null)).getStatusCode().value());
+        assertEquals(403,assertThrows(ResponseStatusException.class,()->rideService.getRideById(rideId,UUID.randomUUID())).getStatusCode().value());
+    }
+
     @Mock
     private RideRepository rideRepository;
 

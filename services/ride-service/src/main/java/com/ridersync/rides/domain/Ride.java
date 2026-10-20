@@ -17,7 +17,7 @@ public class Ride {
     @GeneratedValue(strategy = GenerationType.AUTO)
     private UUID id;
 
-    @Column(name = "creator_id", nullable = false)
+    @Column(name = "creator_id")
     private UUID creatorId;
 
     @Column(nullable = false)
