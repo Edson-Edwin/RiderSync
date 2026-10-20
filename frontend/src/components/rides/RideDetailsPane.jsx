@@ -30,6 +30,7 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
   const creatorId = String(selectedRide?.creator_id || selectedRide?.creatorId || '');
   const participants = selectedRide?.participants || EMPTY;
   const isCreator = Boolean(user?.id) && String(user.id) === creatorId;
+  const isLeader = isCreator || Boolean(user?.id) && participants.some(participant => participantId(participant) === String(user.id) && String(participant.role).toUpperCase() === 'LEADER' && String(participant.status).toUpperCase() === 'ACCEPTED');
   const isMember = isCreator || membershipKnown || participants.some(participant => participantId(participant) === String(user?.id) && String(participant.status).toUpperCase() === 'ACCEPTED');
   const sharing = isTracking && trackingRideId === selectedRide?.id;
 
@@ -87,9 +88,9 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
     <div className="ride-details-actions" aria-label="Ride actions">
       {onOpenMapWithRide ? <button type="button" onClick={() => onOpenMapWithRide(selectedRide)}><Navigation size={16} />View Map</button> : <Link to={`/maps/${selectedRide.id}`}><Navigation size={16} />View Map</Link>}
       {isMember && <Link to={`/rides/${selectedRide.id}/chat`}><MessageCircle size={16} />Ride group chat</Link>}
-      {!isCreator && !isMember && !finished && onJoinRide && <button type="button" disabled={joining} onClick={() => onJoinRide(selectedRide.id)}>{joining ? 'Joining…' : 'Join Ride'}</button>}
+      {user?.id && !isCreator && !isMember && !finished && onJoinRide && <button type="button" disabled={joining} onClick={() => onJoinRide(selectedRide.id)}>{joining ? 'Joining…' : 'Join Ride'}</button>}
       {!isCreator && isMember && onLeaveRide && <button type="button" disabled={leaving} onClick={() => onLeaveRide(selectedRide.id)}>{leaving ? 'Leaving…' : 'Exit Ride'}</button>}
-      {onShowInviteModal && <button type="button" onClick={event => onShowInviteModal(true, event.currentTarget)}><UserPlus size={16} />Invite</button>}
+      {isLeader && onShowInviteModal && <button type="button" onClick={event => onShowInviteModal(true, event.currentTarget)}><UserPlus size={16} />Invite</button>}
       {(isCreator || user?.role === 'ROLE_ADMIN') && onDeleteRide && <button type="button" onClick={event => onDeleteRide(selectedRide.id, event)}><Trash2 size={16} />Delete Ride</button>}
     </div>
     {actionError && <p className="ride-details-notice" role="alert">{actionError}</p>}
@@ -114,16 +115,14 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
       <div className="ride-details-section-heading"><h3>Participants ({count})</h3>
         {privateRide && selectedRide.join_code && <button type="button" onClick={copyCode}><Copy size={14} />Code: {selectedRide.join_code}</button>}
       </div>
-      <details className="ride-details-riders"><summary>View All Riders ({count})</summary>
-        <ul>{riders.map(participant => {
-          const id = participantId(participant), leader = id === creatorId;
+      <ul className="ride-details-riders">{riders.map(participant => {
+          const id = participantId(participant), leader = id === creatorId || String(participant.role).toUpperCase() === 'LEADER';
           const locationAvailable = activeTelemetryUsers.has(id) || (id === String(user?.id) && sharing && sharingStatus === 'sharing');
           return <li key={id}><span className="ride-details-avatar"><UserAvatar user={id === String(user?.id) ? user : participant} /></span>
             <div><strong>{displayName(participant) || 'Rider'}</strong><span>{leader ? 'Ride Leader' : 'Rider'}{participant.status && participant.status !== 'ACCEPTED' ? ` · ${participant.status}` : ''}</span></div>
             <span role="img" aria-label={locationAvailable ? 'Location available' : 'No location available'} title={locationAvailable ? 'Location available' : 'No location available'}>{locationAvailable ? <Wifi size={18} /> : <WifiOff size={18} />}</span>
           </li>;
-        })}</ul>
-      </details>
+      })}</ul>
     </section>
     {isMember && <section className="ride-details-section" aria-label="Live location sharing">
       <div className="ride-details-section-heading"><h3><Radio size={16} />Live GPS Stream</h3><button type="button" onClick={() => sharing ? stopTracking() : startTracking(selectedRide.id)}>{sharing ? 'Stop Sharing' : 'GPS Position: OFF'}</button></div>
