@@ -23,7 +23,7 @@ public class MapRoutingService {
             @com.fasterxml.jackson.annotation.JsonProperty("vehicle_profile") String vehicleProfile) {}
     private record Cached(long expires, Map<String, Object> value) {}
     private final RestTemplate http;
-    private final String provider, routingUrl, routingKey, graphhopperUrl, geocodingUrl;
+    private final String provider, routingUrl, routingKey, graphhopperUrl, geocodingUrl, geocodingProvider;
     private final Semaphore upstreamSlots = new Semaphore(8);
     private record UpstreamRequest(URI uri, HttpMethod method, Object body) {}
     private final java.util.concurrent.ConcurrentHashMap<UpstreamRequest, java.util.concurrent.CompletableFuture<JsonNode>> inFlight = new java.util.concurrent.ConcurrentHashMap<>();
@@ -35,7 +35,8 @@ public class MapRoutingService {
             @Value("${routing.api-url:https://api.openrouteservice.org}") String routingUrl,
             @Value("${routing.api-key:}") String routingKey,
             @Value("${graphhopper.url:http://graphhopper:8989}") String graphhopperUrl,
-            @Value("${geocoding.api-url:https://photon.komoot.io}") String geocodingUrl) {
+            @Value("${geocoding.api-url:https://photon.komoot.io}") String geocodingUrl,
+            @Value("${geocoding.provider:photon}") String geocodingProvider) {
         var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(8000);
@@ -45,6 +46,7 @@ public class MapRoutingService {
         this.routingKey = routingKey;
         this.graphhopperUrl = graphhopperUrl.replaceAll("/+$", "");
         this.geocodingUrl = geocodingUrl.replaceAll("/+$", "");
+        this.geocodingProvider = geocodingProvider;
     }
 
     public Map<String, Object> calculate(Request request) {
@@ -123,7 +125,10 @@ public class MapRoutingService {
         String key = url.build().encode().toUriString();
         var existing = cached(key);
         if (existing != null) return existing;
-        List<Map<String, Object>> results = locations(exchange(URI.create(key), HttpMethod.GET, HttpEntity.EMPTY));
+        var hosted = UriComponentsBuilder.fromHttpUrl(routingUrl + "/geocode/autocomplete")
+                .queryParam("text", query.trim()).queryParam("size", 5);
+        if (latitude != null) hosted.queryParam("focus.point.lat", latitude).queryParam("focus.point.lon", longitude);
+        List<Map<String, Object>> results = geocode(URI.create(key), hosted.build().encode().toUri());
         return remember(key, Map.of("results", results, "hits", results));
     }
 
@@ -133,9 +138,31 @@ public class MapRoutingService {
                 .queryParam("lat", latitude).queryParam("lon", longitude).queryParam("limit", 1).build().encode().toUri();
         var existing = cached(uri.toString());
         if (existing != null) return existing;
-        var results = locations(exchange(uri, HttpMethod.GET, HttpEntity.EMPTY));
+        var hosted = UriComponentsBuilder.fromHttpUrl(routingUrl + "/geocode/reverse")
+                .queryParam("point.lat", latitude).queryParam("point.lon", longitude).queryParam("size", 1).build().encode().toUri();
+        var results = geocode(uri, hosted);
         if (results.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No location found here");
         return remember(uri.toString(), results.get(0));
+    }
+
+    private List<Map<String, Object>> geocode(URI photon, URI hosted) {
+        if ("openrouteservice".equals(geocodingProvider) && !routingKey.isBlank()) {
+            var headers = new HttpHeaders();
+            headers.set("Authorization", routingKey);
+            headers.set("User-Agent", "RiderSync/1.0");
+            try {
+                return locations(exchange(hosted, HttpMethod.GET, new HttpEntity<>(headers)));
+            } catch (ResponseStatusException failure) {
+                if (failure.getStatusCode().value() != 503) throw failure;
+                log.warn("Hosted geocoding failed; trying the configured Photon provider");
+            }
+        }
+        try {
+            return locations(exchange(photon, HttpMethod.GET, HttpEntity.EMPTY));
+        } catch (ResponseStatusException failure) {
+            if (failure.getStatusCode().value() != 503) throw failure;
+            throw unavailable("Location search is unavailable. Please retry shortly or choose a stop on the map.");
+        }
     }
 
     private List<Map<String, Object>> locations(JsonNode response) {
@@ -152,10 +179,13 @@ public class MapRoutingService {
                 if (!value.isBlank()) names.add(value);
             }
             Map<String, Object> location = new LinkedHashMap<>();
-            location.put("name", names.isEmpty() ? "Selected location" : String.join(", ", names));
+            String label = properties.path("label").asText("");
+            location.put("name", !label.isBlank() ? label : names.isEmpty() ? "Selected location" : String.join(", ", names));
             location.put("latitude", lat); location.put("longitude", lon);
             location.put("lat", lat); location.put("lon", lon);
             for (String field : List.of("city", "state", "country")) location.put(field, properties.path(field).asText(""));
+            if (((String)location.get("city")).isBlank()) location.put("city", properties.path("locality").asText(""));
+            if (((String)location.get("state")).isBlank()) location.put("state", properties.path("region").asText(""));
             results.add(location);
         }
         return results;

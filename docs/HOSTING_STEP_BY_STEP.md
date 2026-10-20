@@ -1036,10 +1036,19 @@ provider, `ROUTING_API_URL=https://api.openrouteservice.org`, and server-only
 live request with the locally configured key returned a valid road LineString.
 This verifies that credential, not the environment currently saved on Render.
 
-The optional `GEOCODING_API_URL` on rides defaults to `https://photon.komoot.io`.
-Search and reverse requests are bounded, cached and rate limited. For sustained
-production traffic, configure a geocoding endpoint with capacity and terms that
-cover the application's usage. Failed routing returns an error; it never returns
+The Render rides profile defaults `GEOCODING_PROVIDER` to `openrouteservice`.
+Forward autocomplete and reverse geocoding use the existing server-only
+`ROUTING_API_KEY` and `ROUTING_API_URL`; their results keep the same browser/mobile
+contract. If hosted geocoding fails, the configured Photon endpoint is tried
+without forwarding that key. The optional `GEOCODING_API_URL` defaults to
+`https://photon.komoot.io`; local profiles continue using Photon first. A local
+concurrency-limit rejection does not trigger another provider request.
+Search and reverse requests are bounded, cached and rate limited. Render-to-Photon
+connection failures were observed in production even while direct requests from
+another network succeeded; failures now log their exception class without queries
+or coordinates. Provider plan quotas and availability still apply. For sustained
+traffic, use provider capacity and terms that cover the application's usage.
+Failed routing returns an error; it never returns
 a straight line as a road route. The frontend bundles matching MapLibre JS, CSS
 and its worker, and prevents starting navigation without a successful route.
 

@@ -4,6 +4,8 @@ routing:
   api-url: ${ROUTING_API_URL:https://api.openrouteservice.org}
   api-key: ${ROUTING_API_KEY}
   allow-estimates: false
+geocoding:
+  provider: ${GEOCODING_PROVIDER:openrouteservice}
 optimization:
   iterations: 50
   max-waypoints: 20
