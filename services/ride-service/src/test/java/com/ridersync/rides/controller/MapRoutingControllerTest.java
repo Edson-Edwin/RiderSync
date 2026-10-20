@@ -25,7 +25,7 @@ class MapRoutingControllerTest {
     }
     @Test void preservesInvalidStopValidationAsBadRequest() throws Exception {
         var mvc=MockMvcBuilders.standaloneSetup(new MapRoutingController(
-                new MapRoutingService("openrouteservice","https://routes.example","private-key","http://unused","https://places.example"))).build();
+                new MapRoutingService("openrouteservice","https://routes.example","private-key","http://unused","https://places.example","photon"))).build();
         mvc.perform(post("/api/v1/routing/calculate-route").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"waypoints\":[{\"latitude\":91,\"longitude\":76},{\"latitude\":10,\"longitude\":77}]}"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("Invalid coordinates"));

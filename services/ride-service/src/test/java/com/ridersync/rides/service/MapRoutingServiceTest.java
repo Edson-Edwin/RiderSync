@@ -12,6 +12,85 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
 class MapRoutingServiceTest {
+    private static final String HOSTED_PLACE = "{\"features\":[{\"geometry\":{\"coordinates\":[76.589,8.887]},\"properties\":{\"label\":\"Kollam, Kerala, India\",\"name\":\"Kollam\",\"locality\":\"Kollam\",\"region\":\"Kerala\",\"country\":\"India\"}}]}";
+
+    @Test void hostedSearchAndReverseKeepPreciseCoordinatesLabelsAndPrivateAuthentication() {
+        var service=service("openrouteservice"); var upstream=server(service);
+        upstream.expect(requestTo("https://routes.example/geocode/autocomplete?text=Kollam&size=5&focus.point.lat=9.13&focus.point.lon=76.5"))
+                .andExpect(method(HttpMethod.GET)).andExpect(header("Authorization","private-key"))
+                .andRespond(withSuccess(HOSTED_PLACE,MediaType.APPLICATION_JSON));
+        upstream.expect(requestTo("https://routes.example/geocode/reverse?point.lat=8.887&point.lon=76.589&size=1"))
+                .andExpect(header("Authorization","private-key")).andRespond(withSuccess(HOSTED_PLACE,MediaType.APPLICATION_JSON));
+        var found=service.search("Kollam",9.13,76.5);
+        assertEquals(found,service.search("Kollam",9.13,76.5));
+        var place=(java.util.Map<?,?>)((List<?>)found.get("results")).get(0);
+        assertEquals("Kollam, Kerala, India",place.get("name"));
+        assertEquals("Kollam",place.get("city")); assertEquals("Kerala",place.get("state"));
+        assertEquals(8.887,place.get("latitude")); assertEquals(76.589,place.get("longitude"));
+        assertEquals(place,service.reverse(8.887,76.589));
+        upstream.verify();
+    }
+
+    @Test void failedHostedConnectionUsesPhotonWithoutForwardingTheRoutingCredentialAndCachesSuccess() {
+        var service=service("openrouteservice"); var upstream=server(service);
+        upstream.expect(requestTo("https://routes.example/geocode/autocomplete?text=Kollam&size=5"))
+                .andRespond(withException(new java.net.ConnectException("Connection refused")));
+        upstream.expect(requestTo("https://places.example/api/?q=Kollam&limit=5"))
+                .andExpect(headerDoesNotExist("Authorization")).andRespond(withSuccess(HOSTED_PLACE,MediaType.APPLICATION_JSON));
+        var found=service.search("Kollam",null,null);
+        assertEquals(1,((List<?>)found.get("results")).size());
+        assertEquals(found,service.search("Kollam",null,null));
+        upstream.verify();
+    }
+
+    @Test void invalidHostedResponseFallsBackToValidatedPhotonCoordinates() {
+        var service=service("openrouteservice"); var upstream=server(service);
+        upstream.expect(anything()).andRespond(withSuccess("{}",MediaType.APPLICATION_JSON));
+        upstream.expect(requestTo("https://places.example/reverse?lat=8.887&lon=76.589&limit=1"))
+                .andExpect(headerDoesNotExist("Authorization")).andRespond(withSuccess(HOSTED_PLACE,MediaType.APPLICATION_JSON));
+        assertEquals("Kollam, Kerala, India",service.reverse(8.887,76.589).get("name"));
+        upstream.verify();
+    }
+
+    @Test void providerOutageRemainsAnExplicitSearchFailureAndDoesNotPoisonTheCache() {
+        var service=service("openrouteservice"); var upstream=server(service);
+        upstream.expect(anything()).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+        upstream.expect(anything()).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        var failure=assertThrows(ResponseStatusException.class,()->service.search("Kollam",null,null));
+        assertEquals(503,failure.getStatusCode().value());
+        assertTrue(failure.getReason().startsWith("Location search is unavailable"));
+        upstream.verify(); upstream.reset();
+        upstream.expect(requestTo("https://routes.example/geocode/autocomplete?text=Kollam&size=5"))
+                .andRespond(withSuccess(HOSTED_PLACE,MediaType.APPLICATION_JSON));
+        assertEquals(1,((List<?>)service.search("Kollam",null,null).get("results")).size());
+        upstream.verify();
+    }
+
+    @Test void hostedSearchWithNoMatchesReturnsAnEmptyListWithoutExtraProviderRequests() {
+        var service=service("openrouteservice"); var upstream=server(service);
+        upstream.expect(anything()).andRespond(withSuccess("{\"features\":[]}",MediaType.APPLICATION_JSON));
+        assertTrue(((List<?>)service.search("Unknown place",null,null).get("results")).isEmpty());
+        upstream.verify();
+    }
+
+    @Test void aMissingHostedKeyUsesTheConfiguredPhotonEndpoint() {
+        var service=new MapRoutingService("openrouteservice","https://routes.example","","http://unused","https://places.example","openrouteservice");
+        var upstream=server(service);
+        upstream.expect(requestTo("https://places.example/api/?q=Kollam&limit=5"))
+                .andExpect(headerDoesNotExist("Authorization")).andRespond(withSuccess(HOSTED_PLACE,MediaType.APPLICATION_JSON));
+        assertEquals(1,((List<?>)service.search("Kollam",null,null).get("results")).size());
+        upstream.verify();
+    }
+
+    @Test void fallbackCannotBypassTheUpstreamConcurrencyLimit() throws Exception {
+        var service=service("openrouteservice"); var upstream=server(service);
+        var slots=(java.util.concurrent.Semaphore)ReflectionTestUtils.getField(service,"upstreamSlots");
+        slots.acquire(8);
+        try { assertEquals(429,assertThrows(ResponseStatusException.class,()->service.search("Kollam",null,null)).getStatusCode().value()); }
+        finally { slots.release(8); }
+        upstream.verify();
+    }
+
     @Test
     @org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
     void identifiesTransportFailuresWithoutLoggingSearchesOrCredentials(org.springframework.boot.test.system.CapturedOutput output) {
@@ -51,7 +130,8 @@ class MapRoutingServiceTest {
         } finally { release.countDown(); }
         upstream.verify();
     }
-    private MapRoutingService service() { return new MapRoutingService("openrouteservice", "https://routes.example", "private-key", "http://graphhopper:8989", "https://places.example"); }
+    private MapRoutingService service() { return service("photon"); }
+    private MapRoutingService service(String geocoder) { return new MapRoutingService("openrouteservice", "https://routes.example", "private-key", "http://graphhopper:8989", "https://places.example", geocoder); }
     private MockRestServiceServer server(MapRoutingService service) {
         return MockRestServiceServer.bindTo((RestTemplate) ReflectionTestUtils.getField(service,"http")).build();
     }
