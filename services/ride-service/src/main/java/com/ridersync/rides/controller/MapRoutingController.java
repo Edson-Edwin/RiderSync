@@ -3,6 +3,7 @@ package com.ridersync.rides.controller;
 import com.ridersync.rides.service.MapRoutingService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.*;
@@ -14,6 +15,13 @@ public class MapRoutingController {
     private final MapRoutingService maps;
     private final Map<String, Window> windows = new LinkedHashMap<>();
     public MapRoutingController(MapRoutingService maps) { this.maps = maps; }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, String>> mapFailure(ResponseStatusException failure) {
+        // Only expose our own safe explanations, never provider bodies or URLs.
+        return ResponseEntity.status(failure.getStatusCode()).body(Map.of("message",
+                Objects.requireNonNullElse(failure.getReason(), "The map service is unavailable. Please retry shortly.")));
+    }
 
     private synchronized void limit(HttpServletRequest request, int maximum) {
         long minute = System.currentTimeMillis() / 60000;

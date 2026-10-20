@@ -22,6 +22,7 @@ async function selectStops(page) {
   await page.goto('/maps');
   await expect(page.getByText('Route Planner', { exact: true })).toBeVisible();
   await expect(page.locator('.maplibregl-canvas')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(Fuel|Mechanic|Food & Cafe|Clinic|ATM|Stay)$/ })).toHaveCount(0);
   await page.getByPlaceholder('Choose starting point...').fill('Kochi');
   await page.getByText('Kochi fixture', { exact: true }).click();
   await page.getByPlaceholder('Choose destination...').fill('Thrissur');
@@ -50,6 +51,23 @@ test('shows routing failure without inventing a route', async ({ page }) => {
   await selectStops(page);
   await expect(page.getByRole('alert')).toContainText('Map provider is unavailable');
   await expect(page.getByRole('button', { name: /start ride navigation/i })).toBeDisabled();
+});
+
+test('a provider limit is explained and recalculation recovers when the provider is available', async ({ page }) => {
+  let requests = 0;
+  await page.route('**/api/v1/routing/calculate-route', route => {
+    if (++requests === 1) return route.fulfill({ status: 503, json: { message: "The map provider's request limit has been reached. Please retry later." } });
+    return route.fulfill({ json: { geometry: { type: 'LineString', coordinates: [[76.26, 9.93], [76.25, 10.2], [76.21, 10.52]] },
+      distance_meters: 75000, duration_seconds: 5400, eta_formatted: '1 hrs 30 mins', instructions: [{ text: 'Head north' }] } });
+  });
+  await selectStops(page);
+  await expect(page.getByRole('alert')).toContainText('request limit');
+  await expect(page.getByRole('button', { name: /start ride navigation/i })).toBeDisabled();
+  await page.getByRole('button', { name: 'Recalculate Route', exact: true }).click();
+  await expect(page.getByText('75.0 km • 1 hrs 30 mins', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /start ride navigation/i })).toBeEnabled();
+  expect(requests).toBe(2);
 });
 
 test('public home renders while the saved session is still being checked', async ({ page }) => {

@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -16,6 +17,7 @@ import java.util.concurrent.Semaphore;
 /** Browser/mobile map contract, using the same private provider configuration as rides. */
 @Service
 public class MapRoutingService {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(MapRoutingService.class);
     public record Point(Double latitude, Double longitude) {}
     public record Request(List<Point> waypoints,
             @com.fasterxml.jackson.annotation.JsonProperty("vehicle_profile") String vehicleProfile) {}
@@ -178,6 +180,18 @@ public class MapRoutingService {
             if (response == null) throw unavailable("The map provider returned an empty response");
             pending.complete(response);
             return response;
+        } catch (HttpStatusCodeException error) {
+            int status = error.getStatusCode().value();
+            log.warn("Map provider request failed (HTTP {})", status);
+            String message = switch (status) {
+                case 401, 403 -> "Road routing access was denied by the map provider. Please contact support.";
+                case 429 -> "The map provider's request limit has been reached. Please retry later.";
+                case 400, 404, 422 -> "The map provider could not calculate this request. Check the stops and retry.";
+                default -> "The map provider is unavailable. Please retry shortly";
+            };
+            var failure = unavailable(message);
+            pending.completeExceptionally(failure);
+            throw failure;
         } catch (RestClientException error) {
             // Never expose provider credentials, URLs, or request coordinates in errors.
             var failure = unavailable("The map provider is unavailable. Please retry shortly");
