@@ -1,0 +1,37 @@
+.company-footer {
+  margin-top: 64px;
+  padding: 64px 40px 20px;
+  border-top: 1px solid #e4e4e7;
+  background: #fff;
+  color: #18181b;
+}
+.company-footer-main, .company-footer-bottom { max-width: 1280px; margin-inline: auto; }
+.company-footer-main { display: grid; grid-template-columns: 1.65fr repeat(3, minmax(0, 1fr)); gap: 48px; padding-bottom: 48px; }
+.company-footer-brand { max-width: 320px; }
+.company-footer-wordmark { display: inline-block; padding-block: 4px; color: #09090b; font-family: var(--font-display); font-size: 36px; font-weight: 800; line-height: 1.2; letter-spacing: -1.8px; text-decoration: none; }
+.company-footer-wordmark span { color: #71717a; }
+.company-footer-brand p { margin: 18px 0 0; font-size: 15px; font-weight: 500; line-height: 1.6; }
+.company-footer-brand .company-footer-description { margin-top: 8px; color: #71717a; font-size: 14px; font-weight: 400; }
+.company-footer-column { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; gap: 2px; }
+.company-footer-column h2 { margin: 12px 0 14px; color: #18181b; font-size: 12px; font-weight: 650; line-height: 1.5; letter-spacing: .06em; text-transform: uppercase; }
+.company-footer-column a, .company-footer-bottom :is(a, button) { display: inline-flex; align-items: center; min-height: 40px; padding: 5px 0; border: 0; background: transparent; color: #52525b; font: inherit; font-size: 14px; line-height: 1.5; text-align: left; text-decoration: none; overflow-wrap: anywhere; cursor: pointer; }
+.company-footer :is(a, button):hover { color: #09090b; text-decoration: underline; text-underline-offset: 4px; }
+.company-footer :is(a, button):focus-visible { outline: 2px solid #18181b; outline-offset: 5px; border-radius: 2px; }
+.company-footer-bottom { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px 32px; padding-top: 16px; border-top: 1px solid #e4e4e7; }
+.company-footer-bottom p { margin: 0; color: #71717a; font-size: 12px; line-height: 1.6; }
+/* Reserve room for the floating cookie launcher so it cannot cover a legal link. */
+.company-footer-bottom nav { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; min-width: 0; padding-right: 56px; }
+.company-footer-bottom :is(a, button) { font-size: 12px; }
+@media (max-width: 1000px) {
+  .company-footer-main { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+  .company-footer-brand { grid-column: 1 / -1; max-width: 400px; }
+}
+@media (max-width: 600px) {
+  .company-footer.company-footer { padding: 36px 20px 20px !important; }
+  .company-footer-main { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 20px; padding-bottom: 32px; }
+  .company-footer-wordmark { font-size: 32px; }
+  .company-footer-column h2 { margin-top: 0; margin-bottom: 8px; }
+  .company-footer-column a, .company-footer-bottom :is(a, button) { min-height: 44px; }
+  .company-footer-bottom { align-items: flex-start; gap: 12px; }
+  .company-footer-bottom nav { gap: 0 20px; }
+}

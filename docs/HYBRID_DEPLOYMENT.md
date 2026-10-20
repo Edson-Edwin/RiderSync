@@ -253,13 +253,15 @@ These are local test results, not a completed cloud deployment or provider load 
 
 In the shared PostgreSQL deployment, rides migration V10 links participants,
 location snapshots and quick statuses to `auth_schema.users` with cascading
-foreign keys. It repairs records left by earlier account deletions. Deleting a
-leader clears the creator reference and cancels unfinished rides; completed
-history and other participants remain. Standalone rides databases without the
+foreign keys. It repairs records left by earlier account deletions. Migration
+V11 changes the creator foreign key to cascade: deleting an account removes all
+rides it created, including completed rides, and their waypoints, memberships,
+location snapshots and quick statuses. It also removes creatorless rides left
+by earlier deletions. Rides owned by other accounts remain. Standalone rides databases without the
 auth schema retain their isolated configuration; cross-service deletion cleanup
 requires the shared database topology documented here.
 
-Roll out compatible ride readers first, then deploy rides V10, then deploy auth.
+Roll out compatible ride readers first, then deploy rides V10/V11, then deploy auth.
 The auth deletion transaction captures the account email, queues an
 `account.deleted` outbox event and records the acting administrator before
 removing the account. A rollback also rolls back cleanup, audit and the queued

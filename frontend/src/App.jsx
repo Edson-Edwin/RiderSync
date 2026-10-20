@@ -2,12 +2,13 @@ import HelpCenter from './components/HelpCenter';
 import { importWithAssetRecovery } from './lib/importWithAssetRecovery';
 import { readBrowserStorage, writeBrowserStorage } from './lib/browserStorage';
 import React, { useEffect, Suspense, lazy } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, Link } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams } from 'react-router-dom';
 
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LiveTrackingProvider } from './context/LiveTrackingContext';
 import Navbar from './components/Navbar';
+import Footer from './components/core/Footer';
 import AuthModal from './components/AuthModal';
 import { RidesAPI } from './api';
 import { useOwnerStatusQuery } from './rentApi';
@@ -345,104 +346,7 @@ function InnerApp() {
         </Suspense>
       </main>
 
-      {!isMapRoute && (
-        <footer className="app-footer" style={{ background: '#ffffff', color: '#09090b', padding: '5rem 2.5rem 3rem 2.5rem', marginTop: '4rem', borderTop: '1px solid rgba(0, 0, 0, 0.1)' }}>
-          <div style={{ maxWidth: '1280px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '2.5rem', marginBottom: '3rem' }}>
-            <div>
-              <span style={{ fontSize: '1.8rem', fontWeight: '800', color: '#09090b', fontFamily: 'var(--font-display)', letterSpacing: '-0.03em', textTransform: 'lowercase' }}>
-                ridersync
-              </span>
-              <p style={{ fontSize: '0.88rem', color: '#52525b', marginTop: '0.8rem', lineHeight: 1.6 }}>
-                Plan motorcycle rides, follow shared routes, and stay connected with your ride group.
-              </p>
-            </div>
-            <div>
-              <h4 style={{ fontSize: '0.85rem', fontWeight: '700', color: '#09090b', marginBottom: '1rem', textTransform: 'uppercase', letterSpacing: '0.08em' }}>World Corridors</h4>
-              <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.6rem', fontSize: '0.88rem', color: '#52525b' }}>
-                <li>Pacific Coast Highway</li>
-                <li>Trans-Alpine Passes</li>
-                <li>Trans-Himalayan Trail</li>
-                <li>Pan-African Atlas Odyssey</li>
-              </ul>
-            </div>
-            <div>
-              <h4 style={{ fontSize: '0.85rem', fontWeight: '700', color: '#09090b', marginBottom: '1rem', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Spatial Engine</h4>
-              <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.6rem', fontSize: '0.88rem', color: '#52525b' }}>
-                <li>FastAPI Async Core</li>
-                <li>PostGIS 15 Spatial DB</li>
-                <li>Apache Kafka Event Streaming</li>
-                <li>GraphHopper Motorcycle Routing</li>
-              </ul>
-            </div>
-            <div>
-              <h4 style={{ fontSize: '0.85rem', fontWeight: '700', color: '#09090b', marginBottom: '1rem', textTransform: 'uppercase', letterSpacing: '0.08em' }}>For Bike Owners</h4>
-              
-              {/* Primary "Rent My Bike" CTA Button */}
-              <div style={{ marginBottom: '1.2rem' }}>
-                <Link
-                  to={ownerStatus?.isOwner || ownerStatus?.owner ? "/rental-owner/dashboard" : "/rental-owner/auth"}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    width: '100%',
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    background: '#09090b',
-                    color: '#ffffff',
-                    fontWeight: 700,
-                    fontSize: '0.85rem',
-                    textDecoration: 'none',
-                    border: '1px solid #09090b',
-                    boxShadow: '0 2px 6px rgba(0, 0, 0, 0.12)',
-                    transition: 'all 0.2s ease',
-                  }}
-                  onMouseEnter={(e) => { e.currentTarget.style.background = '#27272a'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.background = '#09090b'; }}
-                >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    🏢 Agency Login
-                  </span>
-                  <span style={{ fontSize: '11px', fontWeight: 600, color: '#a1a1aa' }}>
-                    {ownerStatus?.isOwner || ownerStatus?.owner ? 'Dashboard →' : 'Activate Account →'}
-                  </span>
-                </Link>
-              </div>
-
-              <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.6rem', fontSize: '0.88rem', color: '#52525b', padding: 0, margin: 0 }}>
-                {ownerStatus?.isOwner || ownerStatus?.owner ? (
-                  <>
-                    <li><Link to="/rental-owner/dashboard" style={{ color: '#09090b', textDecoration: 'none', fontWeight: 600 }}>Owner Dashboard</Link></li>
-                    <li><Link to="/rental-owner/bikes" style={{ color: '#52525b', textDecoration: 'none' }}>Fleet & Listings</Link></li>
-                    <li><Link to="/rental-owner/bikes/new" style={{ color: '#52525b', textDecoration: 'none' }}>+ List Another Bike</Link></li>
-                    <li><Link to="/rental-owner/bookings" style={{ color: '#52525b', textDecoration: 'none' }}>Booking Management</Link></li>
-                    <li><Link to="/rental-owner/calendar" style={{ color: '#52525b', textDecoration: 'none' }}>Availability Calendar</Link></li>
-                    <li><Link to="/rental-owner/analytics" style={{ color: '#52525b', textDecoration: 'none' }}>Revenue & Analytics</Link></li>
-                  </>
-                ) : (
-                  <>
-                    <li><Link to="/agency/login" style={{ color: '#09090b', textDecoration: 'none', fontWeight: 600 }}>Partner with us / Agency Login</Link></li>
-                    <li><Link to="/rent" style={{ color: '#52525b', textDecoration: 'none' }}>Browse Marketplace</Link></li>
-                  </>
-                )}
-              </ul>
-            </div>
-            <div>
-              <h4 style={{ fontSize: '0.85rem', fontWeight: '700', color: '#09090b', marginBottom: '1rem', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Rider Support</h4>
-              <p style={{ fontSize: '0.88rem', color: '#52525b', lineHeight: 1.6 }}>Ride help, account requests and booking disputes. For emergencies, use your phone’s emergency facilities.</p>
-              <div style={{ marginTop: '0.8rem', fontSize: '0.88rem', color: '#09090b', fontWeight: '600' }}><Link to="/support">Open support</Link></div>
-            </div>
-          </div>
-          <div style={{ maxWidth: '1280px', margin: '0 auto', borderTop: '1px solid rgba(0, 0, 0, 0.08)', paddingTop: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', fontSize: '0.8rem', color: '#71717a' }}>
-            <div>© 2026 RiderSync World Platform. All Rights Reserved.</div>
-            <div style={{ display: 'flex', gap: '1.5rem' }}>
-              <button type="button" onClick={openPreferences} style={{ border: 0, padding: 0, background: 'none', color: 'inherit', font: 'inherit', cursor: 'pointer' }}>Cookie settings</button>
-              <Link to="/terms">Terms of use</Link>
-              <Link to="/privacy">Privacy</Link><Link to="/cancellations">Cancellations</Link><Link to="/location-sharing">Location sharing</Link>
-            </div>
-          </div>
-        </footer>
-      )}
+      {!isMapRoute && <Footer ownerStatus={ownerStatus} onOpenPreferences={openPreferences} />}
 
       <AuthModal
         notice={authNotice}

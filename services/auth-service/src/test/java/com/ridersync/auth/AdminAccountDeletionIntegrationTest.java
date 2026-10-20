@@ -39,6 +39,9 @@ class AdminAccountDeletionIntegrationTest extends AbstractIntegrationTest {
         db.update("INSERT INTO rides_schema.ride_location_snapshots(id,ride_id,user_id,latitude,longitude) VALUES(?,?,?,9,76)",UUID.randomUUID(),legacyRide,missing);
         db.update("INSERT INTO rides_schema.rider_statuses(ride_id,user_id,status) VALUES(?,?,'READY')",legacyRide,missing);
         Flyway.configure().dataSource(source).schemas("rides_schema").defaultSchema("rides_schema")
+                .locations(rideMigrations).target("10").load().migrate();
+        assertThat(db.queryForObject("SELECT status FROM rides_schema.rides WHERE id=?",String.class,legacyRide)).isEqualTo("CANCELLED");
+        Flyway.configure().dataSource(source).schemas("rides_schema").defaultSchema("rides_schema")
                 .locations(rideMigrations).load().migrate();
     }
     private User account(String role) {
@@ -51,7 +54,8 @@ class AdminAccountDeletionIntegrationTest extends AbstractIntegrationTest {
     }
     private UUID ride(UUID creator,String status) {
         UUID id=UUID.randomUUID();
-        db.update("INSERT INTO rides_schema.rides(id,creator_id,title,status,privacy) VALUES(?,?,?,?,'PRIVATE')",id,creator,"Retained group ride",status);
+        db.update("INSERT INTO rides_schema.rides(id,creator_id,title,status,privacy) VALUES(?,?,?,?,'PRIVATE')",id,creator,"Group ride",status);
+        db.update("INSERT INTO rides_schema.waypoints(id,ride_id,sequence_order,location_name,latitude,longitude) VALUES(?,?,0,'Meeting point',9,76)",UUID.randomUUID(),id);
         return id;
     }
     private void participant(UUID ride,UUID user) {
@@ -62,11 +66,14 @@ class AdminAccountDeletionIntegrationTest extends AbstractIntegrationTest {
     private HttpHeaders bearer(String token) { var headers=new HttpHeaders(); headers.setBearerAuth(token); return headers; }
     private long count(String table,String column,UUID id) { return db.queryForObject("SELECT count(*) FROM "+table+" WHERE "+column+"=?",Long.class,id); }
 
-    @Test void removesMembershipAndCredentialsAndQueuesOneEmailWithoutRemovingOtherRiders() {
+    @Test void removesOwnedRidesMembershipAndCredentialsAndQueuesOneEmailWithoutRemovingOtherAccountsRides() {
         User admin=account("ROLE_ADMIN"), victim=account("ROLE_USER"), other=account("ROLE_USER");
         Map adminLogin=login(admin), deletedLogin=login(victim), otherLogin=login(other);
-        UUID group=ride(other.getId(),"ACTIVE"), owned=ride(victim.getId(),"PUBLISHED"), completed=ride(victim.getId(),"COMPLETED");
-        participant(group,victim.getId()); participant(group,other.getId()); participant(owned,victim.getId()); participant(owned,other.getId());
+        UUID group=ride(other.getId(),"ACTIVE");
+        var ownedRides=java.util.List.of(ride(victim.getId(),"PUBLISHED"),ride(victim.getId(),"ACTIVE"),
+                ride(victim.getId(),"COMPLETED"),ride(victim.getId(),"CANCELLED"));
+        participant(group,victim.getId()); participant(group,other.getId());
+        for(UUID owned:ownedRides) { participant(owned,victim.getId()); participant(owned,other.getId()); }
         var path="/api/v1/admin/users/"+victim.getId();
         assertThat(http.exchange(path,HttpMethod.DELETE,new HttpEntity<>(bearer((String)otherLogin.get("access_token"))),String.class).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(users.existsById(victim.getId())).isTrue();
@@ -75,10 +82,17 @@ class AdminAccountDeletionIntegrationTest extends AbstractIntegrationTest {
         for(String table:java.util.List.of("rides_schema.ride_participants","rides_schema.ride_location_snapshots","rides_schema.rider_statuses","auth_schema.refresh_tokens")) {
             assertThat(count(table,"user_id",victim.getId())).isZero();
         }
-        assertThat(count("rides_schema.ride_participants","user_id",other.getId())).isEqualTo(2);
-        var ownedRow=db.queryForMap("SELECT creator_id,status FROM rides_schema.rides WHERE id=?",owned);
-        assertThat(ownedRow.get("creator_id")).isNull(); assertThat(ownedRow.get("status")).isEqualTo("CANCELLED");
-        assertThat(db.queryForObject("SELECT status FROM rides_schema.rides WHERE id=?",String.class,completed)).isEqualTo("COMPLETED");
+        assertThat(count("rides_schema.ride_participants","user_id",other.getId())).isEqualTo(1);
+        assertThat(count("rides_schema.rides","id",group)).isEqualTo(1);
+        assertThat(count("rides_schema.waypoints","ride_id",group)).isEqualTo(1);
+        assertThat(count("rides_schema.ride_location_snapshots","user_id",other.getId())).isEqualTo(1);
+        assertThat(count("rides_schema.rider_statuses","user_id",other.getId())).isEqualTo(1);
+        for(UUID owned:ownedRides) {
+            assertThat(count("rides_schema.rides","id",owned)).isZero();
+            for(String table:java.util.List.of("rides_schema.waypoints","rides_schema.ride_participants","rides_schema.ride_location_snapshots","rides_schema.rider_statuses")) {
+                assertThat(count(table,"ride_id",owned)).isZero();
+            }
+        }
         assertThat(http.exchange("/api/v1/users/me",HttpMethod.GET,new HttpEntity<>(bearer((String)deletedLogin.get("access_token"))),String.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(http.postForEntity("/api/v1/auth/refresh",Map.of("refresh_token",deletedLogin.get("refresh_token")),String.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(http.exchange(path,HttpMethod.DELETE,new HttpEntity<>(bearer((String)adminLogin.get("access_token"))),String.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
@@ -87,19 +101,25 @@ class AdminAccountDeletionIntegrationTest extends AbstractIntegrationTest {
         assertThat(db.queryForObject("SELECT actor_id FROM auth_schema.audit_log WHERE action='ADMIN_ACCOUNT_DELETED' AND target_id=?",UUID.class,victim.getId().toString())).isEqualTo(admin.getId());
     }
     @Test void aRolledBackDeletionRestoresMembershipAndDoesNotQueueAnEmail() {
-        User victim=account("ROLE_USER"), leader=account("ROLE_ADMIN"); UUID group=ride(leader.getId(),"ACTIVE"); participant(group,victim.getId());
+        User victim=account("ROLE_USER"), leader=account("ROLE_ADMIN"); UUID group=ride(leader.getId(),"ACTIVE"),owned=ride(victim.getId(),"ACTIVE");
+        participant(group,victim.getId()); participant(owned,leader.getId());
         new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
             service.adminDeleteUser(victim.getId(),leader.getId()); transaction.setRollbackOnly();
         });
         assertThat(users.existsById(victim.getId())).isTrue();
         assertThat(count("rides_schema.ride_participants","user_id",victim.getId())).isEqualTo(1);
         assertThat(count("rides_schema.ride_location_snapshots","user_id",victim.getId())).isEqualTo(1);
+        assertThat(count("rides_schema.rides","id",owned)).isEqualTo(1);
+        for(String table:java.util.List.of("rides_schema.waypoints","rides_schema.ride_participants","rides_schema.ride_location_snapshots","rides_schema.rider_statuses")) {
+            assertThat(count(table,"ride_id",owned)).isEqualTo(1);
+        }
         assertThat(db.queryForObject("SELECT count(*) FROM auth_schema.outbox_events WHERE topic='account.deleted' AND payload::jsonb->>'userId'=?",Long.class,victim.getId().toString())).isZero();
     }
     @Test void repairsLegacyOrphansAndRejectsNewMembershipForAnAccountThatDoesNotExist() {
-        assertThat(db.queryForObject("SELECT status FROM rides_schema.rides WHERE id=?",String.class,legacyRide)).isEqualTo("CANCELLED");
+        assertThat(count("rides_schema.rides","id",legacyRide)).isZero();
         for(String table:java.util.List.of("rides_schema.ride_participants","rides_schema.ride_location_snapshots","rides_schema.rider_statuses")) assertThat(count(table,"ride_id",legacyRide)).isZero();
+        UUID existingRide=ride(account("ROLE_USER").getId(),"ACTIVE");
         org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataIntegrityViolationException.class,()->
-                db.update("INSERT INTO rides_schema.ride_participants(id,ride_id,user_id) VALUES(?,?,?)",UUID.randomUUID(),legacyRide,UUID.randomUUID()));
+                db.update("INSERT INTO rides_schema.ride_participants(id,ride_id,user_id) VALUES(?,?,?)",UUID.randomUUID(),existingRide,UUID.randomUUID()));
     }
 }

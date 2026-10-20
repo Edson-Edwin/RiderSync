@@ -125,7 +125,7 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
       })}</ul>
     </section>
     {isMember && <section className="ride-details-section" aria-label="Live location sharing">
-      <div className="ride-details-section-heading"><h3><Radio size={16} />Live GPS Stream</h3><button type="button" onClick={() => sharing ? stopTracking() : startTracking(selectedRide.id)}>{sharing ? 'Stop Sharing' : 'GPS Position: OFF'}</button></div>
+      <div className="ride-details-section-heading"><h3><Radio size={16} />Live GPS Stream</h3><button type="button" className={sharing ? 'ride-details-stop-sharing' : undefined} onClick={() => sharing ? stopTracking() : startTracking(selectedRide.id)}>{sharing ? 'Stop Sharing' : 'GPS Position: OFF'}</button></div>
       <p>{sharingError || (sharing ? sharingStatus === 'sharing' ? 'Your location is shared with this ride.' : 'Waiting for an accurate GPS position to share.' : 'Location sharing is off. You can still view the ride.')}</p>
     </section>}
     {offRouteAlert && <div role="alert" className="ride-details-notice"><p>{offRouteAlert}</p><button type="button" onClick={onClearOffRouteAlert}>Dismiss route alert</button></div>}

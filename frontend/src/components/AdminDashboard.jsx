@@ -350,7 +350,7 @@ export default function AdminDashboard() {
       )}
 
       <DecisionDialog open={Boolean(deleteUser)} onOpenChange={open => { if (!open) setDeleteUser(null); }}
-        title="Delete this user?" description={`Permanently delete ${deleteUser?.full_name || deleteUser?.email || 'this account'}? This cannot be undone.`}
+        title="Delete this user?" description={`Permanently delete ${deleteUser?.full_name || deleteUser?.email || 'this account'} and every ride they created? Their memberships in other rides will also be removed. This cannot be undone.`}
         confirmLabel={deleting ? 'Deleting…' : 'Delete user'} destructive busy={deleting} error={deleteError} returnFocusRef={deleteFocus} onConfirm={confirmDelete} />
 
       {/* SYSTEM HEALTH TAB */}
