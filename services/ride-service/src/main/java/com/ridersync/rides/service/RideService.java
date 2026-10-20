@@ -167,7 +167,7 @@ public class RideService {
             if (userId == null) {
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required to view private rides");
             }
-            if (!ride.getCreatorId().equals(userId) && !isRideMember(rideId, userId)) {
+            if (!isCreator(ride, userId) && !isRideMember(rideId, userId)) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride members can view this private ride");
             }
         }
@@ -223,7 +223,7 @@ public class RideService {
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
-        if (!ride.getCreatorId().equals(userId) && !isAdmin) {
+        if (!isCreator(ride, userId) && !isAdmin) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride creator or admin can delete the ride");
         }
 
@@ -236,7 +236,7 @@ public class RideService {
         return readTransactions.execute(tx -> {
             Ride ride = rideRepository.findByIdWithWaypoints(rideId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
-            if (!ride.getCreatorId().equals(userId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride creator can modify the ride");
+            if (!isCreator(ride, userId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride creator can modify the ride");
             return new RouteSnapshot(ride.getUpdatedAt(), new java.util.ArrayList<>(ride.getWaypoints()));
         });
     }
@@ -244,7 +244,7 @@ public class RideService {
     private Ride lockUnchangedRide(UUID rideId, UUID userId, java.time.ZonedDateTime revision) {
         Ride ride = rideRepository.findForUpdate(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
-        if (!ride.getCreatorId().equals(userId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride creator can modify the ride");
+        if (!isCreator(ride, userId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride creator can modify the ride");
         if (!java.util.Objects.equals(revision, ride.getUpdatedAt())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride changed during route calculation. Reload and retry.");
         return ride;
     }
@@ -314,7 +314,7 @@ public class RideService {
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
 
-        if (ride.getCreatorId().equals(userId)) {
+        if (isCreator(ride, userId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Creator cannot leave the ride. Delete the ride instead.");
         }
 
@@ -326,7 +326,7 @@ public class RideService {
         Ride ride = rideRepository.findById(rideId).orElse(null);
         List<RideParticipant> participants = new java.util.ArrayList<>(participantRepository.findByRideId(rideId));
         
-        if (ride != null) {
+        if (ride != null && ride.getCreatorId() != null) {
             boolean creatorExists = participants.stream()
                 .anyMatch(p -> p.getUserId().equals(ride.getCreatorId()));
             if (!creatorExists) {
@@ -412,7 +412,7 @@ public class RideService {
         var membership = rideRepository.findMembership(rideId, userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
         if (membership.getUserId() != null) return new RideDto.RideMembershipResponse(rideId, userId, membership.getRole(), membership.getStatus(), true);
-        if (membership.getCreatorId().equals(userId)) return new RideDto.RideMembershipResponse(rideId, userId, "CREATOR", "ACCEPTED", true);
+        if (userId != null && userId.equals(membership.getCreatorId())) return new RideDto.RideMembershipResponse(rideId, userId, "CREATOR", "ACCEPTED", true);
         return new RideDto.RideMembershipResponse(rideId, userId, "GUEST", "NOT_MEMBER", false);
     }
 
@@ -422,7 +422,7 @@ public class RideService {
             return false;
         }
         Ride ride = rideRepository.findById(rideId).orElse(null);
-        if (ride != null && ride.getCreatorId().equals(userId)) {
+        if (ride != null && isCreator(ride, userId)) {
             return true;
         }
         return participantRepository.findByRideIdAndUserId(rideId, userId)
@@ -513,7 +513,7 @@ public class RideService {
 
         ensureLeaderAccess(ride, leaderId);
 
-        if (ride.getCreatorId().equals(participantUserId)) {
+        if (isCreator(ride, participantUserId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot remove the ride creator");
         }
 
@@ -584,8 +584,12 @@ public class RideService {
                 .isPresent();
     }
 
+    private static boolean isCreator(Ride ride, UUID userId) {
+        return userId != null && userId.equals(ride.getCreatorId());
+    }
+
     private void ensureLeaderAccess(Ride ride, UUID userId) {
-        if (!ride.getCreatorId().equals(userId)) {
+        if (!isCreator(ride, userId)) {
             RideParticipant participant = participantRepository.findByRideIdAndUserId(ride.getId(), userId)
                     .orElse(null);
             if (participant == null || !"LEADER".equalsIgnoreCase(participant.getRole())) {
