@@ -13,6 +13,7 @@ import { RidesAPI, TrackingAPI } from '../api';
 
 import JoinRideInput from './rides/JoinRideInput';
 import RideDetailsPane from './rides/RideDetailsPane';
+import RiderAvatars from './rides/RiderAvatars';
 import CreateRideForm from './rides/CreateRideForm';
 import { useAuth } from '../context/AuthContext';
 
@@ -581,8 +582,6 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                     const joiningThis = joinMutation.isPending && joinMutation.variables === ride.id;
                     const timeStatusText = completed ? 'Completed' : getRelativeTimeStatus(ride.scheduled_at);
 
-                    const riderCount = ride.participant_count ?? ride.participantCount ?? (ride.participants ? ride.participants.length : 1);
-
                     return (
                       <div
                         key={ride.id}
@@ -601,7 +600,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                         </div>
                         
                         <div className="ride-row-side">
-                          <span className="ride-rider-count">{riderCount} {riderCount === 1 ? 'Rider' : 'Riders'}</span>
+                          <RiderAvatars ride={ride} user={user} joined={alreadyJoined} />
                           <button
                             type="button"
                             className="ride-join-btn"
