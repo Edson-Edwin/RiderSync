@@ -1,7 +1,9 @@
+import { Dialog, DialogTrigger, DialogClose, DialogContent } from '../arc/dialog/dialog';
+import '../core/DecisionDialog.css';
 import DateField from '../core/DateField';
 import { formatLocalDate, localDateTimeToISO } from '../../lib/localDate';
 import { uploadImage } from '../../lib/uploadImage';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapPin, Compass, Trash2, Shield, Plus, Check, Calendar, Clock, Navigation, CheckCircle2, Upload, ImageIcon } from 'lucide-react';
 import { RidesAPI, RoutingAPI } from '../../api';
@@ -30,7 +32,11 @@ export default function CreateRideForm({
   onCancel,
   onError
 }) {
-  const [createStep, setCreateStep] = useState(1); // 1: Details, 2: Route, 3: Review
+  const [createStep, setCreateStep] = useState(1); // Details and route stay in the full form.
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewError, setReviewError] = useState('');
+  const publishing = useRef(false);
+  const reviewFocus = useRef(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [privacy, setPrivacy] = useState('PUBLIC');
@@ -48,13 +54,16 @@ export default function CreateRideForm({
 
   const validateStep1 = () => {
     if (!title.trim()) {
+      setReviewError('Please enter a Ride Title.');
       if (onError) onError('Please enter a Ride Title.');
       return false;
     }
     if (!isFutureDateTime(rideDate, rideTime)) {
+      setReviewError('Ride date and departure time must be in the future.');
       if (onError) onError('Ride date and departure time must be in the future.');
       return false;
     }
+    setReviewError('');
     if (onError) onError('');
     return true;
   };
@@ -93,11 +102,8 @@ export default function CreateRideForm({
 
   const handleCreateRide = async (e) => {
     if (e) e.preventDefault();
-    if (uploadingImage) return;
-    if (!title.trim()) {
-      if (onError) onError('Please enter a Ride Title.');
-      return;
-    }
+    if (publishing.current || uploadingImage || !validateStep1()) return;
+    publishing.current = true;
     setCreating(true);
 
     try {
@@ -140,15 +146,19 @@ export default function CreateRideForm({
 
       const created = await RidesAPI.create(payload);
 
+      setReviewOpen(false);
       if (onRideCreated) onRideCreated(created);
     } catch (err) {
+      setReviewError(err.message || 'Failed to create ride');
       if (onError) onError(err.message || 'Failed to create ride');
     } finally {
+      publishing.current = false;
       setCreating(false);
     }
   };
 
   return (
+    <Dialog open={reviewOpen} onOpenChange={next => { if (!creating && (!next || validateStep1())) setReviewOpen(next); }}>
     <div style={{ padding: '24px 28px', background: '#ffffff', borderRadius: '16px' }}>
 
       {/* Header bar matching mockup */}
@@ -210,31 +220,27 @@ export default function CreateRideForm({
             <Navigation size={13} color={createStep === 2 ? '#111827' : '#9ca3af'} /> Route
           </button>
 
+          <DialogTrigger asChild>
           <button
             type="button"
-            onClick={() => {
-              if (!title.trim() && onError) {
-                onError('Please enter a Ride Title first.');
-                return;
-              }
-              setCreateStep(3);
-            }}
+            onClick={event => { reviewFocus.current = event.currentTarget; }}
             style={{
               padding: '6px 12px',
               borderRadius: '7px',
               fontSize: '12px',
               fontWeight: 700,
-              border: createStep === 3 ? '1px solid #111827' : 'none',
-              background: createStep === 3 ? '#111827' : 'transparent',
-              color: createStep === 3 ? '#ffffff' : '#6b7280',
+              border: reviewOpen ? '1px solid #111827' : 'none',
+              background: reviewOpen ? '#111827' : 'transparent',
+              color: reviewOpen ? '#ffffff' : '#6b7280',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               gap: '6px'
             }}
           >
-            <CheckCircle2 size={13} color={createStep === 3 ? '#ffffff' : '#9ca3af'} /> Review
+            <CheckCircle2 size={13} color={reviewOpen ? '#ffffff' : '#9ca3af'} /> Review
           </button>
+          </DialogTrigger>
         </div>
       </div>
 
@@ -631,98 +637,19 @@ export default function CreateRideForm({
                 Back
               </button>
 
+              <DialogTrigger asChild>
               <button
                 type="button"
-                onClick={() => setCreateStep(3)}
+                onClick={event => { reviewFocus.current = event.currentTarget; }}
                 style={{ padding: '9px 20px', borderRadius: '9px', fontSize: '12.5px', fontWeight: 700, border: 'none', background: '#111827', color: '#ffffff', cursor: 'pointer' }}
               >
                 Next: Review Ride
               </button>
+              </DialogTrigger>
             </div>
           </motion.div>
         )}
 
-        {/* STEP 3: REVIEW (Matching mockup media_1789014842385.jpg) */}
-        {createStep === 3 && (
-          <motion.div
-            key="step3"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}
-          >
-            {/* Banner: Ready to Publish */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '12px 16px', borderRadius: '10px', color: '#166534' }}>
-              <CheckCircle2 size={18} color="#16a34a" />
-              <div style={{ fontSize: '13px', fontWeight: 600 }}>
-                <strong>Ready to Publish:</strong> Please review the ride title, schedule, and route details before publishing.
-              </div>
-            </div>
-
-            {/* Summary Details Box matching user image media_1789014842385.jpg */}
-            <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: '12px', padding: '18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '18px' }}>
-              <div>
-                <div style={{ marginBottom: '10px' }}>
-                  <span style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: '#6b7280' }}>RIDE TITLE</span>
-                  <div style={{ fontSize: '15px', fontWeight: 800, color: '#111827', marginTop: '2px' }}>{title || 'Untitled Ride'}</div>
-                </div>
-
-                <div style={{ marginBottom: '10px' }}>
-                  <span style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: '#6b7280' }}>START LOCATION</span>
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#111827', marginTop: '2px' }}>{waypoints[0]?.name || 'Not specified'}</div>
-                </div>
-
-                <div>
-                  <span style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: '#6b7280' }}>DESTINATION LOCATION</span>
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#111827', marginTop: '2px' }}>{waypoints[waypoints.length - 1]?.name || 'Not specified'}</div>
-                </div>
-              </div>
-
-              <div>
-                <div style={{ marginBottom: '10px' }}>
-                  <span style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: '#6b7280' }}>SCHEDULED DEPARTURE</span>
-                  <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#111827', marginTop: '2px' }}>
-                    {rideDate} • {format24hTo12h(rideTime)}
-                  </div>
-                </div>
-
-                <div style={{ marginBottom: '10px' }}>
-                  <span style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: '#6b7280' }}>VEHICLE PROFILE & PRIVACY</span>
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#111827', marginTop: '2px', textTransform: 'capitalize' }}>
-                    {vehicleProfile} • {privacy}
-                  </div>
-                </div>
-
-                <div>
-                  <span style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: '#6b7280' }}>WAYPOINTS ({waypoints.length})</span>
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#111827', marginTop: '2px' }}>
-                    {waypoints.map(w => w.name).join(' → ')}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Bottom Actions */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '10px', paddingTop: '16px', marginTop: '6px', borderTop: '1px solid #f0f1f3' }}>
-              <button
-                type="button"
-                onClick={() => setCreateStep(2)}
-                style={{ padding: '9px 18px', borderRadius: '9px', fontSize: '12.5px', fontWeight: 700, border: 'none', background: '#f3f4f6', color: '#4b5563', cursor: 'pointer' }}
-              >
-                Back
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCreateRide}
-                disabled={creating || uploadingImage}
-                style={{ padding: '10px 24px', borderRadius: '9px', fontSize: '13px', fontWeight: 800, border: 'none', background: '#111827', color: '#ffffff', cursor: 'pointer' }}
-              >
-                {creating ? 'Publishing...' : 'Publish Ride'}
-              </button>
-            </div>
-          </motion.div>
-        )}
       </AnimatePresence>
 
       {/* Clock Time Picker Modal */}
@@ -734,5 +661,21 @@ export default function CreateRideForm({
         />
       )}
     </div>
+      <DialogContent title="Review your ride" description="Check the departure details and route before publishing to riders." busy={creating} aria-busy={creating}
+        onCloseAutoFocus={event => { if (reviewFocus.current?.isConnected) { event.preventDefault(); reviewFocus.current.focus({ preventScroll: true }); } }}>
+        <dl className="decision-summary">
+          <div><dt>Ride title</dt><dd>{title}</dd></div>
+          <div><dt>Departure · your local time</dt><dd>{rideDate} · {format24hTo12h(rideTime)}</dd></div>
+          <div><dt>Vehicle & visibility</dt><dd>{vehicleProfile} · {privacy === 'PRIVATE' ? 'Private · invite code only' : 'Public · open to community'}</dd></div>
+          {description && <div><dt>Description</dt><dd>{description}</dd></div>}
+          <div><dt>Route · {waypoints.length} stops</dt><dd><ol className="decision-route">{waypoints.map((waypoint, index) => <li key={index}>{waypoint.name || 'Unnamed stop'}</li>)}</ol></dd></div>
+        </dl>
+        {reviewError && <p role="alert" className="decision-error">{reviewError}</p>}
+        <div className="decision-actions">
+          <DialogClose asChild><button type="button" className="decision-secondary" disabled={creating}>Back to editing</button></DialogClose>
+          <button type="button" className="decision-primary" onClick={handleCreateRide} disabled={creating || uploadingImage}>{creating ? 'Publishing…' : 'Publish Ride'}</button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

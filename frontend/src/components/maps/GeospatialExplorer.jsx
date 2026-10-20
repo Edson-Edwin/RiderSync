@@ -1,3 +1,4 @@
+import DecisionDialog from '../core/DecisionDialog';
 import { mapViewportPadding } from '../../lib/mapViewport';
 import { localDateTimeToISO } from '../../lib/localDate';
 import { escapeHtml } from '../../lib/safeHtml';
@@ -30,6 +31,8 @@ export default function GeospatialExplorer({
   const [publishingRide, setPublishingRide] = useState(false);
   const [publishError, setPublishError] = useState('');
   const [showReviewModal, setShowReviewModal] = useState(false);
+  const reviewFocus = useRef(null);
+  const publishingPending = useRef(false);
   const [mapLoaded, setMapLoaded] = useState(false);
 
   const mapRef = useRef(null);
@@ -386,7 +389,8 @@ export default function GeospatialExplorer({
   }, [waypoints, isNavigating, updateWaypointMarkers, handleCalculateRoute]);
 
   const handlePublishDraftRideFromMap = React.useCallback(async () => {
-    if (!rideDraft || !rideDraft.title) return;
+    if (!rideDraft || !rideDraft.title || publishingPending.current) return;
+    publishingPending.current = true;
     setPublishingRide(true);
     setPublishError('');
     try {
@@ -401,6 +405,7 @@ export default function GeospatialExplorer({
         title: rideDraft.title,
         scheduled_at: rideDraft.rideDate ? localDateTimeToISO(rideDraft.rideDate, rideDraft.rideTime || '08:30') : rideDraft.scheduled_at || null,
         description: rideDraft.description || '',
+        image_url: rideDraft.imageUrl || rideDraft.image_url || '',
         privacy: rideDraft.privacy || 'PUBLIC',
         vehicle_profile: rideDraft.vehicleProfile || 'motorcycle',
         waypoints: validWaypoints.map((w, idx) => ({
@@ -413,10 +418,12 @@ export default function GeospatialExplorer({
       };
 
       const created = await RidesAPI.create(payload);
+      setShowReviewModal(false);
       if (onRideCreatedSuccess) onRideCreatedSuccess(created);
     } catch (err) {
       setPublishError(err.message || 'Failed to create ride');
     } finally {
+      publishingPending.current = false;
       setPublishingRide(false);
     }
   }, [rideDraft, waypoints, onRideCreatedSuccess]);
@@ -506,7 +513,7 @@ export default function GeospatialExplorer({
         rideDraft={rideDraft}
         onCancelRideDraft={onCancelRideDraft}
         handlePublishDraftRideFromMap={handlePublishDraftRideFromMap}
-        onOpenReviewModal={() => setShowReviewModal(true)}
+        onOpenReviewModal={event => { reviewFocus.current = event?.currentTarget || document.activeElement; setPublishError(''); setShowReviewModal(true); }}
         publishingRide={publishingRide}
         onBackToHome={onBackToHome}
         voiceEnabled={voiceEnabled}
@@ -568,145 +575,24 @@ export default function GeospatialExplorer({
         />
       )}
 
-      {/* Review Ride Modal Overlay for Map Draft */}
-      {showReviewModal && rideDraft && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          backgroundColor: 'rgba(15, 23, 42, 0.75)',
-          backdropFilter: 'blur(8px)',
-          zIndex: 2000,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '20px'
-        }}>
-          <div style={{
-            background: '#ffffff',
-            borderRadius: '20px',
-            maxWidth: '620px',
-            width: '100%',
-            maxHeight: '90vh',
-            overflowY: 'auto',
-            padding: '28px',
-            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-            boxSizing: 'border-box'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#166534', fontWeight: 800, fontSize: '18px' }}>
-                <CheckCircle2 size={22} color="#16a34a" />
-                Review Ride Details
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowReviewModal(false)}
-                style={{ background: '#f3f4f6', border: 'none', borderRadius: '50%', width: 32, height: 32, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16 }}
-              >
-                ✕
-              </button>
-            </div>
-
-            <p style={{ fontSize: '13px', color: '#6b7280', margin: '0 0 20px 0' }}>
-              Review complete ride information and map route before publishing to community riders.
-            </p>
-
-            {/* Cover Image Preview */}
-            {(rideDraft.imageUrl || rideDraft.image_url) && (
-              <div style={{ width: '100%', height: '180px', borderRadius: '12px', overflow: 'hidden', marginBottom: '20px', border: '1px solid #e5e7eb' }}>
-                <img src={rideDraft.imageUrl || rideDraft.image_url} alt="Ride cover" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              </div>
-            )}
-
-            {/* General Info Grid */}
-            <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: '14px', padding: '18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '16px', marginBottom: '20px' }}>
-              <div>
-                <span style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', color: '#6b7280', letterSpacing: '0.05em' }}>RIDE TITLE</span>
-                <div style={{ fontSize: '16px', fontWeight: 800, color: '#111827', marginTop: '2px' }}>{rideDraft.title}</div>
-              </div>
-
-              <div>
-                <span style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', color: '#6b7280', letterSpacing: '0.05em' }}>SCHEDULED DEPARTURE</span>
-                <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#111827', marginTop: '2px' }}>
-                  {rideDraft.rideDate ? `${rideDraft.rideDate} • ${rideDraft.rideTime || '08:30'}` : (rideDraft.scheduled_at ? new Date(rideDraft.scheduled_at).toLocaleString() : 'Future Date TBD')}
-                </div>
-              </div>
-
-              <div>
-                <span style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', color: '#6b7280', letterSpacing: '0.05em' }}>VEHICLE & PRIVACY</span>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#111827', marginTop: '2px', textTransform: 'capitalize' }}>
-                  {rideDraft.vehicleProfile || 'Motorcycle'} • {rideDraft.privacy || 'Public'}
-                </div>
-              </div>
-
-              <div>
-                <span style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', color: '#6b7280', letterSpacing: '0.05em' }}>ROUTE DISTANCE & TIME</span>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#111827', marginTop: '2px' }}>
-                  {routeResult ? `${routeResult.distanceKm} km • ${routeResult.durationFormatted}` : `${waypoints.filter(w => w.lat).length} Waypoints`}
-                </div>
-              </div>
-            </div>
-
-            {/* Description */}
-            {rideDraft.description && (
-              <div style={{ marginBottom: '20px' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: '#374151' }}>BRIEFING / DESCRIPTION</span>
-                <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: '10px', padding: '12px', fontSize: '13px', color: '#374151', marginTop: '4px', lineHeight: 1.5 }}>
-                  {rideDraft.description}
-                </div>
-              </div>
-            )}
-
-            {/* Waypoints Sequence List */}
-            <div style={{ marginBottom: '24px' }}>
-              <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: '#374151' }}>SELECTED MAP ROUTE WAYPOINTS ({waypoints.filter(w => w.lat != null).length})</span>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px' }}>
-                {waypoints.filter(w => w.lat != null).map((wp, idx, arr) => {
-                  const isStart = idx === 0;
-                  const isEnd = idx === arr.length - 1;
-                  return (
-                    <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '10px', background: '#f9fafb', padding: '10px 14px', borderRadius: '10px', border: '1px solid #e5e7eb' }}>
-                      <span style={{ fontSize: '10px', fontWeight: 800, background: isStart ? '#16a34a' : isEnd ? '#d97706' : '#2563eb', color: '#fff', padding: '3px 8px', borderRadius: '6px' }}>
-                        {isStart ? 'START' : isEnd ? 'FINISH' : `STOP ${idx}`}
-                      </span>
-                      <div style={{ flex: 1, fontSize: '13px', fontWeight: 700, color: '#111827' }}>
-                        {wp.name || `Waypoint ${idx + 1}`}
-                      </div>
-                      <span style={{ fontSize: '11px', color: '#6b7280' }}>
-                        📍 {wp.lat.toFixed(4)}, {wp.lon.toFixed(4)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {publishError && (
-              <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', padding: '10px 14px', borderRadius: '10px', fontSize: '13px', fontWeight: 600, marginBottom: '16px' }}>
-                ⚠️ {publishError}
-              </div>
-            )}
-
-            {/* Action Buttons */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', paddingTop: '16px', borderTop: '1px solid #f0f1f3' }}>
-              <button
-                type="button"
-                onClick={() => setShowReviewModal(false)}
-                style={{ padding: '10px 20px', borderRadius: '10px', border: 'none', background: '#f3f4f6', color: '#374151', fontSize: '13px', fontWeight: 700, cursor: 'pointer' }}
-              >
-                Edit Route on Map
-              </button>
-              <button
-                type="button"
-                onClick={handlePublishDraftRideFromMap}
-                disabled={publishingRide}
-                style={{ padding: '10px 24px', borderRadius: '10px', border: 'none', background: '#111827', color: '#ffffff', fontSize: '13px', fontWeight: 800, cursor: 'pointer' }}
-              >
-                {publishingRide ? 'Publishing...' : 'Publish Ride'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DecisionDialog open={showReviewModal && Boolean(rideDraft)} onOpenChange={setShowReviewModal}
+        title="Review Ride Details" description="Review the ride information and selected map route before publishing to riders."
+        confirmLabel={publishingRide ? 'Publishing…' : 'Publish Ride'} cancelLabel="Edit Route on Map"
+        onConfirm={handlePublishDraftRideFromMap} busy={publishingRide} error={publishError} returnFocusRef={reviewFocus}>
+        {rideDraft && <>
+          {(rideDraft.imageUrl || rideDraft.image_url) && <img src={rideDraft.imageUrl || rideDraft.image_url} alt="Ride cover" style={{ width: '100%', maxHeight: 180, objectFit: 'cover', borderRadius: 16, marginBottom: 16 }} />}
+          <dl className="decision-summary">
+            <div><dt>Ride title</dt><dd>{rideDraft.title}</dd></div>
+            <div><dt>Departure · your local time</dt><dd>{rideDraft.rideDate ? `${rideDraft.rideDate} · ${rideDraft.rideTime || '08:30'}` : (rideDraft.scheduled_at ? new Date(rideDraft.scheduled_at).toLocaleString() : 'Future date to be set')}</dd></div>
+            <div><dt>Vehicle & visibility</dt><dd>{rideDraft.vehicleProfile || 'motorcycle'} · {rideDraft.privacy || 'PUBLIC'}</dd></div>
+            <div><dt>Route distance & time</dt><dd>{routeResult ? `${(routeResult.distance_meters / 1000).toFixed(1)} km · ${routeResult.eta_formatted}` : 'Route not calculated'}</dd></div>
+            {rideDraft.description && <div><dt>Description</dt><dd>{rideDraft.description}</dd></div>}
+            <div><dt>Selected map route</dt><dd><ol className="decision-route">{waypoints.filter(waypoint => waypoint.lat != null && waypoint.lon != null).map((waypoint, index) => <li key={index}>
+              {waypoint.name || `Waypoint ${index + 1}`}<br /><small>{Number(waypoint.lat).toFixed(4)}, {Number(waypoint.lon).toFixed(4)}</small>
+            </li>)}</ol></dd></div>
+          </dl>
+        </>}
+      </DecisionDialog>
 
     </div>
   );

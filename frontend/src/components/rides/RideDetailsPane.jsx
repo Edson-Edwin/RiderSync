@@ -249,7 +249,7 @@ export default function RideDetailsPane({
         {onShowInviteModal && (
           <button
             type="button"
-            onClick={() => onShowInviteModal(true)}
+            onClick={event => onShowInviteModal(true, event.currentTarget)}
             style={{
               display: 'inline-flex',
               alignItems: 'center',

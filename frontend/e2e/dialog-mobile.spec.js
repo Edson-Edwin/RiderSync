@@ -1,0 +1,93 @@
+import { test, expect } from '@playwright/test';
+import { installMobileFixtures, mobileRide, mobileUser } from './fixtures/mobile';
+
+for (const width of [320, 1280]) {
+  test(`ride review at ${width}px traps focus, preserves editing and retries a failed publish`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 480 : 900 });
+    await page.emulateMedia({ reducedMotion: width === 320 ? 'reduce' : 'no-preference' });
+    await installMobileFixtures(page);
+    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    let calls = 0, complete; const payloads = [];
+    await page.route('**/api/v1/rides', async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      calls++; payloads.push(route.request().postDataJSON());
+      if (calls === 1) return route.fulfill({ status: 503, json: { message: 'Please try publishing again' } });
+      await new Promise(resolve => { complete = resolve; });
+      return route.fulfill({ status: 201, json: { ...mobileRide, title: payloads.at(-1).title } });
+    });
+    await page.goto('/rides'); await page.getByRole('button', { name: 'Plan a ride', exact: true }).click();
+    await page.getByLabel('Ride Title').fill('Weekend ride with friends');
+    await page.getByRole('button', { name: 'Next: Route Details' }).click();
+    const trigger = page.getByRole('button', { name: 'Next: Review Ride' });
+    await trigger.click();
+    const dialog = page.getByRole('dialog', { name: 'Review your ride' });
+    await expect(dialog).toBeVisible(); await expect(dialog).toHaveAttribute('aria-modal', 'true');
+    await expect(dialog.getByText('Weekend ride with friends', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Kollam, Kerala, India', { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeFocused();
+    await page.keyboard.press('Shift+Tab'); await expect(dialog.getByRole('button', { name: 'Publish Ride' })).toBeFocused();
+    await page.keyboard.press('Tab'); await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeFocused();
+    expect(await page.locator('body').evaluate(el => getComputedStyle(el).overflow)).toBe('hidden');
+    const box = await dialog.boundingBox(); expect(box.x).toBeGreaterThanOrEqual(15); expect(box.x + box.width).toBeLessThanOrEqual(width - 15);
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: test.info().outputPath(`ride-review-${width}.png`) });
+    await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0); await expect(trigger).toBeFocused();
+    await expect(page.getByPlaceholder('Search starting point...')).toHaveValue('Kollam, Kerala, India');
+    await trigger.click(); await dialog.getByRole('button', { name: 'Back to editing' }).click(); await expect(dialog).toHaveCount(0);
+    await trigger.click(); await dialog.getByRole('button', { name: 'Publish Ride' }).click();
+    await expect(dialog.getByRole('alert')).toHaveText('Please try publishing again');
+    await dialog.getByRole('button', { name: 'Publish Ride' }).click(); await expect.poll(() => calls).toBe(2);
+    await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeDisabled();
+    await page.keyboard.press('Escape'); await expect(dialog).toBeVisible();
+    await page.mouse.click(5, 5); await expect(dialog).toBeVisible();
+    complete(); await expect(dialog).toHaveCount(0); expect(payloads[1]).toEqual(payloads[0]); expect(errors).toEqual([]);
+  });
+}
+
+test('ride deletion cancels without a request and keeps failures available for retry', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 }); await installMobileFixtures(page); let deleted = 0;
+  await page.route('**/api/v1/rides/ride-one', route => {
+    if (route.request().method() !== 'DELETE') return route.fallback();
+    deleted++; return deleted === 1 ? route.fulfill({ status: 500, json: { message: 'Ride could not be deleted' } }) : route.fulfill({ status: 204 });
+  });
+  await page.goto('/rides/ride-one'); const trigger = page.getByRole('button', { name: 'Delete Ride', exact: true });
+  await trigger.click(); const dialog = page.getByRole('dialog', { name: 'Delete this group ride?' });
+  await expect(dialog).toBeFocused(); await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0); await expect(trigger).toBeFocused(); expect(deleted).toBe(0);
+  await trigger.click(); await dialog.getByRole('button', { name: 'Delete ride', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Ride could not be deleted');
+  await dialog.getByRole('button', { name: 'Delete ride', exact: true }).click();
+  await expect(dialog).toHaveCount(0); await expect(page).toHaveURL(/\/rides$/); expect(deleted).toBe(2);
+});
+
+test('invite dialog validates email, retains failed invitations and returns focus', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 600 }); await installMobileFixtures(page); const invites = [];
+  await page.route('**/api/v1/rides/ride-one/invite', route => {
+    invites.push(route.request().postDataJSON());
+    return invites.length === 1 ? route.fulfill({ status: 503, json: { message: 'Invitation service unavailable' } }) : route.fulfill({ json: {} });
+  });
+  await page.goto('/rides/ride-one'); const trigger = page.getByRole('button', { name: 'Invite', exact: true }); await trigger.click();
+  const dialog = page.getByRole('dialog', { name: 'Invite Rider' });
+  await dialog.getByLabel('Rider email').fill('invalid'); await dialog.getByRole('button', { name: 'Send Invite' }).click(); expect(invites).toHaveLength(0);
+  await dialog.getByLabel('Rider email').fill('friend@example.com'); await dialog.getByRole('button', { name: 'Send Invite' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Invitation service unavailable');
+  await expect(dialog.getByLabel('Rider email')).toHaveValue('friend@example.com');
+  await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0); await expect(trigger).toBeFocused();
+  await trigger.click(); await dialog.getByRole('button', { name: 'Send Invite' }).click(); await expect(dialog).toHaveCount(0);
+  expect(invites).toEqual([{ invitee_email: 'friend@example.com' }, { invitee_email: 'friend@example.com' }]);
+});
+
+test('admin deletion identifies the user and cannot close or repeat while pending', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 }); await installMobileFixtures(page);
+  const other = { id: 'other-user', full_name: 'Other Rider', email: 'other@example.com', role: 'ROLE_USER', is_active: true };
+  await page.route('**/api/v1/admin/users', route => route.fulfill({ json: [mobileUser, other] }));
+  let calls = 0, complete;
+  await page.route('**/api/v1/admin/users/other-user', async route => { calls++; await new Promise(resolve => { complete = resolve; }); return route.fulfill({ status: 403, json: { message: 'Deletion not allowed' } }); });
+  await page.goto('/admin'); await page.getByRole('button', { name: 'User Management', exact: true }).click();
+  const trigger = page.getByRole('button', { name: 'Delete Other Rider' }); await trigger.click();
+  const dialog = page.getByRole('dialog', { name: 'Delete this user?' }); await expect(dialog).toContainText('Other Rider');
+  await dialog.getByRole('button', { name: 'Delete user', exact: true }).click(); await expect.poll(() => calls).toBe(1);
+  await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeDisabled(); await page.keyboard.press('Escape'); await expect(dialog).toBeVisible();
+  complete(); await expect(dialog.getByRole('alert')).toHaveText('Deletion not allowed');
+  await dialog.getByRole('button', { name: 'Cancel' }).click(); await expect(dialog).toHaveCount(0); await expect(trigger).toBeFocused();
+});

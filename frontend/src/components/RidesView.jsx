@@ -1,3 +1,5 @@
+import DecisionDialog from './core/DecisionDialog';
+import { Dialog, DialogClose, DialogContent } from './arc/dialog/dialog';
 import { useCollectionPage } from '../hooks/useCollectionPage';
 import { usePageSelection } from '../hooks/usePageSelection';
 import AppPagination from './core/AppPagination';
@@ -96,6 +98,9 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   
+  const [deleteRideId, setDeleteRideId] = useState(null);
+  const deleteFocus = React.useRef(null);
+  const inviteFocus = React.useRef(null);
   const [activeTab, setActiveTab] = useState('browse'); // 'browse' or 'create' or 'invitations'
   const [listTab, setListTab] = useState('upcoming'); // 'upcoming', 'mine', 'history'
   const [searchQuery, setSearchQuery] = useState('');
@@ -183,6 +188,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const deleteRideMutation = useMutation({
     mutationFn: (rideId) => RidesAPI.delete(rideId),
     onSuccess: (_, rideId) => {
+      setDeleteRideId(null);
+      setError('');
       setSuccessMsg('Group ride deleted successfully.');
       if (selectedRide?.id === rideId) {
         setSelectedRide(null);
@@ -269,8 +276,10 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
 
   const handleDeleteRide = (rideId, e) => {
     if (e) e.stopPropagation();
-    if (!window.confirm('Are you sure you want to delete this group ride?')) return;
-    deleteRideMutation.mutate(rideId);
+    deleteFocus.current = e?.currentTarget || document.activeElement;
+    setError('');
+    deleteRideMutation.reset();
+    setDeleteRideId(rideId);
   };
 
   const handleRideCreated = (createdRide) => {
@@ -737,7 +746,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
               onDeleteRide={handleDeleteRide}
               onOpenMapWithRide={onOpenMapWithRide}
               onSimulateGPSUpdate={handleSimulateGPSUpdate}
-              onShowInviteModal={setShowInviteModal}
+              onShowInviteModal={(next, trigger) => { if (next) inviteFocus.current = trigger || document.activeElement; inviteMutation.reset(); setShowInviteModal(next); }}
               onClearOffRouteAlert={() => setOffRouteAlert(null)}
               onSuccessMsg={setSuccessMsg}
               onClose={() => { setSelectedRide(null); navigate('/rides'); }}
@@ -748,36 +757,28 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
         </div>
       )}
 
-      {/* Invite Modal */}
-      {showInviteModal && selectedRide && (
-        <div className="modal-overlay">
-          <div className="ride-dashboard-card" style={{ maxWidth: 420, width: '100%', padding: 28 }}>
-            <h2 style={{ fontSize: 22, fontWeight: 800, marginBottom: 8, color: '#111827' }}>Invite Rider</h2>
-            <p style={{ color: '#6b7280', fontSize: 14, marginBottom: 16 }}>
-              Send an email invitation to join "{selectedRide.title}".
-            </p>
-            <input
-              type="email"
-              placeholder="rider@example.com"
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              className="ride-search-field"
-              style={{ width: '100%', height: 44, marginBottom: 16 }}
-            />
-            <div className="ride-modal-actions" style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-              <button type="button" className="ride-secondary-button" onClick={() => setShowInviteModal(false)}>Cancel</button>
-              <button
-                type="button"
-                className="ride-primary-button"
-                onClick={handleSendInvite}
-                disabled={!inviteEmail || inviteMutation.isPending}
-              >
-                {inviteMutation.isPending ? 'Sending...' : 'Send Invite'}
-              </button>
+      <DecisionDialog open={deleteRideId !== null} onOpenChange={open => { if (!open) setDeleteRideId(null); }}
+        title="Delete this group ride?" description="This permanently removes the ride for its riders. This cannot be undone."
+        confirmLabel={deleteRideMutation.isPending ? 'Deleting…' : 'Delete ride'} destructive
+        busy={deleteRideMutation.isPending} error={deleteRideMutation.error?.message} returnFocusRef={deleteFocus}
+        onConfirm={() => { if (!deleteRideMutation.isPending) deleteRideMutation.mutate(deleteRideId); }} />
+
+      <Dialog open={showInviteModal && Boolean(selectedRide)} onOpenChange={next => { if (!inviteMutation.isPending) setShowInviteModal(next); }}>
+        <DialogContent title="Invite Rider" description={`Send an email invitation to join “${selectedRide?.title || 'this ride'}”.`} busy={inviteMutation.isPending}
+          onCloseAutoFocus={event => { if (inviteFocus.current?.isConnected) { event.preventDefault(); inviteFocus.current.focus({ preventScroll: true }); } }}>
+          <form onSubmit={event => { event.preventDefault(); if (!inviteMutation.isPending) handleSendInvite(); }}>
+            <label htmlFor="invite-rider-email">Rider email</label>
+            <input id="invite-rider-email" type="email" required autoComplete="email" placeholder="rider@example.com" value={inviteEmail}
+              onChange={event => setInviteEmail(event.target.value)} className="ride-search-field" disabled={inviteMutation.isPending}
+              style={{ width: '100%', height: 44, marginTop: 8, fontSize: 16 }} />
+            {inviteMutation.error && <p role="alert" className="decision-error">{inviteMutation.error.message}</p>}
+            <div className="decision-actions">
+              <DialogClose asChild><button type="button" className="decision-secondary" disabled={inviteMutation.isPending}>Cancel</button></DialogClose>
+              <button type="submit" className="decision-primary" disabled={!inviteEmail || inviteMutation.isPending}>{inviteMutation.isPending ? 'Sending…' : 'Send Invite'}</button>
             </div>
-          </div>
-        </div>
-      )}
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Pending Invitations Panel */}
       {activeTab === 'invitations' && (
