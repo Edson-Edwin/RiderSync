@@ -46,10 +46,11 @@ public class RenderEmailDelivery {
     }
 
     public boolean supports(String topic) {
-        return "security.login".equals(topic) || "otp.requested".equals(topic) || "password.reset.requested".equals(topic);
+        return "account.deleted".equals(topic) || "security.login".equals(topic) || "otp.requested".equals(topic) || "password.reset.requested".equals(topic);
     }
 
     public void send(UUID eventId, String topic, String payload) throws Exception {
+        if (!supports(topic)) throw new IllegalArgumentException("Unsupported auth email topic");
         JsonNode data = json.readTree(payload);
         String expiry = data.path("expiresAt").asText();
         if (!expiry.isBlank() && !java.time.Instant.parse(expiry).isAfter(java.time.Instant.now())) {
@@ -58,7 +59,8 @@ public class RenderEmailDelivery {
         }
         String email = data.path("email").asText();
         String credential = data.path("otp.requested".equals(topic) ? "otp" : "resetToken").asText();
-        if (email.isBlank() || (!"security.login".equals(topic) && credential.isBlank())) {
+        boolean credentialEmail = "otp.requested".equals(topic) || "password.reset.requested".equals(topic);
+        if (email.isBlank() || (credentialEmail && credential.isBlank())) {
             throw new IllegalArgumentException("Auth email event is missing required fields");
         }
         if ("otp.requested".equals(topic)) {
@@ -77,6 +79,10 @@ public class RenderEmailDelivery {
         if ("security.login".equals(topic)) {
             subject = "New sign-in to RiderSync";
             body = "Your account was signed in at " + data.path("time").asText() + " from " + data.path("device").asText() + ". If this was not you, open RiderSync, change your password and review your active sessions.";
+        }
+        if ("account.deleted".equals(topic)) {
+            subject = "Your RiderSync account was deleted by an administrator";
+            body = "A RiderSync administrator has deleted your account. You can no longer sign in or participate in rides using this account. If you believe this was a mistake, contact RiderSync support.";
         }
         Map<String, Object> request = Map.of(
                 "sender", Map.of("email", sender, "name", "RiderSync"),

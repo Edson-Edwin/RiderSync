@@ -150,6 +150,8 @@ export default function AdminDashboard() {
     try {
       await AdminAPI.deleteUser(deleteUser.id);
       queryClient.invalidateQueries({ queryKey: queryKeys.adminUsers });
+      queryClient.invalidateQueries({ queryKey: ['rides'] });
+      queryClient.invalidateQueries({ queryKey: ['my_rides'] });
       setDeleteUser(null);
     } catch (err) { setDeleteError(err.message || 'Failed to delete user.'); }
     finally { deletePending.current = false; setDeleting(false); }

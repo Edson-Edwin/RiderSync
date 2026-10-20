@@ -24,10 +24,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider tokenProvider;
     private final TokenBlacklistService tokenBlacklistService;
+    private final com.ridersync.auth.repository.UserRepository users;
 
-    public JwtAuthenticationFilter(JwtTokenProvider tokenProvider, TokenBlacklistService tokenBlacklistService) {
+    public JwtAuthenticationFilter(JwtTokenProvider tokenProvider, TokenBlacklistService tokenBlacklistService,
+            com.ridersync.auth.repository.UserRepository users) {
         this.tokenProvider = tokenProvider;
         this.tokenBlacklistService = tokenBlacklistService;
+        this.users = users;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        // A stale token from a deleted account must not block a fresh sign-in.
+        return java.util.Set.of("/api/v1/auth/login", "/api/v1/auth/token", "/api/v1/auth/register",
+                "/api/v1/auth/refresh", "/api/v1/auth/verify-otp", "/api/v1/auth/resend-otp",
+                "/api/v1/auth/password-reset-request", "/api/v1/auth/password-reset-confirm").contains(request.getRequestURI());
     }
 
     @Override
@@ -44,19 +55,19 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
 
             UUID userId = identity.userId();
-            String role = identity.role();
+            User currentUser = users.findById(userId).orElse(null);
+            if (currentUser == null || !Boolean.TRUE.equals(currentUser.getIsActive())) {
+                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                return;
+            }
+            String role = currentUser.getRole();
             
             if (role == null) {
                 role = "ROLE_USER";
             }
             
-            User proxyUser = new User();
-            proxyUser.setId(userId);
-            proxyUser.setRole(role);
-            proxyUser.setIsActive(true); // Since it was in the JWT, we assume active unless revoked (future feature)
-
             UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
-                    proxyUser, null, Collections.singletonList(new SimpleGrantedAuthority(role)));
+                    currentUser, null, Collections.singletonList(new SimpleGrantedAuthority(role)));
             authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 
             SecurityContextHolder.getContext().setAuthentication(authentication);

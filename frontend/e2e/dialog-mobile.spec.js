@@ -96,3 +96,33 @@ test('admin deletion identifies the user and cannot close or repeat while pendin
   complete(); await expect(dialog.getByRole('alert')).toHaveText('Deletion not allowed');
   await dialog.getByRole('button', { name: 'Cancel' }).click(); await expect(dialog).toHaveCount(0); await expect(trigger).toBeFocused();
 });
+
+test('deleting an account refreshes cached ride counts and the participant list', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 }); await installMobileFixtures(page);
+  const other = { id: 'other-user', full_name: 'Removed Rider', email: 'removed@example.com', role: 'ROLE_USER', is_active: true };
+  let deleted = false;
+  const people = () => [{ user_id: mobileUser.id, full_name: mobileUser.full_name, status: 'ACCEPTED' },
+    ...(deleted ? [] : [{ user_id: other.id, full_name: other.full_name, status: 'ACCEPTED' }])];
+  const currentRide = () => ({ ...mobileRide, participant_count: people().length, participants: people() });
+  await page.route('**/api/v1/rides?**', route => route.fulfill({ json: [currentRide()] }));
+  await page.route('**/api/v1/rides/ride-one', route => route.fulfill({ json: currentRide() }));
+  await page.route('**/api/v1/rides/ride-one/participants', route => route.fulfill({ json: people() }));
+  await page.route('**/api/v1/admin/users', route => route.fulfill({ json: deleted ? [mobileUser] : [mobileUser, other] }));
+  await page.route('**/api/v1/admin/users/other-user', route => { deleted = true; return route.fulfill({ status: 204 }); });
+  await page.goto('/rides');
+  await expect(page.getByRole('img', { name: /^2 riders/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+  await page.getByRole('link', { name: 'Admin', exact: true }).click();
+  await page.getByRole('button', { name: 'User Management', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete Removed Rider' }).click();
+  await page.getByRole('dialog', { name: 'Delete this user?' }).getByRole('button', { name: 'Delete user', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Delete this user?' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+  await page.getByRole('link', { name: 'Rides', exact: true }).click();
+  await expect(page.getByRole('img', { name: /^1 rider/ })).toBeVisible();
+  await page.getByRole('heading', { name: mobileRide.title }).click();
+  const sheet = page.getByRole('dialog', { name: mobileRide.title, exact: true });
+  await sheet.getByRole('button', { name: 'Expand sheet' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Participants (1)' })).toBeVisible();
+  await expect(sheet.getByText('Removed Rider', { exact: true })).toHaveCount(0);
+});

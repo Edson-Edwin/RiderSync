@@ -26,6 +26,9 @@ func sendHTTPS(ctx context.Context, m kafka.Message, payload map[string]interfac
 	} else if device, ok := payload["device"].(string); ok && m.Topic == "security.login" {
 		subject = "New sign-in to RiderSync"
 		body = fmt.Sprintf("Your account was signed in at %v from %s. If this was not you, change your password and review active sessions in RiderSync.", payload["time"], device)
+	} else if m.Topic == "account.deleted" {
+		subject = "Your RiderSync account was deleted by an administrator"
+		body = "A RiderSync administrator has deleted your account. You can no longer sign in or participate in rides using this account. If you believe this was a mistake, contact RiderSync support."
 	} else if token, ok := payload["resetToken"].(string); ok && token != "" {
 		subject = "RiderSync password reset"
 		body = "Your password reset token is: " + token

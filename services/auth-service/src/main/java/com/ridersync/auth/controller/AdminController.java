@@ -36,8 +36,9 @@ public class AdminController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteUser(@PathVariable UUID id) {
-        userService.adminDeleteUser(id);
+    public ResponseEntity<Void> deleteUser(@PathVariable UUID id,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal com.ridersync.auth.domain.User administrator) {
+        userService.adminDeleteUser(id, administrator.getId());
         return ResponseEntity.noContent().build();
     }
 

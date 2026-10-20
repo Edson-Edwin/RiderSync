@@ -248,3 +248,26 @@ compatibility. Never automatically undo database migrations during a code rollba
 - Blueprint reference/secret wiring checks and `git diff --check` passed.
 
 These are local test results, not a completed cloud deployment or provider load test.
+
+## Administrator account deletion
+
+In the shared PostgreSQL deployment, rides migration V10 links participants,
+location snapshots and quick statuses to `auth_schema.users` with cascading
+foreign keys. It repairs records left by earlier account deletions. Deleting a
+leader clears the creator reference and cancels unfinished rides; completed
+history and other participants remain. Standalone rides databases without the
+auth schema retain their isolated configuration; cross-service deletion cleanup
+requires the shared database topology documented here.
+
+Roll out compatible ride readers first, then deploy rides V10, then deploy auth.
+The auth deletion transaction captures the account email, queues an
+`account.deleted` outbox event and records the acting administrator before
+removing the account. A rollback also rolls back cleanup, audit and the queued
+email. The auth API rejects access and refresh credentials for deleted accounts.
+
+With `EMAIL_DELIVERY_MODE=direct`, auth sends the deletion notice through the
+existing Brevo HTTPS configuration and retries with the same delivery identity.
+An email failure does not undo a committed account deletion. Inspect the admin
+notification-failure view for pending failures. Provider acceptance does not
+prove inbox delivery. Kafka email mode additionally requires provisioning the
+`account.deleted` topic and deploying the updated notification worker.
