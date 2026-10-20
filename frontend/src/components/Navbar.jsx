@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { Menu } from "lucide-react";
 import MobileNavigation from "./core/MobileNavigation";
 import { useAuth } from '../context/AuthContext';
+import UserAvatar from './core/UserAvatar';
 
 export default function Navbar({ onOpenAuth }) {
   const { user, handleLogout } = useAuth();
@@ -76,14 +77,6 @@ export default function Navbar({ onOpenAuth }) {
     { label: "Rent Bike", path: "/rent" },
     ...(user && user.role === 'ROLE_ADMIN' ? [{ label: "Admin", path: "/admin" }] : []),
   ];
-
-  const initials = (user?.full_name || user?.email || "")
-    .trim()
-    .split(/\s+/)
-    .map((w) => w[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
 
   return (
     <>
@@ -158,7 +151,7 @@ export default function Navbar({ onOpenAuth }) {
                 aria-haspopup="true"
                 aria-expanded={dropdownOpen}
               >
-                {initials || "?"}
+                <UserAvatar user={user} />
               </button>
               
               <button type="button" className="mobile-menu-toggle" aria-label="Open navigation" aria-expanded={mobileMenuOpen} aria-controls="mobile-navigation" onClick={() => setMobileMenuOpen(true)}><Menu size={24} /></button>

@@ -33,8 +33,11 @@ test('ride avatars show real data, image fallbacks, counts and spring hover with
   const group = page.getByRole('img', { name: '4 riders: Asha Nair, Dev Kumar', exact: true });
   await expect(group).toBeVisible();
   await expect(group.locator('.ride-avatar')).toHaveCount(4);
-  await expect(group.locator('img')).toHaveCount(1);
-  await expect(group).toContainText('DK');
+  await expect(group.locator('img')).toHaveCount(4);
+  const fallback = group.locator('img').nth(1);
+  await expect(fallback).toHaveAttribute('src', /\.webp$/);
+  await expect.poll(() => fallback.evaluate(image => image.naturalWidth)).toBe(128);
+  const avatarSource = await fallback.getAttribute('src');
   await expect(page.getByRole('img', { name: '12 riders', exact: true })).toContainText('+8');
   await expect(page.getByRole('img', { name: '0 riders', exact: true })).toContainText('No riders yet');
   const avatar = group.locator('.ride-avatar').nth(1);
@@ -45,6 +48,8 @@ test('ride avatars show real data, image fallbacks, counts and spring hover with
   await expect.poll(() => avatar.evaluate(el => el.style.getPropertyValue('--shift'))).toBe('0px');
   expect(requests).toHaveLength(0);
   await page.screenshot({ path: test.info().outputPath('ride-avatars-desktop.png') });
+  await page.reload();
+  await expect(page.getByRole('img', { name: '4 riders: Asha Nair, Dev Kumar', exact: true }).locator('img').nth(1)).toHaveAttribute('src', avatarSource);
 });
 
 test('avatar groups fit a narrow phone, respect reduced motion and keep ride actions usable', async ({ page }) => {
@@ -69,4 +74,12 @@ test('avatar groups fit a narrow phone, respect reduced motion and keep ride act
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/rides\/ride-one$/);
   await expect(page.getByRole('heading', { name: mobileRide.title }).last()).toBeVisible();
+  await page.goto('/profile');
+  const profileAvatar = page.getByRole('img', { name: 'Your avatar', exact: true });
+  await expect(profileAvatar).toBeVisible();
+  const source = await profileAvatar.getAttribute('src');
+  expect(source).toMatch(/\.webp$/);
+  await expect(page.getByRole('button', { name: 'Account menu', includeHidden: true }).locator('img')).toHaveAttribute('src', source);
+  await page.getByLabel('Full Name', { exact: true }).fill('Another Display Name');
+  await expect(profileAvatar).toHaveAttribute('src', source);
 });

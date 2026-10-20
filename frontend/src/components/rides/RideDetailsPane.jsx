@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { MessageCircle, Trash2, MapPin, Navigation, UserPlus, Radio, Zap, AlertTriangle, X, Check, Copy, Wifi, WifiOff } from 'lucide-react';
 import { useLiveTracking } from '../../context/LiveTrackingContext';
 import { TrackingAPI } from '../../api';
+import UserAvatar from '../core/UserAvatar';
 
 export default function RideDetailsPane({
   selectedRide,
@@ -374,7 +375,7 @@ export default function RideDetailsPane({
                 <>
                   <div key={creatorId || 'creator'} style={{ display: 'flex', alignItems: 'center', padding: '10px', background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
                     <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#d1fae5', color: '#065f46', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', fontSize: '14px', marginRight: '12px' }}>
-                      {creatorName.charAt(0).toUpperCase()}
+                      <UserAvatar user={creatorId === user?.id ? user : { ...creatorEntry, user_id: creatorId }} />
                     </div>
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: '13px', fontWeight: 600, color: '#111827' }}>{creatorName}</div>
@@ -389,7 +390,7 @@ export default function RideDetailsPane({
                     return (
                       <div key={getUid(p)} style={{ display: 'flex', alignItems: 'center', padding: '10px', background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
                         <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#f3f4f6', color: '#4b5563', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', fontSize: '14px', marginRight: '12px' }}>
-                          {name.charAt(0).toUpperCase()}
+                          <UserAvatar user={getUid(p) === user?.id ? user : p} />
                         </div>
                         <div style={{ flex: 1 }}>
                           <div style={{ fontSize: '13px', fontWeight: 600, color: '#111827' }}>{name}</div>

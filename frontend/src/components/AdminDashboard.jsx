@@ -1,4 +1,5 @@
 import AdminOperations from './AdminOperations';
+import UserAvatar from './core/UserAvatar';
 import AppPagination from './core/AppPagination';
 import { useCollectionPage } from '../hooks/useCollectionPage';
 import React, { useState } from 'react';
@@ -284,7 +285,7 @@ export default function AdminDashboard() {
                     <td style={{ padding: '1.2rem 1.5rem' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                         <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'var(--bg-main)', color: 'var(--accent-teal)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>
-                          {user.full_name ? user.full_name.charAt(0).toUpperCase() : user.email.charAt(0).toUpperCase()}
+                          <UserAvatar user={user} />
                         </div>
                         <div>
                           <div style={{ fontWeight: '600', color: 'var(--text-main)' }}>{user.full_name || 'Unknown'}</div>

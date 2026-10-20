@@ -1,19 +1,6 @@
-import { useRef, useState } from 'react';
-import { UserRound } from 'lucide-react';
-import { safeImageUrl } from '../../lib/safeHtml';
+import { useRef } from 'react';
+import UserAvatar from '../core/UserAvatar';
 import './RiderAvatars.css';
-
-function RiderAvatar({ rider }) {
-  const [failedSource, setFailedSource] = useState(null);
-  const source = safeImageUrl(rider?.avatar_url || rider?.avatarUrl || rider?.profile_picture_url);
-  const name = rider?.full_name || rider?.fullName || rider?.name;
-  const initials = name && !['unknown', 'rider'].includes(name.toLowerCase())
-    ? name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('').toUpperCase()
-    : '';
-  return source && source !== failedSource
-    ? <img src={source} alt="" loading="lazy" decoding="async" onError={() => setFailedSource(source)} />
-    : initials || <UserRound size={17} strokeWidth={1.8} aria-hidden="true" />;
-}
 
 // Transitions.dev — Avatar group hover, adapted to scoped tokens and touch input.
 export default function RiderAvatars({ ride, user, joined = false }) {
@@ -61,7 +48,7 @@ export default function RiderAvatars({ ride, user, joined = false }) {
           className="t-avatar ride-avatar" aria-hidden="true"
           title={riders[index]?.full_name || riders[index]?.fullName || riders[index]?.name || 'Rider'}
           onPointerEnter={event => { if (event.pointerType === 'mouse') setShifts(index); }}>
-          <RiderAvatar rider={riders[index]} />
+          <UserAvatar user={riders[index]} fallbackKey={`${ride.id}:rider:${index}`} />
         </span>
       ))}
       {count > visibleCount && <span className="t-avatar ride-avatar ride-avatar-overflow" aria-hidden="true"

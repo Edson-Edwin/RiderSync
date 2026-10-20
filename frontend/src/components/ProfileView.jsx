@@ -6,7 +6,7 @@ import { UserAPI } from '../api';
 import { useAuth } from '../context/AuthContext';
 import DateField from './core/DateField';
 import { formatLocalDate } from '../lib/localDate';
-import { safeImageUrl } from '../lib/safeHtml';
+import UserAvatar from './core/UserAvatar';
 
 const profileFields = [
   ['full_name', 'Full Name', 'text', 'name', 255],
@@ -90,7 +90,6 @@ export default function ProfileView({ onProfileUpdated }) {
     finally { if (active.current) setChangingPassword(false); }
   };
   if (!user) return null;
-  const avatar = safeImageUrl(form.avatar_url);
   return (
     <div style={{ maxWidth: 1000, margin: '0 auto', paddingBottom: '3rem' }}>
       <h2 style={{ fontSize: 'clamp(1.5rem, 4vw, 2.2rem)', fontWeight: 900 }}>RIDER PROFILE & ACCOUNT SECURITY</h2>
@@ -100,7 +99,7 @@ export default function ProfileView({ onProfileUpdated }) {
         <motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="glass-panel" style={{ padding: 'clamp(18px, 4vw, 32px)' }}>
           <div className="profile-identity" style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 24 }}>
             <div style={{ width: 64, height: 64, flexShrink: 0, borderRadius: '50%', overflow: 'hidden', background: '#0a5c53', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 26 }}>
-              {avatar ? <img src={avatar} alt="Your avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (form.full_name[0] || user.email?.[0] || 'R').toUpperCase()}
+              <UserAvatar user={{ ...user, avatar_url: form.avatar_url, avatarUrl: '' }} alt="Your avatar" />
             </div>
             <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}><h3>{form.full_name || 'Rider'}</h3><p>{user.email}</p><small>{(user.is_verified ?? user.isVerified) ? 'Email verified' : 'Email not verified'}</small></div>
           </div>
