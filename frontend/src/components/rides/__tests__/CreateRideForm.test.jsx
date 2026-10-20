@@ -92,4 +92,43 @@ describe('CreateRideForm', () => {
     fireEvent.click(screen.getByRole('button', { name: /Next: Route Details/i }));
     expect(mockOnError).toHaveBeenCalledWith('Ride date and departure time must be in the future.');
   });
+
+  it('rejects opening review through its shortcut when the departure is invalid', () => {
+    render(<CreateRideForm onError={mockOnError} />);
+    fillRequiredFields();
+    fireEvent.change(screen.getByLabelText(/Ride Date & Time/).closest('.app-date-field').querySelector('input'), { target: { value: '2020-01-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review', exact: true }));
+    expect(screen.queryByRole('dialog', { name: 'Review your ride' })).not.toBeInTheDocument();
+    expect(RidesAPI.create).not.toHaveBeenCalled();
+    expect(mockOnError).toHaveBeenCalledWith('Ride date and departure time must be in the future.');
+  });
+
+  it('keeps a failed publication in review and allows retry without losing the draft', async () => {
+    RidesAPI.create.mockRejectedValueOnce(new Error('Service temporarily unavailable'));
+    render(<CreateRideForm onError={mockOnError} />);
+    fillRequiredFields();
+    fireEvent.click(screen.getByRole('button', { name: 'Review', exact: true }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish Ride' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Service temporarily unavailable');
+    expect(screen.getByRole('dialog', { name: 'Review your ride' })).toHaveTextContent('My Test Ride');
+    RidesAPI.create.mockResolvedValueOnce({ id: 'retry-ride' });
+    fireEvent.click(screen.getByRole('button', { name: 'Publish Ride' }));
+    await waitFor(() => expect(RidesAPI.create).toHaveBeenCalledTimes(2));
+    expect(RidesAPI.create.mock.calls[1][0]).toEqual(RidesAPI.create.mock.calls[0][0]);
+  });
+
+  it('publishes only once while pending and prevents dismissal during that request', async () => {
+    let finish;
+    RidesAPI.create.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    render(<CreateRideForm onError={mockOnError} />);
+    fillRequiredFields();
+    fireEvent.click(screen.getByRole('button', { name: 'Review', exact: true }));
+    const publish = await screen.findByRole('button', { name: 'Publish Ride' });
+    fireEvent.click(publish); fireEvent.click(publish);
+    await waitFor(() => expect(RidesAPI.create).toHaveBeenCalledOnce());
+    expect(screen.getByRole('button', { name: 'Close dialog' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Back to editing' })).toBeDisabled();
+    finish({ id: 'single-ride' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Review your ride' })).not.toBeInTheDocument());
+  });
 });

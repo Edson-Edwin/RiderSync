@@ -1,5 +1,10 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMobileFixtures, mobileUser, mobileRide } from './fixtures/mobile';
+
+test.beforeEach(({ page }) => {
+  page.on('pageerror', error => console.log(`Browser exception: ${error.stack}`));
+  page.on('console', message => { if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) console.log(`Browser error: ${message.text()}`); });
+});
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 const makeMessage = (sequence, content, sender = mobileUser.id) => ({ id: `msg-${sequence}`, sequence: String(sequence), ride_id: 'ride-one', sender_id: sender, sender_name: sender === mobileUser.id ? mobileUser.full_name : 'Anita <rider>', content, timestamp: '2026-10-18T09:30:00Z', recipient_count: 1, delivered_count: 0, read_count: 0, delivered_to_me: false, read_by_me: false });

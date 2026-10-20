@@ -3,6 +3,7 @@ import { createApiRouter } from './apiRouting';
 const resolve = createApiRouter(import.meta.env);
 const rideQuery = rideId => `ride_id=${encodeURIComponent(rideId)}`;
 export const ChatAPI = {
+  conversations: (page = 0, signal) => apiFetch(`/chat/conversations?page=${page}`, { signal, timeout: 12000 }),
   messages: (rideId, { before, signal, query, pinned } = {}) => apiFetch(`/chat/messages?${rideQuery(rideId)}${before ? `&before_sequence=${encodeURIComponent(before)}` : ''}${query ? `&q=${encodeURIComponent(query)}` : ''}${pinned ? '&pinned=true' : ''}`, { signal, timeout: 12000 }),
   send: (rideId, content, key, signal, metadata) => apiFetch('/chat/messages', { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ ride_id: rideId, content, ...(metadata && { metadata }) }), signal, timeout: 20000 }),
   action: (rideId, messageId, action, enabled, emoji) => apiFetch('/chat/actions', { method: 'POST', body: JSON.stringify({ ride_id: rideId, message_id: messageId, action, enabled, emoji }) }),

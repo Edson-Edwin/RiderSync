@@ -1,3 +1,6 @@
+import { BottomSheet } from './arc/bottom-sheet/bottom-sheet';
+import DecisionDialog from './core/DecisionDialog';
+import { Dialog, DialogClose, DialogContent } from './arc/dialog/dialog';
 import { useCollectionPage } from '../hooks/useCollectionPage';
 import { usePageSelection } from '../hooks/usePageSelection';
 import AppPagination from './core/AppPagination';
@@ -13,6 +16,9 @@ import { RidesAPI, TrackingAPI } from '../api';
 
 import JoinRideInput from './rides/JoinRideInput';
 import RideDetailsPane from './rides/RideDetailsPane';
+import RiderAvatars from './rides/RiderAvatars';
+import SkeletonReveal from './core/SkeletonReveal';
+import RideRowSkeleton from './rides/RideRowSkeleton';
 import CreateRideForm from './rides/CreateRideForm';
 import { useAuth } from '../context/AuthContext';
 
@@ -93,6 +99,10 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   
+  const [deleteRideId, setDeleteRideId] = useState(null);
+  const deleteFocus = React.useRef(null);
+  const detailsFocus = React.useRef(null);
+  const inviteFocus = React.useRef(null);
   const [activeTab, setActiveTab] = useState('browse'); // 'browse' or 'create' or 'invitations'
   const [listTab, setListTab] = useState('upcoming'); // 'upcoming', 'mine', 'history'
   const [searchQuery, setSearchQuery] = useState('');
@@ -160,12 +170,6 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
 
   const invitationPages = useCollectionPage(invitations, 12);
 
-  useEffect(() => {
-    if (ridesQueryError) {
-      setError(ridesQueryError.message || 'Failed to load rides');
-    }
-  }, [ridesQueryError]);
-
   // Load ride from URL param on mount/change
   useEffect(() => {
     if (rideIdFromUrl && user) {
@@ -186,6 +190,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const deleteRideMutation = useMutation({
     mutationFn: (rideId) => RidesAPI.delete(rideId),
     onSuccess: (_, rideId) => {
+      setDeleteRideId(null);
+      setError('');
       setSuccessMsg('Group ride deleted successfully.');
       if (selectedRide?.id === rideId) {
         setSelectedRide(null);
@@ -265,15 +271,18 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
       setSelectedRide(null);
     }
   };
-  const handleSelectRide = (rideId) => {
+  const handleSelectRide = (rideId, trigger) => {
+    if (trigger) detailsFocus.current = trigger;
     if (window.location.pathname !== `/rides/${rideId}`) navigate(`/rides/${rideId}`);
     else void loadRideDetails(rideId);
   };
 
   const handleDeleteRide = (rideId, e) => {
     if (e) e.stopPropagation();
-    if (!window.confirm('Are you sure you want to delete this group ride?')) return;
-    deleteRideMutation.mutate(rideId);
+    deleteFocus.current = e?.currentTarget || document.activeElement;
+    setError('');
+    deleteRideMutation.reset();
+    setDeleteRideId(rideId);
   };
 
   const handleRideCreated = (createdRide) => {
@@ -404,7 +413,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
         <div className="ride-hero">
           <div className="ride-hero-copy">
             <span className="ride-eyebrow">Riders / Management</span>
-            <h1>Ride Management</h1>
+            <h1 id="ride-dashboard-heading" tabIndex={-1}>Ride Management</h1>
             <p className="ride-hero-subtitle">
               Plan, organize, and follow your team or solo rides across map routes with real-time telemetry.
             </p>
@@ -562,9 +571,13 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                 </div>
 
                 {/* List Body */}
-                {isLoadingRides && <div className="ride-list-loading" style={{ padding: 40, textAlign: 'center', color: '#6b7280' }}>Loading rides...</div>}
+                <span className="sr-only" role="status">{isLoadingRides ? 'Loading rides…' : ''}</span>
+                {!isLoadingRides && ridesQueryError && <div className="ride-empty-state" role="alert" style={{ padding: 24 }}>
+                  <p>{ridesQueryError.message || 'Failed to load rides'}</p>
+                  <button type="button" className="ride-secondary-button" onClick={() => listQuery.refetch()}>Retry rides</button>
+                </div>}
                 
-                {!isLoadingRides && filteredRides.length === 0 && (
+                {!isLoadingRides && !ridesQueryError && filteredRides.length === 0 && (
                   <div className="ride-empty-state" style={{ padding: '48px 24px', textAlign: 'center' }}>
                     <Navigation size={36} style={{ margin: '0 auto 12px', color: '#9ca3af' }} />
                     <h3 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 4px', color: '#111827' }}>No rides found</h3>
@@ -574,21 +587,26 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                   </div>
                 )}
 
-                <div id="ride-results" className="ride-rows pagination-results">
-                  {filteredRides.map((ride, index) => {
+                <div id="ride-results" className="ride-rows pagination-results" aria-busy={isLoadingRides}>
+                  {(isLoadingRides ? [null, null, null] : filteredRides).map((ride, index) => {
+                    if (!ride) return <SkeletonReveal key={index} loading skeleton={<RideRowSkeleton />} />;
                     const completed = isCompletedStatus(ride.status);
                     const alreadyJoined = myRideIds.has(ride.id) || ride.creator_id === user?.id;
                     const joiningThis = joinMutation.isPending && joinMutation.variables === ride.id;
                     const timeStatusText = completed ? 'Completed' : getRelativeTimeStatus(ride.scheduled_at);
 
-                    const riderCount = ride.participant_count ?? ride.participantCount ?? (ride.participants ? ride.participants.length : 1);
-
                     return (
+                      <SkeletonReveal key={index} skeleton={<RideRowSkeleton />}>
                       <div
                         key={ride.id}
                         className={`ride-row${selectedRide?.id === ride.id ? ' is-selected' : ''}`}
-                        onClick={() => handleSelectRide(ride.id)}
-                        onKeyDown={(e) => { if (e.key === 'Enter') handleSelectRide(ride.id); }}
+                        onClick={event => handleSelectRide(ride.id, event.currentTarget)}
+                        onKeyDown={event => {
+                          if ((event.key === 'Enter' || event.key === ' ') && (event.target === event.currentTarget || event.target.closest('.ride-avatar-group'))) {
+                            event.preventDefault();
+                            handleSelectRide(ride.id, event.currentTarget);
+                          }
+                        }}
                         role="button"
                         tabIndex={0}
                       >
@@ -601,7 +619,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                         </div>
                         
                         <div className="ride-row-side">
-                          <span className="ride-rider-count">{riderCount} {riderCount === 1 ? 'Rider' : 'Riders'}</span>
+                          <RiderAvatars ride={ride} user={user} joined={alreadyJoined} />
                           <button
                             type="button"
                             className="ride-join-btn"
@@ -609,7 +627,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                             onClick={(e) => {
                               e.stopPropagation();
                               if (alreadyJoined || completed) {
-                                handleSelectRide(ride.id);
+                                handleSelectRide(ride.id, e.currentTarget);
                               } else {
                                 joinMutation.mutate(ride.id);
                               }
@@ -619,6 +637,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                           </button>
                         </div>
                       </div>
+                      </SkeletonReveal>
                     );
                   })}
                 </div>
@@ -698,84 +717,44 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
         </div>
       </div>
 
-      {/* Slide-over Right Drawer for Selected Ride Details matching mockup */}
-      {selectedRide && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.25)',
-            backdropFilter: 'blur(2px)',
-            zIndex: 1000,
-            display: 'flex',
-            justifyContent: 'flex-end'
-          }}
-          onClick={() => { setSelectedRide(null); navigate('/rides'); }}
-        >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: '460px',
-              height: '100%',
-              backgroundColor: '#ffffff',
-              boxShadow: '-10px 0 30px rgba(0, 0, 0, 0.12)',
-              overflowY: 'auto',
-              boxSizing: 'border-box'
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <RideDetailsPane
-              selectedRide={selectedRide}
-              user={user}
-              liveLocations={liveLocations}
-              offRouteAlert={offRouteAlert}
-              onDeleteRide={handleDeleteRide}
-              onOpenMapWithRide={onOpenMapWithRide}
-              onSimulateGPSUpdate={handleSimulateGPSUpdate}
-              onShowInviteModal={setShowInviteModal}
-              onClearOffRouteAlert={() => setOffRouteAlert(null)}
-              onSuccessMsg={setSuccessMsg}
-              onClose={() => { setSelectedRide(null); navigate('/rides'); }}
-              onJoinRide={(rideId) => joinMutation.mutate(rideId)}
-              onLeaveRide={(rideId) => leaveMutation.mutate(rideId)}
-            />
-          </div>
-        </div>
-      )}
+      <BottomSheet open={Boolean(selectedRide)} onOpenChange={open => {
+        if (!open && !showInviteModal && deleteRideId === null) { ++detailsRequest.current; setSelectedRide(null); navigate('/rides'); }
+      }} title={selectedRide?.title || 'Ride details'} description="Ride details" closeLabel="Close ride details"
+        detents={[0.55, 0.94]} className="ride-details-sheet"
+        onCloseAutoFocus={event => { event.preventDefault(); const target = detailsFocus.current?.isConnected ? detailsFocus.current : document.getElementById('ride-dashboard-heading'); target?.focus({ preventScroll: true }); }}>
+        {selectedRide && <RideDetailsPane key={selectedRide.id}
+          selectedRide={selectedRide} user={user} liveLocations={liveLocations} offRouteAlert={offRouteAlert}
+          onDeleteRide={handleDeleteRide} onOpenMapWithRide={onOpenMapWithRide}
+          onShowInviteModal={(next, trigger) => { if (next) inviteFocus.current = trigger || document.activeElement; inviteMutation.reset(); setShowInviteModal(next); }}
+          onClearOffRouteAlert={() => setOffRouteAlert(null)} onSuccessMsg={setSuccessMsg}
+          onJoinRide={rideId => { if (!joinMutation.isPending) { setError(''); joinMutation.mutate(rideId); } }}
+          onLeaveRide={rideId => { if (!leaveMutation.isPending) { setError(''); leaveMutation.mutate(rideId); } }}
+          joining={joinMutation.isPending} leaving={leaveMutation.isPending} actionError={error}
+          membershipKnown={myRideIds.has(selectedRide.id)} />}
+      </BottomSheet>
 
-      {/* Invite Modal */}
-      {showInviteModal && selectedRide && (
-        <div className="modal-overlay">
-          <div className="ride-dashboard-card" style={{ maxWidth: 420, width: '100%', padding: 28 }}>
-            <h2 style={{ fontSize: 22, fontWeight: 800, marginBottom: 8, color: '#111827' }}>Invite Rider</h2>
-            <p style={{ color: '#6b7280', fontSize: 14, marginBottom: 16 }}>
-              Send an email invitation to join "{selectedRide.title}".
-            </p>
-            <input
-              type="email"
-              placeholder="rider@example.com"
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              className="ride-search-field"
-              style={{ width: '100%', height: 44, marginBottom: 16 }}
-            />
-            <div className="ride-modal-actions" style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-              <button type="button" className="ride-secondary-button" onClick={() => setShowInviteModal(false)}>Cancel</button>
-              <button
-                type="button"
-                className="ride-primary-button"
-                onClick={handleSendInvite}
-                disabled={!inviteEmail || inviteMutation.isPending}
-              >
-                {inviteMutation.isPending ? 'Sending...' : 'Send Invite'}
-              </button>
+      <DecisionDialog open={deleteRideId !== null} onOpenChange={open => { if (!open) setDeleteRideId(null); }}
+        className="ride-monochrome" title="Delete this group ride?" description="This permanently removes the ride for its riders. This cannot be undone."
+        confirmLabel={deleteRideMutation.isPending ? 'Deleting…' : 'Delete ride'} destructive
+        busy={deleteRideMutation.isPending} error={deleteRideMutation.error?.message} returnFocusRef={deleteFocus}
+        onConfirm={() => { if (!deleteRideMutation.isPending) deleteRideMutation.mutate(deleteRideId); }} />
+
+      <Dialog open={showInviteModal && Boolean(selectedRide)} onOpenChange={next => { if (!inviteMutation.isPending) setShowInviteModal(next); }}>
+        <DialogContent className="ride-monochrome" title="Invite Rider" description={`Send an email invitation to join “${selectedRide?.title || 'this ride'}”.`} busy={inviteMutation.isPending}
+          onCloseAutoFocus={event => { if (inviteFocus.current?.isConnected) { event.preventDefault(); inviteFocus.current.focus({ preventScroll: true }); } }}>
+          <form onSubmit={event => { event.preventDefault(); if (!inviteMutation.isPending) handleSendInvite(); }}>
+            <label htmlFor="invite-rider-email">Rider email</label>
+            <input id="invite-rider-email" type="email" required autoComplete="email" placeholder="rider@example.com" value={inviteEmail}
+              onChange={event => setInviteEmail(event.target.value)} className="ride-search-field" disabled={inviteMutation.isPending}
+              style={{ width: '100%', height: 44, marginTop: 8, fontSize: 16 }} />
+            {inviteMutation.error && <p role="alert" className="decision-error">{inviteMutation.error.message}</p>}
+            <div className="decision-actions">
+              <DialogClose asChild><button type="button" className="decision-secondary" disabled={inviteMutation.isPending}>Cancel</button></DialogClose>
+              <button type="submit" className="decision-primary" disabled={!inviteEmail || inviteMutation.isPending}>{inviteMutation.isPending ? 'Sending…' : 'Send Invite'}</button>
             </div>
-          </div>
-        </div>
-      )}
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Pending Invitations Panel */}
       {activeTab === 'invitations' && (

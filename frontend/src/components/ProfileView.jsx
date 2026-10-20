@@ -1,12 +1,15 @@
+import NewPasswordField from './core/NewPasswordField';
+import { passwordPolicyError } from '../lib/passwordPolicy';
 import AccountControls from './AccountControls';
 import React, { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Save, KeyRound } from 'lucide-react';
 import { UserAPI } from '../api';
 import { useAuth } from '../context/AuthContext';
 import DateField from './core/DateField';
 import { formatLocalDate } from '../lib/localDate';
-import { safeImageUrl } from '../lib/safeHtml';
+import UserAvatar from './core/UserAvatar';
 
 const profileFields = [
   ['full_name', 'Full Name', 'text', 'name', 255],
@@ -27,6 +30,7 @@ function profileForm(user) {
 
 export default function ProfileView({ onProfileUpdated }) {
   const { user, setUser, handleLogout, setShowAuthModal, setAuthNotice } = useAuth();
+  const { hash } = useLocation();
   const [form, setForm] = useState(() => profileForm(user));
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -55,6 +59,15 @@ export default function ProfileView({ onProfileUpdated }) {
       .finally(() => { if (!disposed) setLoading(false); });
     return () => { disposed = true; controller.abort(); };
   }, [user?.id, reload, setUser]);
+  useEffect(() => {
+    if (loading || hash !== '#account-security') return;
+    const frame = requestAnimationFrame(() => {
+      const heading = document.getElementById('account-security');
+      heading?.scrollIntoView({ block: 'start' });
+      heading?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hash, loading]);
 
   const change = event => setForm(previous => ({ ...previous, [event.target.name]: event.target.value }));
   const saveProfile = async event => {
@@ -77,7 +90,8 @@ export default function ProfileView({ onProfileUpdated }) {
     setMessage(''); setError(''); setErrorTarget('password');
     if (newPassword !== confirmPassword) { setError('New passwords do not match.'); return; }
     if (newPassword === currentPassword) { setError('Choose a password different from your current password.'); return; }
-    if (new TextEncoder().encode(newPassword).length > 72) { setError('Password must be no more than 72 bytes.'); return; }
+    const policyError = passwordPolicyError(newPassword);
+    if (policyError) { setError(policyError); return; }
     setChangingPassword(true);
     try {
       await UserAPI.changePassword(currentPassword, newPassword);
@@ -90,7 +104,6 @@ export default function ProfileView({ onProfileUpdated }) {
     finally { if (active.current) setChangingPassword(false); }
   };
   if (!user) return null;
-  const avatar = safeImageUrl(form.avatar_url);
   return (
     <div style={{ maxWidth: 1000, margin: '0 auto', paddingBottom: '3rem' }}>
       <h2 style={{ fontSize: 'clamp(1.5rem, 4vw, 2.2rem)', fontWeight: 900 }}>RIDER PROFILE & ACCOUNT SECURITY</h2>
@@ -100,7 +113,7 @@ export default function ProfileView({ onProfileUpdated }) {
         <motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="glass-panel" style={{ padding: 'clamp(18px, 4vw, 32px)' }}>
           <div className="profile-identity" style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 24 }}>
             <div style={{ width: 64, height: 64, flexShrink: 0, borderRadius: '50%', overflow: 'hidden', background: '#0a5c53', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 26 }}>
-              {avatar ? <img src={avatar} alt="Your avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (form.full_name[0] || user.email?.[0] || 'R').toUpperCase()}
+              <UserAvatar user={{ ...user, avatar_url: form.avatar_url, avatarUrl: '' }} alt="Your avatar" />
             </div>
             <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}><h3>{form.full_name || 'Rider'}</h3><p>{user.email}</p><small>{(user.is_verified ?? user.isVerified) ? 'Email verified' : 'Email not verified'}</small></div>
           </div>
@@ -123,14 +136,18 @@ export default function ProfileView({ onProfileUpdated }) {
           </form>
         </motion.section>
         <motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="glass-panel" style={{ padding: 'clamp(18px, 4vw, 32px)' }}>
-          <h3 style={{ display: 'flex', gap: 10, alignItems: 'center' }}><KeyRound size={24} />Security & Credentials</h3>
+          <h3 id="account-security" tabIndex={-1} style={{ display: 'flex', gap: 10, alignItems: 'center', scrollMarginTop: 80 }}><KeyRound size={24} />Security & Credentials</h3>
           <p style={{ margin: '16px 0', color: 'var(--text-sub)' }}>After updating your password, sign in again with the new password.</p>
           <form onSubmit={changePassword} aria-label="Change password" style={{ display: 'grid', gap: 16 }}>
-            {[[currentPassword, setCurrentPassword, 'current-password', 'Current Password'], [newPassword, setNewPassword, 'new-password', 'New Password'], [confirmPassword, setConfirmPassword, 'confirm-password', 'Confirm New Password']].map(([value, setValue, id, label]) => <div key={id}>
-              <label className="input-label-faang" htmlFor={id}>{label}</label>
-              <input id={id} className="input-faang" type="password" autoComplete={id === 'current-password' ? 'current-password' : 'new-password'} value={value} onChange={e => setValue(e.target.value)} required minLength={id === 'current-password' ? undefined : 6} disabled={changingPassword} />
-            </div>)}
-            <small>Use at least 6 characters.</small>
+            <div>
+              <label className="input-label-faang" htmlFor="current-password">Current Password</label>
+              <input id="current-password" className="input-faang" type="password" autoComplete="current-password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} required disabled={changingPassword} />
+            </div>
+            <NewPasswordField id="new-password" name="newPassword" label="New Password" value={newPassword} onValueChange={setNewPassword} disabled={changingPassword} />
+            <div>
+              <label className="input-label-faang" htmlFor="confirm-password">Confirm New Password</label>
+              <input id="confirm-password" className="input-faang" type="password" autoComplete="new-password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} required minLength={6} disabled={changingPassword} />
+            </div>
             {error && errorTarget === 'password' && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
             <button className="btn-cyan" type="submit" disabled={changingPassword}>{changingPassword ? 'Updating Password…' : 'Update Password'}</button>
           </form>

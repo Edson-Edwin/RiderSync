@@ -1,3 +1,5 @@
+import { installBuiltAssets } from './assets';
+
 export const mobileUser = { id: 'mobile-user', full_name: 'Mobile Test Rider', fullName: 'Mobile Test Rider', email: 'rider.with.a.long.email.address@example.com', role: 'ROLE_ADMIN', phone_number: '+919876543210' };
 export const mobileBike = { id: 'bike-one', make: 'Royal Enfield', model: 'Himalayan', year: 2025, license_plate: 'KL 01 AB 1234', displacement_cc: 450, is_primary: true };
 export const mobileListing = { motorcycleId: mobileBike.id, ownerUserId: 'agency-owner', bikeTitle: 'Royal Enfield Himalayan 450', listingType: 'AGENCY', agencyName: 'Touring Rentals', status: 'ACTIVE', dailyPrice: 1200, hourlyPrice: 200, latitude: 9.93, longitude: 76.26, photos: [], ...mobileBike, id: 'listing-one' };
@@ -10,6 +12,7 @@ export const mobileBooking = { id: 'booking-one', bookingId: 'booking-one', list
 export const mobileRide = { id: 'ride-one', title: 'Weekend Western Ghats Group Ride', description: 'A relaxed group ride with friends.', creator_id: mobileUser.id, status: 'PUBLISHED', scheduled_at: '2027-01-15T09:00:00Z', total_distance_km: 80, estimated_duration_min: 120, participant_count: 2, start_location_name: 'Kochi', end_location_name: 'Munnar', participants: [], waypoints: [] };
 
 export async function installMobileFixtures(page, { storageConsent = true } = {}) {
+  await installBuiltAssets(page);
   if (storageConsent) await page.addInitScript(() => {
     if (!localStorage.getItem('ridersync_storage_consent')) localStorage.setItem('ridersync_storage_consent', JSON.stringify({
       value: { necessary: true, preferences: false }, version: '1', updatedAt: new Date().toISOString(),
@@ -27,6 +30,8 @@ export async function installMobileFixtures(page, { storageConsent = true } = {}
     else if (path === '/rent/owner/bookings' || path === '/rent/owner/calendar' || path === '/rent/bookings/me') json = [mobileBooking];
     else if (path === '/rides') json = [mobileRide];
     else if (path === '/rides/ride-one') json = mobileRide;
+    else if (path === '/chat/conversations') json = { version: 1, conversations: [{ ride_id: mobileRide.id, title: mobileRide.title, created_at: '2026-10-18T09:00:00Z', last_message: null, unread_count: 0 }], has_more: false, page: 0 };
+    else if (path === '/chat/inbox') json = { messages: [], next_page: 0 };
     else if (path === '/users/me/tickets') json = [{ id: 'ticket-one', event_id: mobileEvent.id, status: 'CONFIRMED', purchase_date: today.toISOString(), price_paid: 0, qr_code_hash: 'test-ticket-fixture' }];
     else if (path === '/rent/owner/analytics') json = { revenueByMonth: {}, bookingsByStatus: {} };
     else if (path === '/rent/bikes/listing-one') json = mobileListing;

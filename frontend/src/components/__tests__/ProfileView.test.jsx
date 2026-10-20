@@ -1,4 +1,5 @@
 import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -15,7 +16,7 @@ beforeEach(() => {
   auth = { user: { id: profile.id, email: profile.email }, setUser: vi.fn(), handleLogout: vi.fn(), setAuthNotice: vi.fn(), setShowAuthModal: vi.fn() };
   useAuth.mockReturnValue(auth); UserAPI.getProfile.mockResolvedValue(profile);
 });
-const load = async () => { render(<ProfileView />); await waitFor(() => expect(screen.getByLabelText('Full Name')).toHaveValue('Real Rider')); };
+const load = async () => { render(<ProfileView />, { wrapper: MemoryRouter }); await waitFor(() => expect(screen.getByLabelText('Full Name')).toHaveValue('Real Rider')); };
 it('loads complete details and saves all edits without a parent callback', async () => {
   await load();
   expect(screen.getByLabelText('Phone Number')).toHaveValue(profile.phone_number);
@@ -37,7 +38,7 @@ it('loads complete details and saves all edits without a parent callback', async
 });
 it('does not expose an empty editable form after a failed profile read and supports retry', async () => {
   UserAPI.getProfile.mockRejectedValueOnce(new Error('Service unavailable'));
-  render(<ProfileView />);
+  render(<ProfileView />, { wrapper: MemoryRouter });
   expect(await screen.findByRole('alert')).toHaveTextContent('Service unavailable');
   expect(screen.getByLabelText('Full Name')).toBeDisabled();
   await userEvent.click(screen.getByText('Retry profile'));

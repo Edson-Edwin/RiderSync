@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMobileFixtures, mobileUser, mobileBooking, mobileEvent } from './fixtures/mobile';
 import { chooseDate, chooseRange, openRange, rangeDay } from './fixtures/datePicker';
 
@@ -169,6 +169,7 @@ test('publishing a map-planned ride preserves the chosen local departure instant
   } }));
   await page.goto('/rides'); await page.getByRole('button', { name: /Plan a ride/i }).click();
   await page.getByLabel('Ride Title').fill('Scheduled map ride');
+  await page.getByPlaceholder('Or paste cover image URL (https://...)').fill('https://cdn.example.com/ride-cover.webp');
   await chooseDate(page, 'Ride Date & Time', '2027-01-15');
   await page.getByRole('button', { name: /Next: Route Details/ }).click();
   await page.getByRole('button', { name: 'Open Map', exact: true }).click();
@@ -177,6 +178,15 @@ test('publishing a map-planned ride preserves the chosen local departure instant
   await page.getByPlaceholder('Choose destination...').fill('Thrissur');
   await page.getByRole('button', { name: 'Thrissur stop Landmark', exact: true }).click();
   await page.getByRole('button', { name: 'Review Ride', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Review Ride Details' });
+  await expect(review.getByRole('listitem').filter({ hasText: 'Kochi stop' })).toContainText('9.9300, 76.2600');
+  await expect(review.getByRole('listitem').filter({ hasText: 'Thrissur stop' })).toContainText('10.5200, 76.2100');
+  await expect(review.getByText('75.0 km · 1 hrs 30 mins', { exact: true })).toBeVisible();
+  await review.getByRole('button', { name: 'Edit Route on Map' }).click();
+  await expect(review).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Review Ride', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Review Ride', exact: true }).click();
   await page.getByRole('button', { name: 'Publish Ride', exact: true }).click();
   await expect.poll(() => published?.scheduled_at).toBe('2027-01-15T16:30:00.000Z');
+  expect(published.image_url).toBe('https://cdn.example.com/ride-cover.webp');
 });

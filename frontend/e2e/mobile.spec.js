@@ -1,8 +1,8 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { chooseRange } from './fixtures/datePicker';
 import { installMobileFixtures } from './fixtures/mobile';
 
-const routes = ['/', '/rides', '/garage', '/contacts', '/profile', '/setup-profile', '/events', '/events/create', '/events/event-one', '/my-tickets', '/rent', '/rent/bikes/listing-one', '/rent/bookings', '/rent/my-listings', '/rent/list-bike', '/agency/login', '/rental-owner/dashboard', '/rental-owner/bikes', '/rental-owner/bookings', '/rental-owner/calendar', '/rental-owner/analytics', '/rental-owner/agency', '/rental-owner/bikes/new', '/admin'];
+const routes = ['/', '/rides', '/messages', '/garage', '/contacts', '/profile', '/setup-profile', '/events', '/events/create', '/events/event-one', '/my-tickets', '/rent', '/rent/bikes/listing-one', '/rent/bookings', '/rent/my-listings', '/rent/list-bike', '/agency/login', '/rental-owner/dashboard', '/rental-owner/bikes', '/rental-owner/bookings', '/rental-owner/calendar', '/rental-owner/analytics', '/rental-owner/agency', '/rental-owner/bikes/new', '/admin'];
 
 for (const width of [320, 390, 768, 1280]) {
   test.describe(`${width}px responsive routes`, () => {
@@ -47,6 +47,7 @@ for (const width of [320, 390, 768, 1280]) {
             throw error;
           } finally {
             page.off('pageerror', onError);
+            await page.unrouteAll({ behavior: 'ignoreErrors' });
             await page.close();
           }
         });

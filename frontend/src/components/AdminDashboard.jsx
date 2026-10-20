@@ -1,4 +1,8 @@
+import DecisionDialog from './core/DecisionDialog';
+import NewPasswordField from './core/NewPasswordField';
+import { passwordPolicyError } from '../lib/passwordPolicy';
 import AdminOperations from './AdminOperations';
+import UserAvatar from './core/UserAvatar';
 import AppPagination from './core/AppPagination';
 import { useCollectionPage } from '../hooks/useCollectionPage';
 import React, { useState } from 'react';
@@ -22,6 +26,11 @@ export default function AdminDashboard() {
 
   const userPages = useCollectionPage(users, 12);
 
+  const [deleteUser, setDeleteUser] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const deleteFocus = React.useRef(null);
+  const deletePending = React.useRef(false);
   const [activeTab, setActiveTab] = useState('overview');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
@@ -131,15 +140,19 @@ export default function AdminDashboard() {
     setIsModalOpen(true);
   };
 
-  const handleDelete = async (id) => {
-    if (window.confirm('Are you sure you want to permanently delete this user?')) {
-      try {
-        await AdminAPI.deleteUser(id);
-        queryClient.invalidateQueries({ queryKey: queryKeys.adminUsers });
-      } catch (err) {
-        alert('Failed to delete user: ' + err.message);
-      }
-    }
+  const handleDelete = (user, event) => {
+    deleteFocus.current = event.currentTarget;
+    setDeleteError(''); setDeleteUser(user);
+  };
+  const confirmDelete = async () => {
+    if (!deleteUser || deletePending.current) return;
+    deletePending.current = true; setDeleting(true); setDeleteError('');
+    try {
+      await AdminAPI.deleteUser(deleteUser.id);
+      queryClient.invalidateQueries({ queryKey: queryKeys.adminUsers });
+      setDeleteUser(null);
+    } catch (err) { setDeleteError(err.message || 'Failed to delete user.'); }
+    finally { deletePending.current = false; setDeleting(false); }
   };
 
   const handleSubmit = async (e) => {
@@ -153,6 +166,8 @@ export default function AdminDashboard() {
           is_active: formData.isActive,
         });
       } else {
+        const policyError = passwordPolicyError(formData.password);
+        if (policyError) throw new Error(policyError);
         await AdminAPI.createUser({
           email: formData.email,
           password: formData.password,
@@ -284,7 +299,7 @@ export default function AdminDashboard() {
                     <td style={{ padding: '1.2rem 1.5rem' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                         <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'var(--bg-main)', color: 'var(--accent-teal)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>
-                          {user.full_name ? user.full_name.charAt(0).toUpperCase() : user.email.charAt(0).toUpperCase()}
+                          <UserAvatar user={user} />
                         </div>
                         <div>
                           <div style={{ fontWeight: '600', color: 'var(--text-main)' }}>{user.full_name || 'Unknown'}</div>
@@ -317,7 +332,7 @@ export default function AdminDashboard() {
                           <Edit2 size={18} />
                         </button>
                         {currentUser.id !== user.id && (
-                          <button aria-label={`Delete ${user.full_name || user.email}`} onClick={() => handleDelete(user.id)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '0.5rem' }} className="hover-red">
+                          <button aria-label={`Delete ${user.full_name || user.email}`} onClick={event => handleDelete(user, event)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '0.5rem' }} className="hover-red">
                             <Trash2 size={18} />
                           </button>
                         )}
@@ -331,6 +346,10 @@ export default function AdminDashboard() {
         </div>
         {!usersLoading && !usersError && <AppPagination resultsId="admin-results" {...userPages} label="Admin user pages" />}</>
       )}
+
+      <DecisionDialog open={Boolean(deleteUser)} onOpenChange={open => { if (!open) setDeleteUser(null); }}
+        title="Delete this user?" description={`Permanently delete ${deleteUser?.full_name || deleteUser?.email || 'this account'}? This cannot be undone.`}
+        confirmLabel={deleting ? 'Deleting…' : 'Delete user'} destructive busy={deleting} error={deleteError} returnFocusRef={deleteFocus} onConfirm={confirmDelete} />
 
       {/* SYSTEM HEALTH TAB */}
       {activeTab === 'health' && (
@@ -408,10 +427,7 @@ export default function AdminDashboard() {
                     <label className="input-label-faang">Email Address</label>
                     <input type="email" required className="input-faang" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} />
                   </div>
-                  <div>
-                    <label className="input-label-faang">Initial Password</label>
-                    <input type="password" required className="input-faang" value={formData.password} onChange={(e) => setFormData({ ...formData, password: e.target.value })} />
-                  </div>
+                  <NewPasswordField label="Initial Password" name="password" value={formData.password} onValueChange={password => setFormData({ ...formData, password })} />
                 </>
               )}
               <div>

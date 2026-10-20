@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMobileFixtures, mobileUser, mobileRide, mobileEvent, mobileListing, mobileBooking } from './fixtures/mobile';
 
 test.use({ viewport: { width: 320, height: 844 }, hasTouch: true,
@@ -109,8 +109,10 @@ test('admin pages retain whole-platform stats and clamp after deleting the final
   let pager = nav(page, 'Admin user pages');
   await pager.getByLabel('Page 3', { exact: true }).click();
   await expect(page.getByText('Paged user 25', { exact: true })).toBeVisible();
-  page.once('dialog', dialog => dialog.accept());
   await page.getByLabel('Delete Paged user 25', { exact: true }).click();
+  const confirmation = page.getByRole('dialog', { name: 'Delete this user?', exact: true });
+  await expect(confirmation.getByText(/Paged user 25/)).toBeVisible();
+  await confirmation.getByRole('button', { name: 'Delete user', exact: true }).click();
   await expect(page.getByText('Paged user 13', { exact: true })).toBeVisible();
   await expect(pager.getByLabel('Page 2', { exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(pager.getByLabel('Next page')).toBeDisabled();

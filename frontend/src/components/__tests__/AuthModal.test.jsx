@@ -26,6 +26,8 @@ vi.mock('framer-motion', async (importOriginal) => {
     ...actual,
     AnimatePresence: ({ children }) => <>{children}</>,
     motion: {
+      span: actual.motion.span,
+      path: actual.motion.path,
       div: React.forwardRef(({ children, initial, animate, transition, exit, variants, ...props }, ref) => <div ref={ref} {...props}>{children}</div>),
       button: React.forwardRef(({ children, initial, animate, transition, ...props }, ref) => <button ref={ref} {...props}>{children}</button>),
       h2: React.forwardRef(({ children, initial, animate, transition, ...props }, ref) => <h2 ref={ref} {...props}>{children}</h2>),
@@ -81,6 +83,7 @@ describe('AuthModal Component', () => {
     AuthAPI.resendOtp.mockResolvedValueOnce({ message: 'New OTP queued' });
     const { container } = render(<AuthModal isOpen onClose={mockOnClose} onAuthSuccess={mockOnAuthSuccess} />);
     fireEvent.click(screen.getByText('Register Now'));
+    fireEvent.change(screen.getByLabelText('Password', { exact: true }), { target: { value: 'simple' } });
     await act(async () => fireEvent.submit(container.querySelector('form')));
     expect(screen.getByRole('button', { name: /Resend OTP in 60s/ })).toBeDisabled();
     fireEvent.change(screen.getByPlaceholderText('------'), { target: { value: '123456' } });
@@ -142,6 +145,23 @@ describe('AuthModal Component', () => {
 
     // Assert success callback
     expect(mockOnAuthSuccess).toHaveBeenCalledWith(mockUser);
+  });
+
+  it('dismisses only a press that starts and ends on the backdrop', () => {
+    render(<AuthModal isOpen={true} onClose={mockOnClose} onAuthSuccess={mockOnAuthSuccess} />);
+    const dialog = screen.getByRole('dialog', { name: 'RiderSync account' });
+    const backdrop = dialog.parentElement;
+    // Validation can move the form between pointer-down and pointer-up.
+    fireEvent.pointerDown(screen.getByRole('button', { name: /Login to RiderSync/i }));
+    fireEvent.click(backdrop);
+    expect(mockOnClose).not.toHaveBeenCalled();
+    fireEvent.pointerDown(backdrop);
+    fireEvent.pointerCancel(backdrop);
+    fireEvent.click(backdrop);
+    expect(mockOnClose).not.toHaveBeenCalled();
+    fireEvent.pointerDown(backdrop);
+    fireEvent.click(backdrop);
+    expect(mockOnClose).toHaveBeenCalledOnce();
   });
 
   it('displays error message on login failure', async () => {

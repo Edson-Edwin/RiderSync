@@ -1,12 +1,12 @@
+import DecisionDialog from '../core/DecisionDialog';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Check, CheckCheck, Clock3, Send, Trash2 } from 'lucide-react';
 import { ChatAPI } from '../../chatApi';
 import { normalizeWaypoints } from '../../lib/navigation';
 import { RidesAPI } from '../../api';
 import { useAuth } from '../../context/AuthContext';
-import useDialogAccessibility from '../../hooks/useDialogAccessibility';
 import useRideChat from '../../hooks/useRideChat';
 import useChatVisibility from '../../hooks/useChatVisibility';
 import { messageReceipt } from '../../lib/chatModel';
@@ -22,6 +22,7 @@ function localTime(timestamp) {
   return Number.isFinite(date.getTime()) ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 }
 function RideChat({ rideId, user }) {
+  const fromMessages = useLocation().state?.fromMessages === true;
   const chat = useRideChat(rideId, user.id);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [reply, setReply] = useState(null), [mentions, setMentions] = useState([]), [meeting, setMeeting] = useState(null);
@@ -46,8 +47,7 @@ function RideChat({ rideId, user }) {
   };
   const [draft, setDraft] = useState(''), [clearThrough, setClearThrough] = useState(null), [unseen, setUnseen] = useState(false);
   const [historyPositioned, setHistoryPositioned] = useState(false);
-  const dialogRef = useRef(null), clearButtonRef = useRef(null);
-  useDialogAccessibility(clearThrough !== null, () => { if (!chat.clearing) setClearThrough(null); }, dialogRef, clearButtonRef);
+  const clearButtonRef = useRef(null);
   const logRef = useRef(null), nearBottom = useRef(true), restoring = useRef(null), textRef = useRef(null);
   const { data: ride } = useQuery({ queryKey: ['rides', 'chat', rideId, user.id], queryFn: () => RidesAPI.get(rideId), staleTime: 30000 });
   const { data: participants = [] } = useQuery({ queryKey: ['rides', 'chat-participants', rideId, user.id], queryFn: () => RidesAPI.listParticipants(rideId), enabled: !chat.denied, staleTime: 30000 });
@@ -81,7 +81,7 @@ function RideChat({ rideId, user }) {
   const bytes = new TextEncoder().encode(draft.trim()).length;
   return <section className="ride-chat" data-tools-open={toolsOpen} aria-label="Ride group chat">
     <header className="chat-header">
-      <Link to={`/rides/${rideId}`} aria-label="Back to ride"><ArrowLeft size={22} /></Link>
+      <Link to={fromMessages ? '/messages' : `/rides/${rideId}`} aria-label={fromMessages ? 'Back to messages' : 'Back to ride'}><ArrowLeft size={22} /></Link>
       <div><h1>{ride?.title || 'Ride group chat'}</h1><p>{participants.filter(p => p.status === 'ACCEPTED').length || 'Ride'} members · {chat.streamState === 'live' ? 'Live updates' : 'Reconnecting · messages refresh automatically'}</p></div>
       <button className="chat-compact-tools" aria-expanded={toolsOpen} onClick={() => setToolsOpen(v => !v)}>Tools</button>
       <button ref={clearButtonRef} type="button" className="chat-clear" aria-label="Clear chat for me" title="Clear chat for me" disabled={chat.loading || !chat.ready || chat.denied || chat.sending || chat.clearing} onClick={() => setClearThrough(chat.messages.at(-1)?.sequence || '0')}><Trash2 size={19} /></button>
@@ -139,12 +139,15 @@ function RideChat({ rideId, user }) {
       {bytes > 1800 && <span className={bytes > 2048 ? 'chat-byte-limit' : ''}>{bytes}/2048 bytes</span>}
     </form>
     <p className="chat-receipt-help">✓ Saved · ✓✓ Delivered to everyone · <span>Blue ✓✓ Read by everyone</span></p>
-    {clearThrough !== null && <div className="chat-confirm-backdrop" onClick={() => !chat.clearing && setClearThrough(null)}>
-      <div ref={dialogRef} tabIndex={-1} className="chat-confirm" role="dialog" aria-modal="true" aria-labelledby="chat-clear-title" onClick={event => event.stopPropagation()}>
-        <h2 id="chat-clear-title">Clear chat for me?</h2><p>This clears your current history on your devices. Other riders keep their messages. New messages will still arrive.</p>
-        <div><button disabled={chat.clearing} onClick={() => setClearThrough(null)}>Cancel</button><button disabled={chat.clearing} onClick={async () => { if (await chat.clear(clearThrough)) { searchGeneration.current++; setClearThrough(null); setSearch(''); setSearchQuery(''); setPinnedOnly(false); setResults(null); setSearchBusy(false); setReply(null); } }}>{chat.clearing ? 'Clearing…' : 'Clear for me'}</button></div>
-      </div>
-    </div>}
+    <DecisionDialog open={clearThrough !== null} onOpenChange={open => { if (!open) setClearThrough(null); }}
+      title="Clear chat for me?" description="This clears your current history on your devices. Other riders keep their messages. New messages will still arrive."
+      confirmLabel={chat.clearing ? 'Clearing…' : 'Clear for me'} busy={chat.clearing} error={chat.error} returnFocusRef={clearButtonRef}
+      onConfirm={async () => {
+        if (chat.clearing) return;
+        if (await chat.clear(clearThrough)) {
+          searchGeneration.current++; setClearThrough(null); setSearch(''); setSearchQuery(''); setPinnedOnly(false); setResults(null); setSearchBusy(false); setReply(null);
+        }
+      }} />
   </section>;
 }
 export default function RideChatPage() {

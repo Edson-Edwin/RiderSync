@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMobileFixtures, mobileEvent, mobileUser } from './fixtures/mobile';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true,

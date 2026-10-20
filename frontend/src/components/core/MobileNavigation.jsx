@@ -21,7 +21,7 @@ export default function MobileNavigation({ open, onClose, links, onLogout }) {
           <div className="mobile-menu-heading"><strong>Explore RiderSync</strong><button aria-label="Close navigation" onClick={onClose}><X size={22} /></button></div>
           <nav aria-label="Mobile navigation">
             {links.map(item => {
-              const active = pathname === item.path || pathname.startsWith(`${item.path}/`);
+              const active = item.active ?? (pathname === item.path || pathname.startsWith(`${item.path}/`));
               return <Link key={item.path} to={item.path} onClick={onClose} aria-current={active ? 'page' : undefined}>
                 {item.label}<ArrowRight size={17} aria-hidden="true" />
               </Link>;

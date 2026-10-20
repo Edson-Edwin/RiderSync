@@ -1,453 +1,134 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { MessageCircle, Trash2, MapPin, Navigation, UserPlus, Radio, Zap, AlertTriangle, X, Check, Copy, Wifi, WifiOff } from 'lucide-react';
+import { MessageCircle, Trash2, MapPin, Navigation, UserPlus, Radio, Copy, Wifi, WifiOff } from 'lucide-react';
 import { useLiveTracking } from '../../context/LiveTrackingContext';
 import { TrackingAPI } from '../../api';
+import UserAvatar from '../core/UserAvatar';
+import './RideDetailsPane.css';
 
-export default function RideDetailsPane({
-  selectedRide,
-  user,
-  liveLocations,
-  onDeleteRide,
-  onOpenMapWithRide,
-  onShowInviteModal,
-  onSimulateGPSUpdate,
-  offRouteAlert,
-  onSuccessMsg,
-  onClose,
-  onJoinRide,
-  onLeaveRide
-}) {
-  const { isTracking, trackingRideId, startTracking, stopTracking } = useLiveTracking();
+const EMPTY = [];
+const participantId = participant => String(participant.user_id || participant.userId || participant.id || '');
+const displayName = person => person?.full_name || person?.fullName || person?.email;
+const dateLabel = value => {
+  if (!value) return 'Not scheduled';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Not scheduled' : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+};
+const durationLabel = minutes => {
+  if (!Number.isFinite(Number(minutes)) || minutes == null) return 'Not calculated';
+  const total = Math.round(Number(minutes));
+  return total >= 60 ? `${Math.floor(total / 60)}h ${total % 60}m` : `${total} min`;
+};
+
+export default function RideDetailsPane({ selectedRide, user, liveLocations = EMPTY, onDeleteRide, onOpenMapWithRide,
+  onShowInviteModal, offRouteAlert, onClearOffRouteAlert, onSuccessMsg, onJoinRide, onLeaveRide,
+  joining = false, leaving = false, actionError = '', membershipKnown = false }) {
+  const { isTracking, trackingRideId, startTracking, stopTracking, sharingStatus, sharingError } = useLiveTracking();
   const [activeTelemetryUsers, setActiveTelemetryUsers] = useState(new Set());
+  const [notice, setNotice] = useState('');
+  const autoStarted = useRef(null);
+  const creatorId = String(selectedRide?.creator_id || selectedRide?.creatorId || '');
+  const participants = selectedRide?.participants || EMPTY;
+  const isCreator = Boolean(user?.id) && String(user.id) === creatorId;
+  const isMember = isCreator || membershipKnown || participants.some(participant => participantId(participant) === String(user?.id) && String(participant.status).toUpperCase() === 'ACCEPTED');
+  const sharing = isTracking && trackingRideId === selectedRide?.id;
 
-  // Initialize from liveLocations prop
   useEffect(() => {
-    if (liveLocations && Array.isArray(liveLocations)) {
-      const active = new Set();
-      liveLocations.forEach(loc => {
-         const uid = loc.user_id || loc.userId;
-         if (uid && loc.speed_kmh !== -1) active.add(String(uid));
-      });
-      setActiveTelemetryUsers(active);
-    }
+    const locations = Array.isArray(liveLocations) ? liveLocations : EMPTY;
+    setActiveTelemetryUsers(new Set(locations.filter(location => location.speed_kmh !== -1).map(location => String(location.user_id || location.userId)).filter(id => id && id !== 'undefined')));
   }, [liveLocations]);
-
-  // Listen for real-time updates
   useEffect(() => {
     if (!selectedRide?.id) return;
-    
-    let eventSource = null;
+    let stream;
     try {
-      eventSource = TrackingAPI.createWebSocket(selectedRide.id);
-      eventSource.onmessage = (event) => {
+      stream = TrackingAPI.createWebSocket(selectedRide.id);
+      stream.onmessage = event => {
         try {
-          const data = JSON.parse(event.data);
-          const uid = String(data.user_id || data.userId);
-          if (!uid || uid === 'undefined') return;
-          
-          setActiveTelemetryUsers(prev => {
-            const next = new Set(prev);
-            if (data.speed_kmh === -1) {
-              next.delete(uid);
-            } else {
-              next.add(uid);
-            }
+          const data = JSON.parse(event.data), id = String(data.user_id || data.userId || '');
+          if (!id) return;
+          setActiveTelemetryUsers(previous => {
+            const next = new Set(previous);
+            if (data.speed_kmh === -1) next.delete(id); else next.add(id);
             return next;
           });
-        } catch (e) {
-          // ignore parse errors
-        }
+        } catch { /* Ignore malformed stream events. */ }
       };
-    } catch (e) {
-      console.warn("Error creating websocket", e);
-    }
-
-    return () => {
-      if (eventSource) eventSource.close();
-    };
+    } catch { /* The snapshot remains available while live updates recover. */ }
+    return () => stream?.close();
   }, [selectedRide?.id]);
-
-  if (!selectedRide) return null;
-
-  const allParticipants = selectedRide.participants || [];
-  const isCreator = user?.id && (user.id === selectedRide.creator_id || user.id === selectedRide.creatorId);
-  const isMember = isCreator || (user && allParticipants.some(p => (p.user_id === user.id || p.userId === user.id) && p.status === 'ACCEPTED'));
-
-  const autoStartedRef = React.useRef(null);
-
-  // Auto-start tracking if the user is a member of this ride
   useEffect(() => {
-    if (isMember && selectedRide?.id) {
-      if (autoStartedRef.current !== selectedRide.id) {
-        if (!isTracking || trackingRideId !== selectedRide.id) {
-          startTracking(selectedRide.id);
-        }
-        autoStartedRef.current = selectedRide.id;
-      }
+    if (isMember && selectedRide?.id && autoStarted.current !== selectedRide.id) {
+      if (!isTracking || trackingRideId !== selectedRide.id) startTracking(selectedRide.id);
+      autoStarted.current = selectedRide.id;
     }
   }, [isMember, selectedRide?.id, isTracking, trackingRideId, startTracking]);
 
-  const waypoints = selectedRide.waypoints && selectedRide.waypoints.length > 0
-    ? selectedRide.waypoints
-    : [
-      { id: 1, name: selectedRide.start_location_name || 'Kollam, Kerala, India', latitude: 8.8932, longitude: 76.5864 },
-      { id: 2, name: 'Pathanamthitta, Kerala, India', latitude: 9.2648, longitude: 76.7870 },
-      { id: 3, name: selectedRide.end_location_name || 'Wayanad, Kerala, India', latitude: 11.6854, longitude: 76.1320 }
-    ];
-
-  const handleCopyLink = () => {
-    if (selectedRide?.join_code) {
-      navigator.clipboard.writeText(selectedRide.join_code);
-      if (onSuccessMsg) onSuccessMsg('Join code copied to clipboard!');
-    }
+  if (!selectedRide) return null;
+  const waypoints = [...(selectedRide.waypoints || [])].sort((a, b) => (a.sequence_order ?? a.sequenceOrder ?? a.order ?? 0) - (b.sequence_order ?? b.sequenceOrder ?? b.order ?? 0));
+  if (!waypoints.length) {
+    if (selectedRide.start_location_name) waypoints.push({ name: selectedRide.start_location_name });
+    if (selectedRide.end_location_name) waypoints.push({ name: selectedRide.end_location_name });
+  }
+  const unique = new Map();
+  participants.forEach(participant => { const id = participantId(participant); if (id && !unique.has(id)) unique.set(id, participant); });
+  if (creatorId && !unique.has(creatorId)) unique.set(creatorId, { user_id: creatorId, full_name: selectedRide.creator_name || (isCreator ? displayName(user) : 'Ride leader'), status: 'ACCEPTED' });
+  const riders = [...unique.values()].sort((a, b) => Number(participantId(b) === creatorId) - Number(participantId(a) === creatorId));
+  const count = Math.max(riders.length, Number(selectedRide.participant_count || selectedRide.participantCount || 0));
+  const privateRide = selectedRide.privacy === 'PRIVATE';
+  const finished = ['COMPLETED', 'CANCELLED'].includes(String(selectedRide.status).toUpperCase());
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(selectedRide.join_code);
+      setNotice('Join code copied to clipboard!'); onSuccessMsg?.('Join code copied to clipboard!');
+    } catch { setNotice(`Copy this join code: ${selectedRide.join_code}`); }
   };
 
-  const isAdmin = user?.role === 'ROLE_ADMIN';
-  const canDelete = isCreator || isAdmin;
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, x: 20 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: 20 }}
-      style={{
-        background: '#ffffff',
-        border: '1px solid #e5e7eb',
-        borderRadius: '16px',
-        padding: '24px',
-        boxShadow: '0 4px 20px rgba(0,0,0,0.06)',
-        position: 'relative'
-      }}
-    >
-      {/* Header Bar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', paddingBottom: '16px', borderBottom: '1px solid #f0f1f3' }}>
-        <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#111827', margin: 0, letterSpacing: '-0.02em', textTransform: 'uppercase' }}>
-          RIDE DETAILS
-        </h2>
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', padding: '4px' }}
-          >
-            <X size={18} />
-          </button>
-        )}
+  return <div className="ride-details-content">
+    <div className="ride-details-actions" aria-label="Ride actions">
+      {onOpenMapWithRide ? <button type="button" onClick={() => onOpenMapWithRide(selectedRide)}><Navigation size={16} />View Map</button> : <Link to={`/maps/${selectedRide.id}`}><Navigation size={16} />View Map</Link>}
+      {isMember && <Link to={`/rides/${selectedRide.id}/chat`}><MessageCircle size={16} />Ride group chat</Link>}
+      {!isCreator && !isMember && !finished && onJoinRide && <button type="button" disabled={joining} onClick={() => onJoinRide(selectedRide.id)}>{joining ? 'Joining…' : 'Join Ride'}</button>}
+      {!isCreator && isMember && onLeaveRide && <button type="button" disabled={leaving} onClick={() => onLeaveRide(selectedRide.id)}>{leaving ? 'Leaving…' : 'Exit Ride'}</button>}
+      {onShowInviteModal && <button type="button" onClick={event => onShowInviteModal(true, event.currentTarget)}><UserPlus size={16} />Invite</button>}
+      {(isCreator || user?.role === 'ROLE_ADMIN') && onDeleteRide && <button type="button" onClick={event => onDeleteRide(selectedRide.id, event)}><Trash2 size={16} />Delete Ride</button>}
+    </div>
+    {actionError && <p className="ride-details-notice" role="alert">{actionError}</p>}
+    {notice && <p className="ride-details-notice" role="status">{notice}</p>}
+    {selectedRide.description && <p className="ride-details-description">{selectedRide.description}</p>}
+    <dl className="ride-details-facts">
+      <div><dt>Departure · local time</dt><dd>{dateLabel(selectedRide.scheduled_at || selectedRide.scheduledAt)}</dd></div>
+      <div><dt>Distance</dt><dd>{selectedRide.total_distance_km != null ? `${Number(selectedRide.total_distance_km).toLocaleString()} km` : 'Not calculated'}</dd></div>
+      <div><dt>Estimated duration</dt><dd>{durationLabel(selectedRide.estimated_duration_min)}</dd></div>
+      <div><dt>Visibility</dt><dd>{privateRide ? 'Private · invite code' : 'Public'}</dd></div>
+      <div><dt>Status</dt><dd>{String(selectedRide.status || 'Scheduled').replaceAll('_', ' ')}</dd></div>
+      <div><dt>Vehicle</dt><dd>{selectedRide.vehicle_profile || selectedRide.vehicleProfile || 'Motorcycle'}</dd></div>
+    </dl>
+    <section className="ride-details-section" aria-label="Ride route">
+      <h3>Route · {waypoints.length} stops</h3>
+      {waypoints.length ? <ol className="ride-details-route">{waypoints.map((waypoint, index) => <li key={waypoint.id || index}>
+        <span className="ride-details-pin" aria-hidden="true"><MapPin size={14} /></span>
+        <div><strong>{waypoint.location_name || waypoint.locationName || waypoint.name || `Stop ${index + 1}`}</strong><span>{index === 0 ? 'Start Location' : index === waypoints.length - 1 ? 'Destination' : `Stopover #${index}`}</span></div>
+      </li>)}</ol> : <p>No route stops have been added yet.</p>}
+    </section>
+    <section className="ride-details-section" aria-label="Ride participants">
+      <div className="ride-details-section-heading"><h3>Participants ({count})</h3>
+        {privateRide && selectedRide.join_code && <button type="button" onClick={copyCode}><Copy size={14} />Code: {selectedRide.join_code}</button>}
       </div>
-
-      {/* Ride Title */}
-      <div style={{ marginBottom: '16px' }}>
-        <h3 style={{ fontSize: '20px', fontWeight: 800, color: '#111827', margin: 0, lineHeight: 1.25 }}>
-          {selectedRide.title}
-        </h3>
-        {selectedRide.description && (
-          <p style={{ fontSize: '13px', color: '#6b7280', margin: '4px 0 0 0', lineHeight: 1.4 }}>
-            {selectedRide.description}
-          </p>
-        )}
-      </div>
-
-      {/* Action Pills Row matching mockup */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '24px' }}>
-        {canDelete && (
-          <button
-            type="button"
-            onClick={(e) => onDeleteRide(selectedRide.id, e)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              background: '#fef2f2',
-              border: '1px solid #fecaca',
-              color: '#dc2626',
-              padding: '6px 14px',
-              borderRadius: '20px',
-              fontSize: '12px',
-              fontWeight: 700,
-              cursor: 'pointer'
-            }}
-          >
-            <Trash2 size={13} /> Delete Ride
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={() => {
-            if (selectedRide && selectedRide.id) {
-              window.location.href = `/maps/${selectedRide.id}`;
-            } else {
-              alert("Error: Ride ID is missing.");
-            }
-          }}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            background: '#111827',
-            border: 'none',
-            color: '#ffffff',
-            padding: '7px 16px',
-            borderRadius: '20px',
-            fontSize: '12px',
-            fontWeight: 700,
-            cursor: 'pointer'
-          }}
-        >
-          <Navigation size={13} /> View Map
-        </button>
-
-        {isMember && <Link to={`/rides/${selectedRide.id}/chat`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 16px', borderRadius: 20, background: '#047857', color: '#fff', fontWeight: 700, textDecoration: 'none' }}><MessageCircle size={16} /> Ride group chat</Link>}
-
-        {onJoinRide && !isCreator && !isMember && (
-          <button
-            type="button"
-            onClick={() => onJoinRide(selectedRide.id)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              background: '#10b981',
-              border: 'none',
-              color: '#ffffff',
-              padding: '7px 16px',
-              borderRadius: '20px',
-              fontSize: '12px',
-              fontWeight: 700,
-              cursor: 'pointer'
-            }}
-          >
-            <Check size={13} /> Join Ride
-          </button>
-        )}
-
-        {onLeaveRide && !isCreator && isMember && (
-          <button
-            type="button"
-            onClick={() => onLeaveRide(selectedRide.id)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              background: '#ef4444',
-              border: 'none',
-              color: '#ffffff',
-              padding: '7px 16px',
-              borderRadius: '20px',
-              fontSize: '12px',
-              fontWeight: 700,
-              cursor: 'pointer'
-            }}
-          >
-            <X size={13} /> Exit Ride
-          </button>
-        )}
-
-        {onShowInviteModal && (
-          <button
-            type="button"
-            onClick={() => onShowInviteModal(true)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              background: '#f3f4f6',
-              border: '1px solid #e5e7eb',
-              color: '#374151',
-              padding: '6px 14px',
-              borderRadius: '20px',
-              fontSize: '12px',
-              fontWeight: 700,
-              cursor: 'pointer'
-            }}
-          >
-            <UserPlus size={13} /> Invite
-          </button>
-        )}
-      </div>
-
-      {/* Stopovers / Waypoints Vertical Timeline matching mockup */}
-      <div style={{ marginBottom: '24px' }}>
-        <h4 style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#6b7280', marginBottom: '14px' }}>
-          WAYPOINTS ({waypoints.length})
-        </h4>
-
-        <div style={{ position: 'relative', paddingLeft: '28px' }}>
-          {/* Timeline Vertical Bar */}
-          <div style={{ position: 'absolute', left: '11px', top: '12px', bottom: '12px', width: '2px', background: '#e5e7eb', zIndex: 0 }} />
-
-          {waypoints.map((wp, idx) => {
-            const isFirst = idx === 0;
-            const isLast = idx === waypoints.length - 1;
-            const pinBg = isFirst ? '#111827' : isLast ? '#10b981' : '#6b7280';
-
-            return (
-              <div key={wp.id || idx} style={{ position: 'relative', marginBottom: idx === waypoints.length - 1 ? 0 : '20px', zIndex: 1 }}>
-                {/* Pin Circle Icon */}
-                <div style={{
-                  position: 'absolute',
-                  left: '-28px',
-                  top: '2px',
-                  width: '24px',
-                  height: '24px',
-                  borderRadius: '50%',
-                  background: pinBg,
-                  color: '#ffffff',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: '11px',
-                  fontWeight: 800
-                }}>
-                  <MapPin size={12} />
-                </div>
-
-                <div>
-                  <strong style={{ display: 'block', fontSize: '13.5px', fontWeight: 700, color: '#111827', lineHeight: 1.3 }}>
-                    {wp.name || wp.locationName || wp.location_name || `Stopover ${idx + 1}`}
-                  </strong>
-                  <span style={{ fontSize: '11.5px', color: '#9ca3af', display: 'block', marginTop: '2px' }}>
-                    {isFirst ? 'Start Location' : isLast ? 'Destination' : `Stopover #${idx}`}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Participants & Join Code */}
-      <div style={{ marginBottom: '24px', paddingTop: '16px', borderTop: '1px solid #f0f1f3' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-          <h4 style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#6b7280', margin: 0 }}>
-            PARTICIPANTS ({selectedRide.participants?.length || 1})
-          </h4>
-          {selectedRide.privacy === 'PRIVATE' && selectedRide.join_code && (
-            <button
-              type="button"
-              onClick={handleCopyLink}
-              style={{ background: 'none', border: 'none', color: '#10b981', fontSize: '11px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
-            >
-              <Copy size={12} /> Code: {selectedRide.join_code}
-            </button>
-          )}
-        </div>
-
-        <details style={{ background: '#f9fafb', borderRadius: '12px', border: '1px solid #e5e7eb', overflow: 'hidden' }}>
-          <summary style={{ 
-            padding: '12px 16px', fontWeight: 600, fontSize: '13px', color: '#111827', 
-            cursor: 'pointer', listStyle: 'none', display: 'flex', justifyContent: 'space-between', 
-            alignItems: 'center', userSelect: 'none' 
-          }}>
-            <span>View All Riders ({selectedRide.participants?.length || 1})</span>
-            <span style={{ fontSize: '10px', color: '#6b7280' }}>▼</span>
-          </summary>
-          <div style={{ padding: '0 16px 16px 16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {(() => {
-              const allParticipants = selectedRide.participants || [];
-              const creatorId = selectedRide.creator_id || selectedRide.creatorId;
-
-              // Helper to get normalized user id from a participant
-              const getUid = (p) => p.user_id || p.userId || p.id;
-
-              // Find actual creator in participants list
-              const creatorEntry = allParticipants.find(p => getUid(p) === creatorId);
-
-              // Others = everyone except creator (deduplicated)
-              const seen = new Set();
-              if (creatorEntry) seen.add(getUid(creatorEntry));
-              const others = allParticipants.filter(p => {
-                const uid = getUid(p);
-                if (seen.has(uid)) return false;
-                seen.add(uid);
-                return uid !== creatorId;
-              });
-
-              // Creator display name — from participant data or ride-level fallback
-              const creatorName = creatorEntry
-                ? (creatorEntry.full_name || creatorEntry.fullName || creatorEntry.email || 'Leader')
-                : (selectedRide.creator_name || 'Leader');
-
-              return (
-                <>
-                  <div key={creatorId || 'creator'} style={{ display: 'flex', alignItems: 'center', padding: '10px', background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
-                    <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#d1fae5', color: '#065f46', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', fontSize: '14px', marginRight: '12px' }}>
-                      {creatorName.charAt(0).toUpperCase()}
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: '13px', fontWeight: 600, color: '#111827' }}>{creatorName}</div>
-                      <div style={{ fontSize: '11px', color: '#059669', fontWeight: 600 }}>Ride Leader</div>
-                    </div>
-                    <div>
-                      {activeTelemetryUsers.has(String(creatorId)) ? <Wifi size={16} color="#10b981" /> : <WifiOff size={16} color="#9ca3af" />}
-                    </div>
-                  </div>
-                  {others.map(p => {
-                    const name = p.full_name || p.fullName || p.email || 'Unknown Rider';
-                    return (
-                      <div key={getUid(p)} style={{ display: 'flex', alignItems: 'center', padding: '10px', background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
-                        <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#f3f4f6', color: '#4b5563', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', fontSize: '14px', marginRight: '12px' }}>
-                          {name.charAt(0).toUpperCase()}
-                        </div>
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontSize: '13px', fontWeight: 600, color: '#111827' }}>{name}</div>
-                          <div style={{ fontSize: '11px', color: '#6b7280' }}>Rider</div>
-                        </div>
-                        <div>
-                          {activeTelemetryUsers.has(String(getUid(p))) ? <Wifi size={16} color="#10b981" /> : <WifiOff size={16} color="#9ca3af" />}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </>
-              );
-            })()}
-          </div>
-        </details>
-      </div>
-
-      {/* Telemetry Live Controls */}
-      <div style={{ background: '#f9fafb', padding: '14px', borderRadius: '12px', border: '1px solid #e5e7eb' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: '#111827' }}>
-            <Radio size={15} color={isTracking && trackingRideId === selectedRide.id ? "#10b981" : "#6b7280"} /> Live GPS Stream
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (isTracking && trackingRideId === selectedRide.id) {
-                stopTracking();
-              } else {
-                startTracking(selectedRide.id);
-              }
-            }}
-            style={{
-              padding: '6px 16px',
-              background: isTracking && trackingRideId === selectedRide.id ? '#ef4444' : '#10b981',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '20px',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
-              transition: 'all 0.2s'
-            }}
-          >
-            {isTracking && trackingRideId === selectedRide.id ? (
-              <>Stop Sharing</>
-            ) : (
-              <><Zap size={13} /> GPS Position: OFF</>
-            )}
-          </button>
-        </div>
-      </div>
-    </motion.div>
-  );
+      <details className="ride-details-riders"><summary>View All Riders ({count})</summary>
+        <ul>{riders.map(participant => {
+          const id = participantId(participant), leader = id === creatorId;
+          const locationAvailable = activeTelemetryUsers.has(id) || (id === String(user?.id) && sharing && sharingStatus === 'sharing');
+          return <li key={id}><span className="ride-details-avatar"><UserAvatar user={id === String(user?.id) ? user : participant} /></span>
+            <div><strong>{displayName(participant) || 'Rider'}</strong><span>{leader ? 'Ride Leader' : 'Rider'}{participant.status && participant.status !== 'ACCEPTED' ? ` · ${participant.status}` : ''}</span></div>
+            <span role="img" aria-label={locationAvailable ? 'Location available' : 'No location available'} title={locationAvailable ? 'Location available' : 'No location available'}>{locationAvailable ? <Wifi size={18} /> : <WifiOff size={18} />}</span>
+          </li>;
+        })}</ul>
+      </details>
+    </section>
+    {isMember && <section className="ride-details-section" aria-label="Live location sharing">
+      <div className="ride-details-section-heading"><h3><Radio size={16} />Live GPS Stream</h3><button type="button" onClick={() => sharing ? stopTracking() : startTracking(selectedRide.id)}>{sharing ? 'Stop Sharing' : 'GPS Position: OFF'}</button></div>
+      <p>{sharingError || (sharing ? sharingStatus === 'sharing' ? 'Your location is shared with this ride.' : 'Waiting for an accurate GPS position to share.' : 'Location sharing is off. You can still view the ride.')}</p>
+    </section>}
+    {offRouteAlert && <div role="alert" className="ride-details-notice"><p>{offRouteAlert}</p><button type="button" onClick={onClearOffRouteAlert}>Dismiss route alert</button></div>}
+  </div>;
 }
