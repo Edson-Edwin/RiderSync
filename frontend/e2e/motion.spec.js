@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 test('account dialog keeps keyboard focus inside, closes with Escape and restores focus', async ({ page }) => {
   await page.goto('/');

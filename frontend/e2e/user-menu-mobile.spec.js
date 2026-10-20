@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMobileFixtures, mobileUser } from './fixtures/mobile';
 
 const account = page => page.getByRole('button', { name: /^Account menu,/ });
@@ -69,6 +69,7 @@ test('a short phone sheet scrolls its actions and drag dismisses only from the h
   const sheet = page.getByRole('dialog', { name: /^Account menu,/ });
   await expect(sheet).toBeVisible();
   await expect(sheet).toHaveCSS('touch-action', 'pan-y');
+  await expect(sheet).toBeFocused();
   await page.keyboard.press('End');
   await expect(sheet.getByRole('menuitem', { name: 'Sign out', exact: true })).toBeFocused();
   await expect(sheet.getByRole('menuitem', { name: 'Sign out', exact: true })).toBeInViewport();

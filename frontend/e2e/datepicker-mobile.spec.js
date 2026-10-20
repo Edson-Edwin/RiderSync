@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMobileFixtures, mobileUser, mobileBooking, mobileEvent } from './fixtures/mobile';
 import { chooseDate, chooseRange, openRange, rangeDay } from './fixtures/datePicker';
 

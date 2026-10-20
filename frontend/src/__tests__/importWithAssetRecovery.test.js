@@ -45,3 +45,15 @@ it('does not retry application errors or fetch a stylesheet from an untrusted or
     await expect(importWithAssetRecovery(load)).rejects.toBe(error); expect(load).toHaveBeenCalledOnce();
   }
 });
+
+it('does not infer a WebKit retry from an unrelated or external preload', async () => {
+  for (const href of [`${window.location.origin}/assets/OtherRoute-hash.js`, 'https://outside.example/assets/RidesView-hash.js']) {
+    const link = document.createElement('link'); link.rel = 'modulepreload'; link.href = href;
+    vi.spyOn(document, 'querySelectorAll').mockReturnValue([link]);
+    const error = new TypeError('Importing a module script failed.');
+    const load = vi.fn().mockRejectedValue(error);
+    await expect(importWithAssetRecovery(load, { moduleName: 'RidesView' })).rejects.toBe(error);
+    expect(load).toHaveBeenCalledOnce();
+    vi.restoreAllMocks();
+  }
+});

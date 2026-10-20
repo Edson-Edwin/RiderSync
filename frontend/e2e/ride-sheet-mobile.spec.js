@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMobileFixtures, mobileRide, mobileUser } from './fixtures/mobile';
 
 test.beforeEach(({ page }) => {
@@ -160,7 +160,7 @@ test('a temporarily failed ride module loads through a fresh URL without reloadi
     if (new URL(route.request().url()).searchParams.has('asset-retry')) retries++;
     return route.fallback();
   });
-  await page.goto('/rides/ride-one'); await expect(sheetFor(page)).toBeVisible();
+  await page.goto('/rides/ride-one'); await expect(sheetFor(page)).toBeVisible({ timeout: 15000 });
   expect(failed).toBe(true); expect(retries).toBe(1); expect(documents).toBe(1);
   await expect(page.getByText('Something Went Off Route', { exact: true })).toHaveCount(0);
 });

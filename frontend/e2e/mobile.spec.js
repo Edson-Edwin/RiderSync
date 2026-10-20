@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { chooseRange } from './fixtures/datePicker';
 import { installMobileFixtures } from './fixtures/mobile';
 
@@ -47,6 +47,7 @@ for (const width of [320, 390, 768, 1280]) {
             throw error;
           } finally {
             page.off('pageerror', onError);
+            await page.unrouteAll({ behavior: 'ignoreErrors' });
             await page.close();
           }
         });

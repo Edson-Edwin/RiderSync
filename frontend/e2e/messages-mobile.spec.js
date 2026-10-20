@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMobileFixtures, mobileRide } from './fixtures/mobile';
 
 const room = (id, title, content, unread, timestamp) => ({ ride_id: id, title, unread_count: unread, created_at: '2026-10-01T09:00:00Z',

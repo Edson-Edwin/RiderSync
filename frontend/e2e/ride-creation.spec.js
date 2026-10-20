@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 test.describe('Ride Creation Flow', () => {
   test.beforeEach(async ({ page }) => {

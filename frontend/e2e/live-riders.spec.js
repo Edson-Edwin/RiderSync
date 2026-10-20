@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const rideId = 'live-ride-fixture';
 const participants = [
@@ -73,6 +73,7 @@ for (const order of [['leader-one', 'rider-two'], ['rider-two', 'leader-one']]) 
       await expect(remoteMarker).toHaveCount(0, { timeout: 20000 });
       await expect(pages[0].getByText('No other live riders yet', { exact: true })).toBeVisible();
     } finally {
+      await Promise.all(pages.map(page => page.unrouteAll({ behavior: 'ignoreErrors' })));
       await Promise.all(contexts.map(context => context.close()));
     }
   });

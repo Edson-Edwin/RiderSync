@@ -1,3 +1,5 @@
+import { installBuiltAssets } from './assets';
+
 export const mobileUser = { id: 'mobile-user', full_name: 'Mobile Test Rider', fullName: 'Mobile Test Rider', email: 'rider.with.a.long.email.address@example.com', role: 'ROLE_ADMIN', phone_number: '+919876543210' };
 export const mobileBike = { id: 'bike-one', make: 'Royal Enfield', model: 'Himalayan', year: 2025, license_plate: 'KL 01 AB 1234', displacement_cc: 450, is_primary: true };
 export const mobileListing = { motorcycleId: mobileBike.id, ownerUserId: 'agency-owner', bikeTitle: 'Royal Enfield Himalayan 450', listingType: 'AGENCY', agencyName: 'Touring Rentals', status: 'ACTIVE', dailyPrice: 1200, hourlyPrice: 200, latitude: 9.93, longitude: 76.26, photos: [], ...mobileBike, id: 'listing-one' };
@@ -10,13 +12,7 @@ export const mobileBooking = { id: 'booking-one', bookingId: 'booking-one', list
 export const mobileRide = { id: 'ride-one', title: 'Weekend Western Ghats Group Ride', description: 'A relaxed group ride with friends.', creator_id: mobileUser.id, status: 'PUBLISHED', scheduled_at: '2027-01-15T09:00:00Z', total_distance_km: 80, estimated_duration_min: 120, participant_count: 2, start_location_name: 'Kochi', end_location_name: 'Munnar', participants: [], waypoints: [] };
 
 export async function installMobileFixtures(page, { storageConsent = true } = {}) {
-  // Local desktop network changes can abort Chromium asset requests mid-test.
-  // Serve the real build bytes through Playwright's request context; status,
-  // headers and CSS/JS evaluation stay real. API behavior is mocked below.
-  await page.route('**/assets/**', async route => {
-    const response = await route.fetch();
-    await route.fulfill({ response });
-  });
+  await installBuiltAssets(page);
   if (storageConsent) await page.addInitScript(() => {
     if (!localStorage.getItem('ridersync_storage_consent')) localStorage.setItem('ridersync_storage_consent', JSON.stringify({
       value: { necessary: true, preferences: false }, version: '1', updatedAt: new Date().toISOString(),

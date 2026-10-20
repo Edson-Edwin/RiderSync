@@ -1,5 +1,5 @@
 import { chooseDate } from './fixtures/datePicker';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { installMobileFixtures, mobileUser, mobileListing } from './fixtures/mobile';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, geolocation: { latitude: 9.93, longitude: 76.26 }, permissions: ['geolocation'] });
@@ -90,6 +90,7 @@ test('agency discovery opens agency details and an available bike', async ({ pag
   await expect(page.getByText('Kochi Depot')).toBeVisible();
   await page.getByRole('button', { name: /View bike listing Royal Enfield/ }).click();
   await expect(page).toHaveURL(/\/rent\/bikes\/listing-one$/);
+  await expect(page.getByRole('heading', { name: mobileListing.bikeTitle, exact: true })).toBeVisible();
 });
 
 test('an existing agency signs in and reaches its dashboard', async ({ page }) => {
