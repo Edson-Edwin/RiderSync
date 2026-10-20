@@ -1,5 +1,6 @@
 import AccountControls from './AccountControls';
 import React, { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Save, KeyRound } from 'lucide-react';
 import { UserAPI } from '../api';
@@ -27,6 +28,7 @@ function profileForm(user) {
 
 export default function ProfileView({ onProfileUpdated }) {
   const { user, setUser, handleLogout, setShowAuthModal, setAuthNotice } = useAuth();
+  const { hash } = useLocation();
   const [form, setForm] = useState(() => profileForm(user));
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -55,6 +57,15 @@ export default function ProfileView({ onProfileUpdated }) {
       .finally(() => { if (!disposed) setLoading(false); });
     return () => { disposed = true; controller.abort(); };
   }, [user?.id, reload, setUser]);
+  useEffect(() => {
+    if (loading || hash !== '#account-security') return;
+    const frame = requestAnimationFrame(() => {
+      const heading = document.getElementById('account-security');
+      heading?.scrollIntoView({ block: 'start' });
+      heading?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hash, loading]);
 
   const change = event => setForm(previous => ({ ...previous, [event.target.name]: event.target.value }));
   const saveProfile = async event => {
@@ -122,7 +133,7 @@ export default function ProfileView({ onProfileUpdated }) {
           </form>
         </motion.section>
         <motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="glass-panel" style={{ padding: 'clamp(18px, 4vw, 32px)' }}>
-          <h3 style={{ display: 'flex', gap: 10, alignItems: 'center' }}><KeyRound size={24} />Security & Credentials</h3>
+          <h3 id="account-security" tabIndex={-1} style={{ display: 'flex', gap: 10, alignItems: 'center', scrollMarginTop: 80 }}><KeyRound size={24} />Security & Credentials</h3>
           <p style={{ margin: '16px 0', color: 'var(--text-sub)' }}>After updating your password, sign in again with the new password.</p>
           <form onSubmit={changePassword} aria-label="Change password" style={{ display: 'grid', gap: 16 }}>
             {[[currentPassword, setCurrentPassword, 'current-password', 'Current Password'], [newPassword, setNewPassword, 'new-password', 'New Password'], [confirmPassword, setConfirmPassword, 'confirm-password', 'Confirm New Password']].map(([value, setValue, id, label]) => <div key={id}>

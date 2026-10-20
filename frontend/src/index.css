@@ -2998,7 +2998,6 @@ h4,
 }
 
 @media (max-width: 767px) {
-  .desktop-account-toggle { display: none; }
   .mobile-menu-toggle { display: inline-flex; }
   .app-main-content { padding-top: 64px !important; padding-bottom: max(24px, env(safe-area-inset-bottom)) !important; }
   .page-container-responsive { padding-inline: 16px !important; margin-block: 16px !important; min-width: 0; }
@@ -3044,7 +3043,6 @@ h4,
 }
 
 @media (max-width: 1023px) {
-  .desktop-account-toggle { display: none; }
   .mobile-menu-toggle { display: inline-flex; }
 }
 @media (max-width: 767px) {

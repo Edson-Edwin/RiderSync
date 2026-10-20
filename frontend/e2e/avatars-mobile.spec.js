@@ -79,7 +79,7 @@ test('avatar groups fit a narrow phone, respect reduced motion and keep ride act
   await expect(profileAvatar).toBeVisible();
   const source = await profileAvatar.getAttribute('src');
   expect(source).toMatch(/\.webp$/);
-  await expect(page.getByRole('button', { name: 'Account menu', includeHidden: true }).locator('img')).toHaveAttribute('src', source);
+  await expect(page.getByRole('button', { name: /^Account menu,/ }).locator('img')).toHaveAttribute('src', source);
   await page.getByLabel('Full Name', { exact: true }).fill('Another Display Name');
   await expect(profileAvatar).toHaveAttribute('src', source);
 });
