@@ -129,28 +129,36 @@ public class BookingService {
         switch (newStatus) {
             case CONFIRMED:
             case EXPIRED:
-                if (booking.getStatus() != BookingStatus.PENDING) throw new IllegalStateException("Invalid transition to " + newStatus);
+                if (booking.getStatus() != BookingStatus.PENDING) throw transitionConflict();
                 break;
             case ACTIVE:
-                if (booking.getStatus() != BookingStatus.CONFIRMED) throw new IllegalStateException("Invalid transition to ACTIVE");
+                if (booking.getStatus() != BookingStatus.CONFIRMED) throw transitionConflict();
                 break;
             case COMPLETED:
-                if (booking.getStatus() != BookingStatus.ACTIVE) throw new IllegalStateException("Invalid transition to COMPLETED");
+                if (booking.getStatus() != BookingStatus.ACTIVE) throw transitionConflict();
                 break;
             case CANCELLED:
                 if (booking.getStatus() != BookingStatus.PENDING && booking.getStatus() != BookingStatus.CONFIRMED) {
-                    throw new IllegalStateException("Invalid transition to CANCELLED");
+                    throw transitionConflict();
                 }
                 break;
             default:
                 throw new IllegalArgumentException("Unknown status: " + newStatus);
         }
 
-        booking.setStatus(newStatus);
-        bookingRepository.save(booking);
+        // PostgreSQL rechecks the expected state after waiting for a concurrent writer.
+        // Only the winning transition may publish an outbox event.
+        if (bookingRepository.transitionStatus(bookingId, booking.getStatus().name(), newStatus.name()) != 1) {
+            throw transitionConflict();
+        }
 
         saveOutboxEvent("booking", bookingId.toString(), "BOOKING_STATUS_CHANGED",
                 "{\"bookingId\":\"" + bookingId + "\",\"newStatus\":\"" + newStatus + "\"}");
+    }
+
+    private org.springframework.web.server.ResponseStatusException transitionConflict() {
+        return new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "Booking changed. Refresh its current status before trying again.");
     }
 
     @Transactional(readOnly = true)

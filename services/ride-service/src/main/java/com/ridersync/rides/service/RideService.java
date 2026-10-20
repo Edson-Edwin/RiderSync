@@ -344,6 +344,11 @@ public class RideService {
 
         List<UUID> userIds = participants.stream().map(RideParticipant::getUserId).collect(Collectors.toList());
         List<Map<String, Object>> users = authServiceClient.getUsersBatch(userIds);
+        Map<UUID, String> avatars = new java.util.HashMap<>();
+        for (var profile : users) {
+            Object avatar = profile.get("avatar_url") != null ? profile.get("avatar_url") : profile.get("avatarUrl");
+            if (profile.get("id") != null && avatar != null) avatars.put(UUID.fromString(profile.get("id").toString()), avatar.toString());
+        }
         
         Map<UUID, String> userNames = users.stream()
             .filter(u -> u.get("id") != null && (u.get("fullName") != null || u.get("full_name") != null))
@@ -356,6 +361,7 @@ public class RideService {
                 .map(p -> {
                     RideDto.ParticipantResponse res = mapToParticipantResponse(p);
                     res.setFullName(userNames.getOrDefault(p.getUserId(), "Unknown"));
+                    res.setAvatarUrl(avatars.get(p.getUserId()));
                     return res;
                 })
                 .collect(Collectors.toList());
@@ -428,6 +434,20 @@ public class RideService {
         return participantRepository.findByRideIdAndUserId(rideId, userId)
                 .filter(p -> "ACCEPTED".equalsIgnoreCase(p.getStatus()))
                 .isPresent();
+    }
+
+    @Transactional(readOnly = true)
+    public List<UUID> trackingMembers(UUID rideId, UUID viewer) {
+        var membership=rideRepository.findMembership(rideId,viewer)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,"Ride not found"));
+        boolean creator=viewer != null && viewer.equals(membership.getCreatorId());
+        if (!creator && (membership.getUserId()==null || !"ACCEPTED".equalsIgnoreCase(membership.getStatus())))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Accepted ride membership required");
+        var ids = participantRepository.findByRideId(rideId).stream()
+                .filter(p -> "ACCEPTED".equalsIgnoreCase(p.getStatus())).map(RideParticipant::getUserId)
+                .collect(Collectors.toCollection(java.util.HashSet::new));
+        if (membership.getCreatorId()!=null) ids.add(membership.getCreatorId());
+        return ids.stream().sorted().toList();
     }
 
     @Transactional

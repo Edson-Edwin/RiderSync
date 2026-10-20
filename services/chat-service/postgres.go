@@ -117,7 +117,14 @@ func openChatDB(ctx context.Context, uri string) (*pgxpool.Pool, error) {
  CREATE INDEX IF NOT EXISTS recipients_unread ON chat_schema.message_recipients(user_id,message_id) WHERE read_at IS NULL;
  CREATE TABLE IF NOT EXISTS chat_schema.cleared_chats (
  ride_id text NOT NULL, user_id text NOT NULL, through_sequence bigint NOT NULL DEFAULT 0,
- PRIMARY KEY(ride_id,user_id));`)
+ PRIMARY KEY(ride_id,user_id));
+ DO $$ BEGIN
+ IF to_regprocedure('auth_schema.install_account_guard(regclass,text[])') IS NOT NULL THEN
+  PERFORM auth_schema.install_account_guard('chat_schema.messages',ARRAY['sender_id']);
+  PERFORM auth_schema.install_account_guard('chat_schema.reactions',ARRAY['user_id']);
+  PERFORM auth_schema.install_account_guard('chat_schema.message_recipients',ARRAY['user_id']);
+ END IF;
+ END $$;`)
 	if err != nil {
 		_ = tx.Rollback(ctx)
 		pool.Close()

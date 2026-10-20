@@ -56,8 +56,10 @@ class ApiService {
   static Future<void> sendMessage(String id, String content) async =>
       ApiClient.post('/chat/messages',
           body: {'ride_id': id, 'content': content});
-  static Future<List<dynamic>> liveLocations(String id) async =>
-      (await ApiClient.get('/ws/locations?${query({'ride_id': id})}') as List);
+  static Future<
+      List<dynamic>> liveLocations(String id) async => (await ApiClient.get(
+          '/ws/locations?${query({'ride_id': id, 'include_offline': 'true'})}')
+      as List);
   static Future<void> sendLiveLocation(
       {required String rideId,
       required double latitude,

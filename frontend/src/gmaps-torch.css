@@ -2,8 +2,8 @@
 
 .gmaps-rider-wrapper {
   position: relative;
-  width: 24px;
-  height: 24px;
+  width: 36px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -93,8 +93,8 @@
 
 /* Profile Picture Marker Modifications */
 .gmaps-rider-dot.profile-mode {
-  width: 18px;
-  height: 18px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   background: #18181b;
   border: 3px solid #fff;
@@ -117,6 +117,17 @@
   border-radius: 50%;
   object-fit: cover;
 }
+
+/* Offline means the last measured location, not a moving prediction. */
+.gmaps-rider-wrapper.is-offline .gmaps-rider-dot {
+  border-color: #787878 !important;
+  box-shadow: 0 0 0 3px #e5e5e5 !important;
+  filter: grayscale(1);
+}
+.gmaps-rider-wrapper.is-offline .gmaps-rider-label { background: #737373 !important; }
+.gmaps-rider-wrapper.is-offline .gmaps-torch-beam,
+.gmaps-rider-wrapper.is-offline .gmaps-pulse-halo,
+.gmaps-rider-wrapper.is-offline .gmaps-direction-ring { display: none; }
 
 .gmaps-rider-avatar-text {
   font-size: 8px;

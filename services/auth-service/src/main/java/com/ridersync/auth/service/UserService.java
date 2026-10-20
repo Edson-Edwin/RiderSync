@@ -29,9 +29,10 @@ public class UserService {
     private final com.ridersync.auth.repository.OutboxEventRepository outbox;
     private final com.fasterxml.jackson.databind.ObjectMapper json;
     private final AccountSecurityService security;
+    private final PlatformAccountDeletion deletion;
 
     public UserService(UserRepository userRepository, MotorcycleRepository motorcycleRepository, EmergencyContactRepository emergencyContactRepository, PasswordEncoder passwordEncoder, AuthService authService,
-            com.ridersync.auth.repository.OutboxEventRepository outbox, com.fasterxml.jackson.databind.ObjectMapper json, AccountSecurityService security) {
+            com.ridersync.auth.repository.OutboxEventRepository outbox, com.fasterxml.jackson.databind.ObjectMapper json, AccountSecurityService security, PlatformAccountDeletion deletion) {
         this.userRepository = userRepository;
         this.motorcycleRepository = motorcycleRepository;
         this.emergencyContactRepository = emergencyContactRepository;
@@ -40,6 +41,7 @@ public class UserService {
         this.outbox = outbox;
         this.json = json;
         this.security = security;
+        this.deletion = deletion;
     }
 
     @Transactional(readOnly = true)
@@ -239,8 +241,12 @@ public class UserService {
 
     @Transactional
     public void adminDeleteUser(UUID userId, UUID administratorId) {
-        User user = userRepository.findForUpdate(userId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        User user = userRepository.findForUpdate(userId).orElse(null);
+        if (user == null) {
+            if (deletion.completed(userId)) return;
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found");
+        }
+        deletion.clean(user);
         outbox.save(new com.ridersync.auth.domain.OutboxEvent("account.deleted", json.createObjectNode()
                 .put("email", user.getEmail()).put("userId", userId.toString())
                 .put("deletedBy", "ADMIN").put("time", java.time.Instant.now().toString()).toString()));

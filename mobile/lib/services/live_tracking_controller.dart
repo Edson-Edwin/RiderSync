@@ -71,7 +71,7 @@ class LiveTrackingController extends ChangeNotifier
         _queue(position);
       }, onError: (Object e) {
         error = 'GPS is unavailable. Sharing paused.';
-        unawaited(stop());
+        unawaited(stop(notifyServer: false));
       });
       _heartbeat = Timer.periodic(const Duration(seconds: 15), (_) {
         if (_last != null) _queue(_last!);
@@ -115,7 +115,7 @@ class LiveTrackingController extends ChangeNotifier
     }
   }
 
-  Future<void> stop() async {
+  Future<void> stop({bool notifyServer = true}) async {
     ++_generation;
     final previous = ride;
     ride = null;
@@ -127,13 +127,13 @@ class LiveTrackingController extends ChangeNotifier
     _changed();
     // Finish any older position before sending the stop tombstone.
     await _sending;
-    if (previous != null) {
+    if (previous != null && notifyServer) {
       try {
         await ApiService.sendLiveLocation(
             rideId: previous.id, latitude: 0, longitude: 0, speedKmh: -1);
       } catch (_) {
         error =
-            'Sharing stopped on this device. The last position expires within 2 minutes if the server is unreachable.';
+            'Sharing stopped on this device. Removal could not be confirmed; the last position may remain visible in grey for up to 24 hours if the server is unreachable.';
         _changed();
       }
     }
@@ -143,7 +143,9 @@ class LiveTrackingController extends ChangeNotifier
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
-      unawaited(stop());
+      // Pausing is a disconnection, not an explicit stop-sharing request.
+      // Keep the last measured position for the ride's grey offline marker.
+      unawaited(stop(notifyServer: false));
     }
   }
 

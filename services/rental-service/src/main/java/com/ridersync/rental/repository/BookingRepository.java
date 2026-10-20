@@ -14,6 +14,10 @@ import java.util.UUID;
 
 @Repository
 public interface BookingRepository extends JpaRepository<Booking, UUID> {
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "UPDATE rental_schema.bookings SET status=:next, updated_at=now() WHERE id=:id AND status=:expected", nativeQuery = true)
+    int transitionStatus(@Param("id") UUID id, @Param("expected") String expected, @Param("next") String next);
+
     interface OwnerTotals {
         long getTotalBookings();
         long getPending(); long getConfirmed(); long getActive();

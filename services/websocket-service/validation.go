@@ -8,6 +8,9 @@ import (
 )
 
 func validateLocationBroadcast(msg *LocationBroadcast, authUserID string) error {
+	// Presence is determined by the server, never by an uploaded flag.
+	msg.Offline = false
+	msg.AgeSeconds = 0
 	if strings.TrimSpace(msg.RideID) == "" || len(msg.RideID) > 128 {
 		return errors.New("valid ride_id is required")
 	}

@@ -14,6 +14,6 @@ import java.util.UUID;
 public interface AgencyRepository extends JpaRepository<Agency, UUID> {
     Optional<Agency> findByOwnerUserId(UUID ownerUserId);
 
-    @Query(value = "SELECT * FROM rental_schema.agencies a WHERE a.location IS NOT NULL AND ST_DWithin(a.location, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326), :radiusMeters)", nativeQuery = true)
+    @Query(value = "SELECT * FROM rental_schema.agencies a WHERE a.deleted_at IS NULL AND a.location IS NOT NULL AND ST_DWithin(a.location, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326), :radiusMeters)", nativeQuery = true)
     List<Agency> findNearbyAgencies(@Param("lon") double lon, @Param("lat") double lat, @Param("radiusMeters") double radiusMeters);
 }

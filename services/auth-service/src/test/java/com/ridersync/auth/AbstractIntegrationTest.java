@@ -37,6 +37,8 @@ public abstract class AbstractIntegrationTest {
 
     @DynamicPropertySource
     static void registerProperties(DynamicPropertyRegistry registry) {
+        // Most auth fixtures intentionally omit other platform schemas.
+        registry.add("account.deletion.required-tables", () -> "");
         registry.add("spring.datasource.url", () -> postgres.getJdbcUrl() + "?currentSchema=auth_schema");
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);

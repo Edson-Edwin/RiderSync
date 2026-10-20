@@ -175,8 +175,8 @@ backoff. GPS may sleep or restart without missing a queue: it reads shared state
 the next HTTP request. Sharing-stop tombstones prevent older telemetry from
 resurrecting a stopped rider. Nearby reads only examine the authorized ride.
 
-GPS latest state expires after five minutes; realtime display state after two
-minutes. This is intentionally ephemeral location sharing, not a route-history
+GPS latest state expires after five minutes; realtime positions become offline
+after 30 seconds and the latest fix is retained for at most 24 hours. This is intentionally ephemeral location sharing, not a route-history
 archive. Chat persists in PostgreSQL. Valkey loss clears live positions until new
 updates arrive. Do not promise exactly-once streaming or lossless GPS history.
 
@@ -273,3 +273,54 @@ An email failure does not undo a committed account deletion. Inspect the admin
 notification-failure view for pending failures. Provider acceptance does not
 prove inbox delivery. Kafka email mode additionally requires provisioning the
 `account.deleted` topic and deploying the updated notification worker.
+
+### Platform deletion and last-known rider positions
+
+Auth V9 adds a durable deletion receipt and account-write guards. Deletion now
+runs as one PostgreSQL transaction across the shared platform schemas. Repeating
+the same successful admin deletion returns 204 without queuing another email.
+Pending/confirmed rental bookings are cancelled with rental outbox events;
+completed booking amounts and pseudonymous references remain for history.
+Active rentals and unresolved paid event tickets block a new deletion with 409
+until resolved. Agencies are anonymised and hidden, their listings become
+inactive, and owner contact/profile/photo records are removed. Owned events are
+archived as DELETED; participation/bookmarks are removed and free-event waitlist
+capacity is reconciled. Authored chat content, reply previews and mentions are
+redacted; reactions, recipient records and local clear boundaries are removed.
+Messages in a deleted creator's rides are removed. Sessions, reset credentials
+and MFA records cascade with the account; obsolete queued auth emails are removed.
+
+A bounded repair worker starts after one minute and checks up to 25 legacy
+orphan accounts every ten minutes. A receipt makes repair restart-safe. For an
+account already removed by the old implementation, active financial records are
+retained, the agency/listings are hidden, and a DISPUTE support case is created
+for administrator resolution. Reconciliation never sends a new deletion email
+when the former recipient's account is already gone.
+
+The default `account.deletion.required-tables` preflight requires rides, rental,
+events and chat tables in this database. A missing component returns 503 without
+deleting the account. Do not disable this production check to work around a
+separate-database deployment; that topology needs a service-owned deletion
+workflow. The empty override is only used by isolated auth test fixtures.
+
+Rollout order: deploy rental V9 (adds `agencies.deleted_at`), updated rides
+(tracking roster and profile avatar responses), events 004 and chat; then deploy
+auth V9, followed by realtime and frontend. Auth installs guards on existing
+tables; service migrations/startup also install them when auth is already ready.
+The guards serialize account deletion against in-flight inserts. Preserve
+backups and verify the schema versions before enabling deletion in production.
+
+Booking status updates use a conditional database UPDATE; only the winning
+concurrent transition writes its outbox event. Losing or outdated transitions
+return 409 and must refresh their current status.
+
+Realtime retains the latest accepted fix for at most 24 hours, with the original
+timestamp/accuracy. After 30 seconds without updates, the web and native maps show a grey
+profile avatar, excludes it from the live count, and identifies it as the last
+known location. The `include_offline=true` snapshot option restores these markers
+after a reload or instance change. Retained coordinates require a current ride
+roster, so removed/deleted members are excluded. Explicit stop-sharing updates
+clear coordinates and remove the marker; a newer fix restores live colour.
+Server-provided fix age avoids relying on the viewing device's wall clock.
+Native backgrounding or GPS loss stops uploads while preserving the last fix;
+only an explicit stop-sharing action sends the coordinate-clearing tombstone.

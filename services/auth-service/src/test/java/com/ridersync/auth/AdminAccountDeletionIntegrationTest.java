@@ -95,7 +95,7 @@ class AdminAccountDeletionIntegrationTest extends AbstractIntegrationTest {
         }
         assertThat(http.exchange("/api/v1/users/me",HttpMethod.GET,new HttpEntity<>(bearer((String)deletedLogin.get("access_token"))),String.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(http.postForEntity("/api/v1/auth/refresh",Map.of("refresh_token",deletedLogin.get("refresh_token")),String.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        assertThat(http.exchange(path,HttpMethod.DELETE,new HttpEntity<>(bearer((String)adminLogin.get("access_token"))),String.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(http.exchange(path,HttpMethod.DELETE,new HttpEntity<>(bearer((String)adminLogin.get("access_token"))),String.class).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(db.queryForObject("SELECT count(*) FROM auth_schema.outbox_events WHERE topic='account.deleted' AND payload::jsonb->>'userId'=?",Long.class,victim.getId().toString())).isEqualTo(1);
         assertThat(db.queryForObject("SELECT payload::jsonb->>'email' FROM auth_schema.outbox_events WHERE topic='account.deleted' AND payload::jsonb->>'userId'=?",String.class,victim.getId().toString())).isEqualTo(victim.getEmail());
         assertThat(db.queryForObject("SELECT actor_id FROM auth_schema.audit_log WHERE action='ADMIN_ACCOUNT_DELETED' AND target_id=?",UUID.class,victim.getId().toString())).isEqualTo(admin.getId());

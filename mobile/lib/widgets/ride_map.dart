@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../theme/app_theme.dart';
+import 'rider_avatar.dart';
 
 class RideMap extends StatelessWidget {
   final List<LatLng> route;
@@ -50,16 +51,29 @@ class RideMap extends StatelessWidget {
           ]);
 }
 
-Marker placeMarker(LatLng point, String label, {bool rider = false}) => Marker(
-    point: point,
-    width: 44,
-    height: 44,
-    child: Tooltip(
-        message: label,
-        child: Container(
-            decoration: BoxDecoration(
-                color: rider ? AppTheme.lime : AppTheme.primaryTeal,
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 3)),
-            child: Icon(rider ? Icons.two_wheeler : Icons.place,
-                color: rider ? AppTheme.darkTeal : Colors.white, size: 23))));
+Marker placeMarker(LatLng point, String label,
+        {bool rider = false,
+        String? userId,
+        String? avatarUrl,
+        bool offline = false}) =>
+    Marker(
+        point: point,
+        width: 44,
+        height: 44,
+        child: Tooltip(
+            message: label,
+            child: Container(
+                decoration: BoxDecoration(
+                    color: offline
+                        ? Colors.grey
+                        : rider
+                            ? AppTheme.lime
+                            : AppTheme.primaryTeal,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 3)),
+                child: rider
+                    ? RiderAvatar(
+                        userId: userId ?? label,
+                        url: avatarUrl,
+                        offline: offline)
+                    : const Icon(Icons.place, color: Colors.white, size: 23))));

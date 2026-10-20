@@ -83,14 +83,30 @@ func handleLiveLocations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ride := strings.TrimSpace(r.URL.Query().Get("ride_id"))
-	if err := verifyRideMembership(withBearerToken(r.Context(), token), claims.UserID, ride); err != nil {
+	includeOffline := r.URL.Query().Get("include_offline") == "true"
+	var members map[string]bool
+	if includeOffline {
+		members, err = trackingMembers(withBearerToken(r.Context(), token), ride)
+	} else {
+		err = verifyRideMembership(withBearerToken(r.Context(), token), claims.UserID, ride)
+	}
+	if err != nil {
 		http.Error(w, http.StatusText(membershipStatus(err)), membershipStatus(err))
 		return
 	}
-	locations, err := hub.Snapshot(r.Context(), ride, false)
+	locations, err := hub.Snapshot(r.Context(), ride, includeOffline, includeOffline)
 	if err != nil && len(locations) == 0 {
 		http.Error(w, "Live snapshot temporarily unavailable", http.StatusServiceUnavailable)
 		return
+	}
+	if includeOffline {
+		filtered := locations[:0]
+		for _, loc := range locations {
+			if members[loc.UserID] {
+				filtered = append(filtered, loc)
+			}
+		}
+		locations = filtered
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
@@ -142,7 +158,22 @@ func handleSSETrackingStream(w http.ResponseWriter, r *http.Request) {
 	flusher.Flush()
 	var revision uint64
 	writeLocations := func() error {
-		for _, state := range hub.locations.updates(ride, revision) {
+		updates := hub.locations.updates(ride, revision)
+		var members map[string]bool
+		for _, state := range updates {
+			if state.msg.Offline && members == nil {
+				var err error
+				members, err = trackingMembers(withBearerToken(streamCtx, token), ride)
+				if err != nil {
+					return err
+				}
+			}
+		}
+		for _, state := range updates {
+			if state.msg.Offline && !members[state.msg.UserID] {
+				revision = state.revision
+				continue
+			}
 			if !time.Now().Before(claims.ExpiresAt.Time) {
 				return errors.New("stream credentials expired")
 			}

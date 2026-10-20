@@ -107,6 +107,7 @@ public class AgencyService {
     @Transactional(readOnly = true)
     public AgencyDto getAgencyById(UUID id) {
         Agency agency = agencyRepository.findById(id)
+                .filter(a -> a.getDeletedAt() == null)
                 .orElseThrow(() -> new IllegalArgumentException("Agency not found"));
         return toDto(agency);
     }

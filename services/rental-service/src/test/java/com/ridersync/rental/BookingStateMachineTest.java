@@ -42,10 +42,11 @@ public class BookingStateMachineTest {
         booking.setListing(listing);
 
         when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking));
+        when(bookingRepository.transitionStatus(bookingId, "PENDING", "CONFIRMED")).thenReturn(1);
 
         bookingService.updateBookingStatus(bookingId, ownerId, BookingStatus.CONFIRMED);
 
-        verify(bookingRepository).save(booking);
+        verify(bookingRepository).transitionStatus(bookingId, "PENDING", "CONFIRMED");
     }
 
     @Test
@@ -61,7 +62,7 @@ public class BookingStateMachineTest {
 
         when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking));
 
-        assertThrows(IllegalStateException.class, () -> {
+        assertThrows(org.springframework.web.server.ResponseStatusException.class, () -> {
             bookingService.updateBookingStatus(bookingId, ownerId, BookingStatus.CONFIRMED);
         });
     }

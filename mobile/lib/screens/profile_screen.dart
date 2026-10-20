@@ -9,6 +9,7 @@ import '../models/user_model.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/entity_form.dart';
+import '../widgets/rider_avatar.dart';
 import 'garage_screen.dart';
 import 'emergency_sos_screen.dart';
 import 'invitations_screen.dart';
@@ -91,21 +92,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         child: Column(children: [
                           Row(children: [
                             Stack(children: [
-                              CircleAvatar(
-                                  radius: 32,
-                                  backgroundColor: AppTheme.lightTeal,
-                                  child: image == null
-                                      ? const Icon(Icons.person_outline,
-                                          size: 32)
-                                      : ClipOval(
-                                          child: Image.network(image,
-                                              width: 64,
-                                              height: 64,
-                                              fit: BoxFit.cover,
-                                              errorBuilder: (_, __, ___) =>
-                                                  const Icon(
-                                                      Icons.person_outline,
-                                                      size: 32)))),
+                              RiderAvatar(
+                                  userId: user.id, url: image, size: 64),
                               Positioned(
                                   bottom: -4,
                                   right: -4,
