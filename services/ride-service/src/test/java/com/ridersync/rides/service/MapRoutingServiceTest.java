@@ -12,6 +12,22 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
 class MapRoutingServiceTest {
+    @Test
+    @org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+    void identifiesTransportFailuresWithoutLoggingSearchesOrCredentials(org.springframework.boot.test.system.CapturedOutput output) {
+        var service=service(); var upstream=server(service);
+        upstream.expect(anything()).andRespond(withException(new java.net.UnknownHostException("private-key precise-coordinates")));
+        var failure=assertThrows(ResponseStatusException.class,()->service.search("Kollam",null,null));
+        assertEquals(503,failure.getStatusCode().value());
+        assertTrue(output.getOut().contains("Map provider request failed (UnknownHostException)"));
+        assertFalse(output.getOut().contains("private-key"));
+        assertFalse(output.getOut().contains("precise-coordinates"));
+        upstream.verify();
+        upstream.reset();
+        upstream.expect(anything()).andRespond(withSuccess("{\"features\":[]}",MediaType.APPLICATION_JSON));
+        assertTrue(((List<?>)service.search("Kollam",null,null).get("results")).isEmpty());
+        upstream.verify();
+    }
     @Test void concurrentIdenticalSearchesShareOneProviderRequest() throws Exception {
         var service=service(); var upstream=server(service);
         var entered=new java.util.concurrent.CountDownLatch(1);
