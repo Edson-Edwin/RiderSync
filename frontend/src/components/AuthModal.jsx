@@ -17,6 +17,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
   const reduced = useReducedMotion();
   const compact = useMediaQuery('(max-width: 767px)');
   const contentRef = React.useRef(null);
+  const backdropPress = React.useRef(false);
   useDialogAccessibility(isOpen, onClose, contentRef);
   const [showGlobe, setShowGlobe] = React.useState(false);
 
@@ -201,7 +202,12 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
       className="modal-overlay"
       aria-hidden={!isOpen}
       inert={!isOpen ? '' : undefined}
-      onClick={onClose}
+      onPointerDown={event => { backdropPress.current = event.target === event.currentTarget; }}
+      onPointerCancel={() => { backdropPress.current = false; }}
+      onClick={event => {
+        if (backdropPress.current && event.target === event.currentTarget) onClose();
+        backdropPress.current = false;
+      }}
       style={{
         background: 'rgba(0, 0, 0, 0.7)',
         backdropFilter: 'blur(8px)',

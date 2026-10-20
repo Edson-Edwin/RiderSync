@@ -7,6 +7,9 @@ async function guest(page) {
 }
 
 test('registration shows live strength feedback and accepts existing server policy', async ({ page }) => {
+  // This desktop flow includes the animated globe and a complete registration.
+  // Keep individual assertions bounded while allowing the full interaction path.
+  test.setTimeout(60000);
   await page.setViewportSize({ width: 1280, height: 900 }); await guest(page);
   const registrations = [];
   await page.route('**/api/v1/auth/register', route => { registrations.push(route.request().postDataJSON()); return route.fulfill({ json: { message: 'OTP queued' } }); });
@@ -22,8 +25,9 @@ test('registration shows live strength feedback and accepts existing server poli
   await password.fill('LongerPassword12!');
   await expect(page.getByRole('meter')).toHaveAttribute('aria-valuenow', '4');
   const reveal = page.getByRole('button', { name: 'Show password', exact: true });
-  await reveal.focus(); await page.keyboard.press('Space');
+  await reveal.focus(); await expect(reveal).toBeFocused(); await page.keyboard.press('Space');
   await expect(password).toHaveAttribute('type', 'text'); await expect(reveal).toHaveAttribute('aria-pressed', 'true');
+  await expect(reveal).toBeFocused();
   await page.keyboard.press('Space'); await expect(password).toHaveAttribute('type', 'password');
   await page.screenshot({ path: test.info().outputPath('password-strength-desktop.png') });
   await password.fill('simple');

@@ -147,6 +147,23 @@ describe('AuthModal Component', () => {
     expect(mockOnAuthSuccess).toHaveBeenCalledWith(mockUser);
   });
 
+  it('dismisses only a press that starts and ends on the backdrop', () => {
+    render(<AuthModal isOpen={true} onClose={mockOnClose} onAuthSuccess={mockOnAuthSuccess} />);
+    const dialog = screen.getByRole('dialog', { name: 'RiderSync account' });
+    const backdrop = dialog.parentElement;
+    // Validation can move the form between pointer-down and pointer-up.
+    fireEvent.pointerDown(screen.getByRole('button', { name: /Login to RiderSync/i }));
+    fireEvent.click(backdrop);
+    expect(mockOnClose).not.toHaveBeenCalled();
+    fireEvent.pointerDown(backdrop);
+    fireEvent.pointerCancel(backdrop);
+    fireEvent.click(backdrop);
+    expect(mockOnClose).not.toHaveBeenCalled();
+    fireEvent.pointerDown(backdrop);
+    fireEvent.click(backdrop);
+    expect(mockOnClose).toHaveBeenCalledOnce();
+  });
+
   it('displays error message on login failure', async () => {
     AuthAPI.login.mockRejectedValueOnce(new Error('Invalid credentials'));
 
