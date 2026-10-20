@@ -1,3 +1,5 @@
+import NewPasswordField from './core/NewPasswordField';
+import { passwordPolicyError } from '../lib/passwordPolicy';
 import AccountControls from './AccountControls';
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -88,7 +90,8 @@ export default function ProfileView({ onProfileUpdated }) {
     setMessage(''); setError(''); setErrorTarget('password');
     if (newPassword !== confirmPassword) { setError('New passwords do not match.'); return; }
     if (newPassword === currentPassword) { setError('Choose a password different from your current password.'); return; }
-    if (new TextEncoder().encode(newPassword).length > 72) { setError('Password must be no more than 72 bytes.'); return; }
+    const policyError = passwordPolicyError(newPassword);
+    if (policyError) { setError(policyError); return; }
     setChangingPassword(true);
     try {
       await UserAPI.changePassword(currentPassword, newPassword);
@@ -136,11 +139,15 @@ export default function ProfileView({ onProfileUpdated }) {
           <h3 id="account-security" tabIndex={-1} style={{ display: 'flex', gap: 10, alignItems: 'center', scrollMarginTop: 80 }}><KeyRound size={24} />Security & Credentials</h3>
           <p style={{ margin: '16px 0', color: 'var(--text-sub)' }}>After updating your password, sign in again with the new password.</p>
           <form onSubmit={changePassword} aria-label="Change password" style={{ display: 'grid', gap: 16 }}>
-            {[[currentPassword, setCurrentPassword, 'current-password', 'Current Password'], [newPassword, setNewPassword, 'new-password', 'New Password'], [confirmPassword, setConfirmPassword, 'confirm-password', 'Confirm New Password']].map(([value, setValue, id, label]) => <div key={id}>
-              <label className="input-label-faang" htmlFor={id}>{label}</label>
-              <input id={id} className="input-faang" type="password" autoComplete={id === 'current-password' ? 'current-password' : 'new-password'} value={value} onChange={e => setValue(e.target.value)} required minLength={id === 'current-password' ? undefined : 6} disabled={changingPassword} />
-            </div>)}
-            <small>Use at least 6 characters.</small>
+            <div>
+              <label className="input-label-faang" htmlFor="current-password">Current Password</label>
+              <input id="current-password" className="input-faang" type="password" autoComplete="current-password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} required disabled={changingPassword} />
+            </div>
+            <NewPasswordField id="new-password" name="newPassword" label="New Password" value={newPassword} onValueChange={setNewPassword} disabled={changingPassword} />
+            <div>
+              <label className="input-label-faang" htmlFor="confirm-password">Confirm New Password</label>
+              <input id="confirm-password" className="input-faang" type="password" autoComplete="new-password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} required minLength={6} disabled={changingPassword} />
+            </div>
             {error && errorTarget === 'password' && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
             <button className="btn-cyan" type="submit" disabled={changingPassword}>{changingPassword ? 'Updating Password…' : 'Update Password'}</button>
           </form>

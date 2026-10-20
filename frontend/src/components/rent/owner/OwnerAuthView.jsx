@@ -1,3 +1,5 @@
+import NewPasswordField from '../../core/NewPasswordField';
+import { passwordPolicyError } from '../../../lib/passwordPolicy';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -45,31 +47,6 @@ export default function OwnerAuthView() {
     setNameError('');
   };
 
-  const getPasswordStrength = (pwd) => {
-    if (!pwd) return '';
-    if (pwd.length < 6) return 'weak';
-    let strength = 0;
-    if (/[a-zA-Z]/.test(pwd)) strength += 1;
-    if (/\d/.test(pwd)) strength += 1;
-    if (/[^a-zA-Z\d]/.test(pwd)) strength += 1;
-    if (pwd.length >= 8) strength += 1;
-    
-    if (strength <= 1) return 'weak';
-    if (strength === 2) return 'ok';
-    return 'strong';
-  };
-
-  const passwordStrength = !isLogin ? getPasswordStrength(password) : '';
-
-  const getStrengthColor = (strength) => {
-    switch (strength) {
-      case 'weak': return '#ef4444';
-      case 'ok': return '#eab308';
-      case 'strong': return '#22c55e';
-      default: return '#e5e7eb';
-    }
-  };
-
   // Step 2: OTP
   const [otpCode, setOtpCode] = useState('');
   const [otpMsg, setOtpMsg] = useState('');
@@ -98,6 +75,8 @@ export default function OwnerAuthView() {
         handleAuthSuccess(res.user);
         // Resolve current owner status before choosing dashboard or onboarding.
       } else {
+        const policyError = passwordPolicyError(password);
+        if (policyError) throw new Error(policyError);
         const res = await AuthAPI.register({ email, password, full_name: fullName, phone_number: phoneNumber });
         setOtpMsg(res.message || "Your OTP email is queued for delivery. Enter the code when it arrives.");
         setStep(2);
@@ -252,19 +231,13 @@ export default function OwnerAuthView() {
                   )}
                   <input type="email" placeholder="Work Email" required value={email} onChange={e => setEmail(e.target.value)} style={inputStyle} />
                   
-                  <div style={{ position: 'relative', marginBottom: !isLogin && password ? '4px' : '16px' }}>
-                    <input type={showPassword ? "text" : "password"} placeholder="Password" required value={password} onChange={e => setPassword(e.target.value)} style={{...inputStyle, paddingRight: '40px', marginBottom: 0}} />
-                    <button type="button" onClick={() => setShowPassword(!showPassword)} style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#71717a', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {!isLogin ? <NewPasswordField label="Password" name="password" placeholder="Password" value={password} onValueChange={setPassword} disabled={loading} /> : (
+                  <div style={{ position: 'relative', marginBottom: '16px' }}>
+                    <input type={showPassword ? "text" : "password"} placeholder="Password" aria-label="Password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} style={{...inputStyle, paddingRight: '40px', marginBottom: 0}} />
+                    <button type="button" aria-label="Show password" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)} style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#71717a', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                     </button>
                   </div>
-                  {!isLogin && password && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', marginBottom: '16px' }}>
-                      <div style={{ flex: 1, height: '4px', background: '#e5e7eb', borderRadius: '2px', overflow: 'hidden' }}>
-                        <div style={{ height: '100%', width: passwordStrength === 'weak' ? '33%' : passwordStrength === 'ok' ? '66%' : '100%', background: getStrengthColor(passwordStrength), transition: 'all 0.3s ease' }}></div>
-                      </div>
-                      <span style={{ color: getStrengthColor(passwordStrength), fontWeight: 500, width: '40px', textTransform: 'capitalize' }}>{passwordStrength}</span>
-                    </div>
                   )}
 
                   <button type="submit" disabled={loading} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: '#09090b', color: '#f4f4f5', fontWeight: 700, fontSize: '15px', border: 'none', cursor: loading ? 'wait' : 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', marginTop: '8px' }}>

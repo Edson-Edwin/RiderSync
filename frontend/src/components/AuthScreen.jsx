@@ -1,3 +1,5 @@
+import NewPasswordField from './core/NewPasswordField';
+import { passwordPolicyError } from '../lib/passwordPolicy';
 import React, { useState } from 'react';
 import { AuthAPI } from '../api';
 
@@ -27,6 +29,8 @@ export default function AuthScreen({ onAuthSuccess }) {
         const res = await AuthAPI.login(email, password);
         onAuthSuccess(res.user);
       } else {
+        const policyError = passwordPolicyError(password);
+        if (policyError) throw new Error(policyError);
         const res = await AuthAPI.register({
           email,
           password,
@@ -61,6 +65,8 @@ export default function AuthScreen({ onAuthSuccess }) {
     e.preventDefault();
     setError(null);
     try {
+      const policyError = passwordPolicyError(newPassword);
+      if (policyError) throw new Error(policyError);
       const res = await AuthAPI.confirmPasswordReset(resetToken, newPassword);
       setResetMsg(res.message);
       setTimeout(() => {
@@ -147,18 +153,10 @@ export default function AuthScreen({ onAuthSuccess }) {
             />
           </div>
 
-          <div>
-            <label className="input-label">Password</label>
-            <input
-              type="password"
-              className="input-field"
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              minLength={6}
-            />
-          </div>
+          {mode === 'register' ? <NewPasswordField label="Password" name="password" value={password} onValueChange={setPassword} disabled={loading} /> : <div>
+            <label className="input-label" htmlFor="screen-login-password">Password</label>
+            <input id="screen-login-password" type="password" autoComplete="current-password" className="input-field" placeholder="••••••••" value={password} onChange={e => setPassword(e.target.value)} required />
+          </div>}
 
           <button type="submit" className="btn-primary" disabled={loading} style={{ justifyContent: 'center', marginTop: '0.5rem', padding: '0.85rem' }}>
             {loading ? 'Processing...' : mode === 'login' ? 'Sign In 🔑' : 'Create Account 🚀'}
@@ -227,16 +225,7 @@ export default function AuthScreen({ onAuthSuccess }) {
                   />
                 </div>
                 <div style={{ marginBottom: '1rem' }}>
-                  <label className="input-label">New Password</label>
-                  <input
-                    type="password"
-                    className="input-field"
-                    placeholder="Minimum 6 characters"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    required
-                    minLength={6}
-                  />
+                  <NewPasswordField label="New Password" name="newPassword" value={newPassword} onValueChange={setNewPassword} />
                 </div>
                 <div style={{ display: 'flex', gap: '0.8rem', justifyContent: 'flex-end' }}>
                   <button type="button" className="btn-secondary" onClick={() => setShowResetModal(false)}>Cancel</button>

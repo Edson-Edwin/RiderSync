@@ -1,3 +1,5 @@
+import NewPasswordField from './core/NewPasswordField';
+import { passwordPolicyError } from '../lib/passwordPolicy';
 import AdminOperations from './AdminOperations';
 import UserAvatar from './core/UserAvatar';
 import AppPagination from './core/AppPagination';
@@ -154,6 +156,8 @@ export default function AdminDashboard() {
           is_active: formData.isActive,
         });
       } else {
+        const policyError = passwordPolicyError(formData.password);
+        if (policyError) throw new Error(policyError);
         await AdminAPI.createUser({
           email: formData.email,
           password: formData.password,
@@ -409,10 +413,7 @@ export default function AdminDashboard() {
                     <label className="input-label-faang">Email Address</label>
                     <input type="email" required className="input-faang" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} />
                   </div>
-                  <div>
-                    <label className="input-label-faang">Initial Password</label>
-                    <input type="password" required className="input-faang" value={formData.password} onChange={(e) => setFormData({ ...formData, password: e.target.value })} />
-                  </div>
+                  <NewPasswordField label="Initial Password" name="password" value={formData.password} onValueChange={password => setFormData({ ...formData, password })} />
                 </>
               )}
               <div>

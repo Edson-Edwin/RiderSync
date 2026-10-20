@@ -1,3 +1,5 @@
+import NewPasswordField from './core/NewPasswordField';
+import { passwordPolicyError } from '../lib/passwordPolicy';
 import useReducedMotion from '../hooks/useReducedMotion';
 import useMediaQuery from '../hooks/useMediaQuery';
 import React, { useState } from 'react';
@@ -89,31 +91,6 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
     }
   };
 
-  const getPasswordStrength = (pwd) => {
-    if (!pwd) return '';
-    if (pwd.length < 6) return 'weak';
-    let strength = 0;
-    if (/[a-zA-Z]/.test(pwd)) strength += 1;
-    if (/\d/.test(pwd)) strength += 1;
-    if (/[^a-zA-Z\d]/.test(pwd)) strength += 1;
-    if (pwd.length >= 8) strength += 1;
-    
-    if (strength <= 1) return 'weak';
-    if (strength === 2) return 'ok';
-    return 'strong';
-  };
-
-  const passwordStrength = mode === 'register' ? getPasswordStrength(password) : '';
-
-  const getStrengthColor = (strength) => {
-    switch (strength) {
-      case 'weak': return '#ef4444';
-      case 'ok': return '#eab308';
-      case 'strong': return '#22c55e';
-      default: return '#e5e7eb';
-    }
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (authRequestPending.current) return;
@@ -131,6 +108,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
         onAuthSuccess(res.user);
         onClose();
       } else if (mode === 'register') {
+        const policyError = passwordPolicyError(password);
+        if (policyError) throw new Error(policyError);
         const res = await AuthAPI.register({
           email,
           password,
@@ -203,6 +182,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
     e.preventDefault();
     setError(null);
     try {
+      const policyError = passwordPolicyError(newPassword);
+      if (policyError) throw new Error(policyError);
       const res = await AuthAPI.confirmPasswordReset(resetToken, newPassword);
       setResetMsg(res.message);
       setTimeout(() => {
@@ -546,12 +527,13 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
                       </div>
 
                       <div>
-                        <label style={{ display: 'block', fontSize: '0.85rem', color: '#52525b', marginBottom: '0.4rem' }}>
+                        {mode === 'register' ? <NewPasswordField label="Password" name="password" placeholder="Enter your password" value={password} onValueChange={setPassword} disabled={loading} /> : <>
+                        <label htmlFor="auth-login-password" style={{ display: 'block', fontSize: '0.85rem', color: '#52525b', marginBottom: '0.4rem' }}>
                           Password
                         </label>
                         <div style={{ position: 'relative' }}>
                           <input
-                            type={showPassword ? "text" : "password"}
+                            id="auth-login-password" autoComplete="current-password" type={showPassword ? "text" : "password"}
                             placeholder="Enter your password"
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
@@ -571,6 +553,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
                           />
                           <button
                             type="button"
+                            aria-label="Show password" aria-pressed={showPassword}
                             onClick={() => setShowPassword(!showPassword)}
                             style={{
                               position: 'absolute',
@@ -589,21 +572,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
                             {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                           </button>
                         </div>
-                        {mode === 'register' && password && (
-                          <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.75rem' }}>
-                            <div style={{ flex: 1, height: '4px', background: '#e5e7eb', borderRadius: '2px', overflow: 'hidden' }}>
-                              <div style={{ 
-                                height: '100%', 
-                                width: passwordStrength === 'weak' ? '33%' : passwordStrength === 'ok' ? '66%' : '100%',
-                                background: getStrengthColor(passwordStrength),
-                                transition: 'all 0.3s ease'
-                              }}></div>
-                            </div>
-                            <span style={{ color: getStrengthColor(passwordStrength), fontWeight: '500', width: '40px', textTransform: 'capitalize' }}>
-                              {passwordStrength}
-                            </span>
-                          </div>
-                        )}
+                        </>}
                         {mode === 'login' && <details open={showAuthenticator} onToggle={e => setShowAuthenticator(e.currentTarget.open)}><summary>Use two-step verification</summary><label className="input-label-faang">Authenticator or recovery code (if enabled)<input className="input-faang" autoComplete="one-time-code" maxLength={32} value={authenticatorCode} onChange={e => setAuthenticatorCode(e.target.value.trim())} /></label></details>}
                         {mode === 'login' && (
                           <div style={{ textAlign: 'right', marginTop: '0.35rem' }}>
@@ -760,17 +729,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
                         style={{ width: '100%', background: '#f4f4f5', border: '1px solid rgba(0,0,0,0.1)', borderRadius: '30px', padding: '0.75rem 1.2rem', color: '#000000' }}
                       />
                     </div>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', color: '#52525b', marginBottom: '0.4rem' }}>New Password</label>
-                      <input
-                        type="password"
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        required
-                        minLength={6}
-                        style={{ width: '100%', background: '#f4f4f5', border: '1px solid rgba(0,0,0,0.1)', borderRadius: '30px', padding: '0.75rem 1.2rem', color: '#000000' }}
-                      />
-                    </div>
+                    <NewPasswordField label="New Password" name="newPassword" value={newPassword} onValueChange={setNewPassword} />
                     <div style={{ display: 'flex', gap: '0.8rem', marginTop: '0.5rem' }}>
                       <button
                         type="button"
