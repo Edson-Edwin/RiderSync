@@ -14,6 +14,8 @@ import { RidesAPI, TrackingAPI } from '../api';
 import JoinRideInput from './rides/JoinRideInput';
 import RideDetailsPane from './rides/RideDetailsPane';
 import RiderAvatars from './rides/RiderAvatars';
+import SkeletonReveal from './core/SkeletonReveal';
+import RideRowSkeleton from './rides/RideRowSkeleton';
 import CreateRideForm from './rides/CreateRideForm';
 import { useAuth } from '../context/AuthContext';
 
@@ -160,12 +162,6 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   });
 
   const invitationPages = useCollectionPage(invitations, 12);
-
-  useEffect(() => {
-    if (ridesQueryError) {
-      setError(ridesQueryError.message || 'Failed to load rides');
-    }
-  }, [ridesQueryError]);
 
   // Load ride from URL param on mount/change
   useEffect(() => {
@@ -563,9 +559,13 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                 </div>
 
                 {/* List Body */}
-                {isLoadingRides && <div className="ride-list-loading" style={{ padding: 40, textAlign: 'center', color: '#6b7280' }}>Loading rides...</div>}
+                <span className="sr-only" role="status">{isLoadingRides ? 'Loading rides…' : ''}</span>
+                {!isLoadingRides && ridesQueryError && <div className="ride-empty-state" role="alert" style={{ padding: 24 }}>
+                  <p>{ridesQueryError.message || 'Failed to load rides'}</p>
+                  <button type="button" className="ride-secondary-button" onClick={() => listQuery.refetch()}>Retry rides</button>
+                </div>}
                 
-                {!isLoadingRides && filteredRides.length === 0 && (
+                {!isLoadingRides && !ridesQueryError && filteredRides.length === 0 && (
                   <div className="ride-empty-state" style={{ padding: '48px 24px', textAlign: 'center' }}>
                     <Navigation size={36} style={{ margin: '0 auto 12px', color: '#9ca3af' }} />
                     <h3 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 4px', color: '#111827' }}>No rides found</h3>
@@ -575,14 +575,16 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                   </div>
                 )}
 
-                <div id="ride-results" className="ride-rows pagination-results">
-                  {filteredRides.map((ride, index) => {
+                <div id="ride-results" className="ride-rows pagination-results" aria-busy={isLoadingRides}>
+                  {(isLoadingRides ? [null, null, null] : filteredRides).map((ride, index) => {
+                    if (!ride) return <SkeletonReveal key={index} loading skeleton={<RideRowSkeleton />} />;
                     const completed = isCompletedStatus(ride.status);
                     const alreadyJoined = myRideIds.has(ride.id) || ride.creator_id === user?.id;
                     const joiningThis = joinMutation.isPending && joinMutation.variables === ride.id;
                     const timeStatusText = completed ? 'Completed' : getRelativeTimeStatus(ride.scheduled_at);
 
                     return (
+                      <SkeletonReveal key={index} skeleton={<RideRowSkeleton />}>
                       <div
                         key={ride.id}
                         className={`ride-row${selectedRide?.id === ride.id ? ' is-selected' : ''}`}
@@ -618,6 +620,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                           </button>
                         </div>
                       </div>
+                      </SkeletonReveal>
                     );
                   })}
                 </div>

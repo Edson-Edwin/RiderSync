@@ -1,0 +1,19 @@
+.ride-rows > .t-skel { border-bottom: 1px solid var(--border-color, #ededee); }
+.ride-rows > .t-skel:last-child { border-bottom: 0; }
+.ride-rows .t-skel .ride-row { border-bottom: 0; }
+.ride-rows .t-skel.is-revealed .t-skel-skeleton { position: absolute; inset: 0; overflow: hidden; }
+.ride-row-skeleton { cursor: default; pointer-events: none; }
+.ride-row-skeleton .t-skel-piece { display: block; background: var(--bg-card-subtle, #edf0f2); border-radius: 5px; }
+.ride-row-skeleton .ride-thumbnail { border: 0; border-radius: 10px; }
+.ride-skeleton-lines { display: grid; gap: 8px; padding: 3px 0; }
+.ride-skeleton-title { width: 78%; height: 17px; }
+.ride-skeleton-location { width: 58%; height: 12px; }
+.ride-skeleton-date { width: 65%; height: 12px; }
+.ride-skeleton-meta { width: 85%; height: 12px; }
+.ride-skeleton-avatars { display: flex; align-items: center; min-height: 44px; }
+.ride-skeleton-avatars .t-skel-piece { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--ride-surface, #fff); }
+.ride-skeleton-avatars .t-skel-piece + .t-skel-piece { margin-left: -11px; }
+.ride-skeleton-button { width: 64px; height: 36px; }
+@media (max-width: 767px) {
+  .ride-skeleton-button { height: 44px; }
+}
