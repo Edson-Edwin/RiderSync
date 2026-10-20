@@ -194,6 +194,7 @@ public class MapRoutingService {
             throw failure;
         } catch (RestClientException error) {
             // Never expose provider credentials, URLs, or request coordinates in errors.
+            log.warn("Map provider request failed ({})", error.getMostSpecificCause().getClass().getSimpleName());
             var failure = unavailable("The map provider is unavailable. Please retry shortly");
             pending.completeExceptionally(failure);
             throw failure;
