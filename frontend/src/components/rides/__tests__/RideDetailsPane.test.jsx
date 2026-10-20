@@ -1,0 +1,73 @@
+import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import RideDetailsPane from '../RideDetailsPane';
+import { TrackingAPI } from '../../../api';
+import { useLiveTracking } from '../../../context/LiveTrackingContext';
+
+vi.mock('../../../api', () => ({ TrackingAPI: { createWebSocket: vi.fn() } }));
+vi.mock('../../../context/LiveTrackingContext', () => ({ useLiveTracking: vi.fn() }));
+const user = { id: 'rider-one', full_name: 'Test Rider', role: 'ROLE_USER' };
+const ride = { id: 'ride-one', creator_id: user.id, title: 'Test ride', privacy: 'PRIVATE', join_code: 'RIDE123', scheduled_at: '2027-01-15T09:00:00Z', total_distance_km: 80, estimated_duration_min: 120, waypoints: [{ sequence_order: 1, location_name: 'End' }, { sequence_order: 0, location_name: 'Start' }], participants: [{ user_id: user.id, full_name: user.full_name, status: 'ACCEPTED' }, { user_id: 'other', full_name: 'Other Rider', status: 'ACCEPTED' }, { user_id: 'other', full_name: 'Other Rider', status: 'ACCEPTED' }] };
+let tracking, stream;
+beforeEach(() => {
+  vi.clearAllMocks();
+  tracking = { isTracking: true, trackingRideId: ride.id, sharingStatus: 'sharing', startTracking: vi.fn(), stopTracking: vi.fn() };
+  useLiveTracking.mockReturnValue(tracking);
+  stream = { close: vi.fn() }; TrackingAPI.createWebSocket.mockReturnValue(stream);
+});
+const load = props => render(<MemoryRouter><RideDetailsPane selectedRide={ride} user={user} {...props} /></MemoryRouter>);
+
+it('preserves map, chat, invite, deletion, route order and unique participants', () => {
+  const map = vi.fn(), invite = vi.fn(), remove = vi.fn();
+  const view = load({ onOpenMapWithRide: map, onShowInviteModal: invite, onDeleteRide: remove, liveLocations: [{ user_id: 'other' }] });
+  fireEvent.click(screen.getByRole('button', { name: 'View Map' })); expect(map).toHaveBeenCalledWith(ride);
+  expect(screen.getByRole('link', { name: 'Ride group chat' })).toHaveAttribute('href', '/rides/ride-one/chat');
+  fireEvent.click(screen.getByRole('button', { name: 'Invite' })); expect(invite).toHaveBeenCalledWith(true, expect.any(HTMLButtonElement));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Ride' })); expect(remove).toHaveBeenCalledWith(ride.id, expect.anything());
+  expect([...view.container.querySelectorAll('.ride-details-route strong')].map(node => node.textContent)).toEqual(['Start', 'End']);
+  fireEvent.click(screen.getByText('View All Riders (2)')); expect(screen.getAllByText('Other Rider')).toHaveLength(1);
+  expect(screen.getAllByRole('img', { name: 'Location available' })).toHaveLength(2);
+  expect(screen.getByText('80 km')).toBeVisible(); expect(screen.getByText('2h 0m')).toBeVisible();
+  view.unmount(); expect(stream.close).toHaveBeenCalledOnce();
+});
+
+it('handles absent route data without inventing stops and remains safe when the ride arrives later', () => {
+  const view = load({ selectedRide: null, liveLocations: null });
+  view.rerender(<MemoryRouter><RideDetailsPane selectedRide={{ id: 'another', title: 'No route' }} user={user} /></MemoryRouter>);
+  expect(screen.getByText('No route stops have been added yet.')).toBeVisible();
+  expect(screen.queryByText(/Kollam|Pathanamthitta|Wayanad/)).not.toBeInTheDocument();
+  expect(screen.getByText('Not scheduled')).toBeVisible();
+});
+
+it('keeps join and exit actions gated by membership and prevents repeated pending actions', () => {
+  const join = vi.fn(), leave = vi.fn();
+  const outsiderRide = { ...ride, creator_id: 'leader', participants: [] };
+  const view = load({ selectedRide: outsiderRide, onJoinRide: join, onLeaveRide: leave, joining: true });
+  expect(screen.getByRole('button', { name: 'Joining…' })).toBeDisabled();
+  expect(screen.queryByRole('link', { name: 'Ride group chat' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Live location sharing' })).not.toBeInTheDocument();
+  view.rerender(<MemoryRouter><RideDetailsPane selectedRide={outsiderRide} user={user} membershipKnown onLeaveRide={leave} leaving /></MemoryRouter>);
+  expect(screen.getByRole('button', { name: 'Leaving…' })).toBeDisabled();
+  expect(screen.getByRole('link', { name: 'Ride group chat' })).toBeVisible();
+});
+
+it('shows copy failures accurately and confirms success only after the clipboard resolves', async () => {
+  const clipboard = { writeText: vi.fn().mockRejectedValueOnce(new Error('Not allowed')).mockResolvedValueOnce(undefined) };
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+  const notice = vi.fn(); load({ onSuccessMsg: notice });
+  fireEvent.click(screen.getByRole('button', { name: 'Code: RIDE123' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Copy this join code: RIDE123'); expect(notice).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Code: RIDE123' }));
+  await waitFor(() => expect(notice).toHaveBeenCalledWith('Join code copied to clipboard!'));
+  expect(clipboard.writeText).toHaveBeenCalledWith('RIDE123');
+});
+
+it('preserves sharing control and displays server/GPS failures inside the sheet', () => {
+  tracking.sharingStatus = 'error'; tracking.sharingError = 'Sharing unavailable; retrying';
+  load({ actionError: 'Could not leave ride' });
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not leave ride');
+  expect(screen.getByText('Sharing unavailable; retrying')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Stop Sharing' })); expect(tracking.stopTracking).toHaveBeenCalledOnce();
+});

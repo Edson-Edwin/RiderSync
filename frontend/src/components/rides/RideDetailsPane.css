@@ -1,0 +1,36 @@
+.ride-details-sheet { --foreground: #000; --text-secondary: #000; --text-muted: #000; --surface-raised: #fff; --surface-muted: #fff; --accent: #000; --accent-foreground: #fff; background: #fff; color: #000; }
+.ride-details-sheet button, .ride-details-content a, .ride-monochrome .decision-actions button { background: #000; color: #fff; border-color: #000; min-height: 44px; }
+.ride-details-sheet button:hover, .ride-details-sheet button:active { background: #000; color: #fff; }
+.ride-details-sheet button[data-grabber] span, .ride-details-sheet button[data-grabber]:hover span, .ride-details-sheet[data-dragging] button[data-grabber] span { background: #fff; }
+.ride-details-sheet img { filter: grayscale(1); }
+.ride-details-content { color: #000; background: #fff; padding: 4px 0 24px; }
+.ride-details-content button, .ride-details-content a { display: inline-flex; gap: 7px; align-items: center; justify-content: center; padding: 10px 14px; border: 1px solid #000; border-radius: 14px; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.ride-details-content button:disabled { opacity: .55; cursor: wait; }
+.ride-details-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.ride-details-description { margin-bottom: 20px; white-space: pre-wrap; line-height: 1.6; }
+.ride-details-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; padding: 20px 0; margin: 0; border-block: 1px solid #ddd; }
+.ride-details-facts dt { font-size: 12px; margin-bottom: 5px; }
+.ride-details-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ride-details-section { padding-top: 24px; }
+.ride-details-section h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 16px; font-size: 15px; font-weight: 700; color: #000; }
+.ride-details-section p { margin-top: 12px; line-height: 1.6; }
+.ride-details-section-heading { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.ride-details-section-heading h3 { margin: 0; }
+.ride-details-route { list-style: none; padding: 0; margin: 0; }
+.ride-details-route li { position: relative; display: flex; gap: 14px; padding-bottom: 24px; }
+.ride-details-route li:not(:last-child)::after { content: ''; position: absolute; top: 28px; bottom: 0; left: 14px; width: 1px; background: #000; }
+.ride-details-route li:last-child { padding-bottom: 0; }
+.ride-details-pin { display: grid; width: 29px; height: 29px; flex: 0 0 29px; place-items: center; border: 1px solid #000; border-radius: 50%; }
+.ride-details-route strong, .ride-details-riders strong { display: block; overflow-wrap: anywhere; }
+.ride-details-route div > span, .ride-details-riders div > span { display: block; margin-top: 5px; font-size: 12px; }
+.ride-details-riders { border: 1px solid #000; border-radius: 14px; overflow: hidden; }
+.ride-details-riders summary { padding: 14px 16px; cursor: pointer; background: #000; color: #fff; font-weight: 600; }
+.ride-details-riders ul { list-style: none; padding: 0 14px; margin: 0; }
+.ride-details-riders li { display: flex; align-items: center; gap: 12px; padding: 14px 0; }
+.ride-details-riders li + li { border-top: 1px solid #ddd; }
+.ride-details-riders li > div { min-width: 0; flex: 1; }
+.ride-details-avatar { display: block; width: 36px; height: 36px; flex: 0 0 36px; border-radius: 50%; overflow: hidden; }
+.ride-details-notice { padding: 14px; margin: 12px 0; border: 1px solid #000; border-radius: 12px; color: #000; }
+.ride-monochrome { --foreground: #000; --text-secondary: #000; --danger: #000; background: #fff; color: #000; }
+.ride-monochrome button { background: #000; color: #fff; }
+@media (max-width: 360px) { .ride-details-actions > * { flex: 1 1 44%; } .ride-details-facts { gap: 16px 12px; } }

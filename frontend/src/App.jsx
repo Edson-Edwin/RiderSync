@@ -1,4 +1,5 @@
 import HelpCenter from './components/HelpCenter';
+import { importWithAssetRecovery } from './lib/importWithAssetRecovery';
 import { readBrowserStorage, writeBrowserStorage } from './lib/browserStorage';
 import React, { useEffect, Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, Link } from 'react-router-dom';
@@ -23,7 +24,7 @@ const EmergencyContactsView = lazy(() => import('./components/EmergencyContactsV
 const ProfileView = lazy(() => import('./components/ProfileView'));
 const RideChatPage = lazy(() => import('./components/rides/RideChatPage'));
 const MessagesPage = lazy(() => import('./components/rides/MessagesPage'));
-const RidesView = lazy(() => import('./components/RidesView'));
+const RidesView = lazy(() => importWithAssetRecovery(() => import('./components/RidesView')));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const ProfileStepper = lazy(() => import('./components/ProfileStepper'));
 

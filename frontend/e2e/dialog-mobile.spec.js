@@ -1,6 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { installMobileFixtures, mobileRide, mobileUser } from './fixtures/mobile';
 
+test.beforeEach(({ page }) => {
+  page.on('pageerror', error => console.log(`Browser exception: ${error.stack}`));
+  page.on('console', message => { if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) console.log(`Browser error: ${message.text()}`); });
+});
+
 for (const width of [320, 1280]) {
   test(`ride review at ${width}px traps focus, preserves editing and retries a failed publish`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 320 ? 480 : 900 });

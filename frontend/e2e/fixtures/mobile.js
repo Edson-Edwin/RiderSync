@@ -10,6 +10,13 @@ export const mobileBooking = { id: 'booking-one', bookingId: 'booking-one', list
 export const mobileRide = { id: 'ride-one', title: 'Weekend Western Ghats Group Ride', description: 'A relaxed group ride with friends.', creator_id: mobileUser.id, status: 'PUBLISHED', scheduled_at: '2027-01-15T09:00:00Z', total_distance_km: 80, estimated_duration_min: 120, participant_count: 2, start_location_name: 'Kochi', end_location_name: 'Munnar', participants: [], waypoints: [] };
 
 export async function installMobileFixtures(page, { storageConsent = true } = {}) {
+  // Local desktop network changes can abort Chromium asset requests mid-test.
+  // Serve the real build bytes through Playwright's request context; status,
+  // headers and CSS/JS evaluation stay real. API behavior is mocked below.
+  await page.route('**/assets/**', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response });
+  });
   if (storageConsent) await page.addInitScript(() => {
     if (!localStorage.getItem('ridersync_storage_consent')) localStorage.setItem('ridersync_storage_consent', JSON.stringify({
       value: { necessary: true, preferences: false }, version: '1', updatedAt: new Date().toISOString(),

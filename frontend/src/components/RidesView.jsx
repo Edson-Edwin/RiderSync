@@ -1,3 +1,4 @@
+import { BottomSheet } from './arc/bottom-sheet/bottom-sheet';
 import DecisionDialog from './core/DecisionDialog';
 import { Dialog, DialogClose, DialogContent } from './arc/dialog/dialog';
 import { useCollectionPage } from '../hooks/useCollectionPage';
@@ -100,6 +101,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   
   const [deleteRideId, setDeleteRideId] = useState(null);
   const deleteFocus = React.useRef(null);
+  const detailsFocus = React.useRef(null);
   const inviteFocus = React.useRef(null);
   const [activeTab, setActiveTab] = useState('browse'); // 'browse' or 'create' or 'invitations'
   const [listTab, setListTab] = useState('upcoming'); // 'upcoming', 'mine', 'history'
@@ -269,7 +271,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
       setSelectedRide(null);
     }
   };
-  const handleSelectRide = (rideId) => {
+  const handleSelectRide = (rideId, trigger) => {
+    if (trigger) detailsFocus.current = trigger;
     if (window.location.pathname !== `/rides/${rideId}`) navigate(`/rides/${rideId}`);
     else void loadRideDetails(rideId);
   };
@@ -410,7 +413,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
         <div className="ride-hero">
           <div className="ride-hero-copy">
             <span className="ride-eyebrow">Riders / Management</span>
-            <h1>Ride Management</h1>
+            <h1 id="ride-dashboard-heading" tabIndex={-1}>Ride Management</h1>
             <p className="ride-hero-subtitle">
               Plan, organize, and follow your team or solo rides across map routes with real-time telemetry.
             </p>
@@ -597,8 +600,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                       <div
                         key={ride.id}
                         className={`ride-row${selectedRide?.id === ride.id ? ' is-selected' : ''}`}
-                        onClick={() => handleSelectRide(ride.id)}
-                        onKeyDown={(e) => { if (e.key === 'Enter') handleSelectRide(ride.id); }}
+                        onClick={event => handleSelectRide(ride.id, event.currentTarget)}
+                        onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget) handleSelectRide(ride.id, event.currentTarget); }}
                         role="button"
                         tabIndex={0}
                       >
@@ -619,7 +622,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                             onClick={(e) => {
                               e.stopPropagation();
                               if (alreadyJoined || completed) {
-                                handleSelectRide(ride.id);
+                                handleSelectRide(ride.id, e.currentTarget);
                               } else {
                                 joinMutation.mutate(ride.id);
                               }
@@ -709,62 +712,30 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
         </div>
       </div>
 
-      {/* Slide-over Right Drawer for Selected Ride Details matching mockup */}
-      {selectedRide && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.25)',
-            backdropFilter: 'blur(2px)',
-            zIndex: 1000,
-            display: 'flex',
-            justifyContent: 'flex-end'
-          }}
-          onClick={() => { setSelectedRide(null); navigate('/rides'); }}
-        >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: '460px',
-              height: '100%',
-              backgroundColor: '#ffffff',
-              boxShadow: '-10px 0 30px rgba(0, 0, 0, 0.12)',
-              overflowY: 'auto',
-              boxSizing: 'border-box'
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <RideDetailsPane
-              selectedRide={selectedRide}
-              user={user}
-              liveLocations={liveLocations}
-              offRouteAlert={offRouteAlert}
-              onDeleteRide={handleDeleteRide}
-              onOpenMapWithRide={onOpenMapWithRide}
-              onSimulateGPSUpdate={handleSimulateGPSUpdate}
-              onShowInviteModal={(next, trigger) => { if (next) inviteFocus.current = trigger || document.activeElement; inviteMutation.reset(); setShowInviteModal(next); }}
-              onClearOffRouteAlert={() => setOffRouteAlert(null)}
-              onSuccessMsg={setSuccessMsg}
-              onClose={() => { setSelectedRide(null); navigate('/rides'); }}
-              onJoinRide={(rideId) => joinMutation.mutate(rideId)}
-              onLeaveRide={(rideId) => leaveMutation.mutate(rideId)}
-            />
-          </div>
-        </div>
-      )}
+      <BottomSheet open={Boolean(selectedRide)} onOpenChange={open => {
+        if (!open && !showInviteModal && deleteRideId === null) { ++detailsRequest.current; setSelectedRide(null); navigate('/rides'); }
+      }} title={selectedRide?.title || 'Ride details'} description="Ride details" closeLabel="Close ride details"
+        detents={[0.55, 0.94]} className="ride-details-sheet"
+        onCloseAutoFocus={event => { event.preventDefault(); const target = detailsFocus.current?.isConnected ? detailsFocus.current : document.getElementById('ride-dashboard-heading'); target?.focus({ preventScroll: true }); }}>
+        {selectedRide && <RideDetailsPane key={selectedRide.id}
+          selectedRide={selectedRide} user={user} liveLocations={liveLocations} offRouteAlert={offRouteAlert}
+          onDeleteRide={handleDeleteRide} onOpenMapWithRide={onOpenMapWithRide}
+          onShowInviteModal={(next, trigger) => { if (next) inviteFocus.current = trigger || document.activeElement; inviteMutation.reset(); setShowInviteModal(next); }}
+          onClearOffRouteAlert={() => setOffRouteAlert(null)} onSuccessMsg={setSuccessMsg}
+          onJoinRide={rideId => { if (!joinMutation.isPending) { setError(''); joinMutation.mutate(rideId); } }}
+          onLeaveRide={rideId => { if (!leaveMutation.isPending) { setError(''); leaveMutation.mutate(rideId); } }}
+          joining={joinMutation.isPending} leaving={leaveMutation.isPending} actionError={error}
+          membershipKnown={myRideIds.has(selectedRide.id)} />}
+      </BottomSheet>
 
       <DecisionDialog open={deleteRideId !== null} onOpenChange={open => { if (!open) setDeleteRideId(null); }}
-        title="Delete this group ride?" description="This permanently removes the ride for its riders. This cannot be undone."
+        className="ride-monochrome" title="Delete this group ride?" description="This permanently removes the ride for its riders. This cannot be undone."
         confirmLabel={deleteRideMutation.isPending ? 'Deleting…' : 'Delete ride'} destructive
         busy={deleteRideMutation.isPending} error={deleteRideMutation.error?.message} returnFocusRef={deleteFocus}
         onConfirm={() => { if (!deleteRideMutation.isPending) deleteRideMutation.mutate(deleteRideId); }} />
 
       <Dialog open={showInviteModal && Boolean(selectedRide)} onOpenChange={next => { if (!inviteMutation.isPending) setShowInviteModal(next); }}>
-        <DialogContent title="Invite Rider" description={`Send an email invitation to join “${selectedRide?.title || 'this ride'}”.`} busy={inviteMutation.isPending}
+        <DialogContent className="ride-monochrome" title="Invite Rider" description={`Send an email invitation to join “${selectedRide?.title || 'this ride'}”.`} busy={inviteMutation.isPending}
           onCloseAutoFocus={event => { if (inviteFocus.current?.isConnected) { event.preventDefault(); inviteFocus.current.focus({ preventScroll: true }); } }}>
           <form onSubmit={event => { event.preventDefault(); if (!inviteMutation.isPending) handleSendInvite(); }}>
             <label htmlFor="invite-rider-email">Rider email</label>
