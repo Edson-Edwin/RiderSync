@@ -11,6 +11,20 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
 class OutboxDeliveryTest {
+    @Test void deletionEmailRemainsQueuedAndRetriesWithTheSameDeliveryIdentity() throws Exception {
+        var repository=mock(OutboxEventRepository.class);
+        @SuppressWarnings("unchecked") KafkaOperations<String,Object> kafka=mock(KafkaOperations.class);
+        var mail=mock(RenderEmailDelivery.class); when(mail.supports("account.deleted")).thenReturn(true);
+        var event=new OutboxEvent("account.deleted","{\"email\":\"deleted@example.com\"}");
+        org.springframework.test.util.ReflectionTestUtils.setField(event,"id",java.util.UUID.randomUUID());
+        when(repository.findTop50ByPublishedFalseAndTopicInOrderByCreatedAtAsc(anyList())).thenReturn(List.of(event));
+        when(repository.findTop50ByPublishedFalseOrderByCreatedAtAsc()).thenReturn(List.of(event));
+        var processor=new OutboxEventProcessor(repository,kafka); processor.setEmailDelivery(mail);
+        doThrow(new IllegalStateException("provider offline")).doNothing().when(mail).send(event.getId(),event.getTopic(),event.getPayload());
+        processor.processOutboxEvents(); assertFalse(event.getPublished()); assertEquals(1,event.getErrorCount());
+        processor.processOutboxEvents(); assertTrue(event.getPublished());
+        verify(mail,times(2)).send(event.getId(),event.getTopic(),event.getPayload()); verifyNoInteractions(kafka);
+    }
     @Test
     void rejectedEmailDoesNotBlockOtherRequestsOrDuplicateAttempts() throws Exception {
         OutboxEventRepository repository = mock(OutboxEventRepository.class);

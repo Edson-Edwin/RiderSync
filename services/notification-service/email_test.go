@@ -10,6 +10,32 @@ import (
 	"testing"
 )
 
+func TestAccountDeletionNotificationExplainsAdminRemoval(t *testing.T) {
+	t.Setenv("BREVO_API_KEY", "fixture-secret")
+	t.Setenv("EMAIL_FROM", "sender@example.com")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body["subject"] != "Your RiderSync account was deleted by an administrator" {
+			t.Error("missing deletion subject")
+		}
+		if !strings.Contains(body["textContent"].(string), "A RiderSync administrator has deleted your account.") {
+			t.Error("missing admin deletion explanation")
+		}
+		if body["to"].([]interface{})[0].(map[string]interface{})["email"] != "deleted@example.com" {
+			t.Error("wrong recipient")
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer server.Close()
+	t.Setenv("EMAIL_API_URL", server.URL)
+	if err := handleMessage(kafka.Message{Topic: "account.deleted", Key: []byte("deletion-event"), Value: []byte(`{"email":"deleted@example.com","deletedBy":"ADMIN"}`)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestHTTPSDeliveryAndReplayKey(t *testing.T) {
 	t.Setenv("BREVO_API_KEY", "fixture-secret")
 	t.Setenv("EMAIL_FROM", "sender@example.com")

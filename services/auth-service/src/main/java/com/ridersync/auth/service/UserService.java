@@ -26,13 +26,20 @@ public class UserService {
     private final EmergencyContactRepository emergencyContactRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthService authService;
+    private final com.ridersync.auth.repository.OutboxEventRepository outbox;
+    private final com.fasterxml.jackson.databind.ObjectMapper json;
+    private final AccountSecurityService security;
 
-    public UserService(UserRepository userRepository, MotorcycleRepository motorcycleRepository, EmergencyContactRepository emergencyContactRepository, PasswordEncoder passwordEncoder, AuthService authService) {
+    public UserService(UserRepository userRepository, MotorcycleRepository motorcycleRepository, EmergencyContactRepository emergencyContactRepository, PasswordEncoder passwordEncoder, AuthService authService,
+            com.ridersync.auth.repository.OutboxEventRepository outbox, com.fasterxml.jackson.databind.ObjectMapper json, AccountSecurityService security) {
         this.userRepository = userRepository;
         this.motorcycleRepository = motorcycleRepository;
         this.emergencyContactRepository = emergencyContactRepository;
         this.passwordEncoder = passwordEncoder;
         this.authService = authService;
+        this.outbox = outbox;
+        this.json = json;
+        this.security = security;
     }
 
     @Transactional(readOnly = true)
@@ -231,10 +238,15 @@ public class UserService {
     }
 
     @Transactional
-    public void adminDeleteUser(UUID userId) {
-        User user = userRepository.findById(userId)
+    public void adminDeleteUser(UUID userId, UUID administratorId) {
+        User user = userRepository.findForUpdate(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        outbox.save(new com.ridersync.auth.domain.OutboxEvent("account.deleted", json.createObjectNode()
+                .put("email", user.getEmail()).put("userId", userId.toString())
+                .put("deletedBy", "ADMIN").put("time", java.time.Instant.now().toString()).toString()));
+        security.audit(administratorId, "ADMIN_ACCOUNT_DELETED", userId.toString(), "Account deleted; notification queued");
         userRepository.delete(user);
+        userRepository.flush();
     }
 
     @Transactional(readOnly = true)

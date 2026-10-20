@@ -36,7 +36,10 @@ class JwtIdentityTest {
         UUID id=UUID.randomUUID(); var jwt=token(id.toString(),"ROLE_ADMIN",System.currentTimeMillis()+60000);
         var checked=spy(provider);
         var blacklist=mock(com.ridersync.auth.service.TokenBlacklistService.class);
-        var filter=new JwtAuthenticationFilter(checked,blacklist);
+        var users=mock(com.ridersync.auth.repository.UserRepository.class);
+        var user=com.ridersync.auth.domain.User.builder().id(id).role("ROLE_ADMIN").isActive(true).build();
+        when(users.findById(id)).thenReturn(java.util.Optional.of(user));
+        var filter=new JwtAuthenticationFilter(checked,blacklist,users);
         var request=new MockHttpServletRequest(); request.addHeader("Authorization","Bearer "+jwt);
         var response=new MockHttpServletResponse();
         filter.doFilter(request,response,(req,res) -> {
@@ -53,6 +56,28 @@ class JwtIdentityTest {
         var blocked=new MockHttpServletResponse();
         filter.doFilter(request,blocked,(req,res) -> fail("A revoked token must not reach the API"));
         assertEquals(401,blocked.getStatus());
+    }
+    @Test void deletedAndDisabledAccountsCannotReuseAnUnexpiredAdminToken() throws Exception {
+        UUID id=UUID.randomUUID(); String jwt=token(id.toString(),"ROLE_ADMIN",System.currentTimeMillis()+60000);
+        var users=mock(com.ridersync.auth.repository.UserRepository.class);
+        var filter=new JwtAuthenticationFilter(provider,mock(com.ridersync.auth.service.TokenBlacklistService.class),users);
+        var request=new MockHttpServletRequest(); request.addHeader("Authorization","Bearer "+jwt);
+        for(var account:java.util.List.of(java.util.Optional.<com.ridersync.auth.domain.User>empty(),
+                java.util.Optional.of(com.ridersync.auth.domain.User.builder().id(id).isActive(false).build()))) {
+            when(users.findById(id)).thenReturn(account);
+            var response=new MockHttpServletResponse();
+            filter.doFilter(request,response,(req,res)->fail("Deleted and disabled accounts must be rejected"));
+            assertEquals(401,response.getStatus());
+        }
+    }
+    @Test void aDeletedAccountsSavedTokenDoesNotPreventSigningInAgain() throws Exception {
+        var users=mock(com.ridersync.auth.repository.UserRepository.class);
+        var filter=new JwtAuthenticationFilter(provider,mock(com.ridersync.auth.service.TokenBlacklistService.class),users);
+        var request=new MockHttpServletRequest("POST","/api/v1/auth/login");
+        request.addHeader("Authorization","Bearer "+token(UUID.randomUUID().toString(),"ROLE_USER",System.currentTimeMillis()+60000));
+        var calls=new java.util.concurrent.atomic.AtomicInteger();
+        filter.doFilter(request,new MockHttpServletResponse(),(req,res)->calls.incrementAndGet());
+        assertEquals(1,calls.get()); verifyNoInteractions(users);
     }
     @Test void sharedParserDoesNotMixConcurrentUsers() throws Exception {
         try (var pool=java.util.concurrent.Executors.newFixedThreadPool(4)) {

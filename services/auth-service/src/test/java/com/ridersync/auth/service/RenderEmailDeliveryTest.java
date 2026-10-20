@@ -14,6 +14,19 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
 class RenderEmailDeliveryTest {
+    @Test void deletionEmailUsesTheCapturedAddressAndDoesNotRequireAnOtpOrExistingAccount() throws Exception {
+        var delivery=delivery("key","sender@example.com","https://email.example/send");
+        var server=MockRestServiceServer.bindTo((RestTemplate)ReflectionTestUtils.getField(delivery,"client")).build();
+        var id=UUID.randomUUID(); assertTrue(delivery.supports("account.deleted"));
+        server.expect(requestTo("https://email.example/send"))
+                .andExpect(jsonPath("$.to[0].email").value("deleted@example.com"))
+                .andExpect(jsonPath("$.subject").value("Your RiderSync account was deleted by an administrator"))
+                .andExpect(jsonPath("$.headers.idempotencyKey").value(id.toString()))
+                .andExpect(jsonPath("$.textContent").value(org.hamcrest.Matchers.containsString("A RiderSync administrator has deleted your account.")))
+                .andRespond(withSuccess("{\"messageId\":\"accepted\"}",MediaType.APPLICATION_JSON));
+        delivery.send(id,"account.deleted","{\"email\":\"deleted@example.com\",\"deletedBy\":\"ADMIN\"}");
+        server.verify(); org.mockito.Mockito.verify(tokens,org.mockito.Mockito.never()).findByEmail("deleted@example.com");
+    }
     private final com.ridersync.auth.repository.OtpTokenRepository tokens = org.mockito.Mockito.mock(com.ridersync.auth.repository.OtpTokenRepository.class);
     private final org.springframework.security.crypto.password.PasswordEncoder passwords = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(4);
 

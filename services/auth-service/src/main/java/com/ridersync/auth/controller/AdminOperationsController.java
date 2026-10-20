@@ -97,7 +97,7 @@ public class AdminOperationsController {
     return db.queryForList(
         "SELECT id,topic,error_count,created_at,CASE WHEN published THEN 'HANDED_OFF' ELSE"
             + " 'RETRYING' END AS delivery_state FROM auth_schema.outbox_events WHERE error_count>0"
-            + " AND topic IN ('otp.requested','password.reset.requested','security.login') ORDER BY"
+            + " AND topic IN ('otp.requested','password.reset.requested','security.login','account.deleted') ORDER BY"
             + " created_at DESC LIMIT 100");
   }
 }
