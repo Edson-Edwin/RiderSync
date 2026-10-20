@@ -266,6 +266,7 @@ for (const viewport of [{ width: 320, height: 640 }, { width: 368, height: 796 }
     await expect.poll(async () => (await sheet.boundingBox()).height).toBeLessThan(100);
     await page.mouse.click(point.x, point.y);
     await expect(page.locator('#btn-set-start')).toBeVisible();
+    await expect(page.locator('.maplibregl-popup-close-button')).toBeInViewport({ ratio: 1 });
     await page.locator('.maplibregl-popup-close-button').click();
     await page.getByRole('button', { name: 'Expand route planner' }).last().click();
     await page.getByRole('button', { name: 'Cancel edits' }).click();

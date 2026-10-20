@@ -601,7 +601,12 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                         key={ride.id}
                         className={`ride-row${selectedRide?.id === ride.id ? ' is-selected' : ''}`}
                         onClick={event => handleSelectRide(ride.id, event.currentTarget)}
-                        onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget) handleSelectRide(ride.id, event.currentTarget); }}
+                        onKeyDown={event => {
+                          if ((event.key === 'Enter' || event.key === ' ') && (event.target === event.currentTarget || event.target.closest('.ride-avatar-group'))) {
+                            event.preventDefault();
+                            handleSelectRide(ride.id, event.currentTarget);
+                          }
+                        }}
                         role="button"
                         tabIndex={0}
                       >

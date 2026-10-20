@@ -104,6 +104,7 @@ test('sheet keeps sharing controls and map navigation working', async ({ page, c
   await expect(sheet.getByRole('button', { name: 'GPS Position: OFF' })).toBeVisible();
   await sheet.getByRole('button', { name: 'GPS Position: OFF' }).click(); await expect(sheet.getByRole('button', { name: 'Stop Sharing' })).toBeVisible();
   await sheet.getByRole('button', { name: 'View Map' }).click(); await expect(page).toHaveURL(/\/maps\/ride-one$/);
+  await expect(page.getByLabel('Ride starting point')).toHaveValue('Kochi');
 });
 
 test('a member sees exit failures inside the sheet and can retry successfully', async ({ page }) => {

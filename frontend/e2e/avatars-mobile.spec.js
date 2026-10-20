@@ -72,8 +72,14 @@ test('avatar groups fit a narrow phone, respect reduced motion and keep ride act
   await page.screenshot({ path: test.info().outputPath('ride-avatars-mobile.png') });
   await page.getByRole('img', { name: '4 riders: Asha Nair, Dev Kumar', exact: true }).focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/rides\/ride-one$/);
-  await expect(page.getByRole('heading', { name: mobileRide.title }).last()).toBeVisible();
+  const details = page.getByRole('dialog', { name: mobileRide.title, exact: true });
+  await expect(details).toBeVisible();
+  await expect(details.getByRole('heading', { name: mobileRide.title, exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(details).toBeHidden();
+  await page.getByRole('img', { name: '4 riders: Asha Nair, Dev Kumar', exact: true }).focus();
+  await page.keyboard.press('Space');
+  await expect(details).toBeVisible();
   await page.goto('/profile');
   const profileAvatar = page.getByRole('img', { name: 'Your avatar', exact: true });
   await expect(profileAvatar).toBeVisible();

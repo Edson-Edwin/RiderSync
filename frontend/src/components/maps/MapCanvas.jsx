@@ -148,7 +148,9 @@ const MapCanvas = React.memo(({
             </div>
           `;
 
-          const popup = new maplibregl.Popup({ closeOnClick: true })
+          // Auto-anchoring can place the popup beside the selected point. Keep
+          // enough horizontal room on narrow phones for that placement too.
+          const popup = new maplibregl.Popup({ closeOnClick: true, maxWidth: 'min(240px, 60vw)' })
             .setLngLat([lng, lat])
             .setDOMContent(popupNode)
             .addTo(map);
