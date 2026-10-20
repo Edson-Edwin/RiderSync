@@ -64,6 +64,24 @@ class MapRoutingServiceTest {
         assertEquals(503,assertThrows(ResponseStatusException.class,()->service.calculate(stops())).getStatusCode().value());
         upstream.verify();
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"401,access was denied", "403,access was denied", "429,request limit", "400,Check the stops", "503,unavailable"})
+    void explainsProviderFailuresWithoutExposingProviderDetails(int status, String explanation) {
+        var service=service(); var upstream=server(service);
+        upstream.expect(anything()).andRespond(withStatus(HttpStatus.valueOf(status))
+            .body("private-key https://routes.example precise-coordinates").contentType(MediaType.TEXT_PLAIN));
+        var failure=assertThrows(ResponseStatusException.class,()->service.calculate(stops()));
+        assertEquals(503,failure.getStatusCode().value());
+        assertTrue(failure.getReason().contains(explanation));
+        assertFalse(failure.getReason().contains("private-key"));
+        assertFalse(failure.getReason().contains("routes.example"));
+        assertFalse(failure.getReason().contains("precise-coordinates"));
+        upstream.verify();
+        upstream.reset();
+        upstream.expect(anything()).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+        assertThrows(ResponseStatusException.class,()->service.calculate(stops()));
+        upstream.verify(); // Failures do not enter the successful-route cache.
+    }
     @Test void rejectsInvalidCoordinatesBeforeContactingProvider() {
         var service=service(); var upstream=server(service);
         var invalid=new MapRoutingService.Request(List.of(new MapRoutingService.Point(Double.NaN,76.0),new MapRoutingService.Point(10.0,77.0)),"motorcycle");

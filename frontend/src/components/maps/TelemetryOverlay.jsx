@@ -7,7 +7,6 @@ import { panelTransition, fadeTransition } from '../../lib/motion';
 import useDialogAccessibility from '../../hooks/useDialogAccessibility';
 import {
   Users, Radio, Box, Layers, X, Sun, Moon, Mountain, Globe, Bike,
-  Fuel, Wrench, Utensils, Hospital, CreditCard, ShoppingBag, Hotel,
   CheckCircle, ArrowLeft, Navigation, Volume2, VolumeX, List, Square
 } from 'lucide-react';
 
@@ -26,8 +25,6 @@ const TelemetryOverlay = React.memo(({
   showInstructionsList,
   setShowInstructionsList,
   handleStopNavigation,
-  activePoiCategory,
-  fetchNearbyOsmPois,
   isLiveGpsTracking,
   hasRide,
   otherRiderCount = 0,
@@ -69,32 +66,6 @@ const TelemetryOverlay = React.memo(({
           </div>
         </div>
       )}
-      {/* POI Category Chips */}
-      {!isNavigating && !rideDraft && (
-        <div className="map-poi-toolbar" style={{ position: 'absolute', top: '1rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1150, width: '92%', maxWidth: '580px' }}>
-          <div className="poi-chips-scroll">
-            <button className={`poi-chip-btn ${activePoiCategory === 'fuel' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('fuel')}>
-              <Fuel size={14} color={activePoiCategory === 'fuel' ? '#fff' : '#ef4444'} /> Fuel
-            </button>
-            <button className={`poi-chip-btn ${activePoiCategory === 'mechanic' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('mechanic')}>
-              <Wrench size={14} color={activePoiCategory === 'mechanic' ? '#fff' : '#3b82f6'} /> Mechanic
-            </button>
-            <button className={`poi-chip-btn ${activePoiCategory === 'food' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('food')}>
-              <Utensils size={14} color={activePoiCategory === 'food' ? '#fff' : '#f59e0b'} /> Food & Cafe
-            </button>
-            <button className={`poi-chip-btn ${activePoiCategory === 'hospital' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('hospital')}>
-              <Hospital size={14} color={activePoiCategory === 'hospital' ? '#fff' : '#ec4899'} /> Clinic
-            </button>
-            <button className={`poi-chip-btn ${activePoiCategory === 'atm' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('atm')}>
-              <CreditCard size={14} color={activePoiCategory === 'atm' ? '#fff' : '#10b981'} /> ATM
-            </button>
-            <button className={`poi-chip-btn ${activePoiCategory === 'hotel' ? 'active' : ''}`} onClick={() => fetchNearbyOsmPois('hotel')}>
-              <Hotel size={14} color={activePoiCategory === 'hotel' ? '#fff' : '#d97706'} /> Stay
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* RIDE DRAFT BANNER */}
       {rideDraft && !isNavigating && (
         <motion.div

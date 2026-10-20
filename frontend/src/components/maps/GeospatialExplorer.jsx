@@ -37,7 +37,6 @@ export default function GeospatialExplorer({
 
   const mapRef = useRef(null);
   const waypointMarkersRef = useRef([]);
-  const overpassMarkersRef = useRef([]);
 
   const [mapStyle, setMapStyle] = useState('streets');
   const [is3D, setIs3D] = useState(false);
@@ -52,9 +51,6 @@ export default function GeospatialExplorer({
   const [savingRoute, setSavingRoute] = useState(false);
   const [routeNotice, setRouteNotice] = useState('');
   const [voiceEnabled, setVoiceEnabled] = useState(true);
-  const [activePoiCategory, setActivePoiCategory] = useState(null);
-  const [poiScanning, setPoiScanning] = useState(false);
-  const [nearbyPoiCount, setNearbyPoiCount] = useState(0);
 
   const [waypoints, setWaypoints] = useState([
     { id: '1', name: '', lat: null, lon: null },
@@ -253,110 +249,6 @@ export default function GeospatialExplorer({
     finally { setSavingRoute(false); }
   };
 
-  const fetchNearbyOsmPois = React.useCallback(async (categoryKey) => {
-    if (!mapRef.current) return;
-
-    if (activePoiCategory === categoryKey) {
-      setActivePoiCategory(null);
-      clearOverpassMarkers();
-      setNearbyPoiCount(0);
-      return;
-    }
-
-    setActivePoiCategory(categoryKey);
-    setPoiScanning(true);
-    clearOverpassMarkers();
-
-    const bounds = mapRef.current.getBounds();
-    const south = bounds.getSouth();
-    const west = bounds.getWest();
-    const north = bounds.getNorth();
-    const east = bounds.getEast();
-
-    let tagQuery = 'node["amenity"="fuel"]';
-    if (categoryKey === 'mechanic') tagQuery = 'node["shop"="motorcycle"];node["craft"="mechanic"];node["shop"="car_repair"]';
-    else if (categoryKey === 'food') tagQuery = 'node["amenity"="restaurant"];node["amenity"="cafe"];node["shop"="bakery"]';
-    else if (categoryKey === 'hospital') tagQuery = 'node["amenity"="hospital"];node["amenity"="pharmacy"]';
-    else if (categoryKey === 'atm') tagQuery = 'node["amenity"="atm"];node["amenity"="bank"]';
-    else if (categoryKey === 'hotel') tagQuery = 'node["tourism"="hotel"];node["tourism"="guest_house"]';
-    else if (categoryKey === 'shop') tagQuery = 'node["shop"="supermarket"];node["shop"="convenience"]';
-
-    const overpassQl = `[out:json][timeout:15];(${tagQuery}(${south.toFixed(4)},${west.toFixed(4)},${north.toFixed(4)},${east.toFixed(4)}););out 40;`;
-    const url = `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(overpassQl)}`;
-
-    try {
-      const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        const elements = data.elements || [];
-        setNearbyPoiCount(elements.length);
-
-        elements.forEach((node) => {
-          const lat = node.lat;
-          const lon = node.lon;
-          const name = node.tags?.name || node.tags?.operator || `${categoryKey.toUpperCase()} Spot`;
-
-          const markerNode = document.createElement('div');
-          markerNode.style.background = categoryKey === 'fuel' ? '#ef4444' : categoryKey === 'mechanic' ? '#3b82f6' : categoryKey === 'food' ? '#f59e0b' : '#10b981';
-          markerNode.style.color = '#ffffff';
-          markerNode.style.padding = '5px 8px';
-          markerNode.style.borderRadius = '12px';
-          markerNode.style.fontSize = '11px';
-          markerNode.style.fontWeight = '800';
-          markerNode.style.boxShadow = '0 4px 12px rgba(0,0,0,0.3)';
-          markerNode.style.display = 'flex';
-          markerNode.style.alignItems = 'center';
-          markerNode.style.gap = '4px';
-          markerNode.style.cursor = 'pointer';
-          markerNode.innerText = name.length > 16 ? name.substring(0, 16) + '...' : name;
-
-          const popupContent = document.createElement('div');
-          popupContent.style.padding = '8px';
-          popupContent.style.fontFamily = 'sans-serif';
-          popupContent.innerHTML = `
-            <div style="font-weight:800; font-size:12px; color:#0f172a; margin-bottom:4px;">${escapeHtml(name)}</div>
-            <div style="font-size:11px; color:#64748b; margin-bottom:8px;">📍 ${lat.toFixed(4)}, ${lon.toFixed(4)}</div>
-            <button id="btn-add-poi-stop" style="background:#0a5c53; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; width:100%;">+ Add to Route</button>
-          `;
-
-          const popup = new maplibregl.Popup().setDOMContent(popupContent);
-
-          const marker = new maplibregl.Marker({ element: markerNode })
-            .setLngLat([lon, lat])
-            .setPopup(popup)
-            .addTo(mapRef.current);
-
-          marker.getElement().addEventListener('click', () => {
-            setTimeout(() => {
-              document.getElementById('btn-add-poi-stop')?.addEventListener('click', () => {
-                if (!editable) return;
-                const newStop = { id: String(Date.now()), name, lat, lon };
-                setWaypoints((prev) => {
-                  const updated = [...prev.slice(0, prev.length - 1), newStop, prev[prev.length - 1]];
-                  updateWaypointMarkers(mapRef.current, updated);
-                  handleCalculateRoute(mapRef.current, updated, isNavigating);
-                  return updated;
-                });
-                popup.remove();
-              });
-            }, 80);
-          });
-
-          overpassMarkersRef.current.push(marker);
-        });
-      }
-    } catch (err) {
-      console.warn('Overpass POI query error:', err.message);
-    } finally {
-      setPoiScanning(false);
-    }
-  }, [activePoiCategory, isNavigating, handleCalculateRoute, updateWaypointMarkers, editable]);
-
-  const clearOverpassMarkers = React.useCallback(() => {
-    overpassMarkersRef.current.forEach((m) => m.remove());
-    overpassMarkersRef.current = [];
-  }, []);
-
   const handleUseCurrentLocationAsStart = React.useCallback(() => {
     if (!navigator.geolocation) {
       alert('Geolocation is not supported.');
@@ -522,8 +414,6 @@ export default function GeospatialExplorer({
         showInstructionsList={showInstructionsList}
         setShowInstructionsList={setShowInstructionsList}
         handleStopNavigation={handleStopNavigation}
-        activePoiCategory={activePoiCategory}
-        fetchNearbyOsmPois={fetchNearbyOsmPois}
         isLiveGpsTracking={isTracking}
         hasRide={Boolean(rideToLoad?.id)}
         otherRiderCount={otherRiderCount}
