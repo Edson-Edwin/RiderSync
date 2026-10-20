@@ -27,10 +27,32 @@ it('preserves map, chat, invite, deletion, route order and unique participants',
   fireEvent.click(screen.getByRole('button', { name: 'Invite' })); expect(invite).toHaveBeenCalledWith(true, expect.any(HTMLButtonElement));
   fireEvent.click(screen.getByRole('button', { name: 'Delete Ride' })); expect(remove).toHaveBeenCalledWith(ride.id, expect.anything());
   expect([...view.container.querySelectorAll('.ride-details-route strong')].map(node => node.textContent)).toEqual(['Start', 'End']);
-  fireEvent.click(screen.getByText('View All Riders (2)')); expect(screen.getAllByText('Other Rider')).toHaveLength(1);
+  expect(screen.getAllByText('Other Rider')).toHaveLength(1);
+  expect(screen.getByText('Other Rider')).toBeVisible();
+  expect(view.container.querySelector('details, summary')).toBeNull();
   expect(screen.getAllByRole('img', { name: 'Location available' })).toHaveLength(2);
   expect(screen.getByText('80 km')).toBeVisible(); expect(screen.getByText('2h 0m')).toBeVisible();
   view.unmount(); expect(stream.close).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['leader', user, ride, false, true, false],
+  ['new rider', user, { ...ride, creator_id: 'leader', participants: [] }, true, false, false],
+  ['member', user, { ...ride, creator_id: 'leader' }, false, false, true],
+  ['admin who is not leader', { ...user, role: 'ROLE_ADMIN' }, { ...ride, creator_id: 'leader' }, false, false, true],
+  ['appointed leader', user, { ...ride, creator_id: 'leader', participants: [{ user_id: user.id, role: 'LEADER', status: 'ACCEPTED' }] }, false, true, true],
+  ['finished ride visitor', user, { ...ride, creator_id: 'leader', participants: [], status: 'COMPLETED' }, false, false, false],
+  ['signed out visitor', null, { ...ride, creator_id: 'leader', participants: [] }, false, false, false],
+])('shows the correct actions for a %s', (_name, currentUser, currentRide, canJoin, canInvite, canExit) => {
+  const join = vi.fn();
+  load({ selectedRide: currentRide, user: currentUser, onJoinRide: join, onLeaveRide: vi.fn(), onShowInviteModal: vi.fn() });
+  expect(Boolean(screen.queryByRole('button', { name: 'Join Ride' }))).toBe(canJoin);
+  expect(Boolean(screen.queryByRole('button', { name: 'Invite' }))).toBe(canInvite);
+  expect(Boolean(screen.queryByRole('button', { name: 'Exit Ride' }))).toBe(canExit);
+  if (canJoin) {
+    fireEvent.click(screen.getByRole('button', { name: 'Join Ride' }));
+    expect(join).toHaveBeenCalledWith(currentRide.id);
+  }
 });
 
 it('handles absent route data without inventing stops and remains safe when the ride arrives later', () => {

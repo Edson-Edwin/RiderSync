@@ -22,7 +22,7 @@ async function setup(page) {
 }
 
 for (const width of [320, 390, 1280]) {
-  test(`ride sheet at ${width}px expands, scrolls, stays monochrome and returns focus`, async ({ page }) => {
+  test(`ride sheet at ${width}px shows riders directly with coloured avatars and returns focus`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 320 ? 540 : 844 });
     await page.emulateMedia({ reducedMotion: width === 320 ? 'reduce' : 'no-preference' });
     await setup(page); const errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -42,15 +42,21 @@ for (const width of [320, 390, 1280]) {
     await expect(actions.getByRole('button', { name: 'View Map' })).toBeVisible();
     await expect(actions.getByRole('link', { name: 'Ride group chat' })).toHaveAttribute('href', '/rides/ride-one/chat');
     await expect(actions.getByRole('button', { name: 'Invite', exact: true })).toBeVisible();
+    await expect(actions.getByRole('button', { name: 'Join Ride', exact: true })).toHaveCount(0);
     for (const action of await actions.locator('button, a').all()) {
       await expect(action).toHaveCSS('background-color', 'rgb(0, 0, 0)'); await expect(action).toHaveCSS('color', 'rgb(255, 255, 255)');
       expect((await action.boundingBox()).height).toBeGreaterThanOrEqual(43.9);
     }
     await expect(sheet.locator('.ride-details-route strong')).toHaveText(['Kochi', 'Meeting cafe', 'Munnar']);
-    await sheet.getByText('View All Riders (2)', { exact: true }).click();
+    await expect(sheet.locator('.ride-details-riders')).toHaveJSProperty('tagName', 'UL');
+    await expect(sheet.locator('details, summary')).toHaveCount(0);
     await expect(sheet.getByText('Anita Rider', { exact: true })).toBeVisible();
     await expect(sheet.getByText('Ride Leader', { exact: true })).toBeVisible();
-    await expect(sheet.locator('.ride-details-avatar img').first()).toHaveCSS('filter', 'grayscale(1)');
+    const avatar = sheet.locator('.ride-details-avatar img').first();
+    await expect(avatar).toHaveCSS('filter', 'none');
+    await avatar.scrollIntoViewIfNeeded();
+    await expect.poll(() => avatar.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+    await page.screenshot({ path: test.info().outputPath(`ride-participants-${width}.png`) });
     await sheet.getByRole('button', { name: 'Code: RIDE123' }).click();
     await expect(sheet.getByRole('status').filter({ hasText: /copied|Copy this join code/ })).toBeVisible();
     await sheet.locator('[data-sheet-body]').evaluate(el => { el.scrollTop = 0; });
@@ -113,6 +119,8 @@ test('a member sees exit failures inside the sheet and can retry successfully', 
   let exits = 0;
   await page.route('**/api/v1/rides/ride-one/leave', route => { exits++; return exits === 1 ? route.fulfill({ status: 503, json: { message: 'Please try exiting again' } }) : route.fulfill({ json: {} }); });
   await page.goto('/rides/ride-one'); const sheet = sheetFor(page); await sheet.getByRole('button', { name: 'Expand sheet' }).click();
+  await expect(sheet.getByRole('button', { name: 'Invite', exact: true })).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: 'Join Ride', exact: true })).toHaveCount(0);
   await sheet.getByRole('button', { name: 'Exit Ride', exact: true }).click();
   await expect(sheet.getByRole('alert')).toHaveText('Please try exiting again');
   await sheet.getByRole('button', { name: 'Exit Ride', exact: true }).click(); await expect(sheet).toHaveCount(0); expect(exits).toBe(2);
@@ -130,10 +138,12 @@ test('a new rider joins once and receives chat and exit controls after membershi
   await page.goto('/rides/ride-one'); const sheet = sheetFor(page); await expect(sheet).toBeVisible();
   await sheet.getByRole('button', { name: 'Expand sheet' }).click();
   await expect(sheet.getByRole('link', { name: 'Ride group chat' })).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: 'Invite', exact: true })).toHaveCount(0);
   await sheet.getByRole('button', { name: 'Join Ride', exact: true }).click();
   await expect(sheet.getByRole('button', { name: 'Joining…' })).toBeDisabled(); expect(calls).toBe(1);
   complete(); await expect(sheet.getByRole('link', { name: 'Ride group chat' })).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Exit Ride', exact: true })).toBeVisible(); expect(calls).toBe(1);
+  await expect(sheet.getByRole('button', { name: 'Invite', exact: true })).toHaveCount(0);
 });
 
 test('a temporary ride stylesheet failure recovers without reloading or losing access to details', async ({ page }) => {
