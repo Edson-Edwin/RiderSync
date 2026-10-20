@@ -22,6 +22,7 @@ const GarageView = lazy(() => import('./components/GarageView'));
 const EmergencyContactsView = lazy(() => import('./components/EmergencyContactsView'));
 const ProfileView = lazy(() => import('./components/ProfileView'));
 const RideChatPage = lazy(() => import('./components/rides/RideChatPage'));
+const MessagesPage = lazy(() => import('./components/rides/MessagesPage'));
 const RidesView = lazy(() => import('./components/RidesView'));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const ProfileStepper = lazy(() => import('./components/ProfileStepper'));
@@ -202,6 +203,7 @@ function InnerApp() {
           } />
 
           <Route path="/rides/:rideId/chat" element={<ProtectedRoute><RideChatPage /></ProtectedRoute>} />
+          <Route path="/messages" element={<ProtectedRoute><MessagesPage /></ProtectedRoute>} />
           <Route path="/rides/:rideId?" element={
             <ProtectedRoute>
               <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>

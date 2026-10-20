@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Check, CheckCheck, Clock3, Send, Trash2 } from 'lucide-react';
 import { ChatAPI } from '../../chatApi';
@@ -22,6 +22,7 @@ function localTime(timestamp) {
   return Number.isFinite(date.getTime()) ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 }
 function RideChat({ rideId, user }) {
+  const fromMessages = useLocation().state?.fromMessages === true;
   const chat = useRideChat(rideId, user.id);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [reply, setReply] = useState(null), [mentions, setMentions] = useState([]), [meeting, setMeeting] = useState(null);
@@ -81,7 +82,7 @@ function RideChat({ rideId, user }) {
   const bytes = new TextEncoder().encode(draft.trim()).length;
   return <section className="ride-chat" data-tools-open={toolsOpen} aria-label="Ride group chat">
     <header className="chat-header">
-      <Link to={`/rides/${rideId}`} aria-label="Back to ride"><ArrowLeft size={22} /></Link>
+      <Link to={fromMessages ? '/messages' : `/rides/${rideId}`} aria-label={fromMessages ? 'Back to messages' : 'Back to ride'}><ArrowLeft size={22} /></Link>
       <div><h1>{ride?.title || 'Ride group chat'}</h1><p>{participants.filter(p => p.status === 'ACCEPTED').length || 'Ride'} members · {chat.streamState === 'live' ? 'Live updates' : 'Reconnecting · messages refresh automatically'}</p></div>
       <button className="chat-compact-tools" aria-expanded={toolsOpen} onClick={() => setToolsOpen(v => !v)}>Tools</button>
       <button ref={clearButtonRef} type="button" className="chat-clear" aria-label="Clear chat for me" title="Clear chat for me" disabled={chat.loading || !chat.ready || chat.denied || chat.sending || chat.clearing} onClick={() => setClearThrough(chat.messages.at(-1)?.sequence || '0')}><Trash2 size={19} /></button>

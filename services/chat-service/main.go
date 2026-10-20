@@ -100,6 +100,7 @@ func main() {
 	http.HandleFunc("/api/v1/chat/clear", handleClearChat)
 	http.HandleFunc("/api/v1/chat/events", handleChatEvents)
 	http.HandleFunc("/api/v1/chat/inbox", handleInbox)
+	http.HandleFunc("/api/v1/chat/conversations", handleConversations)
 	http.HandleFunc("/api/v1/chat/actions", handleChatAction)
 
 	// Room membership and metadata are read from the ride service on demand.

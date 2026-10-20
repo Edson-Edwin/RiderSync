@@ -27,6 +27,8 @@ export async function installMobileFixtures(page, { storageConsent = true } = {}
     else if (path === '/rent/owner/bookings' || path === '/rent/owner/calendar' || path === '/rent/bookings/me') json = [mobileBooking];
     else if (path === '/rides') json = [mobileRide];
     else if (path === '/rides/ride-one') json = mobileRide;
+    else if (path === '/chat/conversations') json = { version: 1, conversations: [{ ride_id: mobileRide.id, title: mobileRide.title, created_at: '2026-10-18T09:00:00Z', last_message: null, unread_count: 0 }], has_more: false, page: 0 };
+    else if (path === '/chat/inbox') json = { messages: [], next_page: 0 };
     else if (path === '/users/me/tickets') json = [{ id: 'ticket-one', event_id: mobileEvent.id, status: 'CONFIRMED', purchase_date: today.toISOString(), price_paid: 0, qr_code_hash: 'test-ticket-fixture' }];
     else if (path === '/rent/owner/analytics') json = { revenueByMonth: {}, bookingsByStatus: {} };
     else if (path === '/rent/bikes/listing-one') json = mobileListing;

@@ -70,9 +70,11 @@ export default function Navbar({ onOpenAuth }) {
     };
   }, []);
 
+  const inRideChat = /^\/rides\/[^/]+\/chat\/?$/.test(location.pathname);
   const navItems = [
     { label: "Explorer", path: "/maps" },
-    { label: "Rides", path: "/rides" },
+    { label: "Rides", path: "/rides", active: !inRideChat && (location.pathname === '/rides' || location.pathname.startsWith('/rides/')) },
+    { label: "Messages", path: "/messages", active: inRideChat || location.pathname === '/messages' },
     { label: "Events", path: "/events" },
     { label: "Rent Bike", path: "/rent" },
     ...(user && user.role === 'ROLE_ADMIN' ? [{ label: "Admin", path: "/admin" }] : []),
@@ -109,9 +111,9 @@ export default function Navbar({ onOpenAuth }) {
           {user && (
             <ul className="flex items-center gap-8">
               {navItems.map((item) => {
-              const isActive = item.path === '/rent'
+              const isActive = item.active ?? (item.path === '/rent'
                   ? location.pathname.startsWith('/rent')
-                  : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
+                  : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`));
                 return (
                   <li key={item.path} className="relative">
                     <Link

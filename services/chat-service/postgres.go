@@ -114,6 +114,7 @@ func openChatDB(ctx context.Context, uri string) (*pgxpool.Pool, error) {
  user_id text NOT NULL, delivered_at timestamptz, read_at timestamptz,
  PRIMARY KEY(message_id,user_id));
  CREATE INDEX IF NOT EXISTS recipients_pending ON chat_schema.message_recipients(user_id,message_id) WHERE delivered_at IS NULL;
+ CREATE INDEX IF NOT EXISTS recipients_unread ON chat_schema.message_recipients(user_id,message_id) WHERE read_at IS NULL;
  CREATE TABLE IF NOT EXISTS chat_schema.cleared_chats (
  ride_id text NOT NULL, user_id text NOT NULL, through_sequence bigint NOT NULL DEFAULT 0,
  PRIMARY KEY(ride_id,user_id));`)
