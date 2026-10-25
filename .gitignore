@@ -80,3 +80,6 @@ backup/
 
 # Catalyst CLI diagnostics can contain account/deployment details.
 **/catalyst-debug.log
+
+# Generated Git history export is refreshed after commits are created.
+/output/documents/RiderSync_Log.docx
