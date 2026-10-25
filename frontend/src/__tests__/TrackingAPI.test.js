@@ -84,7 +84,7 @@ describe.each([
 
   it('fetches currently sharing positions instead of historical snapshots', async () => {
     await TrackingAPI.getLiveLocations('ride-one');
-    expect(fetch).toHaveBeenCalledWith(`${realtime}/api/v1/ws/locations?ride_id=ride-one`, expect.anything());
+    expect(fetch).toHaveBeenCalledWith(`${realtime}/api/v1/ws/locations?ride_id=ride-one&include_offline=true`, expect.anything());
   });
 
   it('reconnects using the current credential and cancels retry on close', async () => {

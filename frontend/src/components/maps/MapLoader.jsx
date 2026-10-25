@@ -34,7 +34,7 @@ export default function MapLoader({
     refetchOnWindowFocus: "always",
     retry: 1,
   });
-  const { data: participants = [] } = useQuery({
+  const { data: participants = [], isSuccess: participantsLoaded } = useQuery({
     queryKey: ["rides", "map-participants", rideId, user?.id],
     enabled: !!rideId,
     queryFn: () => RidesAPI.listParticipants(rideId),
@@ -55,7 +55,7 @@ export default function MapLoader({
       onBackToHome={onBackToHome || (() => navigate("/"))}
       {...rest}
       rideToLoad={
-        rideId ? (ride ? { ...ride, participants } : null) : rideToLoad
+        rideId ? (ride ? { ...ride, participants, participantsLoaded } : null) : rideToLoad
       }
       onRideUpdated={(updated) => {
         setRideToLoad?.(updated);

@@ -73,6 +73,37 @@ var (
 	httpClient          = &http.Client{Timeout: 15 * time.Second}
 )
 
+// Retained coordinates require a current roster. A removed/deleted rider must
+// not become visible again merely because their last fix remains in Redis.
+func trackingMembers(ctx context.Context, ride string) (map[string]bool, error) {
+	endpoint := strings.TrimRight(getConfig().RideServiceURL, "/") + "/api/v1/rides/" + url.PathEscape(ride) + "/tracking-members"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+extractBearerTokenFromContext(ctx))
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 404 {
+		return nil, errMembershipDenied
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("tracking roster unavailable: %d", resp.StatusCode)
+	}
+	var ids []string
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&ids); err != nil {
+		return nil, err
+	}
+	members := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		members[id] = true
+	}
+	return members, nil
+}
+
 func verifyRideMembership(ctx context.Context, userID string, rideID string) error {
 	return checkRideMembership(ctx, userID, rideID, true)
 }

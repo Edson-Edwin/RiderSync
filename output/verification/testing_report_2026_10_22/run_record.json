@@ -1,0 +1,31 @@
+{
+  "report_date": "2026-10-22",
+  "timezone": "Asia/Kolkata",
+  "commit": "620e0b840f7c694491806b8e11f3d1865a5e1fb1",
+  "fresh_frontend": {
+    "command": "node node_modules/vitest/vitest.mjs run --reporter=json --outputFile=<results.json>",
+    "working_directory": "frontend",
+    "node": "22.22.2",
+    "vitest": "4.1.12",
+    "environment": "happy-dom 20.14.6",
+    "started_at": "2026-10-22T23:05:51.008000+05:30",
+    "files": 39,
+    "passed": 261,
+    "failed": 0
+  },
+  "configuration_check": {
+    "command": "/usr/bin/python3 scripts/ci/validate-hybrid.py",
+    "python": "3.14.7",
+    "exit_code": 0,
+    "result": "Passed; static configuration only"
+  },
+  "saved_summary": {
+    "path": "output/verification/RiderSync_Report_Test_Results_2026_10_22.json",
+    "sha256": "f93cf0063d523441f19bbf94d3d8b94cc442aba187cd801562022e636efd38cd",
+    "rerun_in_this_report": false
+  },
+  "manual_acceptance_cases": {
+    "count": 40,
+    "status": "Not Run"
+  }
+}

@@ -136,7 +136,8 @@ void main() {
     tracker.dispose();
     ApiClient.client.close();
   });
-  test('backgrounding stops foreground sharing', () async {
+  test('backgrounding stops GPS uploads while retaining the last shared fix',
+      () async {
     final sent = <dynamic>[];
     ApiClient.client = MockClient((r) async {
       if (r.url.path.endsWith('membership')) {
@@ -152,7 +153,8 @@ void main() {
     tracker.didChangeAppLifecycleState(AppLifecycleState.paused);
     await Future<void>.delayed(const Duration(milliseconds: 10));
     expect(tracker.sharing, false);
-    expect(sent.last['speed_kmh'], -1);
+    expect(sent.where((message) => message['speed_kmh'] == -1), isEmpty);
+    expect(sent.last['latitude'], 9);
     tracker.dispose();
     ApiClient.client.close();
   });

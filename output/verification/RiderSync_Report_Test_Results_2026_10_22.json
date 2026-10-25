@@ -1,0 +1,1577 @@
+{
+  "date": "2026-10-22",
+  "timezone": "Asia/Kolkata",
+  "commit": "620e0b840f7c",
+  "frontend": {
+    "files": 39,
+    "passed": 261,
+    "failed": 0
+  },
+  "browser": {
+    "startTime": "2026-10-21T19:23:48.102Z",
+    "duration": 316064.857,
+    "expected": 105,
+    "skipped": 1,
+    "unexpected": 4,
+    "flaky": 0
+  },
+  "go": {
+    "chat-service": {
+      "counts": {
+        "pass": 14,
+        "fail": 0,
+        "skip": 0
+      },
+      "cases": [
+        {
+          "package": "github.com/ridersync/chat-service",
+          "test": "TestBearerUserIDRejectsInvalidTimeClaims",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/chat-service",
+          "test": "TestChatMetadataReactionsPinsAndSearchPersist",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/chat-service",
+          "test": "TestChatGroupAPIAndMembership",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/chat-service",
+          "test": "TestChatHubCoalescesAndReleasesClients",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/chat-service",
+          "test": "TestChatReceiptsHistoryClearAndCrossInstanceUpdates",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/chat-service",
+          "test": "TestConversationsMembershipPreviewAndUnread",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/chat-service",
+          "test": "TestConversationSummariesPostgres",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/chat-service",
+          "test": "TestHandleMessages_FullCoverage",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/chat-service",
+          "test": "TestChatMembershipOutageIsRetryable",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/chat-service",
+          "test": "TestChatPersistenceIntegration",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/chat-service",
+          "test": "TestHostedChatRequiresVerifiedTLSBeforeConnecting",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/chat-service",
+          "test": "TestChatStartupReportsMissingCAWithoutCredentials",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/chat-service",
+          "test": "TestChatStartupDiagnosticsExcludeRawErrors",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/chat-service",
+          "test": "TestChatRejectsSpoofingAndNonMembers",
+          "status": "pass"
+        }
+      ]
+    },
+    "event-service": {
+      "counts": {
+        "pass": 47,
+        "fail": 0,
+        "skip": 0
+      },
+      "cases": [
+        {
+          "package": "github.com/ridersync/event-service",
+          "test": "Test_Placeholder",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/domain/event",
+          "test": "TestEvent_Validate",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/domain/event",
+          "test": "TestMockRepository",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/domain/event",
+          "test": "TestMockDiscoveryRepository",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/application/event",
+          "test": "TestEventService_CreateEvent",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/application/event",
+          "test": "TestEventService_GetEvent",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/application/event",
+          "test": "TestEventService_UpdateEvent",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/application/event",
+          "test": "TestEventService_DeleteEvent",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/application/ticket",
+          "test": "TestTicketService_Checkout",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/application/attendee",
+          "test": "TestRSVPService_RSVP",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/application/ticket",
+          "test": "TestTicketService_GetMyTickets",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/application/attendee",
+          "test": "TestRSVPService_CancelRSVP",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/domain/ticket",
+          "test": "TestTicketStatus",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/domain/ticket",
+          "test": "TestTicketCreation",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/domain/ticket",
+          "test": "TestMockRepository",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/application/discovery",
+          "test": "TestDiscoveryService_DiscoverEvents",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/application/discovery",
+          "test": "TestDiscoveryService_GetStats",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/application/discovery",
+          "test": "TestDiscoveryService_GetPopularLocations",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/domain/attendee",
+          "test": "TestAttendeeStatus",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/domain/attendee",
+          "test": "TestAttendeeCreation",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/domain/attendee",
+          "test": "TestMockRepository",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/domain/attendee",
+          "test": "TestMockTxRunner",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/application/discovery",
+          "test": "TestCacheSeparatesDateWindowsAndExactLocations",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/application/discovery",
+          "test": "TestNumberedPaginationTotalsAndCursorCompatibility",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/cmd/server",
+          "test": "TestHostedConfigurationRejectsInsecureDefaults",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/cmd/server",
+          "test": "TestMainSanity",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/observability",
+          "test": "TestInitLogger",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/observability",
+          "test": "TestSync_NilLogger",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/interfaces/http/middleware",
+          "test": "TestAuthRequired",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/interfaces/http/middleware",
+          "test": "TestOptionalAuth",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/interfaces/http/middleware",
+          "test": "TestGetJWTSecretPanic",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/interfaces/http/middleware",
+          "test": "TestCORSPreflightAndRejectedOrigin",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/interfaces/http/middleware",
+          "test": "TestExpiredAndMissingExpiryRejected",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/interfaces/http/middleware",
+          "test": "Test_Placeholder",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/interfaces/http/handlers",
+          "test": "TestDiscoveryPageInput",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/interfaces/http/handlers",
+          "test": "TestCreateEvent",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/interfaces/http/handlers",
+          "test": "TestGetEvent",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/interfaces/http/handlers",
+          "test": "TestUpdateEvent",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/interfaces/http/handlers",
+          "test": "TestDeleteEvent",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/interfaces/http/handlers",
+          "test": "TestUpdateEventEndDate",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/infrastructure/kafka",
+          "test": "TestLinkedKafkaLibrarySupportsKafka4SCRAM",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/infrastructure/kafka",
+          "test": "TestOutboxWaitsForAcknowledgementAndRetainsFailedRows",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/infrastructure/postgres",
+          "test": "TestEventRepository",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/migrations",
+          "test": "TestFreshSchemaMigrationAndRestart",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/tests",
+          "test": "TestRSVPConcurrency",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/infrastructure/kafka",
+          "test": "TestNewOutboxPublisher",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/event-service/internal/infrastructure/postgres",
+          "test": "TestPrivateEventPolicyAndDiscoveryPagination",
+          "status": "pass"
+        }
+      ]
+    },
+    "gps-service": {
+      "counts": {
+        "pass": 24,
+        "fail": 0,
+        "skip": 0
+      },
+      "cases": [
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestBearerUserIDRejectsInvalidTimeClaims",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestL1Cache",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestGPSCommitsOnlyAfterSave",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestGPSDiscardsExpiredTelemetry",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestSpatialGrid",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestGetGridCell",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestGetNeighborCells",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestSharedGPSStateSurvivesReaderRestartAndStop",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestFarOffRouteDistanceIsPositive",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestSharedGPSPrunesGlobalIndexDuringContinuedActivity",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestVerifyJWTAndGetUserID",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestPointToSegmentDistMeters",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestRedisGPSStore",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestHandleRidePositions",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestHaversineKm",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestHandleLocationIngest",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestHandleLocationIngest_MissingUser",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestHandleLocationIngest_InvalidBody",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestHandleNearbyQuery",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestDistributedMultiPodGPS",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestConcurrentRiderMovesLeaveOneSpatialEntry",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestSpatialRadiusAndEmptyCellCleanup",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestWaypointCacheMemoryBound",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/gps-service",
+          "test": "TestGPSRoutesRequireMembership",
+          "status": "pass"
+        }
+      ]
+    },
+    "media-service": {
+      "counts": {
+        "pass": 3,
+        "fail": 0,
+        "skip": 0
+      },
+      "cases": [
+        {
+          "package": "github.com/ridersync/media-service",
+          "test": "TestBearerUserIDRejectsInvalidTimeClaims",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/media-service",
+          "test": "TestHealthHandler",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/media-service",
+          "test": "TestUploadAndRetrieveImage",
+          "status": "pass"
+        }
+      ]
+    },
+    "notification-service": {
+      "counts": {
+        "pass": 12,
+        "fail": 0,
+        "skip": 0
+      },
+      "cases": [
+        {
+          "package": "github.com/ridersync/notification-service",
+          "test": "TestAccountDeletionNotificationExplainsAdminRemoval",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/notification-service",
+          "test": "TestHTTPSDeliveryAndReplayKey",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/notification-service",
+          "test": "TestEmailFailureNotAcknowledgedOrLeaked",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/notification-service",
+          "test": "TestMissingProviderFails",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/notification-service",
+          "test": "TestProviderDuplicateIsAlreadyDelivered",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/notification-service",
+          "test": "TestExpiredCredentialIsNotSent",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/notification-service",
+          "test": "TestLoginAlertUsesConfiguredEmailDelivery",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/notification-service",
+          "test": "TestStartHTTPServer",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/notification-service",
+          "test": "TestProcessMessages",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/notification-service",
+          "test": "TestHandleMessage",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/notification-service",
+          "test": "TestHandleMessageRealSMTP",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/notification-service",
+          "test": "TestProcessWithRetries",
+          "status": "pass"
+        }
+      ]
+    },
+    "routing-service": {
+      "counts": {
+        "pass": 7,
+        "fail": 0,
+        "skip": 0
+      },
+      "cases": [
+        {
+          "package": "github.com/ridersync/routing-service",
+          "test": "TestBearerUserIDRejectsInvalidTimeClaims",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/routing-service",
+          "test": "TestIntegration_RateLimiter",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/routing-service",
+          "test": "TestIntegration_RedisCache",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/routing-service",
+          "test": "TestIntegration_SearchCancelsUpstreamWithClient",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/routing-service",
+          "test": "TestIntegration_RouteInstructionsCoverEveryLegAndFallbackIsExplicit",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/routing-service",
+          "test": "TestHandleHealth",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/routing-service",
+          "test": "TestRoutingPublicPreviewAndProtectedAuthentication",
+          "status": "pass"
+        }
+      ]
+    },
+    "websocket-service": {
+      "counts": {
+        "pass": 36,
+        "fail": 0,
+        "skip": 1
+      },
+      "cases": [
+        {
+          "package": "github.com/ridersync/websocket-service/proto",
+          "test": "TestLocationUpdate_MarshalUnmarshal",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestL1Cache",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestRedisTelemetryNeedsNoKafkaAndAcknowledgesSharedGPS",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestHandleWebSocketIngest",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestHandleWebSocketIngest_Unauthorized",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestHandleWebSocketIngest_InvalidTokenClosesConnection",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestKafkaAcknowledgedTelemetryDelivery",
+          "status": "skip"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestBroadcastIngest_ValidMemberBroadcast",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestBroadcastIngest_RejectsNonMember",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestBroadcastIngest_RejectsInvalidCoordinate",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestBroadcastIngest_MethodNotAllowed",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestDistributedMultiPodBroadcast",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestGetConfig_And_Env",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestExtractBearerToken",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestParseAuthToken",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestParseAuthTokenRequiresCurrentExpiry",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestValidateLocationBroadcast",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestVerifyRideMembership",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestHubRegisterUnregister",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestLocationAccuracyValidation",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestConcurrentMembershipDoesNotShareUserAuthorization",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestMemberCacheMemoryBound",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestTelemetryFailureRetriesNewestStateWithinCapacity",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestTelemetryAckCannotRemoveNewerUpdate",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestLatestStateSurvivesSlowViewerAndIncludesEveryRider",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestRedisSnapshotAvailableOnOtherInstanceAndStopCannotResurrect",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestTelemetryValidationRejectsNonFiniteFutureAndMalformedValues",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestRetainedLocationsExcludeRemovedRiders",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestOfflineSnapshotSurvivesInstanceChangeButExplicitStopClearsCoordinates",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestClockSynchronizesSkewedClientsWithoutAcceptingStaleFrames",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestSharingAppearsForLateViewerWithoutKafkaAndStops",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestSSEEndsAtCredentialExpiry",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestStopWinsSameMillisecondAndRevisionCursorRetainsChanges",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestFreshMembershipCheckBypassesAcceptedCache",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestTelemetryWorkerBacksOffWhileCoalescingNewUpdates",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestDisconnectedSharingEmitsOfflineOnceAndRetainsActualFix",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/websocket-service",
+          "test": "TestBinaryInvalidTelemetryClosesWithExplicitPolicyReason",
+          "status": "pass"
+        }
+      ]
+    },
+    "platform": {
+      "counts": {
+        "pass": 3,
+        "fail": 0,
+        "skip": 0
+      },
+      "cases": [
+        {
+          "package": "github.com/ridersync/platform",
+          "test": "TestHostedTransportFailsClosed",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/platform",
+          "test": "TestCORSExplicitOrigins",
+          "status": "pass"
+        },
+        {
+          "package": "github.com/ridersync/platform",
+          "test": "TestCommitCancellation",
+          "status": "pass"
+        }
+      ]
+    }
+  },
+  "java": {
+    "auth-service": {
+      "counts": {
+        "pass": 48,
+        "fail": 0,
+        "error": 0,
+        "skip": 0
+      },
+      "cases": [
+        {
+          "class": "com.ridersync.auth.security.InternalServiceFilterTest",
+          "test": "protectsPublicInternalLookupButAllowsHealthAndValidServiceToken",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.security.JwtIdentityTest",
+          "test": "oneVerifiedIdentityBuildsThePrincipal",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.security.JwtIdentityTest",
+          "test": "sharedParserDoesNotMixConcurrentUsers",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.security.JwtIdentityTest",
+          "test": "aDeletedAccountsSavedTokenDoesNotPreventSigningInAgain",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.security.JwtIdentityTest",
+          "test": "completeIdentityRequiresTheSameValidSignatureExpiryAndUser",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.security.JwtIdentityTest",
+          "test": "deletedAndDisabledAccountsCannotReuseAnUnexpiredAdminToken",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.OutboxDeliveryTest",
+          "test": "deletionEmailRemainsQueuedAndRetriesWithTheSameDeliveryIdentity",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.OutboxDeliveryTest",
+          "test": "publishesOnlyAfterAcknowledgement",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.OutboxDeliveryTest",
+          "test": "renderEmailAcknowledgementIsRequiredBeforePublishing",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.OutboxDeliveryTest",
+          "test": "retainsEventWhenBrokerRejectsDeliveryAsynchronously",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.OutboxDeliveryTest",
+          "test": "kafkaBacklogCannotStarveRenderOtpDelivery",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.OutboxDeliveryTest",
+          "test": "brokerFailureStillStopsLaterKafkaEvents",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.OutboxDeliveryTest",
+          "test": "rejectedEmailDoesNotBlockOtherRequestsOrDuplicateAttempts",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.RenderEmailDeliveryTest",
+          "test": "supersededAndConsumedCodesNeverReachTheProvider",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.RenderEmailDeliveryTest",
+          "test": "expiredCredentialsAreNotSent",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.RenderEmailDeliveryTest",
+          "test": "deletionEmailUsesTheCapturedAddressAndDoesNotRequireAnOtpOrExistingAccount",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.RenderEmailDeliveryTest",
+          "test": "providerPermissionAndIpFailuresHaveSafeActionableDiagnostics",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.RenderEmailDeliveryTest",
+          "test": "sendsOtpOverHttpsAndRetainsFailuresForOutboxRetry",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.AuthServiceTest",
+          "test": "testRegisterRequestDTO",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.AuthServiceTest",
+          "test": "testEmergencyContactRequestDTO",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.AccountControlsIntegrationTest",
+          "test": "authenticatorRequiresProofAndRecoveryCodesAreSingleUse",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.AccountControlsIntegrationTest",
+          "test": "supportCasesAndExportsEnforceOwnershipAndAdminRole",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.AccountControlsIntegrationTest",
+          "test": "sessionsArePrivateStableAcrossRotationAndRevocable",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.AuthServiceResetTest",
+          "test": "testConfirmPasswordReset_UsedToken",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.AuthServiceResetTest",
+          "test": "testCreatePasswordResetToken_UserExists",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.AuthServiceResetTest",
+          "test": "testConfirmPasswordReset_ExpiredToken",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.AuthServiceResetTest",
+          "test": "testConfirmPasswordReset_ValidToken",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.AuthServiceResetTest",
+          "test": "testCreatePasswordResetToken_UserDoesNotExist",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.service.AccountSecurityTest",
+          "test": "matchesRfc6238Sha1VectorsAndRoundTripsAuthenticatorSecret",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.RegistrationRecoveryIntegrationTest",
+          "test": "failedAttemptsPersistAndLockTheChallengeUntilResend",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.RegistrationRecoveryIntegrationTest",
+          "test": "legacyUnverifiedUserCannotBypassOtpThroughLogin",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.RegistrationRecoveryIntegrationTest",
+          "test": "concurrentVerificationConsumesCodeExactlyOnce",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.RegistrationRecoveryIntegrationTest",
+          "test": "repeatedRegistrationKeepsOnlyOneChallenge",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.RegistrationRecoveryIntegrationTest",
+          "test": "resendAfterRedisSessionLossAndExpiredCodeCanFinishRegistration",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.AuthServiceE2ETest",
+          "test": "testRegistrationAndLoginFlow",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.AdminAccountDeletionIntegrationTest",
+          "test": "removesOwnedRidesMembershipAndCredentialsAndQueuesOneEmailWithoutRemovingOtherAccountsRides",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.AdminAccountDeletionIntegrationTest",
+          "test": "aRolledBackDeletionRestoresMembershipAndDoesNotQueueAnEmail",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.AdminAccountDeletionIntegrationTest",
+          "test": "repairsLegacyOrphansAndRejectsNewMembershipForAnAccountThatDoesNotExist",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.AccountProfileIntegrationTest",
+          "test": "passwordChangeRejectsBadInputChangesLoginAndRevokesRefreshSessions",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.AccountProfileIntegrationTest",
+          "test": "profileRoundTripsAllFieldsAndExplicitlyClearsDateWithoutChangingOtherAccounts",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.PasswordResetIntegrationTest",
+          "test": "testPasswordResetRequestDoesNotLeakToken",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.JwtTokenProviderTest",
+          "test": "testTokenGenerationAndValidation",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.PlatformAccountDeletionIntegrationTest",
+          "test": "unavailableComponentPreventsPartialDeletion",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.PlatformAccountDeletionIntegrationTest",
+          "test": "activeRentalsBlockDeletionWithoutPartialCleanup",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.PlatformAccountDeletionIntegrationTest",
+          "test": "cleansEveryComponentAndRetriesWithoutDuplicateEmail",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.PlatformAccountDeletionIntegrationTest",
+          "test": "repairsLegacyOrphansWithoutLosingActiveFinancialRecordsOrDuplicatingCases",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.PlatformAccountDeletionIntegrationTest",
+          "test": "outerRollbackRestoresCrossServiceChangesAndReceipt",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.auth.PlatformAccountDeletionIntegrationTest",
+          "test": "unresolvedPaidTicketsRollBackEarlierRentalCleanup",
+          "status": "pass"
+        }
+      ]
+    },
+    "ride-service": {
+      "counts": {
+        "pass": 57,
+        "fail": 0,
+        "error": 0,
+        "skip": 0
+      },
+      "cases": [
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "shouldExposeJoinCodeToRideCreator",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "leaderlessPrivateHistoryIsReadableOnlyByRemainingMembers",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "acceptedPrivateMemberCanRepeatJoinWithoutCreatingAnotherParticipant",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "rejectedRiderCannotRestoreTheirOwnPrivateMembership",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "ridePageFetchesAssociationsInBatchesAndPreservesPageOrder",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "privateRideCannotBeJoinedByIdWithoutInvitationOrCode",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "testInrFuelSplitCalculation",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "testCreateRideRequestDTO",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "shouldSupportRideLifecycleFlow",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "staleLeaderEditsAreRejectedBeforeRouting",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "shouldRejectLiveLocationUploadForNonAcceptedMember",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "shouldAllowAcceptedRideMemberToUploadLiveLocation",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "invitedRiderCanAcceptTheirOwnInvitation",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "shouldAllowMemberToViewPrivateRideButHideJoinCode",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "shouldOnlyReturnPublicRidesOnGlobalFeed",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "deletedLeaderIsNotInventedAsAParticipantAndCannotGrantLeadership",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.RideServiceTest",
+          "test": "shouldRejectAccessToPrivateRideForNonMembers",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "aMissingHostedKeyUsesTheConfiguredPhotonEndpoint",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "hostedSearchAndReverseKeepPreciseCoordinatesLabelsAndPrivateAuthentication",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "failedHostedConnectionUsesPhotonWithoutForwardingTheRoutingCredentialAndCachesSuccess",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "returnsRoadGeometryAndInstructionsFromEveryLegAndCachesSuccess",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "providerOutageRemainsAnExplicitSearchFailureAndDoesNotPoisonTheCache",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "neverReplacesProviderFailureWithStraightLineNavigation",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "concurrentIdenticalSearchesShareOneProviderRequest",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "searchesAndReversesWithTheBrowserAndMobileContract",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "hostedSearchWithNoMatchesReturnsAnEmptyListWithoutExtraProviderRequests",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "explainsProviderFailuresWithoutExposingProviderDetails(int, String)[1]",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "explainsProviderFailuresWithoutExposingProviderDetails(int, String)[2]",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "explainsProviderFailuresWithoutExposingProviderDetails(int, String)[3]",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "explainsProviderFailuresWithoutExposingProviderDetails(int, String)[4]",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "explainsProviderFailuresWithoutExposingProviderDetails(int, String)[5]",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "invalidHostedResponseFallsBackToValidatedPhotonCoordinates",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "fallbackCannotBypassTheUpstreamConcurrencyLimit",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "identifiesTransportFailuresWithoutLoggingSearchesOrCredentials(CapturedOutput)",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.service.MapRoutingServiceTest",
+          "test": "rejectsInvalidCoordinatesBeforeContactingProvider",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.security.JwtIdentityTest",
+          "test": "oneVerifiedIdentityBuildsThePrincipal",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.security.JwtIdentityTest",
+          "test": "sharedParserDoesNotMixConcurrentUsers",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.security.JwtIdentityTest",
+          "test": "completeIdentityRequiresTheSameValidSignatureExpiryAndUser",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.controller.MapRoutingControllerTest",
+          "test": "sendsSafeRoutingExplanationToTheBrowserWithTheFailureStatus",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.controller.MapRoutingControllerTest",
+          "test": "preservesInvalidStopValidationAsBadRequest",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.controller.RideControllerTest",
+          "test": "testStartRide",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.controller.RideControllerTest",
+          "test": "testJoinRideByCode",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.controller.RideControllerTest",
+          "test": "testCreateRide",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.controller.RideCoordinationControllerTest",
+          "test": "membershipIsRequiredAndClientsCannotImpersonateAnotherRider",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.event.RideOutboxIntegrationTest",
+          "test": "concurrentRelaysCannotClaimSamePendingEvent",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.event.RideOutboxIntegrationTest",
+          "test": "rollbackAndBrokerFailureDoNotLoseEvents",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.client.HostedRoutingTest",
+          "test": "usesLongitudeLatitudeAndConvertsRoadUnitsWithOneMatrixRequest",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.RideRoutingTransactionIntegrationTest",
+          "test": "routingAndOptimizationRunOutsideTransactionsAndPersistAllStopsAtomically",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.RideRoutingTransactionIntegrationTest",
+          "test": "aSlowProviderCannotOverwriteARideEditedDuringCalculation",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.RidePaginationIntegrationTest",
+          "test": "pagesAreBoundedAndWaypointsDoNotCauseNPlusOneQueries",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.OrderedLocationSnapshotIntegrationTest",
+          "test": "simultaneousFirstWritesRemainOneSnapshotAndOtherRidesStayIsolated",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.OrderedLocationSnapshotIntegrationTest",
+          "test": "freshMembershipChecksUseOneQueryAndPreserveAllMembershipStates",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.OrderedLocationSnapshotIntegrationTest",
+          "test": "lateRequestsCannotRewindSnapshotsAndCoordinatesStayExact",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.RideExposureIntegrationTest",
+          "test": "adminAnalyticsRejectAnonymousAndOrdinaryRiders",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.RideExposureIntegrationTest",
+          "test": "testPublicFeedHidesPrivateRides",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.RideExposureIntegrationTest",
+          "test": "testPrivateRideRequiresAuth",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rides.RideExposureIntegrationTest",
+          "test": "testPublicRideHidesJoinCode",
+          "status": "pass"
+        }
+      ]
+    },
+    "rental-service": {
+      "counts": {
+        "pass": 31,
+        "fail": 0,
+        "error": 0,
+        "skip": 0
+      },
+      "cases": [
+        {
+          "class": "com.ridersync.rental.security.JwtIdentityTest",
+          "test": "oneVerifiedIdentityBuildsThePrincipal",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.security.JwtIdentityTest",
+          "test": "sharedParserDoesNotMixConcurrentUsers",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.security.JwtIdentityTest",
+          "test": "completeIdentityRequiresTheSameValidSignatureExpiryAndUser",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.RentalListingCrudTest",
+          "test": "testCreateListingWithSnapshot",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.RentalListingCrudTest",
+          "test": "testGetListingByIdIncludesPhotosAndSnapshot",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.OutboxDeliveryTest",
+          "test": "doesNotDeleteBeforeSuccessfulBrokerAcknowledgement",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.AgencyAccountIntegrationTest",
+          "test": "agencyOnboardingRequiresAnAgencyAndPersistsEditableDepotDetails",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.AgencyAccountIntegrationTest",
+          "test": "agencyVerificationRequiresIndependentAdminAndCurrentLicenceAndResetsAfterEdits",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.AgencyAccountIntegrationTest",
+          "test": "ownerBookingLifecycleUpdatesDashboardAndRejectsOtherAccounts",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.AgencyAccountIntegrationTest",
+          "test": "publicAgencyFleetIsPaginatedAndExcludesInactiveAndOtherAgencyBikes",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.BookingStateMachineTest",
+          "test": "testSecurityExceptionWhenNotOwner",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.BookingStateMachineTest",
+          "test": "testValidTransition",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.BookingStateMachineTest",
+          "test": "testInvalidTransition",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.BookingPricingTest",
+          "test": "roundsUpPartialBillingUnits(PricingUnit, long, String)[1]",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.BookingPricingTest",
+          "test": "roundsUpPartialBillingUnits(PricingUnit, long, String)[2]",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.BookingPricingTest",
+          "test": "roundsUpPartialBillingUnits(PricingUnit, long, String)[3]",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.BookingPricingTest",
+          "test": "roundsUpPartialBillingUnits(PricingUnit, long, String)[4]",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.BookingPricingTest",
+          "test": "rejectsEmptyPeriodsBeforeSaving",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.ConcurrentBookingTransitionTest",
+          "test": "simultaneousConfirmationAndCancellationHaveOneWinner",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.ConcurrencyIntegrationTest",
+          "test": "testConcurrentBookings",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.RentalOwnerAuthorizationTest",
+          "test": "testAttackerCannotDeleteListing",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.RentalOwnerAuthorizationTest",
+          "test": "testAttackerCannotAddPhoto",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.RentalOwnerAuthorizationTest",
+          "test": "testAttackerCannotUpdateListingStatus",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.RentalOwnerAuthorizationTest",
+          "test": "testAttackerCannotDeletePhoto",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.RentalOwnerAuthorizationTest",
+          "test": "testAttackerCannotUpdateListing",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.RentalOwnerAuthorizationTest",
+          "test": "testOwnerCanSuccessfullyUpdateStatus",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.BookingConflictResponseTest",
+          "test": "exclusionConstraintReportsConflictWithoutLeakingSql",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.RentalOwnerDashboardAggregationTest",
+          "test": "testDashboardAggregation",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.RentalOwnerQueryIntegrationTest",
+          "test": "ownerTotalsAndBookingDetailsUseFixedQueryCountsAndPreserveFinancialRules",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.RentalPaginationIntegrationTest",
+          "test": "pagesUseBoundedBatchedPhotoQueriesAndGlobalFilters",
+          "status": "pass"
+        },
+        {
+          "class": "com.ridersync.rental.RentalPaginationIntegrationTest",
+          "test": "agencyOrderPreservesDistancePaging",
+          "status": "pass"
+        }
+      ]
+    }
+  },
+  "python": {
+    "passed": 5,
+    "failed": 0
+  },
+  "browser_failures": [
+    {
+      "file": "accounts-mobile.spec.js",
+      "title": "profile edits survive reload and password changes lead to fresh sign-in",
+      "status": "unexpected",
+      "errors": [
+        "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveValue\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByLabel('Full Name')\nExpected: \u001b[32m\"Updated Mobile Rider\"\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toHaveValue\" getByLabel('Full Name') with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByLabel('Full Name')\u001b[22m\n"
+      ]
+    },
+    {
+      "file": "accounts-mobile.spec.js",
+      "title": "agency profile is reachable, editable, readable and survives reload",
+      "status": "unexpected",
+      "errors": [
+        "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveValue\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByLabel('Agency / Business Name')\nExpected: \u001b[32m\"Apex 24 Rentals\"\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toHaveValue\" getByLabel('Agency / Business Name') with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByLabel('Agency / Business Name')\u001b[22m\n"
+      ]
+    },
+    {
+      "file": "datepicker-mobile.spec.js",
+      "title": "birthday year selection, clearing, and save survive reload without a timezone shift",
+      "status": "unexpected",
+      "errors": [
+        "\u001b[31mTest timeout of 30000ms exceeded.\u001b[39m"
+      ]
+    },
+    {
+      "file": "datepicker-mobile.spec.js",
+      "title": "event ranges commit together and the end remains optional",
+      "status": "unexpected",
+      "errors": [
+        "\u001b[31mTest timeout of 30000ms exceeded.\u001b[39m"
+      ]
+    }
+  ]
+}

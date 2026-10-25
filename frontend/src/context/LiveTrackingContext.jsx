@@ -31,7 +31,13 @@ export const LiveTrackingProvider = ({ children }) => {
     setSharingError('');
     if (session && session.rideId !== 'solo') {
       try { await TrackingAPI.broadcastStop(session.rideId); }
-      catch (error) { console.warn('Failed to notify ride that sharing stopped', error.message); }
+      catch (error) {
+        console.warn('Failed to notify ride that sharing stopped', error.message);
+        if (!sessionRef.current) {
+          setSharingStatus('error');
+          setSharingError('Sharing stopped on this device. Removal could not be confirmed; your last location may remain visible in grey for up to 24 hours.');
+        }
+      }
     }
   }, [releaseSession]);
 

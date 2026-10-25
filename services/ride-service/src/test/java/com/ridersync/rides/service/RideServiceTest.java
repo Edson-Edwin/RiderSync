@@ -37,8 +37,9 @@ class RideServiceTest {
         var participant=RideParticipant.builder().userId(member).rideId(rideId).role("RIDER").status("ACCEPTED").build();
         when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
         when(participantRepository.findByRideId(rideId)).thenReturn(List.of(participant));
-        when(authServiceClient.getUsersBatch(List.of(member))).thenReturn(List.of(java.util.Map.of("id",member.toString(),"full_name","Remaining rider")));
+        when(authServiceClient.getUsersBatch(List.of(member))).thenReturn(List.of(java.util.Map.of("id",member.toString(),"full_name","Remaining rider","avatar_url","https://example.com/rider.webp")));
         var people=rideService.getRideParticipants(rideId);
+        assertEquals("https://example.com/rider.webp",people.get(0).getAvatarUrl());
         assertEquals(1,people.size()); assertEquals(member,people.get(0).getUserId());
         when(participantRepository.findByRideIdAndUserId(rideId,member)).thenReturn(Optional.of(participant));
         assertEquals(403,assertThrows(ResponseStatusException.class,()->rideService.inviteUser(rideId,member,"friend@example.com")).getStatusCode().value());

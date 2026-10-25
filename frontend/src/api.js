@@ -410,7 +410,7 @@ export const TrackingAPI = {
     }, { signal, onError: error => console.warn('Location is live; history save failed', error.message) });
   },
   getLiveLocations: async (rideId, options = {}) => {
-    return await apiFetch(`/ws/locations?ride_id=${encodeURIComponent(rideId)}`, options);
+    return await apiFetch(`/ws/locations?ride_id=${encodeURIComponent(rideId)}&include_offline=true`, options);
   },
 
   checkOffRoute: async (rideId, latitude, longitude, thresholdMeters = 100) => {

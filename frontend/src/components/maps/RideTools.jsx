@@ -26,7 +26,7 @@ export function RiderDetails({ rider, connection, onClose }) {
       </button>
       <strong>{rider.displayName}</strong>
       <p>
-        Update received{" "}
+        {rider.offline ? 'Last GPS fix' : 'Update received'}{" "}
         {Math.max(0, Math.floor((now - rider.receivedAt) / 1000))} seconds ago
       </p>
       <p>
@@ -36,11 +36,11 @@ export function RiderDetails({ rider, connection, onClose }) {
           : "not supplied by this device"}
       </p>
       <p>
-        {connection === "live"
+        {rider.offline ? "Offline · last known location" : connection === "live"
           ? "Live connection"
           : "Connection recovering · positions may be delayed"}
       </p>
-      <p>{Number(rider.speed).toFixed(1)} km/h</p>
+      {!rider.offline && <p>{Number(rider.speed).toFixed(1)} km/h</p>}
     </aside>
   );
 }

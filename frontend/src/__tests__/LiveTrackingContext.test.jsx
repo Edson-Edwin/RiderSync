@@ -9,6 +9,17 @@ const wrapper = ({ children }) => <LiveTrackingProvider>{children}</LiveTracking
 const position = latitude => ({ coords: { latitude, longitude: 76, heading: 0, speed: 0 } });
 
 describe('ride location sharing', () => {
+  it('reports when stopping on this device could not remove the retained server location', async () => {
+    const warning=vi.spyOn(console,'warn').mockImplementation(() => {});
+    TrackingAPI.broadcastStop.mockRejectedValueOnce(new Error('Offline'));
+    const { result, unmount }=renderHook(useLiveTracking,{wrapper});
+    act(() => result.current.startTracking('ride-one'));
+    await act(async () => result.current.stopTracking());
+    expect(result.current.isTracking).toBe(false);
+    expect(result.current.sharingError).toContain('Removal could not be confirmed');
+    expect(result.current.sharingError).toContain('24 hours');
+    unmount(); warning.mockRestore();
+  });
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();

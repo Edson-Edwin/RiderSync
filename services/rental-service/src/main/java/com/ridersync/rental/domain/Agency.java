@@ -12,6 +12,9 @@ import java.util.UUID;
 @Entity
 @Table(name = "agencies", schema = "rental_schema")
 public class Agency {
+    @Column(name="deleted_at")
+    private ZonedDateTime deletedAt;
+    public ZonedDateTime getDeletedAt() { return deletedAt; }
 
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)

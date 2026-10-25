@@ -64,7 +64,7 @@ export default function GeospatialExplorer({
   const { calculating, routeResult, error, handleCalculateRoute, renderRouteOnMap } = useMapRouting();
   const navigation = useRideNavigation({ mapRef, waypoints, calculate: handleCalculateRoute, location: myLatestLocation, voiceEnabled });
   const isNavigating = navigation.active;
-  const { renderGoogleMapsTorchMarker, fitAllRiders, otherRiderCount, connectionStatus, connectionError, selectedRider, closeRiderDetails } = useLiveRiders(rideToLoad, mapRef, mapLoaded);
+  const { renderGoogleMapsTorchMarker, fitAllRiders, otherRiderCount, offlineRiderCount, connectionStatus, connectionError, selectedRider, closeRiderDetails } = useLiveRiders(rideToLoad, mapRef, mapLoaded);
 
   const {
     activeQuery, setActiveQuery, searchResults, setSearchResults,
@@ -417,6 +417,7 @@ export default function GeospatialExplorer({
         isLiveGpsTracking={isTracking}
         hasRide={Boolean(rideToLoad?.id)}
         otherRiderCount={otherRiderCount}
+        offlineRiderCount={offlineRiderCount}
         connectionStatus={connectionStatus}
         connectionError={connectionError}
         sharingStatus={sharingStatus}

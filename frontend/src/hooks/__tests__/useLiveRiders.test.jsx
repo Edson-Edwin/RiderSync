@@ -17,11 +17,13 @@ vi.mock('../../context/AuthContext', () => ({
 }));
 
 vi.mock('maplibre-gl', () => {
-  const MockMarker = vi.fn().mockImplementation(function() {
-    this.setLngLat = vi.fn().mockReturnThis();
+  const MockMarker = vi.fn().mockImplementation(function({ element }) {
+    let position = { lng: 0, lat: 0 };
+    this.setLngLat = vi.fn(point => { position = { lng: point[0], lat: point[1] }; return this; });
+    this.getLngLat = vi.fn(() => position);
     this.setPopup = vi.fn().mockReturnThis();
     this.addTo = vi.fn().mockReturnThis();
-    this.getElement = vi.fn(() => document.createElement('div'));
+    this.getElement = vi.fn(() => element);
     this.getPopup = vi.fn(() => ({ setHTML: vi.fn() }));
     this.remove = vi.fn();
     return this;
@@ -39,6 +41,74 @@ vi.mock('maplibre-gl', () => {
 });
 
 describe('useLiveRiders', () => {
+  it('retains a grey last fix, excludes it from live counts, and restores colour on a newer update', async () => {
+    const stream = { close: vi.fn() };
+    TrackingAPI.createWebSocket.mockReturnValue(stream);
+    TrackingAPI.getLiveLocations.mockResolvedValue([]);
+    const mapRef = { current: {} };
+    const { result, unmount } = renderHook(() => useLiveRiders({ id: 'ride-123' }, mapRef, true));
+    const timestamp = new Date().toISOString();
+    const send = payload => act(() => stream.onmessage({ data: JSON.stringify({ user_id: 'user2', latitude: 9, longitude: 76, timestamp, ...payload }) }));
+    send({});
+    const marker = maplibregl.Marker.mock.results[0].value;
+    expect(result.current.otherRiderCount).toBe(1);
+    send({ offline: true });
+    expect(marker.getElement()).toHaveClass('is-offline');
+    expect(marker.remove).not.toHaveBeenCalled();
+    expect(result.current.otherRiderCount).toBe(0);
+    send({ timestamp: new Date(Date.parse(timestamp)+1000).toISOString() });
+    expect(marker.getElement()).not.toHaveClass('is-offline');
+    expect(result.current.otherRiderCount).toBe(1);
+    unmount();
+  });
+
+  it('uses the profile avatar for an offline rider and removes them when membership disappears', async () => {
+    const stream = { close: vi.fn() };
+    TrackingAPI.createWebSocket.mockReturnValue(stream);
+    TrackingAPI.getLiveLocations.mockResolvedValue([{ user_id: 'user2', latitude: 9, longitude: 76, offline: true, age_seconds: 180, timestamp: new Date().toISOString() }]);
+    const initial = { id: 'ride-123', participantsLoaded: true, participants: [{ user_id: 'user2', full_name: 'Friend', avatar_url: 'https://example.com/friend.webp', status: 'ACCEPTED' }] };
+    const mapRef = { current: {} };
+    const { result, rerender, unmount } = renderHook(({ ride }) => useLiveRiders(ride, mapRef, true), { initialProps: { ride: initial } });
+    await waitFor(() => expect(maplibregl.Marker).toHaveBeenCalledOnce());
+    const marker = maplibregl.Marker.mock.results[0].value;
+    expect(marker.getElement().querySelector('img').src).toBe('https://example.com/friend.webp');
+    expect(marker.getElement()).toHaveClass('is-offline');
+    act(() => marker.getElement().dispatchEvent(new Event('click')));
+    expect(result.current.selectedRider.offline).toBe(true);
+    expect(result.current.selectedRider.receivedAt).toBeLessThan(performance.now()-170000);
+    rerender({ ride: { ...initial, participants: [] } });
+    expect(marker.remove).toHaveBeenCalledOnce();
+    act(() => stream.onmessage({ data: JSON.stringify({ user_id: 'user2', latitude: 9, longitude: 76, timestamp: new Date(Date.now()+1000).toISOString() }) }));
+    expect(maplibregl.Marker).toHaveBeenCalledOnce();
+    unmount();
+  });
+
+  it('automatically greys a quiet rider without waiting for the connection to fail', async () => {
+    vi.useFakeTimers();
+    TrackingAPI.createWebSocket.mockReturnValue({ close: vi.fn() });
+    const fix = { user_id: 'user2', latitude: 9, longitude: 76, timestamp: new Date().toISOString() };
+    TrackingAPI.getLiveLocations.mockResolvedValue([fix]);
+    const mapRef = { current: {} };
+    const { result, unmount } = renderHook(() => useLiveRiders({ id: 'ride-123' }, mapRef, true));
+    await act(async () => Promise.resolve());
+    await act(async () => vi.advanceTimersByTimeAsync(35000));
+    expect(maplibregl.Marker.mock.results[0].value.getElement()).toHaveClass('is-offline');
+    expect(result.current.otherRiderCount).toBe(0);
+    unmount();
+  });
+
+  it('expires a retained fix by its original age even when the viewer loses network access', async () => {
+    vi.useFakeTimers();
+    TrackingAPI.createWebSocket.mockReturnValue({ close: vi.fn() });
+    TrackingAPI.getLiveLocations.mockResolvedValueOnce([{ user_id: 'user2', latitude: 9, longitude: 76, offline: true, age_seconds: 86400-10, timestamp: new Date().toISOString() }]).mockRejectedValue(new Error('Offline'));
+    const mapRef = { current: {} };
+    const { unmount } = renderHook(() => useLiveRiders({ id: 'ride-123' }, mapRef, true));
+    await act(async () => Promise.resolve());
+    const marker = maplibregl.Marker.mock.results[0].value;
+    await act(async () => vi.advanceTimersByTimeAsync(15000));
+    expect(marker.remove).toHaveBeenCalledOnce();
+    unmount();
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     useAuth.mockReturnValue({ user: { id: 'user1' } });

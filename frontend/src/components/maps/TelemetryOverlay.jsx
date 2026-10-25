@@ -28,6 +28,7 @@ const TelemetryOverlay = React.memo(({
   isLiveGpsTracking,
   hasRide,
   otherRiderCount = 0,
+  offlineRiderCount = 0,
   connectionStatus,
   connectionError,
   sharingStatus,
@@ -52,7 +53,7 @@ const TelemetryOverlay = React.memo(({
         <div role="status" className={`map-live-status${isNavigating ? ' is-navigating' : ''}${statusExpanded ? ' is-expanded' : ''}`} style={{ position: 'absolute', bottom: isNavigating ? '8rem' : '1.25rem', left: '1rem', zIndex: 1150, maxWidth: 'min(360px, calc(100vw - 90px))', padding: '0.75rem 1rem', borderRadius: '14px', background: 'rgba(255,255,255,0.96)', color: '#0f172a', boxShadow: '0 4px 16px rgba(0,0,0,0.15)', fontSize: '0.8rem' }}>
           <div className="map-live-status-heading">
           <button onClick={fitAllRiders} style={{ border: 'none', background: 'none', padding: 0, color: '#0a5c53', cursor: 'pointer', fontWeight: 800 }}>
-            {otherRiderCount ? `${otherRiderCount} other rider${otherRiderCount === 1 ? '' : 's'} live · Show riders` : 'No other live riders yet'}
+            {otherRiderCount ? `${otherRiderCount} other rider${otherRiderCount === 1 ? '' : 's'} live · Show riders` : offlineRiderCount ? `${offlineRiderCount} rider${offlineRiderCount === 1 ? '' : 's'} offline · Show last locations` : 'No other live riders yet'}
           </button>
           <button type="button" className={`map-live-details-toggle${sharingError || connectionError ? " has-error" : ""}`} aria-label="Live sharing details" aria-expanded={statusExpanded} aria-controls={statusId} onClick={() => setStatusExpanded(value => !value)}>{sharingError || connectionError ? "Issue" : "Details"}</button>
           </div>

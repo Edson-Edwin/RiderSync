@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures/test";
 import { installMobileFixtures, mobileUser } from "./fixtures/mobile";
+import { readFile } from "node:fs/promises";
 test.use({
   viewport: { width: 390, height: 844 },
   hasTouch: true,
@@ -102,6 +103,35 @@ async function install(page, { leader = true } = {}) {
   });
   return state;
 }
+
+test('rider profile avatars retain a grey last location after reconnect and explicit stop removes it', async ({ page }, testInfo) => {
+  await install(page);
+  const friend = { user_id: 'friend', full_name: 'Coastal Friend', status: 'ACCEPTED', avatar_url: '/assets/avatars/friend.webp' };
+  await page.route('**/api/v1/rides/ride-one/participants', r => r.fulfill({ json: [{ user_id: mobileUser.id, status: 'ACCEPTED' }, friend] }));
+  // Use a tiny local raster response; no external image provider is required.
+  const avatar = await readFile(new URL('../src/assets/avatars/blue.webp',import.meta.url));
+  await page.route('**/assets/avatars/friend.webp', r => r.fulfill({ contentType: 'image/webp', body: avatar }));
+  let location = { ride_id: 'ride-one', user_id: 'friend', latitude: 9.9301, longitude: 76.2601, timestamp: new Date().toISOString(), age_seconds: 180, offline: true, accuracy: 12 };
+  await page.route('**/api/v1/ws/locations?**', r => r.fulfill({ json: [location] }));
+  await page.goto('/maps/ride-one');
+  let marker = page.locator('.gmaps-rider-wrapper[data-rider-id="friend"]');
+  await expect(marker).toHaveClass(/is-offline/);
+  await expect(marker.locator('img')).toHaveAttribute('src', /friend.webp/);
+  await expect(page.getByRole('button', { name: '1 rider offline · Show last locations' })).toBeVisible();
+  await page.getByRole('button', { name: '1 rider offline · Show last locations' }).click();
+  await expect(marker.locator('.gmaps-rider-dot')).toHaveCSS('filter','grayscale(1)');
+  await marker.focus(); await marker.press('Enter');
+  await expect(page.getByText('Offline · last known location', { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('last-known-avatar-mobile.png') });
+  await page.reload();
+  await expect(marker).toHaveClass(/is-offline/);
+  location = { ...location, offline: false, age_seconds: 0, timestamp: new Date(Date.parse(location.timestamp)+1000).toISOString() };
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(marker).not.toHaveClass(/is-offline/);
+  location = { ...location, speed_kmh: -1, timestamp: new Date(Date.parse(location.timestamp)+1000).toISOString() };
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(marker).toHaveCount(0);
+});
 test("navigation starts at current GPS, follows ordered ride stops, and advances remaining distance", async ({
   page,
   context,

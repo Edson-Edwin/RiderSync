@@ -108,6 +108,7 @@ public class RentalListingService {
     @Transactional(readOnly = true)
     public RentalListingDto getListingById(UUID id) {
         RentalListing listing = rentalListingRepository.findById(id)
+                .filter(l -> l.getAgency() == null || l.getAgency().getDeletedAt() == null)
                 .orElseThrow(() -> new IllegalArgumentException("Listing not found"));
         return toDto(listing);
     }

@@ -129,6 +129,11 @@ public class RideController {
         return ResponseEntity.ok(rideService.getRideParticipants(id));
     }
 
+    @GetMapping("/{id}/tracking-members")
+    public ResponseEntity<List<UUID>> trackingMembers(@PathVariable UUID id, @AuthenticationPrincipal UUID userId) {
+        return ResponseEntity.ok(rideService.trackingMembers(id, userId));
+    }
+
     @GetMapping("/{id}/membership")
     public ResponseEntity<RideDto.RideMembershipResponse> getRideMembership(
             @PathVariable UUID id,

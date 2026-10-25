@@ -889,7 +889,9 @@ until both are healthy and a new real-user OTP/verification flow succeeds.
 The legacy `RiderSync Backend CD` laptop workflow has been deleted and the
 `ridersync-production-fed` runner removed from GitHub. There is no Fedora,
 `/opt/ridersync`, rsync or self-hosted runner dependency in CI/CD. Local development
-Compose files remain available for development; CI does not deploy them.
+uses `docker-compose.yml` with `COMPOSE_PROJECT_NAME=ridersync-dev`; CI does not
+deploy it. The obsolete local production Compose file and Nginx configuration
+have been removed. Production hosting uses Vercel, Render, Zoho Catalyst and Aiven.
 
 ## 13. Move from a demo to production deliberately
 

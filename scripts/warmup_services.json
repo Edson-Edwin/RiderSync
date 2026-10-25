@@ -1,0 +1,9 @@
+{
+  "auth": {"url": "https://ridersync-auth.onrender.com/health", "statuses": ["UP"]},
+  "rides": {"url": "https://ridersync-rides.onrender.com/health", "statuses": ["UP"]},
+  "rentals": {"url": "https://ridersync-rentals.onrender.com/health", "statuses": ["UP"]},
+  "events": {"url": "https://ridersync-events.onrender.com/health/ready", "statuses": ["ready"]},
+  "chat": {"url": "https://ridersync-4o56.onrender.com/health/ready", "statuses": ["UP"]},
+  "realtime": {"url": "https://ridersync-realtime.onrender.com/health/ready", "statuses": ["UP"]},
+  "gps": {"url": "https://ridersync-gps-50046874687.development.catalystappsail.in/health/ready", "statuses": ["UP"]}
+}

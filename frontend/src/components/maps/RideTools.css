@@ -94,7 +94,8 @@
     max-height: 45dvh;
   }
   .rider-details {
-    top: 4.5rem;
+    top: 8rem;
+    z-index: 1700;
   }
 }
 

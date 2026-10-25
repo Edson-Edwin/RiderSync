@@ -1,0 +1,168 @@
+package com.ridersync.auth.service;
+
+import com.ridersync.auth.domain.User;
+import java.util.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+/** Atomic cleanup for the platform's shared PostgreSQL deployment. No network
+ * calls or email sends occur inside this transaction; email uses the outbox. */
+@Service
+public class PlatformAccountDeletion {
+    private final JdbcTemplate db;
+    private final org.springframework.transaction.support.TransactionTemplate transactions;
+    @org.springframework.beans.factory.annotation.Value("${account.deletion.required-tables:rides_schema.rides,rental_schema.bookings,events_schema.events,chat_schema.messages}")
+    private String requiredTables;
+    public PlatformAccountDeletion(JdbcTemplate db, org.springframework.transaction.PlatformTransactionManager manager) {
+        this.db = db;
+        this.transactions = new org.springframework.transaction.support.TransactionTemplate(manager);
+    }
+
+    public boolean completed(UUID id) {
+        return Boolean.TRUE.equals(db.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM auth_schema.account_deletions WHERE user_id=?)", Boolean.class, id));
+    }
+
+    private boolean installed(String table) {
+        return Boolean.TRUE.equals(db.queryForObject("SELECT to_regclass(?) IS NOT NULL", Boolean.class, table));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void clean(User user) {
+        clean(user,false);
+    }
+
+    private boolean clean(User user, boolean orphan) {
+        for (String table : requiredTables.split(",")) {
+            if (!table.isBlank() && !installed(table.trim())) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Account deletion is temporarily unavailable. All platform services must be ready before retrying.");
+        }
+        UUID id = user.getId();
+        db.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",Object.class,"account-deletion:"+id);
+        if (completed(id)) return false;
+        db.queryForObject("SELECT set_config('ridersync.account_cleanup',?,true)",String.class,id.toString());
+        // Lock owned rides before chat cleanup, fencing a message whose membership
+        // check succeeded just before deletion. The existing ride FK then cascades.
+        List<UUID> ownedRides = installed("rides_schema.rides") ? db.queryForList(
+                "SELECT id FROM rides_schema.rides WHERE creator_id=? ORDER BY id FOR UPDATE", UUID.class, id) : List.of();
+        rentals(id,orphan);
+        events(id,orphan);
+        chat(id, ownedRides);
+        db.update("DELETE FROM auth_schema.otp_tokens WHERE email=?", user.getEmail());
+        db.update("DELETE FROM auth_schema.outbox_events WHERE topic IN ('otp.requested','password.reset.requested','security.login') AND payload::jsonb->>'email'=?", user.getEmail());
+        db.update("INSERT INTO auth_schema.account_deletions(user_id,policy) VALUES(?,?) ON CONFLICT DO NOTHING", id,
+                orphan ? "repair-legacy-retain-active-v1" : "cancel-unstarted-retain-history-v1");
+        return true;
+    }
+
+    private void rentals(UUID id, boolean orphan) {
+        if (!installed("rental_schema.bookings")) return;
+        var bookings = db.queryForList("SELECT b.id,b.status FROM rental_schema.bookings b JOIN rental_schema.rental_listings l ON l.id=b.listing_id WHERE b.renter_user_id=? OR l.owner_user_id=? ORDER BY b.id FOR UPDATE OF b", id, id);
+        if (!orphan && bookings.stream().anyMatch(b -> "ACTIVE".equals(b.get("status")))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Resolve active rental bookings before deleting this account.");
+        }
+        for (var booking : bookings) {
+            if (orphan && "ACTIVE".equals(booking.get("status"))) review("Rental affected by a previously deleted account",booking.get("id").toString());
+            if (!Set.of("PENDING", "CONFIRMED").contains(booking.get("status"))) continue;
+            db.update("UPDATE rental_schema.bookings SET status='CANCELLED',updated_at=now() WHERE id=?", booking.get("id"));
+            db.update("INSERT INTO rental_schema.outbox_events(id,aggregate_type,aggregate_id,event_type,payload) VALUES(?,'booking',?,'BOOKING_STATUS_CHANGED',json_build_object('bookingId',?::text,'newStatus','CANCELLED','reason','ACCOUNT_DELETED')::text)", UUID.randomUUID(), booking.get("id").toString(), booking.get("id").toString());
+        }
+        // Retain only pseudonymous ownership IDs and booking/vehicle/price records
+        // needed for history. Neither the agency nor its bikes remain bookable.
+        db.update("UPDATE rental_schema.rental_listings SET status='INACTIVE',description=NULL,primary_image_url=NULL,updated_at=now() WHERE owner_user_id=?", id);
+        if (installed("rental_schema.rental_listing_photos")) db.update("DELETE FROM rental_schema.rental_listing_photos WHERE listing_id IN (SELECT id FROM rental_schema.rental_listings WHERE owner_user_id=?)", id);
+        if (installed("rental_schema.agencies")) db.update("UPDATE rental_schema.agencies SET name='Deleted agency',contact_info=NULL,address=NULL,location=NULL,license_number=NULL,license_validity=NULL,licensing_authority=NULL,verification_status='REJECTED',verification_note='Account deleted',deleted_at=now(),updated_at=now() WHERE owner_user_id=?", id);
+        if (installed("rental_schema.rental_owners")) db.update("DELETE FROM rental_schema.rental_owners WHERE user_id=?", id);
+    }
+
+    private void events(UUID id, boolean orphan) {
+        if (!installed("events_schema.events")) return;
+        var events = db.queryForList("SELECT id,creator_id FROM events_schema.events WHERE creator_id=? OR id IN (SELECT event_id FROM events_schema.event_attendees WHERE user_id=?) ORDER BY id FOR UPDATE", id, id);
+        if (installed("events_schema.event_tickets") && Boolean.TRUE.equals(db.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM events_schema.event_tickets t JOIN events_schema.events e ON e.id=t.event_id WHERE (t.user_id=? OR e.creator_id=?) AND t.price_paid>0 AND t.status NOT IN ('REFUNDED','CANCELLED'))", Boolean.class, id, id))) {
+            if (!orphan) throw new ResponseStatusException(HttpStatus.CONFLICT, "Resolve paid event tickets before deleting this account.");
+            review("Paid tickets affected by a previously deleted account",id.toString());
+        }
+        for (var event : events) {
+            Object eventId = event.get("id");
+            if (id.equals(event.get("creator_id"))) {
+                db.update("UPDATE events_schema.events SET status='DELETED',visibility='PRIVATE',title='Deleted event',description=NULL,cover_image_url=NULL,version=version+1,updated_at=now() WHERE id=?", eventId);
+            }
+            db.update("DELETE FROM events_schema.event_attendees WHERE event_id=? AND user_id=?", eventId, id);
+            // Recompute under the event row lock, using the same lock as RSVP.
+            db.update("UPDATE events_schema.events e SET attendee_count=(SELECT count(*) FROM events_schema.event_attendees a WHERE a.event_id=e.id AND a.status='GOING'),version=version+1,updated_at=now() WHERE e.id=?", eventId);
+            var promoted = db.queryForList("UPDATE events_schema.event_attendees a SET status='GOING',updated_at=now() WHERE a.event_id=? AND a.user_id=(SELECT w.user_id FROM events_schema.event_attendees w JOIN events_schema.events e ON e.id=w.event_id WHERE w.event_id=? AND w.status='WAITLISTED' AND e.capacity IS NOT NULL AND e.attendee_count<e.capacity AND NOT e.is_paid AND e.status IN ('PUBLISHED','ONGOING') ORDER BY w.created_at,w.user_id LIMIT 1) RETURNING a.user_id", eventId, eventId);
+            if (!promoted.isEmpty()) {
+                db.update("UPDATE events_schema.events SET attendee_count=attendee_count+1 WHERE id=?", eventId);
+                db.update("INSERT INTO events_schema.event_outbox(aggregate_type,aggregate_id,event_type,payload) VALUES('event',?,'WAITLIST_PROMOTED',jsonb_build_object('event_id',?::text,'user_id',?::text))", eventId, eventId.toString(), promoted.get(0).get("user_id").toString());
+            }
+        }
+        if (installed("events_schema.event_bookmarks")) db.update("DELETE FROM events_schema.event_bookmarks WHERE user_id=?", id);
+        if (installed("events_schema.event_tickets")) db.update("DELETE FROM events_schema.event_tickets WHERE user_id=? AND price_paid=0", id);
+    }
+
+    private void review(String subject,String reference) {
+        db.update("INSERT INTO auth_schema.support_cases(id,category,subject,reference,description) SELECT ?,'DISPUTE',?,?, 'An account was deleted before platform cleanup was available. Retained active rental or paid ticket records require administrator review.' WHERE NOT EXISTS(SELECT 1 FROM auth_schema.support_cases WHERE category='DISPUTE' AND subject=? AND reference=?)",UUID.randomUUID(),subject,reference,subject,reference);
+    }
+
+    /** Bounded, restart-safe repair of records left by the old deletion path. */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 600000, initialDelay = 60000)
+    public void reconcileOrphans() {
+        // Never infer that a remote service's data is orphaned from an incomplete
+        // local schema during rollout or an unsupported database topology.
+        for (String table : requiredTables.split(",")) if (!table.isBlank() && !installed(table.trim())) return;
+        if (installed("chat_schema.messages") && installed("rides_schema.rides")) {
+            // Older ride cascades removed the creator before chat could identify
+            // their rooms. Insert guards now prevent new messages in these rooms.
+            var rooms=db.queryForList("SELECT DISTINCT m.ride_id FROM chat_schema.messages m WHERE m.ride_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AND NOT EXISTS(SELECT 1 FROM rides_schema.rides r WHERE r.id::text=m.ride_id) ORDER BY m.ride_id LIMIT 25",String.class);
+            for (String room : rooms) transactions.executeWithoutResult(tx -> {
+                db.update("DELETE FROM chat_schema.messages WHERE ride_id=?",room);
+                if (installed("chat_schema.cleared_chats")) db.update("DELETE FROM chat_schema.cleared_chats WHERE ride_id=?",room);
+            });
+        }
+        List<String> sources=new ArrayList<>();
+        if (installed("rental_schema.agencies")) sources.add("SELECT owner_user_id AS user_id FROM rental_schema.agencies WHERE deleted_at IS NULL");
+        if (installed("rental_schema.rental_listings")) sources.add("SELECT owner_user_id AS user_id FROM rental_schema.rental_listings WHERE status='ACTIVE'");
+        if (installed("rental_schema.bookings")) sources.add("SELECT renter_user_id AS user_id FROM rental_schema.bookings WHERE status IN ('PENDING','CONFIRMED','ACTIVE')");
+        if (installed("rental_schema.rental_owners")) sources.add("SELECT user_id FROM rental_schema.rental_owners");
+        if (installed("events_schema.events")) sources.add("SELECT creator_id AS user_id FROM events_schema.events WHERE status!='DELETED'");
+        if (installed("events_schema.event_attendees")) sources.add("SELECT user_id FROM events_schema.event_attendees");
+        if (installed("events_schema.event_bookmarks")) sources.add("SELECT user_id FROM events_schema.event_bookmarks");
+        if (installed("events_schema.event_tickets")) sources.add("SELECT user_id FROM events_schema.event_tickets");
+        if (installed("chat_schema.messages")) sources.add("SELECT CASE WHEN sender_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN sender_id::uuid END AS user_id FROM chat_schema.messages");
+        if (sources.isEmpty()) return;
+        var ids=db.queryForList("SELECT DISTINCT refs.user_id FROM ("+String.join(" UNION ALL ",sources)+") refs WHERE refs.user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM auth_schema.users u WHERE u.id=refs.user_id) AND NOT EXISTS(SELECT 1 FROM auth_schema.account_deletions d WHERE d.user_id=refs.user_id) ORDER BY refs.user_id LIMIT 25",UUID.class);
+        for (UUID id : ids) {
+            try {
+                transactions.executeWithoutResult(tx -> {
+                    // A receipt and all component repairs commit together. Existing
+                    // financial records remain, with one administrator review case.
+                    if (Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM auth_schema.users WHERE id=?)",Boolean.class,id))) return;
+                    if (clean(User.builder().id(id).email("").build(),true))
+                        db.update("INSERT INTO auth_schema.audit_log(id,action,target_id,detail) VALUES(?,'ACCOUNT_DATA_RECONCILED',?,'Legacy orphan data archived; retained financial records flagged for review')",UUID.randomUUID(),id.toString());
+                });
+            } catch (RuntimeException failure) {
+                org.slf4j.LoggerFactory.getLogger(PlatformAccountDeletion.class).warn("Account cleanup repair deferred for {} ({})",id,failure.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private void chat(UUID id, List<UUID> ownedRides) {
+        if (!installed("chat_schema.messages")) return;
+        // Remove reply previews and mentions before redacting their source.
+        db.update("UPDATE chat_schema.messages SET metadata=metadata-'reply'-'reply_to' WHERE metadata->>'reply_to' IN (SELECT id FROM chat_schema.messages WHERE sender_id=?)", id.toString());
+        db.update("UPDATE chat_schema.messages SET metadata=jsonb_set(metadata,'{mentions}',(metadata->'mentions')-?,false) WHERE jsonb_typeof(metadata->'mentions')='array' AND jsonb_exists(metadata->'mentions',?)", id.toString(), id.toString());
+        db.update("UPDATE chat_schema.messages SET sender_id='deleted-account',sender_name='Deleted rider',content='[Message removed]',metadata='{}',idempotency_key=NULL,pinned=false WHERE sender_id=?", id.toString());
+        for (UUID ride : ownedRides) {
+            db.update("DELETE FROM chat_schema.messages WHERE ride_id=?", ride.toString());
+            if (installed("chat_schema.cleared_chats")) db.update("DELETE FROM chat_schema.cleared_chats WHERE ride_id=?",ride.toString());
+        }
+        for (String table : List.of("reactions", "message_recipients", "cleared_chats")) {
+            if (installed("chat_schema." + table)) db.update("DELETE FROM chat_schema." + table + " WHERE user_id=?", id.toString());
+        }
+    }
+}

@@ -163,6 +163,12 @@ func (h *Hub) Close() {
 }
 
 func (h *Hub) Broadcast(ctx context.Context, msg LocationBroadcast) error {
+	if msg.SpeedKmh == -1 {
+		msg.Latitude = 0
+		msg.Longitude = 0
+		msg.Heading = 0
+		msg.Accuracy = nil
+	}
 	if platform.Env("TELEMETRY_MODE", "kafka") == "redis" {
 		saveCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		err := platform.SaveGPSLocation(saveCtx, h.redisClient, platform.GPSLocation{
@@ -180,7 +186,7 @@ func (h *Hub) Broadcast(ctx context.Context, msg LocationBroadcast) error {
 	}
 	if h.redisClient != nil {
 		publishCtx, cancel := context.WithTimeout(ctx, time.Second)
-		accepted, err := saveLiveLocation.Run(publishCtx, h.redisClient, liveKeys(msg.RideID), msg.UserID, msg.Timestamp.UnixMicro(), payload, time.Now().Add(-locationTTL).UnixMicro()).Int()
+		accepted, err := saveLiveLocation.Run(publishCtx, h.redisClient, liveKeys(msg.RideID), msg.UserID, msg.Timestamp.UnixMicro(), payload, time.Now().Add(-lastLocationRetention).UnixMicro()).Int()
 		cancel()
 		if err == nil {
 			if accepted != 0 {

@@ -149,7 +149,7 @@ func TestRedisSnapshotAvailableOnOtherInstanceAndStopCannotResurrect(t *testing.
 	if err != nil || len(snapshot) != 0 {
 		t.Fatalf("stopped rider resurrected: %v %+v", err, snapshot)
 	}
-	mr.FastForward(locationTTL + time.Second)
+	mr.FastForward(lastLocationRetention + time.Second)
 	if mr.Exists(liveKeys(msg.RideID)[0]) {
 		t.Fatal("inactive ride snapshot retained indefinitely")
 	}
@@ -195,6 +195,10 @@ func TestTelemetryValidationRejectsNonFiniteFutureAndMalformedValues(t *testing.
 func newRealtimeTestServer(t *testing.T) (*httptest.Server, string) {
 	t.Helper()
 	membership := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/tracking-members") {
+			json.NewEncoder(w).Encode([]string{"one"})
+			return
+		}
 		json.NewEncoder(w).Encode(map[string]interface{}{"member": true, "status": "ACCEPTED"})
 	}))
 	t.Cleanup(membership.Close)
@@ -212,6 +216,58 @@ func newRealtimeTestServer(t *testing.T) (*httptest.Server, string) {
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	return server, makeTestToken(t, "one")
+}
+
+func TestRetainedLocationsExcludeRemovedRiders(t *testing.T) {
+	server, token := newRealtimeTestServer(t)
+	for _, user := range []string{"one", "deleted-rider"} {
+		msg := testLocation(user)
+		msg.RideID = "realtime-ride"
+		msg.Timestamp = time.Now().Add(-3 * time.Minute)
+		_, _ = hub.locations.set(msg)
+	}
+	req, _ := http.NewRequest(http.MethodGet, server.URL+"/api/v1/ws/locations?ride_id=realtime-ride&include_offline=true", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	response, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var locations []LocationBroadcast
+	if response.StatusCode != 200 {
+		t.Fatalf("snapshot status=%d", response.StatusCode)
+	}
+	if err = json.NewDecoder(response.Body).Decode(&locations); err != nil {
+		t.Fatal(err)
+	}
+	if len(locations) != 1 || locations[0].UserID != "one" || !locations[0].Offline || locations[0].AgeSeconds < 179 {
+		t.Fatalf("retained snapshot leaked removed rider or lost age: %+v", locations)
+	}
+}
+
+func TestOfflineSnapshotSurvivesInstanceChangeButExplicitStopClearsCoordinates(t *testing.T) {
+	mr := miniredis.RunT(t)
+	h1, h2 := newHub(mr.Addr()), newHub(mr.Addr())
+	defer h1.Close()
+	defer h2.Close()
+	msg := testLocation("one")
+	msg.Timestamp = time.Now().Add(-3 * time.Minute)
+	if err := h1.Broadcast(context.Background(), msg); err != nil {
+		t.Fatal(err)
+	}
+	locations, err := h2.Snapshot(context.Background(), msg.RideID, false, true)
+	if err != nil || len(locations) != 1 || !locations[0].Offline || locations[0].Latitude != msg.Latitude {
+		t.Fatalf("lost last fix after instance change: %v %+v", err, locations)
+	}
+	msg.Timestamp = time.Now()
+	msg.SpeedKmh = -1
+	if err := h1.Broadcast(context.Background(), msg); err != nil {
+		t.Fatal(err)
+	}
+	locations, err = h2.Snapshot(context.Background(), msg.RideID, true, true)
+	if err != nil || len(locations) != 1 || locations[0].SpeedKmh != -1 || locations[0].Latitude != 0 || locations[0].Longitude != 0 {
+		t.Fatalf("explicit stop retained coordinates: %v %+v", err, locations)
+	}
 }
 
 func TestClockSynchronizesSkewedClientsWithoutAcceptingStaleFrames(t *testing.T) {
@@ -405,20 +461,29 @@ func TestTelemetryWorkerBacksOffWhileCoalescingNewUpdates(t *testing.T) {
 	}
 }
 
-func TestExpiredSharingEmitsOneStopAndClearsCoordinates(t *testing.T) {
+func TestDisconnectedSharingEmitsOfflineOnceAndRetainsActualFix(t *testing.T) {
 	state := newLatestLocations()
 	msg := testLocation("one")
 	msg.Timestamp = time.Now().Add(-locationTTL - time.Second)
 	_, _ = state.set(msg)
 	events := state.updates(msg.RideID, 0)
-	if len(events) != 1 || events[0].msg.SpeedKmh != -1 || events[0].msg.Latitude != 0 || events[0].msg.Longitude != 0 {
-		t.Fatal("expired sharing must emit a stop without retaining coordinates")
+	if len(events) != 1 || !events[0].msg.Offline || events[0].msg.Latitude != msg.Latitude || events[0].msg.Longitude != msg.Longitude || !events[0].msg.Timestamp.Equal(msg.Timestamp) {
+		t.Fatal("disconnection must retain the actual fix and its timestamp")
 	}
 	if len(state.updates(msg.RideID, events[0].revision)) != 0 {
 		t.Fatal("expired stop was repeatedly emitted")
 	}
 	if len(state.snapshot(msg.RideID, false)) != 0 {
 		t.Fatal("expired rider remained in the live snapshot")
+	}
+	if snapshot := state.snapshot(msg.RideID, false, true); len(snapshot) != 1 || !snapshot[0].Offline {
+		t.Fatal("last-known snapshot lost the disconnected rider")
+	}
+	resumed := msg
+	resumed.Timestamp = time.Now()
+	_, _ = state.set(resumed)
+	if snapshot := state.snapshot(msg.RideID, false, true); len(snapshot) != 1 || snapshot[0].Offline {
+		t.Fatal("resumed sharing remained offline")
 	}
 }
 

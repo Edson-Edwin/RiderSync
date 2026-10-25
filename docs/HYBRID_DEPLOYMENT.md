@@ -39,6 +39,46 @@ Official limits: [Render free services](https://render.com/docs/free),
 [Aiven PostgreSQL free tier](https://aiven.io/docs/products/postgresql/concepts/pg-free-tier),
 [Catalyst AppSail execution](https://docs.catalyst.zoho.com/en/serverless/help/appsail/appsail-basics/).
 
+### Prepare a 15-minute tester session
+
+Before handing the website to a tester, run this locally with Python 3 (no packages
+or login credentials needed):
+
+```bash
+python3 scripts/warmup_services.py
+```
+
+Wait for `READY`, then give the tester the frontend URL. The script first wakes
+all seven configured backends in parallel, retrying for up to five minutes. Only
+after every health check passes does the 15-minute testing window begin. Leave
+the terminal running and the computer awake: it sends an anonymous GET every
+two minutes to each service's health endpoint. It does not create accounts,
+rides, messages, bookings or location updates. Database readiness is checked by
+auth/rides/rentals/events/chat, and Redis readiness by realtime/GPS. This is not
+a full feature test or a check of external routing, Kafka or email delivery.
+
+```bash
+python3 scripts/warmup_services.py --minutes 30   # longer test session
+python3 scripts/warmup_services.py --check-only   # wake/verify, then exit
+python3 -m unittest discover -s scripts/testing -p 'test_warmup_services.py'
+```
+
+`scripts/warmup_services.json` contains the public backend health URLs verified
+against the production frontend bundle on 24 October 2026, including the actual
+chat origin and Catalyst GPS. Update it if a service moves, or use
+`--config /path/to/services.json` with the same format. Custom URLs must point
+to an HTTPS health endpoint; loopback HTTP is allowed for local tests. No
+credentials belong in that file. These requests bypass caches and reject
+redirects, HTML loading pages and unhealthy JSON statuses.
+
+If warm-up fails, the script exits with code 1 and does not announce readiness.
+An outage during the window produces a warning, retries after ten seconds and
+causes a nonzero final exit even if the service recovers. Ctrl+C stops requests
+without stopping the backends. When the window finishes, requests stop
+automatically; Render may sleep again after inactivity. This is a bounded demo
+aid, consumes normal provider usage, and cannot prevent provider restarts or
+suspension. Always-on hosting is still the production solution.
+
 ## 1. Provision Aiven
 
 Choose nearby regions across providers. Create PostgreSQL with PostGIS available,
@@ -175,8 +215,8 @@ backoff. GPS may sleep or restart without missing a queue: it reads shared state
 the next HTTP request. Sharing-stop tombstones prevent older telemetry from
 resurrecting a stopped rider. Nearby reads only examine the authorized ride.
 
-GPS latest state expires after five minutes; realtime display state after two
-minutes. This is intentionally ephemeral location sharing, not a route-history
+GPS latest state expires after five minutes; realtime positions become offline
+after 30 seconds and the latest fix is retained for at most 24 hours. This is intentionally ephemeral location sharing, not a route-history
 archive. Chat persists in PostgreSQL. Valkey loss clears live positions until new
 updates arrive. Do not promise exactly-once streaming or lossless GPS history.
 
@@ -273,3 +313,54 @@ An email failure does not undo a committed account deletion. Inspect the admin
 notification-failure view for pending failures. Provider acceptance does not
 prove inbox delivery. Kafka email mode additionally requires provisioning the
 `account.deleted` topic and deploying the updated notification worker.
+
+### Platform deletion and last-known rider positions
+
+Auth V9 adds a durable deletion receipt and account-write guards. Deletion now
+runs as one PostgreSQL transaction across the shared platform schemas. Repeating
+the same successful admin deletion returns 204 without queuing another email.
+Pending/confirmed rental bookings are cancelled with rental outbox events;
+completed booking amounts and pseudonymous references remain for history.
+Active rentals and unresolved paid event tickets block a new deletion with 409
+until resolved. Agencies are anonymised and hidden, their listings become
+inactive, and owner contact/profile/photo records are removed. Owned events are
+archived as DELETED; participation/bookmarks are removed and free-event waitlist
+capacity is reconciled. Authored chat content, reply previews and mentions are
+redacted; reactions, recipient records and local clear boundaries are removed.
+Messages in a deleted creator's rides are removed. Sessions, reset credentials
+and MFA records cascade with the account; obsolete queued auth emails are removed.
+
+A bounded repair worker starts after one minute and checks up to 25 legacy
+orphan accounts every ten minutes. A receipt makes repair restart-safe. For an
+account already removed by the old implementation, active financial records are
+retained, the agency/listings are hidden, and a DISPUTE support case is created
+for administrator resolution. Reconciliation never sends a new deletion email
+when the former recipient's account is already gone.
+
+The default `account.deletion.required-tables` preflight requires rides, rental,
+events and chat tables in this database. A missing component returns 503 without
+deleting the account. Do not disable this production check to work around a
+separate-database deployment; that topology needs a service-owned deletion
+workflow. The empty override is only used by isolated auth test fixtures.
+
+Rollout order: deploy rental V9 (adds `agencies.deleted_at`), updated rides
+(tracking roster and profile avatar responses), events 004 and chat; then deploy
+auth V9, followed by realtime and frontend. Auth installs guards on existing
+tables; service migrations/startup also install them when auth is already ready.
+The guards serialize account deletion against in-flight inserts. Preserve
+backups and verify the schema versions before enabling deletion in production.
+
+Booking status updates use a conditional database UPDATE; only the winning
+concurrent transition writes its outbox event. Losing or outdated transitions
+return 409 and must refresh their current status.
+
+Realtime retains the latest accepted fix for at most 24 hours, with the original
+timestamp/accuracy. After 30 seconds without updates, the web and native maps show a grey
+profile avatar, excludes it from the live count, and identifies it as the last
+known location. The `include_offline=true` snapshot option restores these markers
+after a reload or instance change. Retained coordinates require a current ride
+roster, so removed/deleted members are excluded. Explicit stop-sharing updates
+clear coordinates and remove the marker; a newer fix restores live colour.
+Server-provided fix age avoids relying on the viewing device's wall clock.
+Native backgrounding or GPS loss stops uploads while preserving the last fix;
+only an explicit stop-sharing action sends the coordinate-clearing tombstone.
