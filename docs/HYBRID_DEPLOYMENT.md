@@ -39,6 +39,46 @@ Official limits: [Render free services](https://render.com/docs/free),
 [Aiven PostgreSQL free tier](https://aiven.io/docs/products/postgresql/concepts/pg-free-tier),
 [Catalyst AppSail execution](https://docs.catalyst.zoho.com/en/serverless/help/appsail/appsail-basics/).
 
+### Prepare a 15-minute tester session
+
+Before handing the website to a tester, run this locally with Python 3 (no packages
+or login credentials needed):
+
+```bash
+python3 scripts/warmup_services.py
+```
+
+Wait for `READY`, then give the tester the frontend URL. The script first wakes
+all seven configured backends in parallel, retrying for up to five minutes. Only
+after every health check passes does the 15-minute testing window begin. Leave
+the terminal running and the computer awake: it sends an anonymous GET every
+two minutes to each service's health endpoint. It does not create accounts,
+rides, messages, bookings or location updates. Database readiness is checked by
+auth/rides/rentals/events/chat, and Redis readiness by realtime/GPS. This is not
+a full feature test or a check of external routing, Kafka or email delivery.
+
+```bash
+python3 scripts/warmup_services.py --minutes 30   # longer test session
+python3 scripts/warmup_services.py --check-only   # wake/verify, then exit
+python3 -m unittest discover -s scripts/testing -p 'test_warmup_services.py'
+```
+
+`scripts/warmup_services.json` contains the public backend health URLs verified
+against the production frontend bundle on 24 October 2026, including the actual
+chat origin and Catalyst GPS. Update it if a service moves, or use
+`--config /path/to/services.json` with the same format. Custom URLs must point
+to an HTTPS health endpoint; loopback HTTP is allowed for local tests. No
+credentials belong in that file. These requests bypass caches and reject
+redirects, HTML loading pages and unhealthy JSON statuses.
+
+If warm-up fails, the script exits with code 1 and does not announce readiness.
+An outage during the window produces a warning, retries after ten seconds and
+causes a nonzero final exit even if the service recovers. Ctrl+C stops requests
+without stopping the backends. When the window finishes, requests stop
+automatically; Render may sleep again after inactivity. This is a bounded demo
+aid, consumes normal provider usage, and cannot prevent provider restarts or
+suspension. Always-on hosting is still the production solution.
+
 ## 1. Provision Aiven
 
 Choose nearby regions across providers. Create PostgreSQL with PostGIS available,
