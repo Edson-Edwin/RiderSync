@@ -21,10 +21,25 @@ class ApiClient {
   static void setBaseUrl(String url) => _overrideUrl = url;
   static http.Client client = http.Client();
   static Future<bool>? _refreshing;
+  static int? _refreshGeneration;
   static VoidCallback? onSessionExpired;
 
-  static Future<bool> refreshSession() =>
-      _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
+  static Future<bool> refreshSession() {
+    final generation = SecureStorage.sessionGeneration;
+    if (_refreshing != null && _refreshGeneration == generation) {
+      return _refreshing!;
+    }
+    _refreshGeneration = generation;
+    late final Future<bool> pending;
+    pending = _refresh().whenComplete(() {
+      if (identical(_refreshing, pending)) {
+        _refreshing = null;
+        _refreshGeneration = null;
+      }
+    });
+    return _refreshing = pending;
+  }
+
   static Future<bool> _refresh() async {
     final token = await SecureStorage.getRefreshToken();
     if (token == null) return false;

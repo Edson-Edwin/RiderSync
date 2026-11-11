@@ -204,6 +204,36 @@ void main() {
     await delayedRequest;
     expect(refreshes, 1);
   });
+  test('new account renewal does not share an old account pending refresh',
+      () async {
+    final oldRefresh = Completer<http.Response>();
+    final oldStarted = Completer<void>();
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('/auth/refresh')) {
+        if (jsonDecode(request.body)['refresh_token'] == 'refresh') {
+          oldStarted.complete();
+          return oldRefresh.future;
+        }
+        return http.Response(
+            '{"access_token":"second-renewed","refresh_token":"second-rotated"}',
+            200);
+      }
+      return request.headers['Authorization'] == 'Bearer second-renewed'
+          ? http.Response('{"id":"second"}', 200)
+          : http.Response('{}', 401);
+    });
+    final oldRequest = expectLater(ApiService.getProfile(), throwsException);
+    await oldStarted.future;
+    await SecureStorage.clearTokens();
+    await SecureStorage.saveTokens(
+        accessToken: 'second-expired', refreshToken: 'second-refresh');
+    final next = await ApiService.getProfile();
+    expect(next.id, 'second');
+    oldRefresh.complete(http.Response(
+        '{"access_token":"old-renewed","refresh_token":"old-rotated"}', 200));
+    await oldRequest;
+    expect(await SecureStorage.getAccessToken(), 'second-renewed');
+  });
   test('rejected refresh clears credentials and reports session expiry',
       () async {
     var expired = false;
