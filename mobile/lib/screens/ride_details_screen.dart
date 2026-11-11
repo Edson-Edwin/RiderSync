@@ -26,6 +26,7 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
   Map<String, dynamic>? _membership;
   String? _error;
   bool _busy = false;
+  int _refreshVersion = 0;
   @override
   void initState() {
     super.initState();
@@ -33,10 +34,14 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
   }
 
   Future<void> _refresh() async {
+    final version = ++_refreshVersion;
     try {
-      final ride = await ApiService.getRide(_ride.id);
+      // Membership can change even when a private ride is no longer readable.
       final membership = await ApiService.membership(_ride.id);
-      if (mounted) {
+      if (!mounted || version != _refreshVersion) return;
+      setState(() => _membership = membership);
+      final ride = await ApiService.getRide(_ride.id);
+      if (mounted && version == _refreshVersion) {
         setState(() {
           _ride = ride;
           _membership = membership;
@@ -44,24 +49,36 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _error = friendlyError(e));
+      if (mounted && version == _refreshVersion) {
+        setState(() => _error = friendlyError(e));
+      }
     }
   }
 
   Future<void> _action(String action) async {
+    if (_busy) return;
+    ++_refreshVersion;
     setState(() => _busy = true);
     try {
-      if (action == 'end' || action == 'leave') {
-        await ref.read(liveTrackingProvider).stop();
-      }
       if (action == 'accept') {
         await ApiClient.post(
             '/rides/${_ride.id}/participants/${_membership!['user_id']}/accept');
       } else {
         await ApiClient.post('/rides/${_ride.id}/$action');
       }
+      if (!mounted) return;
+      if (action == 'end' || action == 'leave') {
+        final tracking = ref.read(liveTrackingProvider);
+        if (tracking.ride?.id == _ride.id) await tracking.stop();
+      }
+      if (!mounted) return;
       ref.invalidate(ridesProvider);
       ref.invalidate(dashboardStatsProvider);
+      if (action == 'leave') {
+        setState(() => _membership = {'member': false});
+        Navigator.pop(context);
+        return;
+      }
       await _refresh();
     } catch (e) {
       if (mounted) showMessage(context, e);
@@ -104,11 +121,13 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
             appBar: AppBar(title: const Text('Ride details'), actions: [
               IconButton(
                   tooltip: 'Refresh ride',
-                  onPressed: _refresh,
+                  onPressed: _busy ? null : _refresh,
                   icon: const Icon(Icons.refresh)),
               if (member && !owner)
                 PopupMenuButton<String>(
-                    onSelected: _confirm,
+                    onSelected: (action) {
+                      if (!_busy) _confirm(action);
+                    },
                     itemBuilder: (_) => [
                           const PopupMenuItem(
                               value: 'leave', child: Text('Leave ride'))
@@ -201,9 +220,10 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
                             children: [
                               if (_membership == null)
                                 OutlinedButton(
-                                    onPressed: _refresh,
+                                    onPressed: _busy ? null : _refresh,
                                     child: const Text('Reload membership'))
-                              else if (member && _ride.status != 'COMPLETED')
+                              else if (member &&
+                                  (planned || _ride.status == 'ACTIVE'))
                                 FilledButton.icon(
                                     onPressed: _busy
                                         ? null

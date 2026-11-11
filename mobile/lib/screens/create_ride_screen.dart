@@ -56,7 +56,7 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
   }
 
   Future<void> _save() async {
-    if (!_form.currentState!.validate()) return;
+    if (_busy || !_form.currentState!.validate()) return;
     if (_stops.length < 2) {
       setState(() => _error = 'Choose a starting point and destination.');
       return;
@@ -118,6 +118,7 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
                 const SizedBox(height: 28),
                 TextFormField(
                     controller: _title,
+                    enabled: !_busy,
                     maxLength: 100,
                     decoration: const InputDecoration(
                         labelText: 'Ride name', hintText: 'Sunday coast ride'),
@@ -127,6 +128,7 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
                 const SizedBox(height: 12),
                 TextFormField(
                     controller: _description,
+                    enabled: !_busy,
                     maxLines: 3,
                     maxLength: 1000,
                     decoration: const InputDecoration(

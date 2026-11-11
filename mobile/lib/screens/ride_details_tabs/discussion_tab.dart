@@ -75,7 +75,8 @@ class _DiscussionTabState extends ConsumerState<DiscussionTab>
     try {
       await ApiService.sendMessage(widget.ride.id, text);
       if (!mounted) return;
-      _text.clear();
+      // A rider may already be typing the next message while this sends.
+      if (_text.text.trim() == text) _text.clear();
       await _load();
     } catch (e) {
       if (mounted) showMessage(context, e);

@@ -19,13 +19,56 @@ class RidersTab extends StatefulWidget {
 
 class _RidersTabState extends State<RidersTab> {
   late Future<List<dynamic>> _future = ApiService.participants(widget.ride.id);
+  bool _busy = false;
+
+  @override
+  void didUpdateWidget(covariant RidersTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isMember != widget.isMember ||
+        oldWidget.ride.id != widget.ride.id) {
+      _future = ApiService.participants(widget.ride.id);
+    }
+  }
+
+  Future<void> _remove(dynamic person) async {
+    final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+                title: const Text('Remove this rider?'),
+                content: Text(
+                    '${person['full_name'] ?? 'This rider'} will lose access to the ride chat and live locations.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(dialogContext, false),
+                      child: const Text('Keep rider')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(dialogContext, true),
+                      child: const Text('Remove rider')),
+                ]));
+    if (confirmed != true || !mounted || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await ApiClient.delete(
+          '/rides/${widget.ride.id}/participants/${person['user_id']}');
+      if (mounted) {
+        _reload();
+        showMessage(context, 'Rider removed');
+      }
+    } catch (error) {
+      if (mounted) showMessage(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   void _reload() => setState(() {
         _future = ApiService.participants(widget.ride.id);
       });
   Future<void> _invite() async {
     final email = await showDialog<String>(
         context: context, builder: (_) => const _InviteDialog());
-    if (email == null) return;
+    if (email == null || !mounted || _busy) return;
+    setState(() => _busy = true);
     try {
       await ApiClient.post('/rides/${widget.ride.id}/invite',
           body: {'email': email});
@@ -35,6 +78,8 @@ class _RidersTabState extends State<RidersTab> {
       }
     } catch (e) {
       if (mounted) showMessage(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -55,7 +100,7 @@ class _RidersTabState extends State<RidersTab> {
           Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: OutlinedButton.icon(
-                  onPressed: _invite,
+                  onPressed: _busy ? null : _invite,
                   icon: const Icon(Icons.person_add_outlined),
                   label: const Text('Invite a rider'))),
         Expanded(
@@ -98,8 +143,20 @@ class _RidersTabState extends State<RidersTab> {
                                     p['role'] == 'ORGANIZER'
                                 ? 'Organizer'
                                 : 'Rider'),
-                            trailing: StatusPill(
-                                (p['status'] ?? '').toString().toLowerCase()));
+                            trailing: widget.isOwner &&
+                                    p['user_id'] != widget.ride.creatorId
+                                ? PopupMenuButton<String>(
+                                    tooltip: 'Manage $name',
+                                    enabled: !_busy,
+                                    onSelected: (_) => _remove(p),
+                                    itemBuilder: (_) => const [
+                                          PopupMenuItem(
+                                              value: 'remove',
+                                              child: Text('Remove rider')),
+                                        ])
+                                : StatusPill((p['status'] ?? '')
+                                    .toString()
+                                    .toLowerCase()));
                       });
                 })),
       ]);

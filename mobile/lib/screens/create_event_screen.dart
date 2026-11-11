@@ -13,9 +13,10 @@ class CreateEventScreen extends StatefulWidget {
 class _CreateEventScreenState extends State<CreateEventScreen> {
   final _form = GlobalKey<FormState>();
   final _title = TextEditingController(),
-      _description = TextEditingController();
+      _description = TextEditingController(),
+      _capacity = TextEditingController();
   GeocodingResult? _place;
-  DateTime? _date;
+  DateTime? _date, _end;
   String _type = 'MEETUP';
   bool _busy = false;
   String? _error;
@@ -23,29 +24,43 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
   void dispose() {
     _title.dispose();
     _description.dispose();
+    _capacity.dispose();
     super.dispose();
   }
 
-  Future<void> _schedule() async {
+  Future<void> _schedule({bool end = false}) async {
     final now = DateTime.now();
+    final selected = (end ? _end ?? _date : _date) ?? now;
+    final initial = selected.isBefore(now) ? now : selected;
     final date = await showDatePicker(
         context: context,
-        initialDate: now,
+        initialDate: initial,
         firstDate: DateTime(now.year, now.month, now.day),
         lastDate: now.add(const Duration(days: 730)));
     if (date == null || !mounted) return;
-    final time =
-        await showTimePicker(context: context, initialTime: TimeOfDay.now());
+    final time = await showTimePicker(
+        context: context, initialTime: TimeOfDay.fromDateTime(initial));
     if (time != null && mounted) {
-      setState(() => _date =
-          DateTime(date.year, date.month, date.day, time.hour, time.minute));
+      setState(() {
+        final value =
+            DateTime(date.year, date.month, date.day, time.hour, time.minute);
+        if (end) {
+          _end = value;
+        } else {
+          _date = value;
+        }
+      });
     }
   }
 
   Future<void> _save() async {
-    if (!_form.currentState!.validate()) return;
+    if (_busy || !_form.currentState!.validate()) return;
     if (_place == null || _date == null || _date!.isBefore(DateTime.now())) {
       setState(() => _error = 'Choose a venue and a future date.');
+      return;
+    }
+    if (_end != null && !_end!.isAfter(_date!)) {
+      setState(() => _error = 'End time must be after the start time.');
       return;
     }
     setState(() {
@@ -58,6 +73,9 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
         'description': _description.text.trim(),
         'event_type': _type,
         'start_at': _date!.toUtc().toIso8601String(),
+        if (_end != null) 'end_at': _end!.toUtc().toIso8601String(),
+        if (_capacity.text.trim().isNotEmpty)
+          'capacity': int.parse(_capacity.text.trim()),
         'location_name': _place!.title,
         'address': _place!.subtitle,
         'latitude': _place!.location.latitude,
@@ -84,6 +102,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
             const SizedBox(height: 24),
             TextFormField(
                 controller: _title,
+                enabled: !_busy,
                 maxLength: 200,
                 decoration: const InputDecoration(labelText: 'Event name'),
                 validator: (s) => (s?.trim().length ?? 0) < 3
@@ -92,6 +111,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
             const SizedBox(height: 12),
             TextFormField(
                 controller: _description,
+                enabled: !_busy,
                 minLines: 3,
                 maxLines: 6,
                 maxLength: 3000,
@@ -104,30 +124,73 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
             DropdownButtonFormField<String>(
                 initialValue: _type,
                 decoration: const InputDecoration(labelText: 'Event type'),
-                items: ['MEETUP', 'FESTIVAL', 'CHARITY', 'OTHERS']
+                items: [
+                  'MEETUP',
+                  'FESTIVAL',
+                  'HACKATHON',
+                  'CHARITY',
+                  'DJ',
+                  'PARTY',
+                  'CONCERT',
+                  'OTHERS'
+                ]
                     .map((s) => DropdownMenuItem(
                         value: s, child: Text(s.toLowerCase())))
                     .toList(),
-                onChanged: (s) => setState(() => _type = s!)),
+                onChanged: _busy ? null : (s) => setState(() => _type = s!)),
             const SizedBox(height: 16),
             Card(
                 child: ListTile(
                     leading: const Icon(Icons.place_outlined),
                     title: Text(_place?.title ?? 'Choose a venue'),
                     subtitle: _place == null ? null : Text(_place!.subtitle),
-                    onTap: () async {
-                      final place = await pickPlace(context, 'Event venue');
-                      if (place != null && mounted) {
-                        setState(() => _place = place);
-                      }
-                    })),
+                    onTap: _busy
+                        ? null
+                        : () async {
+                            final place =
+                                await pickPlace(context, 'Event venue');
+                            if (place != null && mounted) {
+                              setState(() => _place = place);
+                            }
+                          })),
             const SizedBox(height: 12),
             Card(
                 child: ListTile(
                     leading: const Icon(Icons.schedule),
                     title: const Text('Date and time'),
                     subtitle: Text(shortDate(_date)),
-                    onTap: _schedule)),
+                    onTap: _busy ? null : () => _schedule())),
+            const SizedBox(height: 12),
+            Card(
+                child: ListTile(
+                    leading: const Icon(Icons.event_available_outlined),
+                    title: const Text('End time (optional)'),
+                    subtitle: Text(
+                        _end == null ? 'No end time set' : shortDate(_end)),
+                    trailing: _end == null
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear end time',
+                            onPressed: _busy
+                                ? null
+                                : () => setState(() => _end = null),
+                            icon: const Icon(Icons.close)),
+                    onTap: _busy ? null : () => _schedule(end: true))),
+            const SizedBox(height: 16),
+            TextFormField(
+                controller: _capacity,
+                enabled: !_busy,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                    labelText: 'Capacity (optional)',
+                    helperText: 'Leave blank for unlimited places.'),
+                validator: (value) {
+                  if (value == null || value.trim().isEmpty) return null;
+                  final capacity = int.tryParse(value.trim());
+                  return capacity == null || capacity <= 0
+                      ? 'Enter a positive whole number'
+                      : null;
+                }),
             const SizedBox(height: 24),
             const Text('This creates a free, public event.'),
             if (_error != null)

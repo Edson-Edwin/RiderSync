@@ -13,14 +13,20 @@ class EventDetailsScreen extends StatefulWidget {
 class _EventDetailsScreenState extends State<EventDetailsScreen> {
   late Future<dynamic> _future = ApiClient.get('/events/${widget.id}');
   bool _busy = false;
+  String? _rsvpStatus;
   Future<void> _action(String action, bool remove) async {
+    if (_busy) return;
     setState(() => _busy = true);
     try {
       final path = '/events/${widget.id}/$action';
       if (remove) {
         await ApiClient.delete(path);
+        if (action == 'rsvp') _rsvpStatus = 'CANCELLED';
       } else {
-        await ApiClient.post(path);
+        final result = await ApiClient.post(path);
+        if (action == 'rsvp') {
+          _rsvpStatus = result is Map ? result['status']?.toString() : null;
+        }
       }
       if (mounted) {
         setState(() {
@@ -55,6 +61,17 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
             final location = e['location'] as Map? ?? {};
             final closed =
                 ['CANCELLED', 'COMPLETED', 'DELETED'].contains(e['status']);
+            final start = DateTime.tryParse(e['start_at'] ?? '');
+            final status = e['rsvp_status'] ?? _rsvpStatus;
+            final waiting = status == 'WAITLISTED';
+            final joined =
+                e['is_joined'] == true || waiting || status == 'GOING';
+            final full = e['capacity'] is num &&
+                (e['attendee_count'] as num? ?? 0) >= (e['capacity'] as num);
+            final registrationOpen = e['status'] == 'PUBLISHED' &&
+                start != null &&
+                start.isAfter(DateTime.now());
+            final paid = e['is_paid'] == true;
             return ListView(padding: const EdgeInsets.all(24), children: [
               Align(
                   alignment: Alignment.centerLeft,
@@ -79,21 +96,31 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
               Text(
                   '${e['attendee_count'] ?? 0} attending${e['capacity'] == null ? '' : ' · ${e['capacity']} spots'}'),
               const SizedBox(height: 24),
+              if (waiting)
+                const Padding(
+                    padding: EdgeInsets.only(bottom: 16),
+                    child: Text(
+                        'You’re on the waitlist. A place is not confirmed yet.')),
               if (closed)
                 Text('This event is ${e['status'].toString().toLowerCase()}.')
+              else if (!joined && !registrationOpen)
+                const Text('Registration is closed for this event.')
+              else if (!joined && paid)
+                const Text(
+                    'This is a paid event. Ticket checkout is currently unavailable.')
               else
                 FilledButton.icon(
-                    onPressed: _busy
-                        ? null
-                        : () => _action('rsvp', e['is_joined'] == true),
-                    icon: Icon(e['is_joined'] == true
-                        ? Icons.check
-                        : Icons.event_available),
+                    onPressed: _busy ? null : () => _action('rsvp', joined),
+                    icon: Icon(joined ? Icons.check : Icons.event_available),
                     label: Text(_busy
                         ? 'Updating…'
-                        : e['is_joined'] == true
-                            ? 'Cancel my RSVP'
-                            : 'Join event')),
+                        : waiting
+                            ? 'Leave waitlist'
+                            : joined
+                                ? 'Cancel my RSVP'
+                                : full
+                                    ? 'Join waitlist'
+                                    : 'Join event')),
               const SizedBox(height: 12),
               OutlinedButton.icon(
                   onPressed: _busy
