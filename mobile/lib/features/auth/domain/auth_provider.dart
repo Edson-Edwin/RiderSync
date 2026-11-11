@@ -74,6 +74,7 @@ class AuthNotifier extends StateNotifier<bool> {
   Future<void> resendOtp(String email) => _repository.resendOtp(email);
   Future<void> logout() async {
     await _repository.logout();
+    _expire();
     final prefs = await SharedPreferences.getInstance();
     for (final key in [
       'cached_user_profile',
@@ -82,7 +83,6 @@ class AuthNotifier extends StateNotifier<bool> {
     ]) {
       await prefs.remove(key);
     }
-    _expire();
   }
 
   @override

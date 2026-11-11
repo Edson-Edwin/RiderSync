@@ -61,7 +61,11 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
   }
 
   Future<void> _resend() async {
-    setState(() => _busy = true);
+    if (_busy || _remaining > 0) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       await ref.read(authStateProvider.notifier).resendOtp(widget.email);
       if (mounted) {

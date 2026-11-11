@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/storage/secure_storage.dart';
@@ -9,7 +10,11 @@ class AuthRepository {
   Future<void> login(String email, String password, {String? code}) async {
     final response = await ApiClient.post(
       '/auth/login',
-      body: {'email': email, 'password': password, if (code != null && code.isNotEmpty) 'code': code},
+      body: {
+        'email': email,
+        'password': password,
+        if (code != null && code.isNotEmpty) 'code': code
+      },
       requiresAuth: false,
     );
 
@@ -68,11 +73,19 @@ class AuthRepository {
   }
 
   Future<void> logout() async {
-    try {
-      await ApiClient.post('/auth/logout');
-    } catch (_) {
-      // Ignore errors if token is already expired/invalid
-    }
+    final token = await SecureStorage.getAccessToken();
+    // Signing out locally must not wait for an unavailable server. Capture
+    // the old credential so a late revocation never uses a new account.
     await SecureStorage.clearTokens();
+    if (token != null && token.isNotEmpty) unawaited(_revoke(token));
+  }
+
+  Future<void> _revoke(String token) async {
+    try {
+      await ApiClient.post('/auth/logout',
+          requiresAuth: false, headers: {'Authorization': 'Bearer $token'});
+    } catch (_) {
+      // Local credentials are already gone; revocation is best effort offline.
+    }
   }
 }

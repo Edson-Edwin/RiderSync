@@ -78,8 +78,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final profile = ref.watch(userProfileProvider);
     return SafeArea(
         child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
-      const PageHeading(
-          eyebrow: 'Rider / Account', title: 'Rider Profile'),
+      const PageHeading(eyebrow: 'Rider / Account', title: 'Rider Profile'),
       profile.when(
           loading: () => const LoadingPanel(),
           error: (e, _) => StatePanel(
@@ -100,8 +99,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               RiderAvatar(
                                   userId: user.id, url: image, size: 64),
                               Positioned(
-                                  bottom: -4,
-                                  right: -4,
+                                  bottom: 0,
+                                  right: 0,
                                   child: IconButton.filled(
                                       tooltip: 'Change profile photo',
                                       onPressed: _uploading ? null : _photo,
