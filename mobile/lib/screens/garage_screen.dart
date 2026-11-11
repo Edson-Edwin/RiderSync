@@ -102,8 +102,6 @@ class GarageScreen extends ConsumerWidget {
                                                 size: 42,
                                                 color: AppTheme.primaryTeal),
                                             const Spacer(),
-                                            if (b.isPrimary)
-                                              const StatusPill('Primary'),
                                             IconButton(
                                                 tooltip: 'Edit motorcycle',
                                                 onPressed: () =>
@@ -131,6 +129,10 @@ class GarageScreen extends ConsumerWidget {
                                                 icon: const Icon(
                                                     Icons.delete_outline))
                                           ]),
+                                          if (b.isPrimary) ...[
+                                            const SizedBox(height: 8),
+                                            const StatusPill('Primary'),
+                                          ],
                                           const SizedBox(height: 18),
                                           Text('${b.make} ${b.model}',
                                               style: Theme.of(context)
@@ -166,8 +168,9 @@ class GarageScreen extends ConsumerWidget {
                                                   ref.invalidate(
                                                       garageProvider);
                                                 } catch (e) {
-                                                  if (context.mounted)
+                                                  if (context.mounted) {
                                                     showMessage(context, e);
+                                                  }
                                                 }
                                               },
                                               icon: const Icon(

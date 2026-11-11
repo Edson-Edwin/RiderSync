@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/app_providers.dart';
+import 'edit_event_screen.dart';
 import '../core/network/api_client.dart';
 import '../widgets/app_ui.dart';
 import '../theme/app_theme.dart';
 
-class EventDetailsScreen extends StatefulWidget {
+class EventDetailsScreen extends ConsumerStatefulWidget {
   final String id;
   const EventDetailsScreen({super.key, required this.id});
   @override
-  State<EventDetailsScreen> createState() => _EventDetailsScreenState();
+  ConsumerState<EventDetailsScreen> createState() => _EventDetailsScreenState();
 }
 
-class _EventDetailsScreenState extends State<EventDetailsScreen> {
+class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
   late Future<dynamic> _future = ApiClient.get('/events/${widget.id}');
   bool _busy = false;
   String? _rsvpStatus;
@@ -40,6 +43,57 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
     }
   }
 
+  Future<void> _manage(String action, Map<String, dynamic> event) async {
+    if (_busy) return;
+    if (action == 'edit') {
+      final saved = await Navigator.push<bool>(context,
+          MaterialPageRoute(builder: (_) => EditEventScreen(event: event)));
+      if (saved == true && mounted) {
+        setState(() {
+          _future = ApiClient.get('/events/${widget.id}');
+        });
+      }
+      return;
+    }
+    final deleting = action == 'delete';
+    final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+                title: Text(
+                    deleting ? 'Delete this event?' : 'Cancel this event?'),
+                content: Text(deleting
+                    ? 'This removes the event from discovery. This action cannot be undone here.'
+                    : 'Riders will see that this event is cancelled and registration will close.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('Keep event')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: Text(deleting ? 'Delete event' : 'Cancel event')),
+                ]));
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      if (deleting) {
+        await ApiClient.delete('/events/${widget.id}');
+        if (mounted) Navigator.pop(context, true);
+      } else {
+        await ApiClient.patch('/events/${widget.id}',
+            body: {'status': 'CANCELLED'});
+        if (mounted) {
+          setState(() {
+            _future = ApiClient.get('/events/${widget.id}');
+          });
+        }
+      }
+    } catch (e) {
+      if (mounted) showMessage(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
       appBar: AppBar(title: const Text('The gathering')),
@@ -59,6 +113,10 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
             }
             final e = snap.data as Map<String, dynamic>;
             final location = e['location'] as Map? ?? {};
+            final userId = ref.watch(userProfileProvider).valueOrNull?.id;
+            final owner = userId != null &&
+                userId.isNotEmpty &&
+                userId == e['creator_id'];
             final closed =
                 ['CANCELLED', 'COMPLETED', 'DELETED'].contains(e['status']);
             final start = DateTime.tryParse(e['start_at'] ?? '');
@@ -73,6 +131,33 @@ class _EventDetailsScreenState extends State<EventDetailsScreen> {
                 start.isAfter(DateTime.now());
             final paid = e['is_paid'] == true;
             return ListView(padding: const EdgeInsets.all(24), children: [
+              if (owner)
+                Align(
+                    alignment: Alignment.centerRight,
+                    child: PopupMenuButton<String>(
+                        tooltip: 'Manage event',
+                        enabled: !_busy,
+                        onSelected: (action) => _manage(action, e),
+                        itemBuilder: (_) => [
+                              if (!closed)
+                                const PopupMenuItem(
+                                    value: 'edit', child: Text('Edit event')),
+                              if (!closed)
+                                const PopupMenuItem(
+                                    value: 'cancel',
+                                    child: Text('Cancel event')),
+                              const PopupMenuItem(
+                                  value: 'delete', child: Text('Delete event')),
+                            ],
+                        child: const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text('Manage event'),
+                                  SizedBox(width: 8),
+                                  Icon(Icons.more_vert)
+                                ])))),
               Align(
                   alignment: Alignment.centerLeft,
                   child: StatusPill(e['event_type'].toString().toLowerCase())),

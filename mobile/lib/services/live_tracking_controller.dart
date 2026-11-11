@@ -41,10 +41,18 @@ class LiveTrackingController extends ChangeNotifier
   Future<void> start(RideModel selected) async {
     if (busy) return;
     busy = true;
-    await stop();
+    final stopping = stop();
+    // Capture cancellation before awaiting a previous slow upload. A later
+    // stop/background event must also cancel this pending replacement ride.
+    final generation = _generation;
+    await stopping;
+    if (generation != _generation || _disposed) {
+      busy = false;
+      _changed();
+      return;
+    }
     error = null;
     _changed();
-    final generation = ++_generation;
     try {
       final position = await _currentPosition();
       if (generation != _generation || _disposed) return;

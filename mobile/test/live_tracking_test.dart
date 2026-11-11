@@ -158,4 +158,48 @@ void main() {
     tracker.dispose();
     ApiClient.client.close();
   });
+  test(
+      'cancelling a ride switch during an old upload never starts the new ride',
+      () async {
+    final positions = StreamController<Position>();
+    final slow = Completer<http.Response>();
+    final entered = Completer<void>();
+    final sent = <Map<String, dynamic>>[];
+    var fixes = 0;
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('membership')) {
+        return http.Response('{"member":true}', 200);
+      }
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      sent.add(body);
+      if (body['latitude'] == 10) {
+        entered.complete();
+        return slow.future;
+      }
+      return http.Response('{}', 200);
+    });
+    final tracker = LiveTrackingController(
+        currentPosition: () async {
+          fixes++;
+          return point(9);
+        },
+        positionStream: () => positions.stream);
+    await tracker.start(ride);
+    positions.add(point(10));
+    await entered.future;
+    final switching =
+        tracker.start(RideModel(id: 'other', title: 'Hills', creatorId: 'me'));
+    await Future<void>.delayed(Duration.zero);
+    final stopping = tracker.stop();
+    slow.complete(http.Response('{}', 200));
+    await Future.wait([switching, stopping]);
+    expect(tracker.sharing, false);
+    expect(tracker.busy, false);
+    expect(fixes, 1);
+    expect(sent.where((body) => body['ride_id'] == 'other'), isEmpty);
+    expect(positions.hasListener, false);
+    tracker.dispose();
+    await positions.close();
+    ApiClient.client.close();
+  });
 }

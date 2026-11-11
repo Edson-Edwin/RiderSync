@@ -98,8 +98,9 @@ void main() {
     final delivered = Completer<http.Response>();
     ApiClient.client = MockClient((request) async {
       if (request.method == 'POST') return delivered.future;
-      if (request.url.path.endsWith('/chat/messages'))
+      if (request.url.path.endsWith('/chat/messages')) {
         return response({'messages': []});
+      }
       if (request.url.path.endsWith('/users/me')) {
         return response(
             {'id': 'me', 'email': 'rider@example.com', 'full_name': 'Rider'});
@@ -122,17 +123,20 @@ void main() {
       (tester) async {
     var member = true;
     ApiClient.client = MockClient((request) async {
-      if (request.url.path.endsWith('/membership'))
+      if (request.url.path.endsWith('/membership')) {
         return response({'member': member, 'user_id': 'me'});
+      }
       if (request.url.path.endsWith('/rides/ride')) {
         return member
             ? response(ride.toJson())
             : http.Response('{"error":"Private ride"}', 403);
       }
-      if (request.url.path.endsWith('/users/me'))
+      if (request.url.path.endsWith('/users/me')) {
         return response({'id': 'me', 'email': 'rider@example.com'});
-      if (request.url.path.endsWith('/chat/messages'))
+      }
+      if (request.url.path.endsWith('/chat/messages')) {
         return response({'messages': []});
+      }
       return response([]);
     });
     await host(tester, RideDetailsScreen(ride: ride));

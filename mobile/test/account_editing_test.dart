@@ -129,4 +129,38 @@ void main() {
     expect(find.textContaining('+919876543211'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets(
+      'primary motorcycle actions fit a narrow phone with enlarged text',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    ApiClient.client = MockClient((request) async => http.Response(
+        jsonEncode([
+          {
+            'id': 'bike',
+            'make': 'Honda',
+            'model': 'CB350',
+            'year': 2024,
+            'is_primary': true
+          }
+        ]),
+        200));
+    await tester.pumpWidget(ProviderScope(
+        child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(2)),
+                child: child!),
+            home: const GarageScreen())));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byTooltip('Edit motorcycle'), 150,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Edit motorcycle'), findsOneWidget);
+    expect(find.byTooltip('Remove motorcycle'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
