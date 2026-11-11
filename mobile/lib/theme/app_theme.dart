@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 
 class AppTheme {
-  static const ink = Color(0xFF192D25);
-  static const muted = Color(0xFF63736A);
-  static const background = Color(0xFFF5F6F0);
-  static const border = Color(0xFFE0E5DA);
-  static const primaryTeal = Color(0xFF286347);
-  static const darkTeal = Color(0xFF183E2D);
-  static const lightTeal = Color(0xFFE9F1E5);
-  static const lime = Color(0xFFD3ED9B);
+  // Shared with frontend/src/index.css. The darker action emerald keeps
+  // white button labels readable while brand accents use the web emerald.
+  static const brandEmerald = Color(0xFF10B981);
+  static const surfaceSubtle = Color(0xFFF4F5F8);
+  static const ink = Color(0xFF09090B);
+  static const muted = Color(0xFF52525B);
+  static const background = Color(0xFFEEF0F3);
+  static const border = Color(0xFFE1E3E8);
+  static const primaryTeal = Color(0xFF047857);
+  static const darkTeal = Color(0xFF064E3B);
+  static const lightTeal = Color(0xFFD1FAE5);
+  static const lime = Color(0xFF6EE7B7);
   static const accentAmber = Color(0xFF966018);
   static const accentCrimson = Color(0xFFB74035);
   static const accentGreen = primaryTeal;
@@ -23,7 +27,14 @@ class AppTheme {
             onPrimary: Colors.white,
             surface: Colors.white,
             onSurface: ink,
-            secondary: lime,
+            secondary: brandEmerald,
+            onSecondary: ink,
+            primaryContainer: lightTeal,
+            onPrimaryContainer: darkTeal,
+            secondaryContainer: lightTeal,
+            onSecondaryContainer: darkTeal,
+            onSurfaceVariant: muted,
+            outline: border,
             error: accentCrimson);
     return ThemeData(
       useMaterial3: true,
@@ -31,10 +42,10 @@ class AppTheme {
       scaffoldBackgroundColor: background,
       textTheme: const TextTheme(
         displaySmall: TextStyle(
-            fontSize: 34,
+            fontSize: 30,
             height: 1.12,
             fontWeight: FontWeight.w700,
-            letterSpacing: -1.3,
+            letterSpacing: -1.0,
             color: ink),
         headlineMedium: TextStyle(
             fontSize: 28,
@@ -64,13 +75,16 @@ class AppTheme {
           elevation: 0,
           margin: EdgeInsets.zero,
           shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(20),
               side: const BorderSide(color: border))),
       dividerTheme: const DividerThemeData(color: border, thickness: 1),
       navigationBarTheme: NavigationBarThemeData(
           backgroundColor: Colors.white,
           indicatorColor: lightTeal,
-          height: 76,
+          height: 72,
+          surfaceTintColor: Colors.transparent,
+          iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+              color: states.contains(WidgetState.selected) ? darkTeal : muted)),
           labelTextStyle: WidgetStateProperty.all(
               const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
       filledButtonTheme: FilledButtonThemeData(
@@ -78,7 +92,7 @@ class AppTheme {
               minimumSize: const Size(48, 52),
               padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16)))),
+                  borderRadius: BorderRadius.circular(14)))),
       elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
               backgroundColor: primaryTeal,
@@ -86,27 +100,33 @@ class AppTheme {
               elevation: 0,
               minimumSize: const Size(48, 52),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16)))),
+                  borderRadius: BorderRadius.circular(14)))),
       outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
               minimumSize: const Size(48, 48),
               side: const BorderSide(color: border),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16)))),
+                  borderRadius: BorderRadius.circular(14)))),
       inputDecorationTheme: InputDecorationTheme(
           filled: true,
           fillColor: Colors.white,
           contentPadding:
               const EdgeInsets.symmetric(horizontal: 18, vertical: 17),
           border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(14),
               borderSide: const BorderSide(color: border)),
           enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(14),
               borderSide: const BorderSide(color: border)),
           focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(14),
               borderSide: const BorderSide(color: primaryTeal, width: 2))),
+      textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(minimumSize: const Size(48, 48))),
+      iconButtonTheme: IconButtonThemeData(
+          style: IconButton.styleFrom(minimumSize: const Size(48, 48))),
+      progressIndicatorTheme:
+          const ProgressIndicatorThemeData(color: primaryTeal),
       snackBarTheme: SnackBarThemeData(
           behavior: SnackBarBehavior.floating,
           backgroundColor: ink,
@@ -119,6 +139,9 @@ class AppTheme {
       chipTheme: ChipThemeData(
           backgroundColor: Colors.white,
           selectedColor: lightTeal,
+          labelStyle:
+              const TextStyle(color: darkTeal, fontWeight: FontWeight.w600),
+          checkmarkColor: darkTeal,
           side: const BorderSide(color: border),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),

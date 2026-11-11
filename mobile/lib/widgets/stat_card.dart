@@ -18,15 +18,15 @@ class StatCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppTheme.cardDark,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
+        border: Border.all(color: AppTheme.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             title,
-            style: TextStyle(
-              color: Colors.grey.shade400,
+            style: const TextStyle(
+              color: AppTheme.muted,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
@@ -35,7 +35,7 @@ class StatCard extends StatelessWidget {
           Text(
             value,
             style: const TextStyle(
-              color: Colors.white,
+              color: AppTheme.ink,
               fontSize: 24,
               fontWeight: FontWeight.bold,
             ),

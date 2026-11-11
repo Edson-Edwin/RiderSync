@@ -90,7 +90,7 @@ class _EventsScreenState extends State<EventsScreen> {
                         onPressed: _create,
                         icon: const Icon(Icons.add))),
                 Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -140,25 +140,32 @@ class _EventsScreenState extends State<EventsScreen> {
                                           if (mounted) _load();
                                         },
                                         child: Padding(
-                                            padding: const EdgeInsets.all(22),
+                                            padding: const EdgeInsets.all(18),
                                             child: Column(
                                                 crossAxisAlignment:
                                                     CrossAxisAlignment.start,
                                                 children: [
-                                                  Row(children: [
-                                                    StatusPill(
-                                                        (e['event_type'] ??
-                                                                'Meetup')
-                                                            .toString()
-                                                            .toLowerCase()),
-                                                    const Spacer(),
-                                                    if (e['is_joined'] == true)
-                                                      const Icon(
-                                                          Icons.check_circle,
-                                                          color: AppTheme
-                                                              .primaryTeal,
-                                                          size: 20)
-                                                  ]),
+                                                  Wrap(
+                                                      spacing: 12,
+                                                      runSpacing: 8,
+                                                      crossAxisAlignment:
+                                                          WrapCrossAlignment
+                                                              .center,
+                                                      children: [
+                                                        StatusPill(
+                                                            (e['event_type'] ??
+                                                                    'Meetup')
+                                                                .toString()
+                                                                .toLowerCase()),
+                                                        if (e['is_joined'] ==
+                                                            true)
+                                                          const Icon(
+                                                              Icons
+                                                                  .check_circle,
+                                                              color: AppTheme
+                                                                  .primaryTeal,
+                                                              size: 20)
+                                                      ]),
                                                   const SizedBox(height: 14),
                                                   Text(e['title'] ?? '',
                                                       style: Theme.of(context)

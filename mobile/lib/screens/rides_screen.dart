@@ -74,70 +74,39 @@ class _RidesScreenState extends ConsumerState<RidesScreen> {
                                           const InvitationsScreen())),
                               icon: const Icon(Icons.mail_outline)))),
                   Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Entrance(
-                                child: Container(
-                                    clipBehavior: Clip.antiAlias,
-                                    decoration: BoxDecoration(
-                                        color: AppTheme.darkTeal,
-                                        borderRadius:
-                                            BorderRadius.circular(26)),
-                                    child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          const SizedBox(height: 14),
-                                          const SizedBox(
-                                              height: 95,
-                                              child: RouteArtwork(dark: true)),
-                                          Padding(
-                                              padding:
-                                                  const EdgeInsets.fromLTRB(
-                                                      22, 2, 22, 22),
-                                              child: Row(children: [
-                                                const Expanded(
-                                                    child: Column(
-                                                        crossAxisAlignment:
-                                                            CrossAxisAlignment
-                                                                .start,
-                                                        children: [
-                                                      Text(
-                                                          'Take the scenic way.',
-                                                          style: TextStyle(
-                                                              fontSize: 22,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w600,
-                                                              color:
-                                                                  Colors.white,
-                                                              letterSpacing:
-                                                                  -.6)),
-                                                      SizedBox(height: 6),
-                                                      Text(
-                                                          'Your route. Your people.',
-                                                          style: TextStyle(
-                                                              color: Color(
-                                                                  0xFFBED3BF),
-                                                              fontSize: 13))
-                                                    ])),
-                                                IconButton.filled(
-                                                    tooltip: 'Plan a ride',
-                                                    style: IconButton.styleFrom(
-                                                        backgroundColor:
-                                                            AppTheme.lime,
-                                                        foregroundColor:
-                                                            AppTheme.darkTeal,
-                                                        minimumSize:
-                                                            const Size(48, 48)),
-                                                    onPressed: _create,
-                                                    icon: const Icon(
-                                                        Icons.arrow_outward))
-                                              ])),
-                                        ]))),
-                            const SizedBox(height: 18),
+                            if (MediaQuery.sizeOf(context).width >= 360) ...[
+                              Container(
+                                  padding: const EdgeInsets.all(18),
+                                  decoration: BoxDecoration(
+                                      color: AppTheme.darkTeal,
+                                      borderRadius: BorderRadius.circular(20)),
+                                  child: const Row(children: [
+                                    Icon(Icons.route_rounded,
+                                        color: AppTheme.lime, size: 28),
+                                    SizedBox(width: 14),
+                                    Expanded(
+                                        child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                          Text('Take the scenic way.',
+                                              style: TextStyle(
+                                                  fontSize: 18,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: Colors.white)),
+                                          SizedBox(height: 4),
+                                          Text('Your route. Your people.',
+                                              style: TextStyle(
+                                                  color: AppTheme.lightTeal,
+                                                  fontSize: 13)),
+                                        ])),
+                                  ])),
+                              const SizedBox(height: 18),
+                            ],
                             stats.when(
                                 data: (s) => Row(children: [
                                       Expanded(
@@ -158,20 +127,34 @@ class _RidesScreenState extends ConsumerState<RidesScreen> {
                                     label:
                                         const Text('Reload ride statistics'))),
                             const SizedBox(height: 22),
-                            Row(children: [
-                              Expanded(
-                                  child: FilledButton.icon(
-                                      onPressed: _create,
-                                      icon: const Icon(Icons.add, size: 20),
-                                      label: const Text('Plan a ride'))),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                  child: OutlinedButton.icon(
-                                      onPressed: _joinCode,
-                                      icon: const Icon(Icons.key_outlined,
-                                          size: 20),
-                                      label: const Text('Join by code')))
-                            ]),
+                            LayoutBuilder(builder: (context, constraints) {
+                              final stacked = constraints.maxWidth < 350 ||
+                                  MediaQuery.textScalerOf(context).scale(14) >
+                                      18;
+                              final create = FilledButton.icon(
+                                  onPressed: _create,
+                                  icon: const Icon(Icons.add, size: 20),
+                                  label: const Text('Plan a ride'));
+                              final join = OutlinedButton.icon(
+                                  onPressed: _joinCode,
+                                  icon:
+                                      const Icon(Icons.key_outlined, size: 20),
+                                  label: const Text('Join by code'));
+                              return stacked
+                                  ? Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                          create,
+                                          const SizedBox(height: 10),
+                                          join
+                                        ])
+                                  : Row(children: [
+                                      Expanded(child: create),
+                                      const SizedBox(width: 12),
+                                      Expanded(child: join)
+                                    ]);
+                            }),
                             const SizedBox(height: 28),
                             TextField(
                                 controller: _search,
@@ -203,13 +186,15 @@ class _RidesScreenState extends ConsumerState<RidesScreen> {
                             ]),
                             const SizedBox(height: 22),
                             Row(children: [
-                              Text(
-                                  view == 'mine'
-                                      ? 'Your rides'
-                                      : 'The open road',
-                                  style:
-                                      Theme.of(context).textTheme.titleLarge),
-                              const Spacer(),
+                              Expanded(
+                                  child: Text(
+                                      view == 'mine'
+                                          ? 'Your rides'
+                                          : 'The open road',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleLarge)),
+                              const SizedBox(width: 12),
                               Text('Page ${paging.page + 1}',
                                   style: Theme.of(context).textTheme.bodySmall)
                             ]),
@@ -280,7 +265,9 @@ class _Metric extends StatelessWidget {
   Widget build(BuildContext context) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
       decoration: BoxDecoration(
-          color: AppTheme.lightTeal, borderRadius: BorderRadius.circular(20)),
+          color: Colors.white,
+          border: Border.all(color: AppTheme.border),
+          borderRadius: BorderRadius.circular(16)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(value,
             style: const TextStyle(
@@ -326,12 +313,19 @@ class _JoinCodeDialogState extends State<_JoinCodeDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+          scrollable: true,
           title: const Text('Join your people'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             const Text('Enter the ride code shared by your organizer.'),
             const SizedBox(height: 16),
             TextField(
                 controller: _code,
+                enabled: !_busy,
+                autofocus: true,
+                textInputAction: TextInputAction.go,
+                onSubmitted: (_) {
+                  if (!_busy) _join();
+                },
                 textCapitalization: TextCapitalization.characters,
                 decoration:
                     InputDecoration(labelText: 'Ride code', errorText: _error))

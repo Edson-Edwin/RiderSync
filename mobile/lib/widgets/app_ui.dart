@@ -56,7 +56,7 @@ class PageHeading extends StatelessWidget {
       this.action});
   @override
   Widget build(BuildContext context) => Padding(
-      padding: const EdgeInsets.fromLTRB(24, 28, 24, 22),
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(eyebrow.toUpperCase(),
             style: const TextStyle(
@@ -64,12 +64,14 @@ class PageHeading extends StatelessWidget {
                 fontSize: 11,
                 letterSpacing: 2,
                 fontWeight: FontWeight.w700)),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Row(children: [
           Expanded(
-              child:
-                  Text(title, style: Theme.of(context).textTheme.displaySmall)),
-          if (action != null) action!
+              child: Semantics(
+                  header: true,
+                  child: Text(title,
+                      style: Theme.of(context).textTheme.displaySmall))),
+          if (action != null) ...[const SizedBox(width: 12), action!]
         ]),
         if (subtitle != null) ...[
           const SizedBox(height: 10),
@@ -121,7 +123,9 @@ class LoadingPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const Padding(
       padding: EdgeInsets.all(48),
-      child: Center(child: CircularProgressIndicator(strokeWidth: 2)));
+      child: Center(
+          child: CircularProgressIndicator(
+              strokeWidth: 2, semanticsLabel: 'Loading')));
 }
 
 class StatusPill extends StatelessWidget {
