@@ -1,6 +1,15 @@
 // Images are loaded into the isolated test runner; nothing is published.
 group "hybrid" { targets = ["auth", "rides", "rentals", "events", "chat", "gps", "realtime"] }
 group "realtime-suite" { targets = ["chat", "gps", "realtime", "notifications", "gateway"] }
+group "mobile-suite" { targets = ["auth", "rides", "rentals", "events", "chat", "gps", "realtime", "media-mobile"] }
+
+target "media-mobile" {
+  context = "services/media-service"
+  dockerfile = "Dockerfile"
+  tags = ["ridersync-dev-media-service:latest"]
+  cache-from = ["type=gha,scope=ci-mobile-media"]
+  cache-to = ["type=gha,scope=ci-mobile-media,mode=max,ignore-error=true"]
+}
 
 target "auth" {
   context = "services/auth-service"

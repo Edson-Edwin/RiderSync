@@ -175,7 +175,7 @@ def seed_rentals(state):
     # not a claim to be a photograph of either disposable motorcycle.
     if not fixture.get('image_url'):
         boundary = 'ridersync-' + uuid.uuid4().hex
-        image = (ROOT / 'Logo.png').read_bytes()
+        image = (ROOT / 'mobile' / 'assets' / 'brand' / 'logo.png').read_bytes()
         multipart = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="local-test-logo.png"\r\n'
                      'Content-Type: image/png\r\n\r\n').encode() + image + f'\r\n--{boundary}--\r\n'.encode()
         upload = urllib.request.Request(base + '/api/v1/media/upload', data=multipart,
