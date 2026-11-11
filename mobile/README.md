@@ -78,6 +78,13 @@ an unchanged chat message or rental request reuses its idempotency key.
 
 ## Repeatable browser review
 
+For the complete automated QA workflow, commands, feature coverage, CI gates and
+remaining device checks, see [QA.md](QA.md). From the repository root, run
+`python3 mobile/tool/qa.py unit` for analyzer, Flutter tests, accessibility and
+coverage, or `python3 mobile/tool/qa.py all --device SERIAL` for every lane.
+GitHub Actions runs the suite on relevant PRs/pushes and nightly, including
+Android API 31/35 emulators, real local services and a 25 MB ARM64 APK budget.
+
 After installing the frontend's existing Playwright dependencies and building
 the Flutter web bundle, run from the repository root:
 
@@ -95,7 +102,14 @@ not a substitute for testing against the deployed services.
 ## Validation on 12 November 2026
 
 - `flutter analyze --no-pub`: no issues.
-- `flutter test --no-pub`: 84 tests passed, including RSVP-conflict recovery.
+- `flutter test --no-pub --coverage`: 103 tests passed, including authentication
+  resilience, accessibility, filled-action contrast, three branding image
+  comparisons and RSVP-conflict recovery; measured application line coverage
+  is 74.11% against the automated 70% minimum. All 42 Python QA-tool tests pass.
+- All 16 real-backend contract scenarios pass. The automated five-scenario
+  Android suite has passed on the USB phone with all 11 screenshot checkpoints.
+  Workflow syntax validation passes; hosted API 31/35 CI execution is pending
+  the workflow's first GitHub run.
 - Android debug APK and JavaScript web release builds: passed. The installed
   secure-storage web dependency does not support WebAssembly; the normal
   JavaScript build succeeds.
@@ -120,7 +134,7 @@ not a substitute for testing against the deployed services.
 ## Small Android package
 
 The debug APK is 221,726,248 bytes; it contains development tooling and several
-processor architectures. The ARM64 release measured 21,135,158 bytes (21.1 MB),
+processor architectures. The ARM64 release measured 21,135,374 bytes (21.14 MB),
 a 90.5% reduction. Unused MapLibre, WebSocket-channel and Cupertino-icon
 dependencies were removed; the implemented maps still use `flutter_map`.
 Flutter's release build shrinks Android code/resources and unused icons.

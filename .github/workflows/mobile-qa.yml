@@ -1,0 +1,156 @@
+name: Mobile QA
+
+on:
+  pull_request:
+    paths: ['mobile/**', 'services/**', 'tests/render/**', 'gateway/**', 'frontend/package*.json', 'go.work*', 'docker-bake.ci.hcl', '.github/workflows/mobile-qa.yml']
+  push:
+    branches: [main, develop, microservices]
+    paths: ['mobile/**', 'services/**', 'tests/render/**', 'gateway/**', 'frontend/package*.json', 'go.work*', 'docker-bake.ci.hcl', '.github/workflows/mobile-qa.yml']
+  schedule:
+    - cron: '25 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Exact SDK used to validate this repository; upgrade with its regression suite.
+  FLUTTER_REVISION: 99889603182d2a9bb69504c3befbcda77e6c0c27
+
+jobs:
+  quality:
+    name: Flutter, accessibility, visuals and APK budget
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: flutter/flutter
+          ref: ${{ env.FLUTTER_REVISION }}
+          path: .flutter-sdk
+          persist-credentials: false
+      - name: Configure Flutter SDK
+        run: echo "$GITHUB_WORKSPACE/.flutter-sdk/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Android SDK licenses
+        run: yes | flutter doctor --android-licenses > /dev/null || test "${PIPESTATUS[1]}" -eq 0
+      - name: Unit, widget, accessibility and coverage gate
+        run: python3 mobile/tool/qa.py unit
+      - name: Browser setup
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Responsive visual checks
+        run: python3 mobile/tool/qa.py visual
+      - name: Release build and 25 MB ARM64 budget
+        run: python3 mobile/tool/qa.py package
+      - name: Publish QA evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mobile-quality-evidence
+          retention-days: 14
+          path: |
+            mobile/build/qa/**/summary.*
+            mobile/build/qa/**/junit.xml
+            mobile/build/qa/**/*.log
+            mobile/build/qa/**/coverage.json
+            mobile/build/qa/**/lcov.info
+            mobile/build/qa/**/screenshots/**
+            mobile/test/failures/**
+            mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            mobile/build/symbols/**
+
+  android:
+    name: Android ${{ matrix.api }} real-service end-to-end
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [31, 35]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: flutter/flutter
+          ref: ${{ env.FLUTTER_REVISION }}
+          path: .flutter-sdk
+          persist-credentials: false
+      - name: Configure Flutter SDK
+        run: echo "$GITHUB_WORKSPACE/.flutter-sdk/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        with:
+          buildkitd-config-inline: |
+            [worker.oci]
+              max-parallelism = 2
+      - name: Build isolated backend images
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e
+        with:
+          source: .
+          files: docker-bake.ci.hcl
+          targets: mobile-suite
+          load: true
+      - name: Start Android emulator
+        env:
+          QA_ANDROID_API: ${{ matrix.api }}
+        run: bash mobile/tool/start_ci_emulator.sh
+      - name: Real backend and native UI flows
+        run: python3 mobile/tool/qa.py device --device emulator-5554 --skip-backend-build
+      - name: Capture emulator diagnostics
+        if: failure()
+        run: |
+          mkdir -p mobile/build/qa/device-diagnostics
+          adb -s emulator-5554 exec-out screencap -p > mobile/build/qa/device-diagnostics/failure.png || true
+          adb -s emulator-5554 logcat -d -s flutter AndroidRuntime > mobile/build/qa/device-diagnostics/android.log || true
+      - name: Stop isolated backend
+        if: always()
+        run: python3 mobile/tool/local_device_backend.py down
+      - name: Publish Android evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mobile-android-${{ matrix.api }}-evidence
+          retention-days: 14
+          path: |
+            mobile/build/qa/**/summary.*
+            mobile/build/qa/**/junit.xml
+            mobile/build/qa/**/*.log
+            mobile/build/qa/**/backend.json
+            mobile/build/qa/**/native/**
+            mobile/build/qa/device-diagnostics/**
+
+  ready:
+    name: Mobile QA Ready
+    if: always()
+    needs: [quality, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every mobile lane to pass
+        env:
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          ANDROID_RESULT: ${{ needs.android.result }}
+        run: test "$QUALITY_RESULT" = success && test "$ANDROID_RESULT" = success

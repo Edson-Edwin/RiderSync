@@ -20,14 +20,37 @@ const ride = {id:'ride-1', title:'Sunday coast ride', creator_id:'me', status:'P
 const bike = {id:'bike-1',bikeTitle:'Royal Enfield Himalayan',make:'Royal Enfield',model:'Himalayan',year:2024,displacementCc:450,dailyPrice:900,status:'ACTIVE',agencyName:'Coastal Rentals',description:'A comfortable motorcycle for your next coastal trip.'};
 const event = {id:'event-1',title:'Riders coffee meetup',description:'Meet the local riding community.',status:'PUBLISHED',start_at:ride.scheduled_at,event_type:'MEETUP',attendee_count:8,is_paid:false,location:{location_name:'Fort Kochi'}};
 (async () => {
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   const browser = await chromium.launch({ headless: true });
+  const errors = [], unexpected = [], requests = [], consoleMessages = [], failedRequests = [], screenshots = [];
+  let page, lastCheckpoint = 'browser-start', failure;
   try {
-    const page = await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1});
-    const errors = [], unexpected = [];
+    page = await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1});
+    page.on('console', message => {
+      if (['error', 'warning'].includes(message.type())) consoleMessages.push({type:message.type(),text:message.text()});
+    });
+    page.on('requestfailed', request => failedRequests.push({url:request.url().split('?')[0],error:request.failure()?.errorText}));
+    const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const screenshot = async name => {
+      await frame();
+      await page.screenshot({path:path.join(output,name+'.png'),animations:'disabled'});
+      lastCheckpoint = name;
+      screenshots.push(name+'.png');
+    };
+    const enter = async (name, value) => {
+      const input = page.getByRole('textbox', {name,exact:true});
+      await input.click();
+      // Flutter replaces the semantics input as focus changes. Native key events
+      // reach its text-input bridge reliably; fill() can update a stale DOM node.
+      await input.press('ControlOrMeta+A');
+      await input.pressSequentially(value, {delay:20});
+      await frame();
+      if (await input.inputValue() !== value) throw new Error('Text input did not retain value: '+name);
+    };
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/api/v1/**', async route => {
       const url = new URL(route.request().url()), p = url.pathname.replace('/api/v1','');
+      requests.push({method:route.request().method(),path:p});
       let data;
       if (p === '/auth/login') data={access_token:'fixture-access',refresh_token:'fixture-refresh'};
       else if (p === '/users/me') data={id:'me',full_name:'Avery Rider',email:'rider@example.com'};
@@ -52,66 +75,79 @@ const event = {id:'event-1',title:'Riders coffee meetup',description:'Meet the l
     });
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     await page.locator('flt-semantics-placeholder').evaluate(el => el.click());
-    await page.getByRole('textbox', {name:'Email address'}).fill('rider@example.com');
-    await page.getByRole('textbox', {name:'Password', exact:true}).fill('fixture-password');
-    await page.screenshot({path:path.join(output,'sign-in.png')});
+    await enter('Email address','rider@example.com');
+    await enter('Password','fixture-password');
+    await screenshot('sign-in');
     await page.getByRole('button', {name:'Login to RiderSync', exact:true}).click();
-    await page.waitForTimeout(2000);
-    if (await page.locator('flt-semantics-placeholder').count()) await page.locator('flt-semantics-placeholder').evaluate(el => el.click());
+    lastCheckpoint = 'login-submitted';
     await page.getByRole('button', {name:'Plan a ride', exact:true}).waitFor();
-    await page.screenshot({path:path.join(output,'rides.png')});
+    await screenshot('rides');
     await page.getByRole('tab', {name:'Events',exact:true}).click();
-    await page.waitForTimeout(500);
-    await page.screenshot({path:path.join(output,'events.png')});
+    await page.getByRole('textbox', {name:'Search events'}).waitFor();
+    await page.getByRole('button', {name:/Riders coffee meetup/}).waitFor();
+    await screenshot('events');
     await page.getByRole('tab', {name:'You',exact:true}).click();
-    await page.waitForTimeout(500);
-    await page.screenshot({path:path.join(output,'profile.png')});
+    await page.getByRole('button', {name:/^Messages/}).waitFor();
+    await screenshot('profile');
     await page.getByRole('button', {name:/^Messages/}).click();
     await page.getByRole('button', {name:/Sunday coast ride/}).waitFor();
-    await page.screenshot({path:path.join(output,'messages.png')});
+    await screenshot('messages');
     await page.getByRole('button', {name:/Sunday coast ride/}).click();
     await page.getByRole('textbox', {name:'Message your group'}).waitFor();
-    await page.screenshot({path:path.join(output,'chat.png')});
+    await screenshot('chat');
     await page.getByRole('button', {name:/^Back/}).click();
-    await page.waitForTimeout(500);
+    await page.getByRole('button', {name:/Sunday coast ride/}).waitFor();
     await page.getByRole('button', {name:/^Back/}).click();
-    await page.waitForTimeout(500);
-    await page.mouse.wheel(0, 450);
-    await page.waitForTimeout(300);
+    await page.getByRole('button', {name:/^My tickets/}).waitFor();
+    await page.getByRole('button', {name:/^My tickets/}).scrollIntoViewIfNeeded();
     await page.getByRole('button', {name:/^My tickets/}).click();
-    await page.waitForTimeout(500);
-    await page.screenshot({path:path.join(output,'tickets.png')});
+    await page.getByRole('button', {name:'View event',exact:true}).waitFor();
+    await screenshot('tickets');
     await page.getByRole('button', {name:/^Back/}).click();
-    await page.waitForTimeout(500);
     await page.getByRole('button', {name:/^Rent a bike/}).click();
     await page.getByRole('button', {name:'Choose a pickup area'}).waitFor();
-    await page.screenshot({path:path.join(output,'rentals.png')});
+    await screenshot('rentals');
     await page.getByRole('button', {name:'Choose a pickup area'}).click();
-    await page.getByRole('textbox', {name:'Search a town or place'}).fill('Fort Kochi');
+    await enter('Search a town or place','Fort Kochi');
     await page.getByRole('button', {name:/Fort Kochi/}).click();
-    await page.mouse.wheel(0, 350);
-    await page.waitForTimeout(500);
-    await page.screenshot({path:path.join(output,'rental-results.png')});
+    await page.getByRole('button', {name:/Royal Enfield Himalayan/}).waitFor();
+    await page.getByRole('button', {name:/Royal Enfield Himalayan/}).scrollIntoViewIfNeeded();
+    await screenshot('rental-results');
     await page.getByRole('button', {name:/Royal Enfield Himalayan/}).click();
-    await page.waitForTimeout(500);
-    await page.screenshot({path:path.join(output,'rental-details.png')});
+    await page.getByRole('button', {name:'Choose pickup date and time'}).waitFor();
+    await screenshot('rental-details');
     await page.getByRole('button', {name:/^Back/}).click();
-    await page.waitForTimeout(500);
     await page.getByRole('button', {name:'My bookings',exact:true}).click();
-    await page.waitForTimeout(500);
-    await page.screenshot({path:path.join(output,'rental-bookings.png')});
+    await page.getByText('Your next ride awaits', {exact:true}).waitFor();
+    await screenshot('rental-bookings');
     await page.getByRole('button', {name:/^Back/}).click();
-    await page.waitForTimeout(500);
+    await page.getByRole('button', {name:'My bookings',exact:true}).waitFor();
     await page.getByRole('button', {name:/^Back/}).click();
-    await page.waitForTimeout(500);
     await page.getByRole('tab', {name:'Rides',exact:true}).click();
     await page.setViewportSize({width:320,height:568});
-    await page.waitForTimeout(500);
-    await page.screenshot({path:path.join(output,'rides-small.png')});
+    await page.getByRole('button', {name:'Plan a ride',exact:true}).waitFor();
+    await screenshot('rides-small');
     await page.getByRole('button', {name:'Plan a ride', exact:true}).click();
-    await page.waitForTimeout(500);
-    await page.screenshot({path:path.join(output,'create-ride-small.png')});
-    console.log(JSON.stringify({errors,unexpected,output}));
-    if(errors.length || unexpected.length) process.exitCode=1;
-  } finally {await browser.close();server.close();}
+    await page.getByRole('textbox', {name:'Ride name'}).waitFor();
+    await screenshot('create-ride-small');
+    if(errors.length || unexpected.length) throw new Error('Browser errors or unconfigured API requests were observed');
+  } catch (error) {
+    failure = {message:error.message,stack:error.stack};
+    process.exitCode = 1;
+    if (page) {
+      try {
+        await page.screenshot({path:path.join(output,'failure.png'),animations:'disabled'});
+        const semantics = await page.locator('[role]').evaluateAll(elements => elements.map(element => ({
+          role:element.getAttribute('role'), label:element.getAttribute('aria-label'),
+          text:element.textContent?.slice(0,300),
+        })));
+        fs.writeFileSync(path.join(output,'failure-semantics.json'),JSON.stringify(semantics,null,2));
+      } catch (captureError) { failure.captureError = captureError.message; }
+    }
+  } finally {
+    const report = {status:failure?'failed':'passed',lastCheckpoint,screenshots,errors,unexpected,requests,consoleMessages,failedRequests,failure,output};
+    fs.writeFileSync(path.join(output,'browser-report.json'),JSON.stringify(report,null,2));
+    console.log(JSON.stringify(report));
+    await browser.close();server.close();
+  }
 })().catch(error=>{console.error(error);server.close();process.exitCode=1;});
