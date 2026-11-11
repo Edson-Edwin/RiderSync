@@ -110,7 +110,8 @@ not a substitute for testing against the deployed services.
 - Physical Realme RMX3987, Android 16: optimized ARM64 release installed over USB,
   authenticated against the real local backend and rendered the web-matching
   dashboard. Ride detail, chat history, keyboard/send/persistence, event waitlist
-  membership and rental search/details were checked on-device. Location services were disabled;
+  membership, rental search/details and confirmed booking cancellation were
+  checked on-device. Location services were disabled;
   the app showed its recovery message, so device GPS broadcasting is unverified.
 - Event optional-authentication tests and 10 ride-filter tests pass. Supplied
   expired credentials return 401 instead of silently becoming anonymous, allowing
