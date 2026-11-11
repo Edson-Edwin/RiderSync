@@ -69,6 +69,52 @@ void main() {
     expect(await SecureStorage.getAccessToken(), 'new-access');
     expect(await SecureStorage.getRefreshToken(), 'new-refresh');
   });
+  test('route stops follow sequence order even when the response is unordered',
+      () {
+    final ride = RideModel.fromJson({
+      'id': 'ordered-route',
+      'creator_id': 'me',
+      'waypoints': [
+        {
+          'sequence_order': 2,
+          'location_name': 'Finish',
+          'latitude': 11,
+          'longitude': 77
+        },
+        {
+          'sequence_order': 0,
+          'location_name': 'Start',
+          'latitude': 9,
+          'longitude': 76
+        },
+        {
+          'sequence_order': 1,
+          'location_name': 'Stop',
+          'latitude': 10,
+          'longitude': 76.5
+        },
+      ]
+    });
+    expect(
+        ride.waypoints.map((stop) => stop.name), ['Start', 'Stop', 'Finish']);
+  });
+
+  test('idempotency header survives an authenticated request replay', () async {
+    var sends = 0;
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('/auth/refresh')) {
+        return http.Response(
+            '{"access_token":"renewed","refresh_token":"rotated"}', 200);
+      }
+      expect(request.headers['Idempotency-Key'], 'stable-request');
+      sends++;
+      return http.Response('{}', sends == 1 ? 401 : 200);
+    });
+    await ApiClient.post('/rent/bookings',
+        body: {'listingId': 'bike'},
+        headers: {'Idempotency-Key': 'stable-request'});
+    expect(sends, 2);
+  });
   test(
       'simultaneous expired requests share one refresh and replay with new token',
       () async {

@@ -85,7 +85,8 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
       setState(() => _route = route);
       _map.fitCamera(CameraFit.bounds(
           bounds: LatLngBounds.fromPoints(route.points),
-          padding: const EdgeInsets.fromLTRB(40, 200, 40, 230)));
+          padding: EdgeInsets.fromLTRB(32, _map.camera.nonRotatedSize.y * .22,
+              32, _map.camera.nonRotatedSize.y * .28)));
     } catch (e) {
       if (mounted && version == _version) {
         setState(() => _error = friendlyError(e));
@@ -148,8 +149,14 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
                                         color: AppTheme.accentCrimson)),
                                 const SizedBox(height: 10),
                                 OutlinedButton(
-                                    onPressed: _calculate,
-                                    child: const Text('Try route again'))
+                                    onPressed: _busy
+                                        ? null
+                                        : _start == null
+                                            ? _locate
+                                            : _calculate,
+                                    child: Text(_start == null
+                                        ? 'Try location again'
+                                        : 'Try route again'))
                               ] else if (_route != null) ...[
                                 Row(children: [
                                   Text(

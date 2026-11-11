@@ -71,6 +71,7 @@ class ApiClient {
 
   static Future<dynamic> request(String method, String endpoint,
       {Map<String, dynamic>? body,
+      Map<String, String>? headers,
       bool requiresAuth = true,
       bool form = false}) async {
     try {
@@ -78,6 +79,7 @@ class ApiClient {
       String? sentToken;
       Future<http.Response> send() async {
         final req = http.Request(method, Uri.parse('$baseUrl$endpoint'));
+        if (headers != null) req.headers.addAll(headers);
         req.headers['Accept'] = 'application/json';
         if (requiresAuth) {
           final token = await SecureStorage.getAccessToken();
@@ -130,8 +132,11 @@ class ApiClient {
   static Future<dynamic> get(String path, {bool requiresAuth = true}) =>
       request('GET', path, requiresAuth: requiresAuth);
   static Future<dynamic> post(String path,
-          {Map<String, dynamic>? body, bool requiresAuth = true}) =>
-      request('POST', path, body: body, requiresAuth: requiresAuth);
+          {Map<String, dynamic>? body,
+          Map<String, String>? headers,
+          bool requiresAuth = true}) =>
+      request('POST', path,
+          body: body, headers: headers, requiresAuth: requiresAuth);
   static Future<dynamic> put(String path,
           {Map<String, dynamic>? body, bool requiresAuth = true}) =>
       request('PUT', path, body: body, requiresAuth: requiresAuth);

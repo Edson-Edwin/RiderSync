@@ -71,8 +71,10 @@ class RideModel {
 
   factory RideModel.fromJson(Map<String, dynamic> json) {
     var rawWps = json['waypoints'] as List? ?? [];
-    List<WaypointModel> wps =
-        rawWps.map((w) => WaypointModel.fromJson(w)).toList();
+    List<WaypointModel> wps = rawWps
+        .map((w) => WaypointModel.fromJson(w))
+        .toList()
+      ..sort((a, b) => a.order.compareTo(b.order));
 
     return RideModel(
       id: json['id']?.toString() ?? '',
