@@ -63,7 +63,8 @@ func (r *eventRepository) FindByID(ctx context.Context, id uuid.UUID, userID uui
 			e.location_name, e.address, e.city, e.state, e.country,
 			e.cover_image_url, e.cover_image_id, e.capacity, e.is_paid, e.ticket_price, e.attendee_count, e.version, e.created_at, e.updated_at, e.published_at, e.cancelled_at,
 			EXISTS(SELECT 1 FROM event_attendees ea WHERE ea.event_id = e.id AND ea.user_id = $2 AND ea.status = 'GOING') AS is_joined,
-			EXISTS(SELECT 1 FROM event_bookmarks eb WHERE eb.event_id = e.id AND eb.user_id = $2) AS is_bookmarked
+			EXISTS(SELECT 1 FROM event_bookmarks eb WHERE eb.event_id = e.id AND eb.user_id = $2) AS is_bookmarked,
+			COALESCE((SELECT ea.status FROM event_attendees ea WHERE ea.event_id = e.id AND ea.user_id = $2 LIMIT 1), '') AS rsvp_status
 		FROM events e WHERE e.id = $1 AND e.status != 'DELETED'
           AND (e.creator_id = $2 OR (e.status IN ('PUBLISHED','ONGOING','COMPLETED','CANCELLED')
             AND (e.visibility IN ('PUBLIC','UNLISTED') OR EXISTS (
@@ -76,7 +77,7 @@ func (r *eventRepository) FindByID(ctx context.Context, id uuid.UUID, userID uui
 		&e.EventType, &e.StartAt, &e.EndAt, &e.Location.Longitude, &e.Location.Latitude,
 		&e.Location.LocationName, &e.Location.Address, &e.Location.City, &e.Location.State, &e.Location.Country,
 		&e.CoverImageURL, &e.CoverImageID, &e.Capacity, &e.IsPaid, &e.TicketPrice, &e.AttendeeCount, &e.Version, &e.CreatedAt, &e.UpdatedAt, &e.PublishedAt, &e.CancelledAt,
-		&e.IsJoined, &e.IsBookmarked,
+		&e.IsJoined, &e.IsBookmarked, &e.RSVPStatus,
 	)
 
 	if err != nil {

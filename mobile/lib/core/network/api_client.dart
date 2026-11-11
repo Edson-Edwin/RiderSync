@@ -41,7 +41,9 @@ class ApiClient {
     final data = processResponseDirect(response);
     if (await SecureStorage.getRefreshToken() != token) return false;
     await SecureStorage.saveTokens(
-        accessToken: data['access_token'], refreshToken: data['refresh_token']);
+        accessToken: data['access_token'],
+        refreshToken: data['refresh_token'],
+        renewing: true);
     return true;
   }
 
@@ -72,11 +74,14 @@ class ApiClient {
       bool requiresAuth = true,
       bool form = false}) async {
     try {
+      final generation = SecureStorage.sessionGeneration;
+      String? sentToken;
       Future<http.Response> send() async {
         final req = http.Request(method, Uri.parse('$baseUrl$endpoint'));
         req.headers['Accept'] = 'application/json';
         if (requiresAuth) {
           final token = await SecureStorage.getAccessToken();
+          sentToken = token;
           if (token != null) req.headers['Authorization'] = 'Bearer $token';
         }
         if (form) {
@@ -92,10 +97,22 @@ class ApiClient {
 
       var response = await send().timeout(const Duration(seconds: 15));
       if (requiresAuth && response.statusCode == 401) {
-        if (await refreshSession()) {
+        // A response from a previous account must never refresh or clear the
+        // credentials of the person who signed in while it was in flight.
+        if (generation != SecureStorage.sessionGeneration) {
+          return processResponseDirect(response);
+        }
+        final currentToken = await SecureStorage.getAccessToken();
+        final alreadyRenewed =
+            currentToken != null && currentToken != sentToken;
+        if (alreadyRenewed || await refreshSession()) {
+          if (generation != SecureStorage.sessionGeneration) {
+            return processResponseDirect(response);
+          }
           response = await send().timeout(const Duration(seconds: 15));
         }
-        if (response.statusCode == 401) {
+        if (response.statusCode == 401 &&
+            generation == SecureStorage.sessionGeneration) {
           await SecureStorage.clearTokens();
           onSessionExpired?.call();
         }

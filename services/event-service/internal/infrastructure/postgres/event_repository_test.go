@@ -140,6 +140,18 @@ func TestEventRepository(t *testing.T) {
 		assert.Equal(t, e.Title, found.Title)
 		assert.Equal(t, "CONCERT", found.EventType)
 		assert.False(t, found.IsJoined)
+		assert.Empty(t, found.RSVPStatus)
+
+		waitlistedUser := uuid.New()
+		_, err = pool.Exec(ctx, `INSERT INTO event_attendees (event_id, user_id, status) VALUES ($1, $2, 'WAITLISTED')`, e.ID, waitlistedUser)
+		require.NoError(t, err)
+		waitlisted, err := repo.FindByID(ctx, e.ID, waitlistedUser)
+		require.NoError(t, err)
+		assert.False(t, waitlisted.IsJoined)
+		assert.Equal(t, "WAITLISTED", waitlisted.RSVPStatus)
+		unrelated, err := repo.FindByID(ctx, e.ID, uuid.New())
+		require.NoError(t, err)
+		assert.Empty(t, unrelated.RSVPStatus)
 	})
 
 	t.Run("Update Event", func(t *testing.T) {

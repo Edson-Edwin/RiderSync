@@ -105,6 +105,59 @@ void main() {
     expect(requests, 1);
     expect(await SecureStorage.getAccessToken(), 'access');
   });
+  test('late unauthorized response cannot sign out a newly signed in account',
+      () async {
+    final pending = Completer<http.Response>();
+    final started = Completer<void>();
+    var requests = 0;
+    var expired = false;
+    ApiClient.onSessionExpired = () => expired = true;
+    ApiClient.client = MockClient((req) async {
+      requests++;
+      started.complete();
+      return pending.future;
+    });
+    final oldRequest = ApiService.getProfile();
+    final failure = expectLater(oldRequest, throwsException);
+    await started.future;
+    await SecureStorage.clearTokens();
+    await SecureStorage.saveTokens(
+        accessToken: 'other-account', refreshToken: 'other-refresh');
+    pending.complete(http.Response('{}', 401));
+    await failure;
+    expect(requests, 1);
+    expect(expired, false);
+    expect(await SecureStorage.getAccessToken(), 'other-account');
+  });
+
+  test('late expired response reuses renewed token without a second refresh',
+      () async {
+    final late = Completer<http.Response>();
+    final started = Completer<void>();
+    var oldRequests = 0;
+    var refreshes = 0;
+    ApiClient.client = MockClient((req) async {
+      if (req.url.path.endsWith('/auth/refresh')) {
+        refreshes++;
+        return http.Response(
+            '{"access_token":"renewed","refresh_token":"rotated"}', 200);
+      }
+      if (req.headers['Authorization'] == 'Bearer access') {
+        if (++oldRequests == 1) {
+          started.complete();
+          return late.future;
+        }
+        return http.Response('{}', 401);
+      }
+      return http.Response('{"id":"me"}', 200);
+    });
+    final delayedRequest = ApiService.getProfile();
+    await started.future;
+    await ApiService.getProfile();
+    late.complete(http.Response('{}', 401));
+    await delayedRequest;
+    expect(refreshes, 1);
+  });
   test('rejected refresh clears credentials and reports session expiry',
       () async {
     var expired = false;

@@ -58,6 +58,7 @@ type Event struct {
 	PublishedAt   *time.Time `json:"published_at,omitempty"`
 	CancelledAt   *time.Time `json:"cancelled_at,omitempty"`
 	IsJoined      bool       `json:"is_joined"`
+	RSVPStatus    string     `json:"rsvp_status"`
 	IsBookmarked  bool       `json:"is_bookmarked"`
 }
 

@@ -22,8 +22,10 @@ class _PlacePickerState extends State<PlacePicker> {
   int _version = 0;
   bool _loading = false;
   String? _error;
+  String _query = '';
   List<GeocodingResult> _results = [];
   void _search(String query) {
+    _query = query.trim();
     _debounce?.cancel();
     final version = ++_version;
     setState(() {
@@ -72,16 +74,27 @@ class _PlacePickerState extends State<PlacePicker> {
             if (_loading) const LinearProgressIndicator(minHeight: 2),
             Expanded(
                 child: _error != null
-                    ? StatePanel(
-                        title: 'Search unavailable',
-                        message: _error!,
-                        icon: Icons.wifi_off)
+                    ? SingleChildScrollView(
+                        child: StatePanel(
+                            title: 'Search unavailable',
+                            message: _error!,
+                            actionLabel: 'Retry search',
+                            onAction: () => _search(_query),
+                            icon: Icons.wifi_off))
                     : _results.isEmpty
-                        ? const StatePanel(
-                            title: 'Find your next stop',
-                            message:
-                                'Type at least two letters. Select a result to use its exact location.',
-                            icon: Icons.place_outlined)
+                        ? SingleChildScrollView(
+                            child: StatePanel(
+                                title: _loading
+                                    ? 'Searching…'
+                                    : _query.length >= 2
+                                        ? 'No places found'
+                                        : 'Find your next stop',
+                                message: _loading
+                                    ? 'Looking for matching places.'
+                                    : _query.length >= 2
+                                        ? 'Try a nearby town or a different place name.'
+                                        : 'Type at least two letters. Select a result to use its exact location.',
+                                icon: Icons.place_outlined))
                         : ListView.builder(
                             itemCount: _results.length,
                             itemBuilder: (context, i) {

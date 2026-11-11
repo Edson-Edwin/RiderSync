@@ -2,12 +2,16 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class SecureStorage {
   static const _storage = FlutterSecureStorage();
+  static int sessionGeneration = 0;
 
   static const String _accessTokenKey = 'access_token';
   static const String _refreshTokenKey = 'refresh_token';
 
   static Future<void> saveTokens(
-      {required String accessToken, String? refreshToken}) async {
+      {required String accessToken,
+      String? refreshToken,
+      bool renewing = false}) async {
+    if (!renewing) sessionGeneration++;
     await _storage.write(key: _accessTokenKey, value: accessToken);
     if (refreshToken != null) {
       await _storage.write(key: _refreshTokenKey, value: refreshToken);
@@ -25,6 +29,7 @@ class SecureStorage {
   }
 
   static Future<void> clearTokens() async {
+    sessionGeneration++;
     await _storage.delete(key: _accessTokenKey);
     await _storage.delete(key: _refreshTokenKey);
   }
