@@ -95,8 +95,7 @@ not a substitute for testing against the deployed services.
 ## Validation on 12 November 2026
 
 - `flutter analyze --no-pub`: no issues.
-- `flutter test --no-pub`: 83 tests passed, plus the new RSVP-conflict recovery
-  test in the seven-test feature regression suite.
+- `flutter test --no-pub`: 84 tests passed, including RSVP-conflict recovery.
 - Android debug APK and JavaScript web release builds: passed. The installed
   secure-storage web dependency does not support WebAssembly; the normal
   JavaScript build succeeds.
@@ -110,8 +109,8 @@ not a substitute for testing against the deployed services.
   and a GPU/Vulkan-disabled retry were attempted.
 - Physical Realme RMX3987, Android 16: optimized ARM64 release installed over USB,
   authenticated against the real local backend and rendered the web-matching
-  dashboard. Ride detail, chat history, keyboard/send/persistence and event
-  waitlist membership were checked on-device. Location services were disabled;
+  dashboard. Ride detail, chat history, keyboard/send/persistence, event waitlist
+  membership and rental search/details were checked on-device. Location services were disabled;
   the app showed its recovery message, so device GPS broadcasting is unverified.
 - Event optional-authentication tests and 10 ride-filter tests pass. Supplied
   expired credentials return 401 instead of silently becoming anonymous, allowing
@@ -222,13 +221,18 @@ To inspect verification codes or password-reset messages, and to clean up:
 python3 mobile/tool/local_device_backend.py otp rider@mobile.test
 python3 mobile/tool/local_device_backend.py mail rider@mobile.test
 python3 mobile/tool/local_device_backend.py seed-rentals
+python3 mobile/tool/local_device_backend.py refresh events
+python3 mobile/tool/local_device_backend.py refresh rides
 python3 mobile/tool/local_device_backend.py down
 ```
 
 `down` removes only containers, anonymous volumes and the network labeled for
 this launcher run. A failed startup keeps its state for inspection; use the
 printed container names with `docker logs`, then `down` and `up` for a clean run.
-Rebuild the relevant application image after backend code changes. This launcher
+Rebuild the relevant application image after backend code changes, then `refresh`
+that service to preserve test data and sessions. Both event and ride refreshes
+were checked against the running stack; anonymous reads still succeed and expired
+credentials receive 401. This launcher
 has been run successfully with healthy services and seeded accounts/rental data.
 Native screenshots and sanitized accessibility snapshots are in
 `mobile/build/device-review/`. The optional `android_ui.py --serial DEVICE`

@@ -16,6 +16,8 @@ import subprocess
 import sys
 import time
 import uuid
+import tempfile
+import ipaddress
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,6 +27,7 @@ from smoke import FIXTURE, docker, ok, request  # noqa: E402
 RUNTIME = ROOT / 'mobile' / 'build' / 'local-device-backend'
 STATE = RUNTIME / 'state.json'
 LABEL = 'io.ridersync.mobile-device'
+IMAGE_LABEL = LABEL + '.image'
 PASSWORD = 'MobileTest123!'
 SERVICES = ['auth', 'rides', 'rentals', 'events', 'chat', 'gps', 'realtime', 'media']
 IMAGES = {service: f'ridersync-render-{service}:test' for service in SERVICES}
@@ -368,6 +371,92 @@ def health(state):
     wait_for(state, 'gateway', '/health', 20)
 
 
+def refresh(state, service):
+    """Replace one application image, retaining this isolated run and its data."""
+    if service not in SERVICES:
+        raise RuntimeError('Refresh accepts only: ' + ', '.join(SERVICES))
+    prefix = state['prefix']
+    if not re.fullmatch(r'rs-mobile-device-[0-9a-f]{8}', prefix):
+        raise RuntimeError('Invalid local backend prefix; refusing to replace containers.')
+    name = prefix + '-' + service
+    original = json.loads(docker('inspect', name))[0]
+    if original.get('Config', {}).get('Labels', {}).get(LABEL) != prefix:
+        raise RuntimeError('Service does not belong to this local backend run.')
+    image_name = original['Config']['Image']
+    restored_known_image = (image_name == original['Image'] and
+        original['Config'].get('Labels', {}).get(IMAGE_LABEL) == IMAGES[service])
+    if image_name != IMAGES[service] and not restored_known_image:
+        raise RuntimeError('Service image does not match the fixed local test image map.')
+    network = json.loads(docker('network', 'inspect', prefix))[0]
+    if network.get('Labels', {}).get(LABEL) != prefix:
+        raise RuntimeError('Network does not belong to this local backend run.')
+    endpoint = original['NetworkSettings']['Networks'].get(prefix)
+    if not endpoint or len(original['NetworkSettings']['Networks']) != 1:
+        raise RuntimeError('Expected one dedicated local backend network.')
+    address = str(ipaddress.IPv4Address(endpoint['IPAddress']))
+    # HostConfig records an empty port for '-p 127.0.0.1::8080'; only
+    # NetworkSettings records the assigned host port. Ignore unbound EXPOSE ports.
+    bindings = {port: values for port, values in
+                (original['NetworkSettings'].get('Ports') or {}).items() if values}
+    ports = bindings.get('8080/tcp') or []
+    if set(bindings) != {'8080/tcp'} or len(ports) != 1 or ports[0]['HostIp'] != '127.0.0.1':
+        raise RuntimeError('Expected exactly one loopback-only service port.')
+    port = int(ports[0]['HostPort'])
+    if state['urls'].get(service) != f'http://127.0.0.1:{port}':
+        raise RuntimeError('Stored service URL does not match its Docker port.')
+    if original.get('Mounts'):
+        raise RuntimeError('Unexpected mounted service storage; refusing to replace it.')
+    # Check the rebuilt tag before stopping the working service.
+    docker('image', 'inspect', IMAGES[service])
+    snapshot = RUNTIME / f'refresh-{service}.json'
+    fd = os.open(snapshot, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w') as stream:
+        json.dump(original, stream, indent=2)
+
+    def start_image(image, media_backup):
+        args = ['run', '-d', '--name', name, '--network', prefix, '--ip', address,
+                '--label', f'{LABEL}={prefix}', '--label', f'{IMAGE_LABEL}={IMAGES[service]}',
+                '-p', f'127.0.0.1:{port}:8080']
+        for value in original['Config'].get('Env', []):
+            args += ['-e', value]
+        docker(*args, image)
+        wait_for(state, service,
+                 '/health' if service in ('auth', 'rides', 'rentals', 'media') else '/health/ready')
+        if media_backup is not None:
+            docker('cp', str(media_backup) + '/.', name + ':/data/uploads')
+
+    with tempfile.TemporaryDirectory(prefix=f'refresh-{service}-', dir=RUNTIME) as temporary:
+        media_backup = Path(temporary) / 'uploads' if service == 'media' else None
+        docker('stop', name)
+        try:
+            if media_backup is not None:
+                media_backup.mkdir()
+                docker('cp', name + ':/data/uploads/.', str(media_backup))
+        except Exception:
+            docker('start', name)
+            raise
+        docker('rm', name)
+        try:
+            start_image(IMAGES[service], media_backup)
+        except Exception as failure:
+            print(f'{service}: replacement failed; restoring the previous local image.', file=sys.stderr)
+            # Never remove a container that does not match this run's label.
+            replacement = docker('ps', '-aq', '--filter', f'name=^/{name}$',
+                                 '--filter', f'label={LABEL}={prefix}').split()
+            if replacement:
+                docker('rm', '-f', *replacement)
+            try:
+                start_image(original['Image'], media_backup)
+            except Exception as rollback:
+                # Retain media bytes for manual recovery if both images fail.
+                if media_backup is not None:
+                    import shutil
+                    shutil.copytree(media_backup, RUNTIME / 'media-refresh-recovery', dirs_exist_ok=True)
+                raise RuntimeError(f'Replacement and rollback failed: {rollback}. Snapshot: {snapshot}') from failure
+            raise RuntimeError(f'Rebuilt {service} was unhealthy; previous image restored.') from failure
+    print(f'Refreshed {service}: {state["urls"][service]} (same network IP {address}). Seed data and sessions retained.')
+
+
 def down(state):
     prefix = state['prefix']
     # Only our labeled resources are removable, even if a state file is stale.
@@ -383,8 +472,8 @@ def down(state):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['up', 'down', 'health', 'seed', 'seed-rentals', 'otp', 'mail'])
-    parser.add_argument('email', nargs='?')
+    parser.add_argument('command', choices=['up', 'down', 'health', 'seed', 'seed-rentals', 'refresh', 'otp', 'mail'])
+    parser.add_argument('target', nargs='?', help='email for otp/mail, service name for refresh')
     parser.add_argument('--port', type=int, default=18001)
     args = parser.parse_args()
     if args.port == 8001 or not 1024 <= args.port <= 65535:
@@ -395,10 +484,14 @@ def main():
         elif args.command == 'down':
             if STATE.exists(): down(load())
             else: print('No local backend to remove.')
+        elif args.command == 'refresh':
+            if args.target not in SERVICES:
+                parser.error('Refresh accepts only: ' + ', '.join(SERVICES))
+            refresh(load(), args.target)
         elif args.command in ('otp', 'mail'):
-            if not args.email: parser.error('Supply the local test account email.')
+            if not args.target: parser.error('Supply the local test account email.')
             state = load()
-            print(otp(state, args.email) if args.command == 'otp' else json.dumps(mailbox(state, args.email), indent=2))
+            print(otp(state, args.target) if args.command == 'otp' else json.dumps(mailbox(state, args.target), indent=2))
         else:
             {'health': health, 'seed': seed, 'seed-rentals': seed_rentals}[args.command](load())
     except (RuntimeError, OSError, ValueError, AssertionError, subprocess.CalledProcessError) as error:
