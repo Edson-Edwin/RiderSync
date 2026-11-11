@@ -138,13 +138,13 @@ func TestOptionalAuth(t *testing.T) {
 			expectedBody:   "unauthenticated",
 		},
 		{
-			name: "Invalid Token Signature (still passes optional)",
+			name: "Invalid Token Signature must refresh instead of becoming anonymous",
 			setupRequest: func(req *http.Request) {
 				token := generateTestJWT(t, "wrong-secret-1234567890123456789", "550e8400-e29b-41d4-a716-446655440000", "HS256")
 				req.Header.Set("Authorization", "Bearer "+token)
 			},
-			expectedStatus: http.StatusOK,
-			expectedBody:   "unauthenticated",
+			expectedStatus: http.StatusUnauthorized,
+			expectedBody:   "",
 		},
 	}
 
@@ -156,7 +156,9 @@ func TestOptionalAuth(t *testing.T) {
 			router.ServeHTTP(w, req)
 
 			assert.Equal(t, tc.expectedStatus, w.Code)
-			assert.Equal(t, tc.expectedBody, w.Body.String())
+			if tc.expectedBody != "" {
+				assert.Equal(t, tc.expectedBody, w.Body.String())
+			}
 		})
 	}
 }

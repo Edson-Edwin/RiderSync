@@ -67,7 +67,7 @@ func AuthRequired() gin.HandlerFunc {
 		}
 
 		userID, err := uuid.Parse(userIDStr)
-		if err != nil {
+		if err != nil || userID == uuid.Nil {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid user ID format in token"})
 			return
 		}
@@ -88,28 +88,16 @@ func GetAuthenticatedUserID(c *gin.Context) uuid.UUID {
 	return uuid.Nil
 }
 
-// OptionalAuth tries to parse a JWT but does not abort if missing/invalid.
+// OptionalAuth allows anonymous reads only when no credentials were supplied.
+// Invalid/expired credentials must return 401 so clients refresh their session
+// instead of silently replacing personalized data with anonymous responses.
 func OptionalAuth() gin.HandlerFunc {
-	secret := getJWTSecret()
+	authenticate := AuthRequired()
 	return func(c *gin.Context) {
-		authHeader := c.GetHeader("Authorization")
-		if authHeader == "" || !strings.HasPrefix(authHeader, "Bearer ") {
+		if _, supplied := c.Request.Header[http.CanonicalHeaderKey("Authorization")]; !supplied {
 			c.Next()
 			return
 		}
-		tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
-		claims, err := verifyHMACJWT(tokenStr, secret)
-		if err != nil {
-			c.Next()
-			return
-		}
-		userIDStr := claims.Subject
-		if userIDStr == "" {
-			userIDStr = claims.UserID
-		}
-		if id, err := uuid.Parse(userIDStr); err == nil {
-			c.Set(UserIDKey, id)
-		}
-		c.Next()
+		authenticate(c)
 	}
 }

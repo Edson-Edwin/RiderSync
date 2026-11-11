@@ -33,6 +33,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String jwt = getJwtFromRequest(request);
 
         JwtTokenProvider.Identity identity = StringUtils.hasText(jwt) ? tokenProvider.authenticate(jwt) : null;
+        // Public ride reads are personalized when credentials are supplied.
+        // A stale token must trigger client refresh, not silently become a guest.
+        if (request.getHeader("Authorization") != null && identity == null) {
+            SecurityContextHolder.clearContext();
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            return;
+        }
         if (identity != null) {
             UUID userId = identity.userId();
             String role = identity.role();
