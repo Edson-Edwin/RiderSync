@@ -135,3 +135,59 @@ copy a location link; they do not dispatch an emergency notification.
 The web's rental-agency onboarding/fleet/analytics portal and administrator
 console are not implemented as native screens. Native release signing and a
 production API configuration are also required before store distribution.
+
+## Isolated native-device backend
+
+Run the actual local service images without using production accounts or the
+unrelated application on port 8001. The launcher requires Docker, Python 3, and
+current `ridersync-render-{auth,rides,rentals,events,chat,gps,realtime}:test` images
+(the same image names built by `tests/render/smoke.py --hybrid`). Infrastructure
+images are PostGIS 15, Redis 7, Kafka 7.4, Python 3.11 and nginx Alpine.
+
+From the repository root:
+
+```sh
+python3 mobile/tool/local_device_backend.py up
+python3 mobile/tool/local_device_backend.py health
+adb reverse tcp:18001 tcp:18001
+cd mobile
+flutter run --dart-define=API_BASE_URL=http://127.0.0.1:18001/api/v1
+```
+
+`up` keeps the services running on an isolated Docker network. The only fixed
+host port is `127.0.0.1:18001`; individual service diagnostic ports are random and
+also bound to loopback. `adb reverse` lets an attached Android device reach this
+loopback gateway. The gateway forwards auth, profiles, rides, map queries,
+rentals, events, tickets, chat and tracking to their corresponding real services.
+Media upload storage is not part of this launcher.
+
+Disposable logins are `owner@mobile.test` and `rider@mobile.test`, both with
+password `MobileTest123!`. Seed data includes garage and contact records, a joined
+public ride, a pending private invitation, 65 chat messages for pagination, a
+public meetup, and a capacity-one event with the rider on its waitlist. All event
+and ride dates are relative to startup. The owner can exercise ride lifecycle and
+event management; the rider can exercise invitations, chat and waitlist removal.
+Resource IDs and account details are stored in the ignored file
+`mobile/build/local-device-backend/state.json` with owner-only permissions.
+
+Auth, persistence, membership, RSVP, chat and location APIs are real. Email is
+captured by a local HTTP sink, and routing/geocoding return explicitly fixed test
+responses imported from the deployment smoke harness. This environment does not
+verify outbound email, real road calculations, media uploads or paid checkout.
+No repository `.env` files or production credentials are read. The Docker network
+is internal; the email sink never sends mail.
+
+To inspect verification codes or password-reset messages, and to clean up:
+
+```sh
+python3 mobile/tool/local_device_backend.py otp rider@mobile.test
+python3 mobile/tool/local_device_backend.py mail rider@mobile.test
+python3 mobile/tool/local_device_backend.py down
+```
+
+`down` removes only containers, anonymous volumes and the network labeled for
+this launcher run. A failed startup keeps its state for inspection; use the
+printed container names with `docker logs`, then `down` and `up` for a clean run.
+Rebuild the relevant application image after backend code changes before starting
+a new run. The launcher itself is syntax-checked; running `health` and native
+flows against your installed images establishes runtime results.
