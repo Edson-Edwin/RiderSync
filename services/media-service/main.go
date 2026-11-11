@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -16,6 +17,7 @@ import (
 )
 
 const maxImageBytes = 5 << 20
+const maxUploadBytes = maxImageBytes + (1 << 20)
 
 var mediaName = regexp.MustCompile(`^[a-f0-9]{32}\.(jpg|png|webp)$`)
 
@@ -53,11 +55,24 @@ func handleUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if bearerUserID(r.Header.Get("Authorization"), os.Getenv("JWT_SECRET")) == "" {
+		// nginx may still be streaming the multipart body when auth is rejected.
+		// Drain within the same request-size limit before replying so net/http
+		// does not close an unread large body and turn this 401 into a proxy 502.
+		// io.Discard keeps memory bounded; the server ReadTimeout bounds slow reads.
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				http.Error(w, "Image upload is too large", http.StatusRequestEntityTooLarge)
+			} else {
+				http.Error(w, "Could not read image upload", http.StatusBadRequest)
+			}
+			return
+		}
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxImageBytes+(1<<20))
 	if err := r.ParseMultipartForm(128 << 10); err != nil {
 		http.Error(w, "Invalid or oversized image upload", http.StatusBadRequest)
 		return
