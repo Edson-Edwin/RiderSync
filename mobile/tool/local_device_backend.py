@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 import uuid
+import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tests' / 'render'))
@@ -139,6 +140,117 @@ def seed(state):
                      'ride_id': ride['id'], 'private_ride_id': private['id'], 'event_ids': event_ids}
     save(state)
     print(json.dumps(state['seed'], indent=2))
+    seed_rentals(state)
+
+
+def seed_rentals(state):
+    """Idempotent fixture setup through the same APIs used by the native app."""
+    if not state.get('seed'):
+        raise RuntimeError('Run seed first to create the disposable rider accounts.')
+    base = state['urls']['gateway']
+    sessions = {kind: ok(base, '/api/v1/auth/login', {
+        'email': account['email'], 'password': account['password']})
+        for kind, account in state['seed']['accounts'].items()}
+    owner, rider = sessions['owner']['access_token'], sessions['rider']['access_token']
+    fixture = state.setdefault('rentals', {})
+    ok(base, '/api/v1/rent/owner/onboard', {'businessName': 'Coastal Test Rentals',
+        'phone': '+919000000003', 'email': 'owner@mobile.test',
+        'bio': 'Disposable agency for native booking verification.'}, owner)
+    agency_status, agency = request(base, '/api/v1/rent/agencies/me', token=owner)
+    if agency_status not in (200, 404):
+        raise RuntimeError(f'Agency lookup failed with HTTP {agency_status}: {agency}')
+    if agency_status == 404 or not agency:
+        agency = ok(base, '/api/v1/rent/agencies', {'name': 'Coastal Test Rentals',
+            'contactInfo': '+919000000003 · owner@mobile.test', 'latitude': 9.9, 'longitude': 76.2,
+            'licenseNumber': 'LOCAL-TEST-AGENCY',
+            'licenseValidity': (dt.date.today() + dt.timedelta(days=365)).isoformat(),
+            'licensingAuthority': 'Local test fixture', 'address': 'Fort Kochi test pickup area'}, owner)
+    fixture['agency_id'] = agency['id']
+    save(state)
+
+    # Exercise real authenticated media upload; the image is explicitly a logo,
+    # not a claim to be a photograph of either disposable motorcycle.
+    if not fixture.get('image_url'):
+        boundary = 'ridersync-' + uuid.uuid4().hex
+        image = (ROOT / 'Logo.png').read_bytes()
+        multipart = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="local-test-logo.png"\r\n'
+                     'Content-Type: image/png\r\n\r\n').encode() + image + f'\r\n--{boundary}--\r\n'.encode()
+        upload = urllib.request.Request(base + '/api/v1/media/upload', data=multipart,
+            headers={'Authorization': 'Bearer ' + owner, 'Content-Type': 'multipart/form-data; boundary=' + boundary})
+        with urllib.request.urlopen(upload, timeout=30) as response:
+            fixture['image_url'] = json.load(response)['url']
+        save(state)
+
+    garage = ok(base, '/api/v1/users/me/motorcycles', token=owner)
+    existing = ok(base, '/api/v1/rent/my/listings', token=owner)
+    listings = []
+    for index, make, model, cc, daily in [(1, 'Honda', 'CB350', 350, 1200),
+                                         (2, 'Royal Enfield', 'Classic 350', 349, 1500)]:
+        plate = f'LOCAL-RENT-{index:02d}'
+        motorcycle = next((bike for bike in garage if bike.get('license_plate') == plate), None)
+        if motorcycle is None:
+            motorcycle = ok(base, '/api/v1/users/me/motorcycles', {'make': make, 'model': model,
+                'year': 2025, 'license_plate': plate, 'color': 'Black', 'displacement_cc': cc,
+                'owner_name': 'Alex Coast', 'is_primary': False}, owner)
+        listing = next((bike for bike in existing if bike.get('motorcycleId') == motorcycle['id']), None)
+        if listing is None:
+            listing = ok(base, '/api/v1/rent/bikes', {
+                'motorcycleId': motorcycle['id'], 'agencyId': agency['id'], 'status': 'ACTIVE',
+                'latitude': 9.9 + index * .001, 'longitude': 76.2 + index * .001,
+                'hasRentalPermission': True, 'hasRc': True, 'hasPermit': True,
+                'hasInsurance': True, 'hasPuc': True,
+                'hourlyPrice': 150 + index * 25, 'dailyPrice': daily, 'monthlyPrice': daily * 20,
+                'make': make, 'model': model, 'year': 2025, 'displacementCc': cc,
+                'bikeTitle': f'{make} {model}', 'primaryImageUrl': fixture['image_url'],
+                'description': 'Disposable test motorcycle with hourly, daily and monthly rates. Pickup near Fort Kochi. RiderSync logo is a local test image.',
+                'photos': [{'mediaUrl': fixture['image_url'], 'displayOrder': 0}],
+            }, owner)
+        detail = ok(base, '/api/v1/rent/bikes/' + listing['id'], token=rider)
+        for field in ['id', 'motorcycleId', 'ownerUserId', 'agencyId', 'agencyName', 'listingType',
+                      'status', 'latitude', 'longitude', 'make', 'model', 'year', 'displacementCc',
+                      'bikeTitle', 'description', 'primaryImageUrl', 'photos', 'hourlyPrice', 'dailyPrice', 'monthlyPrice']:
+            assert detail.get(field) is not None and detail.get(field) != '', f'Missing rental detail {field}'
+        assert all(detail.get(field) is True for field in ['hasRentalPermission', 'hasRc', 'hasPermit', 'hasInsurance', 'hasPuc'])
+        assert all(detail[field] > 0 for field in ['hourlyPrice', 'dailyPrice', 'monthlyPrice'])
+        listings.append(detail)
+    fixture['listing_ids'] = [listing['id'] for listing in listings]
+    fixture['search_location'] = {'name': 'Fort Kochi', 'latitude': 9.9, 'longitude': 76.2}
+    save(state)
+    for pricing in ['ALL', 'HOURLY', 'DAILY', 'MONTHLY']:
+        nearby = ok(base, '/api/v1/rent/bikes/nearby?lat=9.9&lon=76.2&radius=10000&page=0&limit=20&paginate=true&sort=distance&pricing=' + pricing, token=rider)
+        assert set(fixture['listing_ids']).issubset({bike['id'] for bike in nearby['data']}), f'Fleet missing from {pricing} filter'
+
+    # Persist dates before requesting so a retry keeps exactly the same payload.
+    if 'pending_period' not in fixture:
+        start = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=14)
+        fixture['pending_period'] = {'startTime': start.isoformat(), 'endTime': (start + dt.timedelta(days=1)).isoformat()}
+        historic = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=10)
+        fixture['completed_period'] = {'startTime': historic.isoformat(), 'endTime': (historic + dt.timedelta(days=1)).isoformat()}
+        save(state)
+    for kind, listing in [('pending', listings[1]), ('completed', listings[0])]:
+        booking = ok(base, '/api/v1/rent/bookings', {'listingId': listing['id'],
+            'pricingUnit': 'DAILY', **fixture[kind + '_period']}, rider,
+            headers={'Idempotency-Key': f'local-device-{state["prefix"]}-{kind}'})
+        fixture[kind + '_booking_id'] = booking['id']
+        save(state)
+        assert booking['unitPrice'] == listing['dailyPrice'] and booking['totalAmount'] == listing['dailyPrice']
+        assert booking['paymentStatus'] == 'UNPAID'
+        if kind == 'completed':
+            for current, target in [('PENDING', 'CONFIRMED'), ('CONFIRMED', 'ACTIVE'), ('ACTIVE', 'COMPLETED')]:
+                if booking['status'] == current:
+                    ok(base, f'/api/v1/rent/bookings/{booking["id"]}/status?status={target}', token=owner, method='PATCH')
+                    booking['status'] = target
+    mine = ok(base, '/api/v1/rent/bookings/me', token=rider)
+    completed = next(booking for booking in mine if booking['id'] == fixture['completed_booking_id'])
+    assert completed['status'] == 'COMPLETED', completed
+    owner_bookings = ok(base, '/api/v1/rent/owner/bookings', token=owner)
+    assert fixture['pending_booking_id'] in {booking['id'] for booking in owner_bookings}
+    fixture['owner_lifecycle_verified'] = True
+    save(state)
+    print(json.dumps(fixture, indent=2))
+    print('Rental fixture ready. Search Fort Kochi; log in as rider@mobile.test to book.\n'
+          'Owner acceptance API: PATCH /api/v1/rent/bookings/{id}/status?status=CONFIRMED\n'
+          'Then owner may transition CONFIRMED → ACTIVE → COMPLETED. No payment is collected.')
 
 
 def gateway_config(prefix):
@@ -271,7 +383,7 @@ def down(state):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['up', 'down', 'health', 'seed', 'otp', 'mail'])
+    parser.add_argument('command', choices=['up', 'down', 'health', 'seed', 'seed-rentals', 'otp', 'mail'])
     parser.add_argument('email', nargs='?')
     parser.add_argument('--port', type=int, default=18001)
     args = parser.parse_args()
@@ -288,7 +400,7 @@ def main():
             state = load()
             print(otp(state, args.email) if args.command == 'otp' else json.dumps(mailbox(state, args.email), indent=2))
         else:
-            {'health': health, 'seed': seed}[args.command](load())
+            {'health': health, 'seed': seed, 'seed-rentals': seed_rentals}[args.command](load())
     except (RuntimeError, OSError, ValueError, AssertionError, subprocess.CalledProcessError) as error:
         detail = error.stderr if isinstance(error, subprocess.CalledProcessError) else str(error)
         print(f'Local backend failed: {detail}\nState: {STATE}\nUse down to remove this isolated run.', file=sys.stderr)
