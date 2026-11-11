@@ -155,8 +155,7 @@ class AppTheme {
           style: TextButton.styleFrom(
               foregroundColor: ink, minimumSize: const Size(48, 48))),
       iconButtonTheme: IconButtonThemeData(
-          style: IconButton.styleFrom(
-              foregroundColor: ink, minimumSize: const Size(48, 48))),
+          style: IconButton.styleFrom(minimumSize: const Size(48, 48))),
       progressIndicatorTheme: const ProgressIndicatorThemeData(color: ink),
       snackBarTheme: SnackBarThemeData(
           behavior: SnackBarBehavior.floating,

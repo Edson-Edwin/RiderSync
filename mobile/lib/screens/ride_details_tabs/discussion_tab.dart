@@ -350,11 +350,18 @@ class _DiscussionTabState extends ConsumerState<DiscussionTab>
             IconButton.filled(
                 tooltip: 'Send message',
                 onPressed: _sending || _denied ? null : _send,
+                style: _sending
+                    ? IconButton.styleFrom(
+                        disabledBackgroundColor:
+                            Theme.of(context).colorScheme.primary)
+                    : null,
                 icon: _sending
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 18,
                         height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2))
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Theme.of(context).colorScheme.onPrimary))
                     : const Icon(Icons.arrow_upward))
           ])),
     ]);

@@ -81,6 +81,21 @@ def otp(state, email, wait=0):
         time.sleep(.5)
 
 
+def public_fixture_summary(state):
+    """Allowlist report fields; private state can contain login credentials."""
+    seeded = state.get('seed', {})
+    result = {key: seeded[key] for key in ('ride_id', 'private_ride_id', 'event_ids') if key in seeded}
+    result['accounts'] = {
+        kind: {key: account[key] for key in ('email', 'user_id') if key in account}
+        for kind, account in seeded.get('accounts', {}).items()
+    }
+    rentals = state.get('rentals', {})
+    result['rentals'] = {key: rentals[key] for key in (
+        'agency_id', 'listing_ids', 'pending_booking_id', 'completed_booking_id',
+        'owner_lifecycle_verified') if key in rentals}
+    return result
+
+
 def seed(state):
     if state.get('seed'):
         print('Seed data already created; use down then up for a clean run.')
@@ -142,7 +157,7 @@ def seed(state):
                       'user_id': session['user']['id']} for kind, session in accounts.items()},
                      'ride_id': ride['id'], 'private_ride_id': private['id'], 'event_ids': event_ids}
     save(state)
-    print(json.dumps(state['seed'], indent=2))
+    print(json.dumps(public_fixture_summary(state), indent=2))
     seed_rentals(state)
 
 
@@ -250,7 +265,7 @@ def seed_rentals(state):
     assert fixture['pending_booking_id'] in {booking['id'] for booking in owner_bookings}
     fixture['owner_lifecycle_verified'] = True
     save(state)
-    print(json.dumps(fixture, indent=2))
+    print(json.dumps(public_fixture_summary(state), indent=2))
     print('Rental fixture ready. Search Fort Kochi; log in as rider@mobile.test to book.\n'
           'Owner acceptance API: PATCH /api/v1/rent/bookings/{id}/status?status=CONFIRMED\n'
           'Then owner may transition CONFIRMED → ACTIVE → COMPLETED. No payment is collected.')
