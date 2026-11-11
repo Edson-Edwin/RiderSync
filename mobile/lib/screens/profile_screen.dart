@@ -34,6 +34,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         useSafeArea: true,
         builder: (_) => EntityForm(
             title: 'Make it yours',
+            includeEmptyOptionalFields: true,
             fields: [
               FormFieldSpec('full_name', 'Full name', value: u.fullName),
               FormFieldSpec('phone_number', 'Phone number',
@@ -53,9 +54,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     setState(() => _uploading = true);
     try {
       final url = await MediaService.pickAndUpload();
-      if (url != null) {
+      if (url != null && mounted) {
         await ApiService.updateProfile({'avatar_url': url});
-        ref.invalidate(userProfileProvider);
+        if (mounted) ref.invalidate(userProfileProvider);
       }
     } catch (e) {
       if (mounted) showMessage(context, e);

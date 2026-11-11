@@ -11,6 +11,10 @@ class MediaService {
         maxHeight: 1280,
         imageQuality: 80);
     if (image == null) return null;
+    return upload(image);
+  }
+
+  static Future<String> upload(XFile image) async {
     if (await image.length() > 5 * 1024 * 1024) {
       throw Exception('Choose an image smaller than 5 MB.');
     }
@@ -31,7 +35,12 @@ class MediaService {
       response = await send().timeout(const Duration(seconds: 20));
     }
     final data = ApiClient.processResponseDirect(response);
-    return data['url'] as String;
+    final url = imageUrl(data is Map ? data['url'] as String? : null);
+    if (url == null) {
+      throw Exception(
+          'The upload did not return a valid image URL. Please try again.');
+    }
+    return url;
   }
 
   static String? imageUrl(String? path) {
@@ -40,7 +49,8 @@ class MediaService {
     if (uri == null) return null;
     final resolved =
         uri.hasScheme ? uri : Uri.parse(ApiClient.baseUrl).resolveUri(uri);
-    return ['https', 'http'].contains(resolved.scheme)
+    return ['https', 'http'].contains(resolved.scheme) &&
+            resolved.host.isNotEmpty
         ? resolved.toString()
         : null;
   }

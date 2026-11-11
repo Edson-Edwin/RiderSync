@@ -13,11 +13,13 @@ class EntityForm extends StatefulWidget {
   final String title;
   final List<FormFieldSpec> fields;
   final Future<void> Function(Map<String, dynamic>) onSave;
+  final bool includeEmptyOptionalFields;
   const EntityForm(
       {super.key,
       required this.title,
       required this.fields,
-      required this.onSave});
+      required this.onSave,
+      this.includeEmptyOptionalFields = false});
   @override
   State<EntityForm> createState() => _EntityFormState();
 }
@@ -47,7 +49,9 @@ class _EntityFormState extends State<EntityForm> {
     try {
       await widget.onSave({
         for (final f in widget.fields)
-          if (_controllers[f.keyName]!.text.trim().isNotEmpty || !f.optional)
+          if (_controllers[f.keyName]!.text.trim().isNotEmpty ||
+              !f.optional ||
+              widget.includeEmptyOptionalFields)
             f.keyName: _controllers[f.keyName]!.text.trim()
       });
       if (mounted) Navigator.pop(context, true);
