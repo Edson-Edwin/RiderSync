@@ -16,7 +16,9 @@ class SignInScreen extends ConsumerStatefulWidget {
 
 class _SignInScreenState extends ConsumerState<SignInScreen> {
   final _form = GlobalKey<FormState>();
-  final _email = TextEditingController(), _password = TextEditingController(), _code = TextEditingController();
+  final _email = TextEditingController(),
+      _password = TextEditingController(),
+      _code = TextEditingController();
   bool _busy = false, _obscure = true;
   String? _error;
   @override
@@ -100,7 +102,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         onFieldSubmitted: (_) => _login(),
                         decoration: const InputDecoration(
                             labelText: 'Authenticator or recovery code',
-                            helperText: 'Only required if two-step verification is enabled',
+                            helperText:
+                                'Only required if two-step verification is enabled',
+                            helperMaxLines: 2,
                             prefixIcon: Icon(Icons.security))),
                     Align(
                         alignment: Alignment.centerRight,

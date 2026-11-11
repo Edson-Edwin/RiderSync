@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/emergency_contact_model.dart';
+import '../core/network/api_client.dart';
 import '../services/api_service.dart';
 import '../services/location_service.dart';
 import '../widgets/app_ui.dart';
@@ -21,20 +22,29 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
   void _reload() => setState(() {
         _future = ApiService.listEmergencyContacts();
       });
-  Future<void> _add() async {
+  Future<void> _edit([EmergencyContactModel? contact]) async {
     final saved = await showModalBottomSheet<bool>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
         builder: (_) => EntityForm(
-            title: 'Someone you trust',
-            fields: const [
-              FormFieldSpec('name', 'Name'),
-              FormFieldSpec('relationship', 'Relationship'),
-              FormFieldSpec('phone_number', 'Phone number')
+            title:
+                contact == null ? 'Someone you trust' : 'Edit safety contact',
+            fields: [
+              FormFieldSpec('name', 'Name', value: contact?.name),
+              FormFieldSpec('relationship', 'Relationship',
+                  value: contact?.relationship),
+              FormFieldSpec('phone_number', 'Phone number',
+                  value: contact?.phoneNumber)
             ],
             onSave: (data) async {
-              await ApiService.createEmergencyContact(data);
+              if (contact == null) {
+                await ApiService.createEmergencyContact(data);
+              } else {
+                await ApiClient.request('PUT',
+                    '/users/me/emergency-contacts/${Uri.encodeComponent(contact.id)}',
+                    body: data);
+              }
             }));
     if (saved == true && mounted) _reload();
   }
@@ -82,7 +92,7 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
                   style: Theme.of(context).textTheme.titleLarge)),
           IconButton(
               tooltip: 'Add safety contact',
-              onPressed: _add,
+              onPressed: _edit,
               icon: const Icon(Icons.add))
         ]),
         const SizedBox(height: 12),
@@ -106,7 +116,7 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
                     message:
                         'Save a friend or family member before your next ride.',
                     actionLabel: 'Add contact',
-                    onAction: _add);
+                    onAction: _edit);
               }
               return Column(children: [
                 for (final c in contacts)
@@ -124,6 +134,11 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
                                               style: Theme.of(context)
                                                   .textTheme
                                                   .titleMedium)),
+                                      IconButton(
+                                          tooltip: 'Edit contact',
+                                          onPressed: () => _edit(c),
+                                          icon:
+                                              const Icon(Icons.edit_outlined)),
                                       IconButton(
                                           tooltip: 'Remove contact',
                                           onPressed: () async {

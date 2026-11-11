@@ -138,6 +138,8 @@ void main() {
         find.widgetWithText(TextFormField, 'Brand'), 'Honda');
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Model'), 'CB350');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Year'), '2024');
     await tester.ensureVisible(find.text('Save'));
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
@@ -168,7 +170,7 @@ void main() {
       'title': 'Coastal meetup',
       'description': 'Meet fellow riders by the sea.',
       'event_type': 'MEETUP',
-      'start_at': '2026-11-02T09:00:00Z',
+      'start_at': DateTime.now().add(const Duration(days: 7)).toUtc().toIso8601String(),
       'status': 'PUBLISHED',
       'location': {'location_name': 'Kochi'}
     };

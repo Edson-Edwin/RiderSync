@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/app_providers.dart';
+import '../features/auth/domain/password_policy.dart';
 import '../services/api_service.dart';
 import '../services/media_service.dart';
 import '../services/live_tracking_controller.dart';
@@ -42,7 +43,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   value: u.address, optional: true)
             ],
             onSave: ApiService.updateProfile));
-    if (saved == true) ref.invalidate(userProfileProvider);
+    if (saved == true && mounted) ref.invalidate(userProfileProvider);
   }
 
   Future<void> _photo() async {
@@ -207,7 +208,7 @@ class _ChangePasswordScreenState extends State<_ChangePasswordScreen> {
   }
 
   Future<void> _save() async {
-    if (!_form.currentState!.validate()) return;
+    if (_busy || !_form.currentState!.validate()) return;
     setState(() => _busy = true);
     try {
       await ApiClient.post('/users/me/change-password',
@@ -242,8 +243,7 @@ class _ChangePasswordScreenState extends State<_ChangePasswordScreen> {
                 controller: _new,
                 obscureText: true,
                 decoration: const InputDecoration(labelText: 'New password'),
-                validator: (s) =>
-                    (s?.length ?? 0) >= 8 ? null : 'Use at least 8 characters'),
+                validator: passwordPolicyError),
             const SizedBox(height: 18),
             TextFormField(
                 controller: _confirm,

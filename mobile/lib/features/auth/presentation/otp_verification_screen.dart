@@ -39,6 +39,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
   }
 
   Future<void> _verify() async {
+    if (_busy) return;
     if (_code.text.length != 6) {
       setState(() => _error = 'Enter the 6-digit code from your email.');
       return;

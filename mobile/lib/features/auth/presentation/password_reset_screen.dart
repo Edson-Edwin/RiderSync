@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../domain/password_policy.dart';
 import '../../../core/network/api_client.dart';
 import '../../../widgets/app_ui.dart';
 import 'widgets/auth_scaffold.dart';
@@ -25,7 +26,7 @@ class _PasswordResetScreenState extends State<PasswordResetScreen> {
   }
 
   Future<void> _submit() async {
-    if (!_form.currentState!.validate()) return;
+    if (_busy || !_form.currentState!.validate()) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -87,8 +88,7 @@ class _PasswordResetScreenState extends State<PasswordResetScreen> {
                   controller: _password,
                   obscureText: true,
                   decoration: const InputDecoration(labelText: 'New password'),
-                  validator: (s) =>
-                      (s?.length ?? 0) < 8 ? 'Use at least 8 characters' : null)
+                  validator: passwordPolicyError)
             ],
             if (_error != null)
               Padding(

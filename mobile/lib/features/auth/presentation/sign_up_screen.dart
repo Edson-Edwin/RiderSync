@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../domain/password_policy.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/auth_provider.dart';
 import '../../../widgets/app_ui.dart';
@@ -29,7 +30,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   }
 
   Future<void> _register() async {
-    if (!_form.currentState!.validate()) return;
+    if (_busy || !_form.currentState!.validate()) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -90,15 +91,15 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                 autofillHints: const [AutofillHints.newPassword],
                 decoration: InputDecoration(
                     labelText: 'Password',
-                    helperText: 'At least 8 characters',
+                    helperText: 'At least 6 characters; up to 72 UTF-8 bytes',
+                    helperMaxLines: 2,
                     suffixIcon: IconButton(
                         tooltip: 'Toggle password visibility',
                         onPressed: () => setState(() => _obscure = !_obscure),
                         icon: Icon(_obscure
                             ? Icons.visibility_outlined
                             : Icons.visibility_off_outlined))),
-                validator: (s) =>
-                    (s?.length ?? 0) < 8 ? 'Use at least 8 characters' : null),
+                validator: passwordPolicyError),
             const SizedBox(height: 24),
             if (_error != null)
               Padding(

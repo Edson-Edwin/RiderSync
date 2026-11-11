@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/app_providers.dart';
+import '../core/network/api_client.dart';
+import '../models/motorcycle_model.dart';
 import '../services/api_service.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/entity_form.dart';
@@ -8,29 +10,46 @@ import '../theme/app_theme.dart';
 
 class GarageScreen extends ConsumerWidget {
   const GarageScreen({super.key});
-  Future<void> _add(BuildContext context, WidgetRef ref) async {
+  Future<void> _edit(BuildContext context, WidgetRef ref,
+      [MotorcycleModel? bike]) async {
     final result = await showModalBottomSheet<bool>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
         builder: (_) => EntityForm(
-            title: 'Add your motorcycle',
-            fields: const [
-              FormFieldSpec('make', 'Brand'),
-              FormFieldSpec('model', 'Model'),
-              FormFieldSpec('year', 'Year', numeric: true, optional: true),
+            title: bike == null ? 'Add your motorcycle' : 'Edit motorcycle',
+            fields: [
+              FormFieldSpec('make', 'Brand', value: bike?.make),
+              FormFieldSpec('model', 'Model', value: bike?.model),
+              FormFieldSpec('year', 'Year',
+                  numeric: true, value: bike?.year?.toString()),
               FormFieldSpec('license_plate', 'Registration number',
-                  optional: true),
+                  optional: true, value: bike?.licensePlate),
+              FormFieldSpec('color', 'Color',
+                  optional: true, value: bike?.color),
               FormFieldSpec('engine_cc', 'Engine size (cc)',
-                  numeric: true, optional: true)
+                  numeric: true,
+                  optional: true,
+                  value: bike?.engineCc?.toString())
             ],
             onSave: (data) async {
               for (final key in ['year', 'engine_cc']) {
                 if (data.containsKey(key)) data[key] = int.parse(data[key]);
               }
-              await ApiService.createMotorcycle(data);
+              if (bike == null) {
+                await ApiService.createMotorcycle(data);
+              } else {
+                await ApiClient.request('PUT',
+                    '/users/me/motorcycles/${Uri.encodeComponent(bike.id)}',
+                    body: {
+                      ...data,
+                      'license_plate': data['license_plate'] ?? '',
+                      'color': data['color'] ?? '',
+                      'is_primary': bike.isPrimary,
+                    });
+              }
             }));
-    if (result == true) ref.invalidate(garageProvider);
+    if (result == true && context.mounted) ref.invalidate(garageProvider);
   }
 
   @override
@@ -39,7 +58,7 @@ class GarageScreen extends ConsumerWidget {
     return Scaffold(
         appBar: AppBar(title: const Text('Your garage')),
         floatingActionButton: FloatingActionButton.extended(
-            onPressed: () => _add(context, ref),
+            onPressed: () => _edit(context, ref),
             icon: const Icon(Icons.add),
             label: const Text('Add motorcycle')),
         body: garage.when(
@@ -67,7 +86,7 @@ class GarageScreen extends ConsumerWidget {
                             title: 'Every ride starts here',
                             message: 'Add your first motorcycle.',
                             actionLabel: 'Add motorcycle',
-                            onAction: () => _add(context, ref)),
+                            onAction: () => _edit(context, ref)),
                       for (final b in bikes)
                         Padding(
                             padding: const EdgeInsets.only(bottom: 16),
@@ -85,6 +104,12 @@ class GarageScreen extends ConsumerWidget {
                                             const Spacer(),
                                             if (b.isPrimary)
                                               const StatusPill('Primary'),
+                                            IconButton(
+                                                tooltip: 'Edit motorcycle',
+                                                onPressed: () =>
+                                                    _edit(context, ref, b),
+                                                icon: const Icon(
+                                                    Icons.edit_outlined)),
                                             IconButton(
                                                 tooltip: 'Remove motorcycle',
                                                 onPressed: () async {
@@ -121,7 +146,35 @@ class GarageScreen extends ConsumerWidget {
                                                   b.licensePlate!
                                               ].join(' · '),
                                               style: const TextStyle(
-                                                  color: AppTheme.muted))
+                                                  color: AppTheme.muted)),
+                                          if (!b.isPrimary) ...[
+                                            const SizedBox(height: 12),
+                                            OutlinedButton.icon(
+                                              onPressed: () async {
+                                                if (b.year == null) {
+                                                  await _edit(context, ref, b);
+                                                  return;
+                                                }
+                                                try {
+                                                  await ApiClient.request('PUT',
+                                                      '/users/me/motorcycles/${Uri.encodeComponent(b.id)}',
+                                                      body: {
+                                                        ...b.toJson()
+                                                          ..remove('id'),
+                                                        'is_primary': true
+                                                      });
+                                                  ref.invalidate(
+                                                      garageProvider);
+                                                } catch (e) {
+                                                  if (context.mounted)
+                                                    showMessage(context, e);
+                                                }
+                                              },
+                                              icon: const Icon(
+                                                  Icons.star_outline),
+                                              label: const Text('Make primary'),
+                                            ),
+                                          ]
                                         ]))))
                     ]))));
   }
