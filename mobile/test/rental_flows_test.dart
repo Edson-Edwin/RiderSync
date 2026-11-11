@@ -1,0 +1,272 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:roadsync_mobile/core/network/api_client.dart';
+import 'package:roadsync_mobile/screens/rentals_screen.dart';
+import 'package:roadsync_mobile/screens/rental_details_screen.dart';
+import 'package:roadsync_mobile/screens/rental_bookings_screen.dart';
+import 'package:roadsync_mobile/services/geocoding_service.dart';
+import 'package:roadsync_mobile/services/rental_service.dart';
+import 'package:roadsync_mobile/theme/app_theme.dart';
+
+final listing = {
+  'id': 'bike-1',
+  'bikeTitle': 'Royal Enfield Classic',
+  'status': 'ACTIVE',
+  'hourlyPrice': 100,
+  'dailyPrice': 600,
+  'monthlyPrice': 12000,
+  'description': 'A comfortable motorcycle for a weekend ride.'
+};
+final booking = {
+  'id': 'booking-1',
+  'listingId': 'bike-1',
+  'startTime': '2028-05-05T04:30:00Z',
+  'endTime': '2028-05-06T04:30:00Z',
+  'status': 'PENDING',
+  'paymentStatus': 'UNPAID',
+  'totalAmount': 600
+};
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({'access_token': 'access'});
+    ApiClient.setBaseUrl('http://localhost/api/v1');
+  });
+  tearDown(() => ApiClient.client.close());
+  http.Response ok(Object value) => http.Response(jsonEncode(value), 200);
+  Future<void> host(WidgetTester tester, Widget child,
+      {double scale = 1}) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!),
+        home: child));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> reveal(WidgetTester tester, Finder finder) async {
+    await tester.scrollUntilVisible(finder, 100,
+        scrollable: find.byType(Scrollable).first, maxScrolls: 40);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+  }
+
+  test('billing rounds fractional hours, days and thirty-day months up', () {
+    final start = DateTime.utc(2028, 1, 1);
+    expect(
+        RentalService.billableUnits(
+            'HOURLY', start, start.add(const Duration(hours: 1))),
+        1);
+    expect(
+        RentalService.billableUnits('HOURLY', start,
+            start.add(const Duration(hours: 1, microseconds: 1))),
+        2);
+    expect(
+        RentalService.billableUnits(
+            'DAILY', start, start.add(const Duration(hours: 25))),
+        2);
+    expect(
+        RentalService.billableUnits(
+            'MONTHLY', start, start.add(const Duration(days: 30))),
+        1);
+    expect(
+        RentalService.billableUnits(
+            'MONTHLY', start, start.add(const Duration(days: 31))),
+        2);
+    expect(() => RentalService.billableUnits('DAILY', start, start),
+        throwsArgumentError);
+  });
+
+  test('nearby search sends coordinates and parses total pages', () async {
+    ApiClient.client = MockClient((request) async {
+      expect(request.url.path, '/api/v1/rent/bikes/nearby');
+      expect(request.url.queryParameters, containsPair('lat', '8.5'));
+      expect(request.url.queryParameters, containsPair('lon', '76.9'));
+      expect(request.url.queryParameters, containsPair('paginate', 'true'));
+      expect(request.url.queryParameters, containsPair('pricing', 'DAILY'));
+      return ok({
+        'data': [listing],
+        'total': 21,
+        'total_pages': 2
+      });
+    });
+    final page = await RentalService.nearby(
+        latitude: 8.5, longitude: 76.9, pricing: 'DAILY');
+    expect(page.totalPages, 2);
+    expect(page.listings.single.rates['DAILY'], 600);
+  });
+
+  test('booking retry keeps idempotency key and changed dates create another',
+      () async {
+    final keys = <String>[];
+    final start = DateTime.utc(2028, 1, 1, 10);
+    ApiClient.client = MockClient((request) async {
+      keys.add(request.headers['Idempotency-Key']!);
+      expect(request.method, 'POST');
+      expect(jsonDecode(request.body)['startTime'], '2028-01-01T10:00:00.000Z');
+      if (keys.length == 1) throw http.ClientException('lost response');
+      return ok(booking);
+    });
+    final draft = RentalBookingRequest();
+    Future<Map<String, dynamic>> submit(DateTime end) => draft.submit(
+        listingId: 'bike-1', start: start, end: end, pricingUnit: 'DAILY');
+    await expectLater(
+        submit(start.add(const Duration(days: 1))), throwsException);
+    await submit(start.add(const Duration(days: 1)));
+    await submit(start.add(const Duration(days: 2)));
+    expect(keys[0], keys[1]);
+    expect(keys[2], isNot(keys[1]));
+  });
+
+  testWidgets('rental search retries failure and opens motorcycle details',
+      (tester) async {
+    var failed = false;
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('/nearby')) {
+        if (!failed) {
+          failed = true;
+          return http.Response('{"message":"Offline"}', 503);
+        }
+        return ok({
+          'data': [listing],
+          'total': 1,
+          'total_pages': 1
+        });
+      }
+      return ok(listing);
+    });
+    await host(
+        tester,
+        RentalsScreen(
+            initialPlace: GeocodingResult(
+                id: 'place',
+                title: 'Trivandrum',
+                subtitle: 'Kerala',
+                location: const LatLng(8.5, 76.9))));
+    await reveal(tester, find.text('Try again'));
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    await reveal(tester, find.text('Royal Enfield Classic'));
+    await tester.tap(find.text('Royal Enfield Classic'));
+    await tester.pumpAndSettle();
+    expect(find.text('Motorcycle details'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('booking form fits enlarged text and requires dates',
+      (tester) async {
+    ApiClient.client = MockClient((request) async => ok(listing));
+    await host(tester, const RentalDetailsScreen(id: 'bike-1'), scale: 1.6);
+    await reveal(tester, find.text('Review booking'));
+    await tester.tap(find.text('Review booking'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose a rate, pickup time, and return time.'),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('pickup and return pickers produce a reviewed booking request',
+      (tester) async {
+    Map<String, dynamic>? submitted;
+    ApiClient.client = MockClient((request) async {
+      if (request.method == 'POST') {
+        submitted = Map<String, dynamic>.from(jsonDecode(request.body));
+        expect(request.headers['Idempotency-Key'], isNotEmpty);
+        return ok(booking);
+      }
+      return ok(listing);
+    });
+    await host(tester, const RentalDetailsScreen(id: 'bike-1'));
+    await reveal(tester, find.text('Choose pickup date and time'));
+    await tester.tap(find.text('Choose pickup date and time'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Next month'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('15'));
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await reveal(tester, find.text('Choose return date and time'));
+    await tester.tap(find.text('Choose return date and time'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await reveal(tester, find.text('Review booking'));
+    await tester.tap(find.text('Review booking'));
+    await tester.pumpAndSettle();
+    expect(submitted, isNull);
+    expect(find.text('Review booking request'), findsOneWidget);
+    await tester.tap(find.text('Send request'));
+    await tester.pumpAndSettle();
+    expect(submitted!['listingId'], 'bike-1');
+    expect(submitted!['pricingUnit'], 'HOURLY');
+    expect(
+        DateTime.parse(submitted!['endTime'])
+            .difference(DateTime.parse(submitted!['startTime'])),
+        const Duration(days: 1));
+    await reveal(tester, find.text('Booking requested'));
+    expect(find.text('Booking requested'), findsOneWidget);
+    expect(find.text('Review booking'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('inactive listings cannot be booked', (tester) async {
+    ApiClient.client =
+        MockClient((request) async => ok({...listing, 'status': 'INACTIVE'}));
+    await host(tester, const RentalDetailsScreen(id: 'bike-1'));
+    expect(find.text('Currently unavailable'), findsOneWidget);
+    expect(find.text('Review booking'), findsNothing);
+  });
+
+  testWidgets('renter cancellation requires confirmation and refreshes status',
+      (tester) async {
+    var cancelled = false;
+    ApiClient.client = MockClient((request) async {
+      if (request.method == 'PATCH') {
+        expect(request.url.path, '/api/v1/rent/bookings/booking-1/status');
+        expect(request.url.queryParameters['status'], 'CANCELLED');
+        cancelled = true;
+        return http.Response('', 200);
+      }
+      return ok([
+        {...booking, if (cancelled) 'status': 'CANCELLED'}
+      ]);
+    });
+    await host(tester, const RentalBookingsScreen());
+    await reveal(tester, find.text('Cancel booking'));
+    await tester.tap(find.text('Cancel booking'));
+    await tester.pumpAndSettle();
+    expect(cancelled, isFalse);
+    await tester.tap(find.widgetWithText(FilledButton, 'Cancel booking'));
+    await tester.pumpAndSettle();
+    expect(cancelled, isTrue);
+    expect(find.text('CANCELLED'), findsOneWidget);
+    expect(find.text('Cancel booking'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('active rental bookings cannot be cancelled by renter',
+      (tester) async {
+    ApiClient.client = MockClient((request) async => ok([
+          {...booking, 'status': 'ACTIVE'}
+        ]));
+    await host(tester, const RentalBookingsScreen());
+    expect(find.text('Cancel booking'), findsNothing);
+  });
+}

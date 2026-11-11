@@ -14,6 +14,9 @@ import '../widgets/rider_avatar.dart';
 import 'garage_screen.dart';
 import 'emergency_sos_screen.dart';
 import 'invitations_screen.dart';
+import 'messages_screen.dart';
+import 'tickets_screen.dart';
+import 'rentals_screen.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   final VoidCallback onLogout;
@@ -139,6 +142,24 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Card(
                 child: Column(children: [
+              _row(
+                  Icons.forum_outlined,
+                  'Messages',
+                  'Catch up with your ride groups',
+                  () => _open(const MessagesScreen())),
+              const Divider(height: 1, indent: 56),
+              _row(
+                  Icons.confirmation_number_outlined,
+                  'My tickets',
+                  'Event tickets and entry codes',
+                  () => _open(const TicketsScreen())),
+              const Divider(height: 1, indent: 56),
+              _row(
+                  Icons.key_outlined,
+                  'Rent a bike',
+                  'Find a motorcycle for your next ride',
+                  () => _open(const RentalsScreen())),
+              const Divider(height: 1, indent: 56),
               _row(
                   Icons.two_wheeler,
                   'Your garage',

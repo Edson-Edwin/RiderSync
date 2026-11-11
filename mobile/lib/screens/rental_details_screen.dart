@@ -1,0 +1,301 @@
+import 'package:flutter/material.dart';
+import '../services/rental_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_ui.dart';
+import 'rental_bookings_screen.dart';
+import 'rentals_screen.dart';
+
+class RentalDetailsScreen extends StatefulWidget {
+  final String id;
+  const RentalDetailsScreen({super.key, required this.id});
+  @override
+  State<RentalDetailsScreen> createState() => _RentalDetailsScreenState();
+}
+
+class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
+  RentalListing? _listing;
+  String? _error, _bookingError;
+  bool _loading = true, _busy = false;
+  String? _unit;
+  DateTime? _start, _end;
+  Map<String, dynamic>? _booking;
+  final _request = RentalBookingRequest();
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final listing = await RentalService.detail(widget.id);
+      if (mounted) {
+        setState(() {
+          _listing = listing;
+          _unit = listing.rates.keys.firstOrNull;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _pickTime(bool pickup) async {
+    final now = DateTime.now();
+    final current = pickup ? _start : _end;
+    final initial = current != null && current.isAfter(now)
+        ? current
+        : (pickup
+            ? now.add(const Duration(hours: 1))
+            : (_start ?? now).add(const Duration(days: 1)));
+    final day = await showDatePicker(
+        context: context,
+        initialDate: initial,
+        firstDate: DateTime(now.year, now.month, now.day),
+        lastDate: DateTime(now.year + 3, 12, 31));
+    if (day == null || !mounted) return;
+    final time = await showTimePicker(
+        context: context, initialTime: TimeOfDay.fromDateTime(initial));
+    if (time == null || !mounted) return;
+    setState(() {
+      final selected =
+          DateTime(day.year, day.month, day.day, time.hour, time.minute);
+      if (pickup) {
+        _start = selected;
+      } else {
+        _end = selected;
+      }
+      _bookingError = null;
+    });
+  }
+
+  int? get _units =>
+      _start != null && _end != null && _end!.isAfter(_start!) && _unit != null
+          ? RentalService.billableUnits(_unit!, _start!, _end!)
+          : null;
+
+  Future<void> _book() async {
+    if (_busy || _booking != null) return;
+    if (_start == null || _end == null || _unit == null) {
+      setState(
+          () => _bookingError = 'Choose a rate, pickup time, and return time.');
+      return;
+    }
+    if (!_start!.isAfter(DateTime.now())) {
+      setState(() => _bookingError = 'Pickup must be in the future.');
+      return;
+    }
+    if (_units == null) {
+      setState(() => _bookingError = 'Return time must be after pickup.');
+      return;
+    }
+    final estimate = _listing!.rates[_unit]! * _units!;
+    final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+              scrollable: true,
+              title: const Text('Review booking request'),
+              content: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_listing!.title),
+                    const SizedBox(height: 12),
+                    Text('Pickup: ${shortDate(_start)}'),
+                    Text('Return: ${shortDate(_end)}'),
+                    const SizedBox(height: 12),
+                    Text('Estimated total: ${rentalMoney(estimate)}'),
+                    const SizedBox(height: 12),
+                    const Text(
+                        'The owner must confirm availability. No payment is collected here.'),
+                  ]),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Go back')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Send request'))
+              ],
+            ));
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _bookingError = null;
+    });
+    try {
+      final booking = await _request.submit(
+          listingId: widget.id,
+          start: _start!,
+          end: _end!,
+          pricingUnit: _unit!);
+      if (mounted) setState(() => _booking = booking);
+    } catch (e) {
+      if (mounted) setState(() => _bookingError = friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Motorcycle details')),
+        body: _loading
+            ? const LoadingPanel()
+            : _error != null
+                ? SingleChildScrollView(
+                    child: StatePanel(
+                        title: 'Couldn’t load motorcycle',
+                        message: _error!,
+                        onAction: _load))
+                : ListView(padding: const EdgeInsets.all(20), children: [
+                    ClipRRect(
+                        borderRadius: BorderRadius.circular(20),
+                        child: RentalImage(
+                            path: _listing!.data['primaryImageUrl'])),
+                    const SizedBox(height: 20),
+                    Text(_listing!.title,
+                        style: Theme.of(context).textTheme.headlineMedium),
+                    const SizedBox(height: 8),
+                    if (_listing!.data['agencyName'] != null)
+                      Text(_listing!.data['agencyName'].toString(),
+                          style: const TextStyle(color: AppTheme.primaryTeal)),
+                    Wrap(spacing: 12, runSpacing: 6, children: [
+                      if (_listing!.data['year'] != null)
+                        Text('${_listing!.data['year']}'),
+                      if (_listing!.data['displacementCc'] != null)
+                        Text('${_listing!.data['displacementCc']} cc'),
+                    ]),
+                    if (_listing!.data['description'] != null)
+                      Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          child:
+                              Text(_listing!.data['description'].toString())),
+                    const SizedBox(height: 20),
+                    if (_booking != null)
+                      Card(
+                          child: Padding(
+                              padding: const EdgeInsets.all(20),
+                              child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    const Icon(Icons.check_circle_outline,
+                                        size: 40, color: AppTheme.primaryTeal),
+                                    const SizedBox(height: 12),
+                                    Text('Booking requested',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleLarge),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                        'Status: ${_booking!['status'] ?? 'PENDING'}. Await the owner’s confirmation before pickup.'),
+                                    if (_booking!['totalAmount'] is num)
+                                      Text(
+                                          'Total: ${rentalMoney(_booking!['totalAmount'])}'),
+                                    const SizedBox(height: 16),
+                                    FilledButton(
+                                        onPressed: () => Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                                builder: (_) =>
+                                                    const RentalBookingsScreen())),
+                                        child: const Text('View my bookings')),
+                                  ])))
+                    else if (_listing!.status != 'ACTIVE' ||
+                        _listing!.rates.isEmpty)
+                      const StatePanel(
+                          icon: Icons.event_busy,
+                          title: 'Currently unavailable',
+                          message:
+                              'This motorcycle is not accepting booking requests. Try another listing.')
+                    else
+                      Card(
+                          child: Padding(
+                              padding: const EdgeInsets.all(18),
+                              child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Text('Plan your rental',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleLarge),
+                                    const SizedBox(height: 12),
+                                    Wrap(spacing: 8, runSpacing: 8, children: [
+                                      for (final rate
+                                          in _listing!.rates.entries)
+                                        ChoiceChip(
+                                          label: Text(
+                                              '${rentalMoney(rate.value)} / ${rate.key == 'HOURLY' ? 'hour' : rate.key == 'DAILY' ? 'day' : '30 days'}'),
+                                          selected: _unit == rate.key,
+                                          onSelected: _busy
+                                              ? null
+                                              : (_) => setState(() {
+                                                    _unit = rate.key;
+                                                    _bookingError = null;
+                                                  }),
+                                        )
+                                    ]),
+                                    const SizedBox(height: 16),
+                                    OutlinedButton.icon(
+                                        onPressed: _busy
+                                            ? null
+                                            : () => _pickTime(true),
+                                        icon: const Icon(
+                                            Icons.calendar_today_outlined),
+                                        label: Text(_start == null
+                                            ? 'Choose pickup date and time'
+                                            : 'Pickup: ${shortDate(_start)}')),
+                                    const SizedBox(height: 10),
+                                    OutlinedButton.icon(
+                                        onPressed: _busy
+                                            ? null
+                                            : () => _pickTime(false),
+                                        icon: const Icon(
+                                            Icons.event_available_outlined),
+                                        label: Text(_end == null
+                                            ? 'Choose return date and time'
+                                            : 'Return: ${shortDate(_end)}')),
+                                    if (_units != null) ...[
+                                      const SizedBox(height: 16),
+                                      Text(
+                                          'Estimated total: ${rentalMoney(_listing!.rates[_unit]! * _units!)}',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium),
+                                      Text(
+                                          '$_units ${_unit == 'HOURLY' ? 'hour(s)' : _unit == 'DAILY' ? 'day(s)' : '30-day period(s)'}. Partial periods round up.',
+                                          style: const TextStyle(
+                                              color: AppTheme.muted)),
+                                    ],
+                                    if (_bookingError != null)
+                                      Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 12),
+                                          child: Text(_bookingError!,
+                                              style: const TextStyle(
+                                                  color:
+                                                      AppTheme.accentCrimson))),
+                                    const SizedBox(height: 18),
+                                    FilledButton(
+                                        onPressed: _busy ? null : _book,
+                                        child: Text(_busy
+                                            ? 'Sending request…'
+                                            : 'Review booking')),
+                                    const SizedBox(height: 10),
+                                    const Text(
+                                        'Your request is subject to owner confirmation. No payment is collected in the app.',
+                                        style: TextStyle(
+                                            color: AppTheme.muted,
+                                            fontSize: 12)),
+                                  ]))),
+                  ]),
+      );
+}
