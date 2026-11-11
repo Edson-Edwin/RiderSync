@@ -37,7 +37,7 @@ final dashboardStatsProvider = FutureProvider<DashboardStats>((ref) async {
       totalDistanceMeters:
           (d['total_distance_km'] as num? ?? 0).toDouble() * 1000);
 });
-final rideViewProvider = StateProvider<String>((ref) => 'all');
+final rideViewProvider = StateProvider<String>((ref) => 'upcoming');
 final ridePageLoaderProvider =
     Provider<Future<List<RideModel>> Function(int, int, String)>((ref) {
   final view = ref.watch(rideViewProvider);

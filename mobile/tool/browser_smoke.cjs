@@ -55,7 +55,7 @@ const event = {id:'event-1',title:'Riders coffee meetup',description:'Meet the l
     await page.getByRole('textbox', {name:'Email address'}).fill('rider@example.com');
     await page.getByRole('textbox', {name:'Password', exact:true}).fill('fixture-password');
     await page.screenshot({path:path.join(output,'sign-in.png')});
-    await page.getByRole('button', {name:'Sign in', exact:true}).click();
+    await page.getByRole('button', {name:'Login to RiderSync', exact:true}).click();
     await page.waitForTimeout(2000);
     if (await page.locator('flt-semantics-placeholder').count()) await page.locator('flt-semantics-placeholder').evaluate(el => el.click());
     await page.getByRole('button', {name:'Plan a ride', exact:true}).waitFor();

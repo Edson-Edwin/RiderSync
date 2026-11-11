@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/app_providers.dart';
 import 'edit_event_screen.dart';
 import '../core/network/api_client.dart';
+import '../core/errors/exceptions.dart';
 import '../widgets/app_ui.dart';
 import '../theme/app_theme.dart';
 
@@ -37,7 +38,18 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
         });
       }
     } catch (e) {
-      if (mounted) showMessage(context, e);
+      if (mounted) {
+        if (action == 'rsvp' && e is ServerException && e.statusCode == 409) {
+          // Membership can change on another device, or the initial public
+          // detail request may predate a renewed session. Reconcile rather
+          // than leaving an already-joined rider with another Join action.
+          setState(() {
+            _rsvpStatus = null;
+            _future = ApiClient.get('/events/${widget.id}');
+          });
+        }
+        showMessage(context, e);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -96,7 +108,7 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: const Text('The gathering')),
+      appBar: AppBar(title: const Text('Event details')),
       body: FutureBuilder<dynamic>(
           future: _future,
           builder: (context, snap) {

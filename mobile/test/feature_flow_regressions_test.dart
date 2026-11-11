@@ -73,6 +73,43 @@ void main() {
     expect(find.text('Cancel my RSVP'), findsNothing);
   });
 
+  testWidgets(
+      'RSVP conflict reloads persisted membership instead of offering another join',
+      (tester) async {
+    var eventReads = 0;
+    var joins = 0;
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('/users/me')) {
+        return response({'id': 'me', 'email': 'rider@example.com'});
+      }
+      if (request.method == 'POST') {
+        expect(request.url.path, '/api/v1/events/event/rsvp');
+        joins++;
+        return http.Response(
+            '{"error":"already registered for this event"}', 409);
+      }
+      expect(request.url.path, '/api/v1/events/event');
+      eventReads++;
+      return response({
+        ...event(),
+        'is_joined': false,
+        if (eventReads > 1) 'rsvp_status': 'WAITLISTED',
+      });
+    });
+    await host(tester, const EventDetailsScreen(id: 'event'));
+    expect(find.text('Event details'), findsOneWidget);
+    expect(find.text('Join waitlist'), findsOneWidget);
+    await tester.ensureVisible(find.text('Join waitlist'));
+    await tester.tap(find.text('Join waitlist'));
+    await tester.pumpAndSettle();
+    expect(joins, 1);
+    expect(eventReads, 2);
+    expect(find.text('Leave waitlist'), findsOneWidget);
+    expect(find.text('Join waitlist'), findsNothing);
+    expect(find.text('Cancel my RSVP'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('past and paid events do not offer an invalid registration',
       (tester) async {
     var data = {

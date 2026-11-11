@@ -79,7 +79,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     return SafeArea(
         child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
       const PageHeading(
-          eyebrow: 'Your corner of the road', title: 'A little about you.'),
+          eyebrow: 'Rider / Account', title: 'Rider Profile'),
       profile.when(
           loading: () => const LoadingPanel(),
           error: (e, _) => StatePanel(

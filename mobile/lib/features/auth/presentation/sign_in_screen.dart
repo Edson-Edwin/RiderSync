@@ -19,7 +19,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   final _email = TextEditingController(),
       _password = TextEditingController(),
       _code = TextEditingController();
-  bool _busy = false, _obscure = true;
+  bool _busy = false, _obscure = true, _showAuthenticator = false;
   String? _error;
   @override
   void dispose() {
@@ -41,7 +41,15 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
           .login(_email.text.trim(), _password.text, code: _code.text.trim());
       if (mounted) widget.onAuthSuccess();
     } catch (e) {
-      if (mounted) setState(() => _error = friendlyError(e));
+      if (mounted) {
+        setState(() {
+          _error = friendlyError(e);
+          if (RegExp('authenticator|recovery code', caseSensitive: false)
+              .hasMatch(_error!)) {
+            _showAuthenticator = true;
+          }
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -55,10 +63,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('Welcome back.',
+                    Text('Login',
                         style: Theme.of(context).textTheme.displaySmall),
                     const SizedBox(height: 8),
-                    const Text('Your next ride is waiting.',
+                    const Text('Welcome back to RiderSync.',
                         style: TextStyle(color: AppTheme.muted)),
                     const SizedBox(height: 28),
                     TextFormField(
@@ -66,9 +74,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         autofillHints: const [AutofillHints.email],
                         keyboardType: TextInputType.emailAddress,
                         textInputAction: TextInputAction.next,
-                        decoration: const InputDecoration(
-                            labelText: 'Email address',
-                            prefixIcon: Icon(Icons.mail_outline)),
+                        decoration:
+                            const InputDecoration(labelText: 'Email address'),
                         validator: (s) => s?.contains('@') == true
                             ? null
                             : 'Enter a valid email address'),
@@ -80,7 +87,6 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         onFieldSubmitted: (_) => _login(),
                         decoration: InputDecoration(
                             labelText: 'Password',
-                            prefixIcon: const Icon(Icons.lock_outline),
                             suffixIcon: IconButton(
                                 tooltip: _obscure
                                     ? 'Show password'
@@ -93,19 +99,29 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         validator: (s) => s == null || s.isEmpty
                             ? 'Enter your password'
                             : null),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                        controller: _code,
-                        autofillHints: const [AutofillHints.oneTimeCode],
-                        maxLength: 32,
-                        autocorrect: false,
-                        onFieldSubmitted: (_) => _login(),
-                        decoration: const InputDecoration(
-                            labelText: 'Authenticator or recovery code',
-                            helperText:
-                                'Only required if two-step verification is enabled',
-                            helperMaxLines: 2,
-                            prefixIcon: Icon(Icons.security))),
+                    if (_showAuthenticator) ...[
+                      const SizedBox(height: 16),
+                      TextFormField(
+                          controller: _code,
+                          autofillHints: const [AutofillHints.oneTimeCode],
+                          maxLength: 32,
+                          autocorrect: false,
+                          onFieldSubmitted: (_) => _login(),
+                          decoration: const InputDecoration(
+                              labelText: 'Authenticator or recovery code',
+                              helperText:
+                                  'Only required if two-step verification is enabled',
+                              helperMaxLines: 2,
+                              prefixIcon: Icon(Icons.security))),
+                    ],
+                    Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                            onPressed: () => setState(
+                                () => _showAuthenticator = !_showAuthenticator),
+                            child: Text(_showAuthenticator
+                                ? 'Hide verification code'
+                                : 'Use an authenticator or recovery code'))),
                     Align(
                         alignment: Alignment.centerRight,
                         child: TextButton(
@@ -123,7 +139,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                                   color: AppTheme.accentCrimson))),
                     FilledButton(
                         onPressed: _busy ? null : _login,
-                        child: Text(_busy ? 'Signing in…' : 'Sign in')),
+                        child:
+                            Text(_busy ? 'Signing in…' : 'Login to RiderSync')),
                     const SizedBox(height: 16),
                     TextButton(
                         onPressed: _busy

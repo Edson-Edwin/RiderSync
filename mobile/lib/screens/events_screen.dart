@@ -82,9 +82,9 @@ class _EventsScreenState extends State<EventsScreen> {
               padding: const EdgeInsets.only(bottom: 24),
               children: [
                 PageHeading(
-                    eyebrow: 'Go beyond the ride',
-                    title: 'Meet. Ride.\nMake memories.',
-                    subtitle: 'Good company, wherever the road leads.',
+                    eyebrow: 'Community / Events',
+                    title: 'Discover Events',
+                    subtitle: 'Find and join amazing events near you.',
                     action: IconButton.filledTonal(
                         tooltip: 'Create an event',
                         onPressed: _create,

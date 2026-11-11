@@ -7,37 +7,66 @@ class AuthScaffold extends StatelessWidget {
   const AuthScaffold({super.key, required this.child});
   @override
   Widget build(BuildContext context) => Scaffold(
+      backgroundColor: Colors.white,
       body: SafeArea(
           child: Center(
               child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 480),
                   child: SingleChildScrollView(
                       padding: const EdgeInsets.all(28),
-                      child: Entrance(
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                            const Row(children: [
-                              Icon(Icons.route_rounded,
-                                  size: 30, color: AppTheme.primaryTeal),
-                              SizedBox(width: 10),
-                              Text('ridersync',
-                                  style: TextStyle(
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: -.8))
-                            ]),
-                            const SizedBox(height: 20),
-                            const SizedBox(height: 90, child: RouteArtwork()),
-                            const SizedBox(height: 20),
-                            child,
-                            const SizedBox(height: 28),
-                            const Text('MORE ROADS. BETTER COMPANY.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 2,
-                                    color: AppTheme.muted)),
-                          ])))))));
+                      child: Theme(
+                          data: Theme.of(context).copyWith(
+                            inputDecorationTheme: Theme.of(context)
+                                .inputDecorationTheme
+                                .copyWith(
+                                  fillColor: const Color(0xFFF4F4F5),
+                                  border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(30),
+                                      borderSide: const BorderSide(
+                                          color: AppTheme.border)),
+                                  enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(30),
+                                      borderSide: const BorderSide(
+                                          color: AppTheme.border)),
+                                  focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(30),
+                                      borderSide: const BorderSide(
+                                          color: AppTheme.ink)),
+                                ),
+                            filledButtonTheme: FilledButtonThemeData(
+                                style: FilledButton.styleFrom(
+                                    backgroundColor: Colors.black,
+                                    foregroundColor: Colors.white,
+                                    minimumSize: const Size(48, 52),
+                                    shape: const StadiumBorder())),
+                          ),
+                          child: Entrance(
+                              child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: ClipRect(
+                                        child: Align(
+                                      alignment: Alignment.center,
+                                      heightFactor: .38,
+                                      widthFactor: .8,
+                                      child: Image.asset(
+                                          'assets/brand/logo.png',
+                                          width: 140,
+                                          height: 140,
+                                          semanticLabel: 'RiderSync'),
+                                    ))),
+                                const SizedBox(height: 36),
+                                child,
+                                const SizedBox(height: 28),
+                                const Text('RiderSync · Plan. Ride. Connect.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: .2,
+                                        color: AppTheme.muted)),
+                              ]))))))));
 }

@@ -82,7 +82,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const ProviderScope(child: RiderSyncApp()));
     await tester.pumpAndSettle();
-    expect(find.text('Find your\nnext adventure.'), findsOneWidget);
+    expect(find.text('Ride Management'), findsOneWidget);
     expect(find.text('12'), findsOneWidget);
     await tester.tap(find.text('Plan a ride'));
     await tester.pumpAndSettle();
@@ -95,10 +95,10 @@ void main() {
     ApiClient.client = MockClient(defaults);
     await tester.pumpWidget(const ProviderScope(child: RiderSyncApp()));
     await tester.pumpAndSettle();
-    expect(find.text('Welcome back.'), findsOneWidget);
+    expect(find.text('Login'), findsOneWidget);
     expect(find.text('Google'), findsNothing);
-    await tester.ensureVisible(find.text('Sign in'));
-    await tester.tap(find.text('Sign in'));
+    await tester.ensureVisible(find.text('Login to RiderSync'));
+    await tester.tap(find.text('Login to RiderSync'));
     await tester.pumpAndSettle();
     expect(find.text('Enter a valid email address'), findsOneWidget);
     await tester.ensureVisible(find.text('Forgot password?'));
@@ -138,8 +138,7 @@ void main() {
         find.widgetWithText(TextFormField, 'Brand'), 'Honda');
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Model'), 'CB350');
-    await tester.enterText(
-        find.widgetWithText(TextFormField, 'Year'), '2024');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Year'), '2024');
     await tester.ensureVisible(find.text('Save'));
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
@@ -170,7 +169,8 @@ void main() {
       'title': 'Coastal meetup',
       'description': 'Meet fellow riders by the sea.',
       'event_type': 'MEETUP',
-      'start_at': DateTime.now().add(const Duration(days: 7)).toUtc().toIso8601String(),
+      'start_at':
+          DateTime.now().add(const Duration(days: 7)).toUtc().toIso8601String(),
       'status': 'PUBLISHED',
       'location': {'location_name': 'Kochi'}
     };

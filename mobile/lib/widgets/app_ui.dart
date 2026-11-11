@@ -62,14 +62,14 @@ class PageHeading extends StatelessWidget {
             style: const TextStyle(
                 color: AppTheme.muted,
                 fontSize: 11,
-                letterSpacing: 2,
+                letterSpacing: 1.3,
                 fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
         Row(children: [
           Expanded(
               child: Semantics(
                   header: true,
-                  child: Text(title,
+                  child: Text(title.replaceAll('\n', ' '),
                       style: Theme.of(context).textTheme.displaySmall))),
           if (action != null) ...[const SizedBox(width: 12), action!]
         ]),
@@ -100,8 +100,8 @@ class StatePanel extends StatelessWidget {
         Container(
             padding: const EdgeInsets.all(20),
             decoration: const BoxDecoration(
-                color: AppTheme.lightTeal, shape: BoxShape.circle),
-            child: Icon(icon, color: AppTheme.primaryTeal, size: 30)),
+                color: AppTheme.surfaceSubtle, shape: BoxShape.circle),
+            child: Icon(icon, color: AppTheme.muted, size: 30)),
         const SizedBox(height: 20),
         Text(title,
             textAlign: TextAlign.center,
@@ -136,13 +136,13 @@ class StatusPill extends StatelessWidget {
   Widget build(BuildContext context) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-          color: active ? AppTheme.lime : AppTheme.lightTeal,
+          color: active ? AppTheme.lightTeal : AppTheme.surfaceSubtle,
           borderRadius: BorderRadius.circular(20)),
       child: Text(text,
-          style: const TextStyle(
+          style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w700,
-              color: AppTheme.darkTeal)));
+              color: active ? AppTheme.primaryTeal : AppTheme.muted)));
 }
 
 class RouteArtwork extends StatelessWidget {

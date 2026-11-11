@@ -62,10 +62,9 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
           key: _form,
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('Find your people.',
-                style: Theme.of(context).textTheme.displaySmall),
+            Text('Register', style: Theme.of(context).textTheme.displaySmall),
             const SizedBox(height: 8),
-            const Text('Create an account. Make the road your own.',
+            const Text('Create your RiderSync account.',
                 style: TextStyle(color: AppTheme.muted)),
             const SizedBox(height: 24),
             TextFormField(

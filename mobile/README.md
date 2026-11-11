@@ -4,10 +4,11 @@ Flutter mobile client with Rides, Explore, Events, and You tabs. Screens use the
 authenticated backend for their data; unavailable services show errors and retry
 actions rather than sample rides or simulated GPS.
 
-The shared theme follows the web client's cool gray, near-black, emerald and
-mint palette. Actions use a darker emerald for readable white labels. Cards,
-forms and navigation share these tokens, and narrow layouts support enlarged
-text without hiding actions.
+The theme follows the actual web dashboard: black actions, neutral white/gray
+surfaces, restrained green status accents, Inter body text and Plus Jakarta Sans
+headings. The app reuses the web motorcycle logo and dashboard image. The rides
+screen preserves its management heading, statistics, underline tabs and compact
+cards, adapted to native navigation and enlarged text.
 
 From **You**, open Messages, My tickets, Rent a bike, Your garage, Ride invitations,
 and Safety contacts. Rental search supports pickup areas, distance/rate filters,
@@ -94,7 +95,8 @@ not a substitute for testing against the deployed services.
 ## Validation on 12 November 2026
 
 - `flutter analyze --no-pub`: no issues.
-- `flutter test --no-pub`: 80 tests passed.
+- `flutter test --no-pub`: 83 tests passed, plus the new RSVP-conflict recovery
+  test in the seven-test feature regression suite.
 - Android debug APK and JavaScript web release builds: passed. The installed
   secure-storage web dependency does not support WebAssembly; the normal
   JavaScript build succeeds.
@@ -106,6 +108,40 @@ not a substitute for testing against the deployed services.
   Android 34 emulator crashed during boot in this environment, which has no
   `/dev/kvm`, before the app could be installed. Both default software graphics
   and a GPU/Vulkan-disabled retry were attempted.
+- Physical Realme RMX3987, Android 16: optimized ARM64 release installed over USB,
+  authenticated against the real local backend and rendered the web-matching
+  dashboard. Ride detail, chat history, keyboard/send/persistence and event
+  waitlist membership were checked on-device. Location services were disabled;
+  the app showed its recovery message, so device GPS broadcasting is unverified.
+- Event optional-authentication tests and 10 ride-filter tests pass. Supplied
+  expired credentials return 401 instead of silently becoming anonymous, allowing
+  the app to renew its session and preserve personalized event/ride state.
+
+## Small Android package
+
+The debug APK is 221,726,248 bytes; it contains development tooling and several
+processor architectures. The ARM64 release measured 21,135,158 bytes (21.1 MB),
+a 90.5% reduction. Unused MapLibre, WebSocket-channel and Cupertino-icon
+dependencies were removed; the implemented maps still use `flutter_map`.
+Flutter's release build shrinks Android code/resources and unused icons.
+
+For the connected ARM64 test phone and the local backend:
+
+```sh
+adb reverse tcp:8001 tcp:18001
+cd mobile
+flutter build apk --release --target-platform android-arm64 --split-per-abi \
+  --split-debug-info=build/symbols \
+  --dart-define=API_BASE_URL=http://127.0.0.1:8001/api/v1
+adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+```
+
+Keep `build/symbols` with each build for crash symbolication. This release uses
+the project's development signing key for local installation. Store distribution
+still needs private release signing and a production HTTPS API. Release network
+policy allows HTTP only to loopback for USB forwarding; debug builds also support
+LAN/emulator development endpoints. For Play delivery, build an Android App
+Bundle with the production URL so Play delivers each device's required binaries.
 
 ## Verification boundaries
 
@@ -142,7 +178,8 @@ Run the actual local service images without using production accounts or the
 unrelated application on port 8001. The launcher requires Docker, Python 3, and
 current `ridersync-render-{auth,rides,rentals,events,chat,gps,realtime}:test` images
 (the same image names built by `tests/render/smoke.py --hybrid`). Infrastructure
-images are PostGIS 15, Redis 7, Kafka 7.4, Python 3.11 and nginx Alpine.
+images are PostGIS 15, Redis 7, Kafka 7.4, Python 3.11 and nginx Alpine. The real
+media service uses the local `ridersync-dev-media-service` image.
 
 From the repository root:
 
@@ -159,12 +196,14 @@ host port is `127.0.0.1:18001`; individual service diagnostic ports are random a
 also bound to loopback. `adb reverse` lets an attached Android device reach this
 loopback gateway. The gateway forwards auth, profiles, rides, map queries,
 rentals, events, tickets, chat and tracking to their corresponding real services.
-Media upload storage is not part of this launcher.
+Media uploads and retrieval use the real local media service and disposable storage.
 
 Disposable logins are `owner@mobile.test` and `rider@mobile.test`, both with
 password `MobileTest123!`. Seed data includes garage and contact records, a joined
 public ride, a pending private invitation, 65 chat messages for pagination, a
-public meetup, and a capacity-one event with the rider on its waitlist. All event
+public meetup, a capacity-one event with the rider on its waitlist, and two rental
+motorcycles near the fixture's Fort Kochi search location. Rental seeding verifies
+pending requests and the owner's confirmed/active/completed lifecycle. All event
 and ride dates are relative to startup. The owner can exercise ride lifecycle and
 event management; the rider can exercise invitations, chat and waitlist removal.
 Resource IDs and account details are stored in the ignored file
@@ -173,21 +212,25 @@ Resource IDs and account details are stored in the ignored file
 Auth, persistence, membership, RSVP, chat and location APIs are real. Email is
 captured by a local HTTP sink, and routing/geocoding return explicitly fixed test
 responses imported from the deployment smoke harness. This environment does not
-verify outbound email, real road calculations, media uploads or paid checkout.
+verify outbound email, real road calculations or paid checkout.
 No repository `.env` files or production credentials are read. The Docker network
-is internal; the email sink never sends mail.
+is isolated from other project services; the email sink never sends mail.
 
 To inspect verification codes or password-reset messages, and to clean up:
 
 ```sh
 python3 mobile/tool/local_device_backend.py otp rider@mobile.test
 python3 mobile/tool/local_device_backend.py mail rider@mobile.test
+python3 mobile/tool/local_device_backend.py seed-rentals
 python3 mobile/tool/local_device_backend.py down
 ```
 
 `down` removes only containers, anonymous volumes and the network labeled for
 this launcher run. A failed startup keeps its state for inspection; use the
 printed container names with `docker logs`, then `down` and `up` for a clean run.
-Rebuild the relevant application image after backend code changes before starting
-a new run. The launcher itself is syntax-checked; running `health` and native
-flows against your installed images establishes runtime results.
+Rebuild the relevant application image after backend code changes. This launcher
+has been run successfully with healthy services and seeded accounts/rental data.
+Native screenshots and sanitized accessibility snapshots are in
+`mobile/build/device-review/`. The optional `android_ui.py --serial DEVICE`
+helper supports app-scoped `inspect`, `tap LABEL`, `type TEXT`, `swipe up/down`
+and `capture NAME`; it refuses to act when another app covers RiderSync.
