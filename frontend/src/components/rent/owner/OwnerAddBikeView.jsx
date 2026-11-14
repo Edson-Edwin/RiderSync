@@ -158,7 +158,7 @@ export default function OwnerAddBikeView() {
       setMake(moto.make || '');
       setModel(moto.model || '');
       setYear(moto.year || new Date().getFullYear());
-      setDisplacementCc(moto.displacementCc || '');
+      setDisplacementCc(moto.engine_cc ?? '');
       setBikeTitle(`${moto.make} ${moto.model} (${moto.year || ''})`.trim());
     }
   };

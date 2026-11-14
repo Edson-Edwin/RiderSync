@@ -1,8 +1,8 @@
 import { installBuiltAssets } from './assets';
 
 export const mobileUser = { id: 'mobile-user', full_name: 'Mobile Test Rider', fullName: 'Mobile Test Rider', email: 'rider.with.a.long.email.address@example.com', role: 'ROLE_ADMIN', phone_number: '+919876543210' };
-export const mobileBike = { id: 'bike-one', make: 'Royal Enfield', model: 'Himalayan', year: 2025, license_plate: 'KL 01 AB 1234', displacement_cc: 450, is_primary: true };
-export const mobileListing = { motorcycleId: mobileBike.id, ownerUserId: 'agency-owner', bikeTitle: 'Royal Enfield Himalayan 450', listingType: 'AGENCY', agencyName: 'Touring Rentals', status: 'ACTIVE', dailyPrice: 1200, hourlyPrice: 200, latitude: 9.93, longitude: 76.26, photos: [], ...mobileBike, id: 'listing-one' };
+export const mobileBike = { id: 'bike-one', make: 'Royal Enfield', model: 'Himalayan', year: 2025, license_plate: 'KL 01 AB 1234', engine_cc: 450, is_primary: true };
+export const mobileListing = { motorcycleId: mobileBike.id, ownerUserId: 'agency-owner', bikeTitle: 'Royal Enfield Himalayan 450', listingType: 'AGENCY', agencyName: 'Touring Rentals', status: 'ACTIVE', dailyPrice: 1200, hourlyPrice: 200, latitude: 9.93, longitude: 76.26, photos: [], ...mobileBike, displacementCc: mobileBike.engine_cc, id: 'listing-one' };
 export const mobileEvent = { id: 'event-one', title: 'Weekend Riders Meetup', event_type: 'MEETUP', description: 'Meet other riders and plan a safe group ride.', start_date: '2027-01-15T09:00:00Z', end_date: '2027-01-15T12:00:00Z', venue_name: 'Riders Cafe', city: 'Kochi', country: 'India', latitude: 9.93, longitude: 76.26, is_paid: false, attendees_count: 4, capacity: 30, organizer_id: 'another-user', status: 'PUBLISHED' };
 
 const today = new Date();

@@ -63,7 +63,7 @@ export default function GarageView() {
     setYear(bike.year || '');
     setLicensePlate(bike.license_plate || '');
     setColor(bike.color || '');
-    setEngineCc(bike.displacement_cc || '');
+    setEngineCc(bike.engine_cc ?? '');
     setIsPrimary(bike.is_primary);
     setOwnerName(bike.owner_name || '');
     setShowModal(true);
@@ -80,7 +80,7 @@ export default function GarageView() {
       year: year ? parseInt(year, 10) : null,
       license_plate: licensePlate || null,
       color: color || null,
-      displacement_cc: engineCc ? parseInt(engineCc, 10) : null,
+      engine_cc: engineCc ? parseInt(engineCc, 10) : null,
       is_primary: isPrimary,
       owner_name: ownerName || null,
     };
@@ -181,7 +181,7 @@ export default function GarageView() {
                 <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem', background: 'var(--bg-card-subtle)', padding: '1rem', borderRadius: '12px', fontSize: '0.9rem', marginBottom: '1.5rem', border: '1px solid var(--border-color)' }}>
                   <div>
                     <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', fontWeight: '700' }}>ENGINE</span>
-                    <strong style={{ color: 'var(--accent-teal)', fontSize: '1rem' }}>{bike.displacement_cc ? `${bike.displacement_cc} cc` : 'N/A'}</strong>
+                    <strong style={{ color: 'var(--accent-teal)', fontSize: '1rem' }}>{bike.engine_cc != null ? `${bike.engine_cc} cc` : 'N/A'}</strong>
                   </div>
                   <div>
                     <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', fontWeight: '700' }}>COLOR</span>
