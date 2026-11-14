@@ -150,11 +150,11 @@ public class UserService {
         motorcycle.setMake(request.getMake());
         motorcycle.setModel(request.getModel());
         motorcycle.setYear(request.getYear());
-        if (request.getLicensePlate() != null) motorcycle.setLicensePlate(request.getLicensePlate());
-        if (request.getColor() != null) motorcycle.setColor(request.getColor());
-        if (request.getDisplacementCc() != null) motorcycle.setDisplacementCc(request.getDisplacementCc());
+        if (request.isLicensePlateSupplied()) motorcycle.setLicensePlate(request.getLicensePlate());
+        if (request.isColorSupplied()) motorcycle.setColor(request.getColor());
+        if (request.isDisplacementCcSupplied()) motorcycle.setDisplacementCc(request.getDisplacementCc());
         if (request.getIsPrimary() != null) motorcycle.setIsPrimary(request.getIsPrimary());
-        if (request.getOwnerName() != null) motorcycle.setOwnerName(request.getOwnerName());
+        if (request.isOwnerNameSupplied()) motorcycle.setOwnerName(request.getOwnerName());
 
         motorcycle = motorcycleRepository.save(motorcycle);
         return mapToMotorcycleResponse(motorcycle);

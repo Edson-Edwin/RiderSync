@@ -352,17 +352,27 @@ public class AuthDto {
         @JsonProperty("owner_name")
         private String ownerName;
 
+        // Omitted optional fields preserve stored values; explicit null clears them.
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean licensePlateSupplied;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean colorSupplied;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean displacementCcSupplied;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean ownerNameSupplied;
+
         public MotorcycleRequest() {}
 
         public MotorcycleRequest(String make, String model, Integer year, String licensePlate, String color, Integer displacementCc, Boolean isPrimary, String ownerName) {
             this.make = make;
             this.model = model;
             this.year = year;
-            this.licensePlate = licensePlate;
-            this.color = color;
-            this.displacementCc = displacementCc;
+            setLicensePlate(licensePlate);
+            setColor(color);
+            setDisplacementCc(displacementCc);
             this.isPrimary = isPrimary;
-            this.ownerName = ownerName;
+            setOwnerName(ownerName);
         }
 
         public String getMake() { return make; }
@@ -375,19 +385,27 @@ public class AuthDto {
         public void setYear(Integer year) { this.year = year; }
 
         public String getLicensePlate() { return licensePlate; }
-        public void setLicensePlate(String licensePlate) { this.licensePlate = licensePlate; }
+        public void setLicensePlate(String licensePlate) { this.licensePlate = licensePlate; this.licensePlateSupplied = true; }
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isLicensePlateSupplied() { return licensePlateSupplied; }
 
         public String getColor() { return color; }
-        public void setColor(String color) { this.color = color; }
+        public void setColor(String color) { this.color = color; this.colorSupplied = true; }
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isColorSupplied() { return colorSupplied; }
 
         public Integer getDisplacementCc() { return displacementCc; }
-        public void setDisplacementCc(Integer displacementCc) { this.displacementCc = displacementCc; }
+        public void setDisplacementCc(Integer displacementCc) { this.displacementCc = displacementCc; this.displacementCcSupplied = true; }
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isDisplacementCcSupplied() { return displacementCcSupplied; }
 
         public Boolean getIsPrimary() { return isPrimary; }
         public void setIsPrimary(Boolean isPrimary) { this.isPrimary = isPrimary; }
 
         public String getOwnerName() { return ownerName; }
-        public void setOwnerName(String ownerName) { this.ownerName = ownerName; }
+        public void setOwnerName(String ownerName) { this.ownerName = ownerName; this.ownerNameSupplied = true; }
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isOwnerNameSupplied() { return ownerNameSupplied; }
     }
 
     public static class MotorcycleResponse {

@@ -105,3 +105,37 @@ it('allows an unspecified capacity without inventing a value on create or edit',
   await user.click(screen.getByRole('button', { name: /Save Spec/ }));
   await waitFor(() => expect(MotorcycleAPI.update).toHaveBeenCalledWith(motorcycle.id, expect.objectContaining({ engine_cc: null })));
 });
+
+it('explicitly clears optional details and keeps them empty when the saved bike is reopened', async () => {
+  let saved = { ...motorcycle };
+  MotorcycleAPI.list.mockImplementation(async () => [saved]);
+  MotorcycleAPI.update.mockImplementation(async (_id, payload) => {
+    // Omitted keys retain their values; explicit null clears an optional field.
+    saved = { ...saved, ...payload };
+    return saved;
+  });
+  const user = userEvent.setup();
+  const view = render(<GarageView />);
+
+  await user.click(await screen.findByRole('button', { name: 'Edit', exact: true }));
+  for (const placeholder of ['e.g. XYZ-1234', 'Red', '998', 'Full Name as per RC']) {
+    await user.clear(screen.getByPlaceholderText(placeholder));
+  }
+  await user.click(screen.getByRole('button', { name: /Save Spec/ }));
+  await waitFor(() => expect(MotorcycleAPI.update).toHaveBeenCalledWith(motorcycle.id, expect.objectContaining({
+    license_plate: null, color: null, engine_cc: null, owner_name: null,
+    make: motorcycle.make, model: motorcycle.model, year: motorcycle.year, is_primary: true,
+  })));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  view.unmount();
+  render(<GarageView />);
+  expect(await screen.findByText('Unregistered')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Edit', exact: true }));
+  for (const placeholder of ['e.g. XYZ-1234', 'Red', 'Full Name as per RC']) {
+    expect(screen.getByPlaceholderText(placeholder)).toHaveValue('');
+  }
+  expect(screen.getByPlaceholderText('998')).toHaveValue(null);
+  expect(screen.getByPlaceholderText('Yamaha / BMW')).toHaveValue(motorcycle.make);
+  expect(screen.getByPlaceholderText('YZF-R1 / GS 1250')).toHaveValue(motorcycle.model);
+});
