@@ -158,8 +158,8 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
       title = 'Your Motorcycle';
       subtitle = 'Tell us about the bike you ride.';
     } else {
-      title = 'Emergency & SOS';
-      subtitle = 'Set up your emergency information before your first ride.';
+      title = 'Safety contacts';
+      subtitle = 'Save someone you can call yourself when you need help.';
     }
 
     return PopScope(

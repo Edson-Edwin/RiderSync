@@ -64,7 +64,7 @@ class _SosStepState extends ConsumerState<SosStep> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Your emergency contact will be notified automatically if RiderSync detects an incident or you trigger an SOS.',
+                    'Save someone you can call manually from Safety contacts. You can also copy your location there and send it yourself. RiderSync does not detect crashes or automatically alert contacts or emergency services.',
                     style: TextStyle(
                       color: Colors.blueGrey.shade800,
                       fontSize: 13,

@@ -92,7 +92,10 @@ export default function EmergencyContactsView() {
           <h2 style={{ fontSize: '2.2rem', fontWeight: '900', textTransform: 'uppercase', letterSpacing: '-0.02em' }}>
             🚨 EMERGENCY SAFETY CONTACTS
           </h2>
-          <p style={{ color: 'var(--text-sub)', fontSize: '0.95rem' }}>Designated emergency contacts notified instantly during automated SOS triggers or crash detection.</p>
+          <p style={{ color: 'var(--text-sub)', fontSize: '0.95rem' }}>Save people you trust so you can call them yourself when you need help.</p>
+          <p style={{ color: 'var(--text-sub)', fontSize: '0.95rem', marginTop: '0.5rem', maxWidth: '680px' }}>
+            RiderSync does not detect crashes or automatically notify contacts or emergency services. Saving a contact does not send an alert.
+          </p>
         </div>
         <button onClick={openAddModal} className="btn-epic-pill" style={{ padding: '0.6rem 1.2rem', display: 'flex', gap: '8px', fontSize: '14px', background: 'var(--text-main)', color: '#fff' }}>
           <Plus size={18} /> Add Emergency Contact
@@ -117,7 +120,7 @@ export default function EmergencyContactsView() {
           <ShieldAlert size={56} color="#ef4444" style={{ margin: '0 auto 1rem auto', display: 'block' }} />
           <h3 style={{ fontSize: '1.4rem', fontWeight: '800', marginBottom: '0.5rem', textTransform: 'uppercase' }}>NO EMERGENCY CONTACTS CONFIGURED</h3>
           <p style={{ color: 'var(--text-sub)', fontSize: '0.95rem', marginBottom: '1.8rem', maxWidth: '480px', margin: '0 auto 1.8rem auto' }}>
-            Add at least one family member or emergency contact for real-time SOS safety alerts during rides.
+            Save a trusted person's phone number for quick access to manual calling.
           </p>
           <button onClick={openAddModal} className="btn-epic-pill" style={{ padding: '0.6rem 1.2rem', display: 'inline-flex', gap: '8px', fontSize: '14px', background: 'var(--text-main)', color: '#fff' }}>
             <Plus size={18} /> Add Emergency Contact Now

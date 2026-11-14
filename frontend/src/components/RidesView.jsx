@@ -707,8 +707,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                 >
                   <span className="ride-action-btn-icon"><Shield size={18} /></span>
                   <div className="ride-action-btn-text">
-                    <strong>SOS</strong>
-                    <span>Emergency assistance & live location</span>
+                    <strong>Safety contacts</strong>
+                    <span>Save contacts and call them manually</span>
                   </div>
                 </button>
               </div>

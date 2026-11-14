@@ -26,7 +26,7 @@ export default function ProfileStepper({ user, onComplete }) {
     year: '',
     klNumber: '',
     vehiclePhoto: null,
-    // Form 3 (SOS)
+    // Form 3 (safety contacts)
     emergencyContacts: [
       { person: '', relationship: '', code: '+1', number: '' }
     ]
@@ -257,7 +257,7 @@ export default function ProfileStepper({ user, onComplete }) {
               }}>
                 3
               </div>
-              <span style={{ fontWeight: step >= 3 ? '600' : '500', fontSize: '0.95rem' }}>SOS</span>
+              <span style={{ fontWeight: step >= 3 ? '600' : '500', fontSize: '0.95rem' }}>Safety contacts</span>
             </div>
           </div>
         </div>
@@ -448,6 +448,9 @@ export default function ProfileStepper({ user, onComplete }) {
                 onSubmit={handleSubmit}
               >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+                  <p style={{ margin: 0, color: '#4b5563', lineHeight: 1.5 }}>
+                    Save someone you can call yourself when you need help. RiderSync does not detect crashes or automatically notify contacts or emergency services. Saving a contact does not send an alert.
+                  </p>
                   {formData.emergencyContacts.map((contact, index) => (
                     <div key={index} style={{ padding: '1.5rem', border: '1px solid #e5e7eb', borderRadius: '12px', position: 'relative' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
