@@ -6,6 +6,8 @@ import '../widgets/place_picker.dart';
 import '../widgets/event_venue.dart';
 import '../widgets/event_visibility.dart';
 import '../widgets/event_schedule.dart';
+import '../core/errors/exceptions.dart';
+import '../widgets/event_capacity_field.dart';
 
 class CreateEventScreen extends StatefulWidget {
   const CreateEventScreen({super.key});
@@ -25,6 +27,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
   EventVisibility? _visibility;
   bool _busy = false;
   String? _error;
+  String? _capacityError;
   @override
   void dispose() {
     _title.dispose();
@@ -68,7 +71,10 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
       });
       if (mounted) Navigator.pop(context, event['id'] as String);
     } catch (e) {
-      if (mounted && !_scheduleKey.currentState!.showApiError(e)) {
+      if (!mounted) return;
+      if (e is ServerException && e.field == 'capacity') {
+        setState(() => _capacityError = e.message);
+      } else if (!_scheduleKey.currentState!.showApiError(e)) {
         setState(() => _error = friendlyError(e));
       }
     } finally {
@@ -133,19 +139,14 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
             EventScheduleFields(
                 key: _scheduleKey, schedule: _schedule, enabled: !_busy),
             const SizedBox(height: 16),
-            TextFormField(
+            EventCapacityField(
                 controller: _capacity,
                 enabled: !_busy,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                    labelText: 'Capacity (optional)',
-                    helperText: 'Leave blank for unlimited places.'),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) return null;
-                  final capacity = int.tryParse(value.trim());
-                  return capacity == null || capacity <= 0
-                      ? 'Enter a positive whole number'
-                      : null;
+                serverError: _capacityError,
+                onChanged: () {
+                  if (_capacityError != null) {
+                    setState(() => _capacityError = null);
+                  }
                 }),
             const SizedBox(height: 24),
             EventVisibilityField(

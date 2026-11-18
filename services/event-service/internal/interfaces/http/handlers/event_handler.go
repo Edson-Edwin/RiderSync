@@ -30,7 +30,7 @@ type CreateEventRequest struct {
 	Latitude      float64             `json:"latitude" binding:"required,min=-90,max=90"`
 	Longitude     float64             `json:"longitude" binding:"required,min=-180,max=180"`
 	CoverImageURL *string             `json:"cover_image_url"`
-	Capacity      *int                `json:"capacity"`
+	Capacity      json.RawMessage     `json:"capacity,omitempty"`
 	Visibility    requestedVisibility `json:"visibility,omitempty"`
 	IsPaid        bool                `json:"is_paid"`
 	TicketPrice   float64             `json:"ticket_price"`
@@ -78,7 +78,7 @@ type UpdateEventRequest struct {
 	Longitude          patchField[float64] `json:"longitude,omitzero"`
 	EventType          patchField[string]  `json:"event_type,omitzero"`
 	CoverImageURL      *string             `json:"cover_image_url"`
-	Capacity           *int                `json:"capacity"`
+	Capacity           json.RawMessage     `json:"capacity,omitempty"`
 	Status             *string             `json:"status"`
 	Visibility         requestedVisibility `json:"visibility,omitempty"`
 	ConfirmPublication bool                `json:"confirm_publication,omitempty"`
@@ -129,6 +129,12 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 		return
 	}
 
+	capacity, err := decodeCapacity(req.Capacity)
+	if err != nil {
+		writeEventError(c, http.StatusBadRequest, err)
+		return
+	}
+
 	visibility := domain.VisibilityPublic
 	if req.Visibility != "" {
 		visibility = domain.Visibility(req.Visibility)
@@ -152,7 +158,7 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 			State:        req.State,
 			Country:      req.Country,
 		},
-		Capacity:    req.Capacity,
+		Capacity:    capacity,
 		IsPaid:      req.IsPaid,
 		TicketPrice: req.TicketPrice,
 		Version:     1,
@@ -269,8 +275,13 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 	if req.CoverImageURL != nil {
 		existing.CoverImageURL = req.CoverImageURL
 	}
-	if req.Capacity != nil {
-		existing.Capacity = req.Capacity
+	if len(req.Capacity) != 0 {
+		capacity, err := decodeCapacity(req.Capacity)
+		if err != nil {
+			writeEventError(c, http.StatusBadRequest, err)
+			return
+		}
+		existing.Capacity = capacity
 	}
 	if req.Status != nil {
 		existing.Status = domain.Status(*req.Status)
@@ -291,6 +302,10 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 	}
 
 	if err := h.service.UpdateEvent(c.Request.Context(), &previous, existing); err != nil {
+		if errors.Is(err, domain.ErrVersionConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": "Another organizer edit was saved. Reload the event and try again."})
+			return
+		}
 		writeEventError(c, http.StatusUnprocessableEntity, err)
 		return
 	}

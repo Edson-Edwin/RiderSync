@@ -2,10 +2,18 @@ package event
 
 import (
 	"errors"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+type FieldError struct {
+	Field   string
+	Message string
+}
+
+func (e *FieldError) Error() string { return e.Message }
 
 type Status string
 type Visibility string
@@ -24,6 +32,7 @@ const (
 )
 
 var ErrEventNotFound = errors.New("event not found")
+var ErrVersionConflict = errors.New("EVENT_VERSION_CONFLICT")
 
 func (v Visibility) Valid() bool {
 	return v == VisibilityPublic || v == VisibilityUnlisted || v == VisibilityPrivate
@@ -54,7 +63,7 @@ type Event struct {
 	Location       Location   `json:"location"`
 	CoverImageID   *uuid.UUID `json:"cover_image_id,omitempty"`
 	CoverImageURL  *string    `json:"cover_image_url,omitempty"`
-	Capacity       *int       `json:"capacity,omitempty"`
+	Capacity       *int       `json:"capacity"`
 	IsPaid         bool       `json:"is_paid"`
 	TicketPrice    float64    `json:"ticket_price"`
 	AttendeeCount  int        `json:"attendee_count"`
@@ -97,10 +106,10 @@ func (e *Event) Validate() error {
 	}
 
 	if e.EndAt != nil && !e.EndAt.After(e.StartAt) {
-		return &ScheduleError{Field: "end_at", Message: "End must be after start."}
+		return &FieldError{Field: "end_at", Message: "End must be after start."}
 	}
-	if e.Capacity != nil && *e.Capacity <= 0 {
-		return errors.New("capacity must be positive")
+	if e.Capacity != nil && (*e.Capacity <= 0 || *e.Capacity > math.MaxInt32) {
+		return &FieldError{Field: "capacity", Message: "Capacity must be a whole number from 1 to 2147483647."}
 	}
 	if e.IsPaid && e.TicketPrice <= 0 {
 		return errors.New("ticket_price must be positive for paid events")

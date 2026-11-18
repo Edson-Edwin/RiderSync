@@ -313,7 +313,7 @@ function EventForm({ id, organizerId }) {
             country: eventData.location?.country || '',
             latitude: eventData.location?.latitude ?? '',
             longitude: eventData.location?.longitude ?? '',
-            capacity: eventData.capacity || '',
+            capacity: String(eventData.capacity ?? ''),
             cover_image_url: eventData.cover_image_url || '',
             is_paid: eventData.is_paid || false,
             ticket_price: eventData.ticket_price || ''
@@ -388,6 +388,10 @@ function EventForm({ id, organizerId }) {
     if (!CATEGORIES.some(cat => cat.id === formData.event_type)) {
       newErrors.event_type = 'Please select a category.';
     }
+    if (formData.capacity !== '' && (!/^\d+$/.test(formData.capacity)
+      || Number(formData.capacity) < 1 || Number(formData.capacity) > 2147483647)) {
+      newErrors.capacity = 'Enter a whole number from 1 to 2,147,483,647, or choose unlimited.';
+    }
     if (!formData.location_name.trim()) {
       newErrors.location_name = 'Venue name is required.';
     }
@@ -411,6 +415,7 @@ function EventForm({ id, organizerId }) {
 
     setIsSubmitting(true);
 
+    const capacity = formData.capacity === '' ? null : Number(formData.capacity);
     const payload = {
       title: formData.title,
       description: formData.description,
@@ -425,7 +430,7 @@ function EventForm({ id, organizerId }) {
         latitude: Number(formData.latitude),
         longitude: Number(formData.longitude),
       } : {}),
-      capacity: formData.capacity ? parseInt(formData.capacity, 10) : undefined,
+      ...(capacity !== (savedEvent?.capacity ?? null) ? { capacity } : {}),
       cover_image_url: formData.cover_image_url || undefined,
       ...(!isEditMode || formData.visibility !== savedEvent.visibility ? { visibility: formData.visibility } : {}),
       ...(requiresPublicationConfirmation && publicationConfirmed ? { confirm_publication: true } : {}),
@@ -449,7 +454,7 @@ function EventForm({ id, organizerId }) {
         navigate(`/events/${newEvent.id}`);
       }
     } catch (error) {
-      if (error.field === 'start_at' || error.field === 'end_at') {
+      if (['start_at', 'end_at', 'capacity'].includes(error.field)) {
         setErrors(prev => ({ ...prev, [error.field]: error.message }));
         return;
       }
@@ -796,11 +801,18 @@ function EventForm({ id, organizerId }) {
 
             <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
               <div>
-                <label style={labelStyle}>Maximum Capacity</label>
-                <input
-                  type="number" min="1" name="capacity" value={formData.capacity} onChange={handleChange}
-                  placeholder="e.g. 500 (Optional)" style={inputStyle}
-                />
+                <label style={labelStyle} htmlFor="event-capacity">Maximum Capacity</label>
+                <input id="event-capacity" type="text" inputMode="numeric" name="capacity"
+                  value={formData.capacity} onChange={handleChange} placeholder="Unlimited" style={inputStyle}
+                  aria-invalid={Boolean(errors.capacity)} aria-describedby={errors.capacity ? 'capacity-help capacity-error' : 'capacity-help'} />
+                <button type="button" disabled={formData.capacity === ''} onClick={() => {
+                  setFormData(previous => ({ ...previous, capacity: '' }));
+                  setErrors(previous => ({ ...previous, capacity: '' }));
+                }}>Set unlimited capacity</button>
+                <p id="capacity-help">Leave blank for unlimited registration.{savedEvent?.capacity != null &&
+                  savedEvent.status === 'PUBLISHED' && !formData.is_paid && Date.parse(savedEvent.start_at) > Date.now() &&
+                  ' Newly available places go to waitlisted riders in signup order.'}</p>
+                {errors.capacity && <p id="capacity-error" role="alert">{errors.capacity}</p>}
               </div>
               <div>
                 <label style={labelStyle}>Ticket Type</label>

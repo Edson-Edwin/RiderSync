@@ -306,6 +306,131 @@ void main() {
     });
   }
 
+  for (final button in [true, false]) {
+    testWidgets(
+        'save and reopen unlimited capacity using ${button ? 'the action' : 'a blank field'}',
+        (tester) async {
+      var event = {...fixture(), 'capacity': 2, 'attendee_count': 2};
+      final patches = <Map<String, dynamic>>[];
+      ApiClient.client = MockClient((req) async {
+        if (req.url.path.endsWith('/users/me')) {
+          return reply({'id': 'owner', 'email': 'owner@example.com'});
+        }
+        if (req.method == 'PATCH') {
+          final patch = jsonDecode(req.body) as Map<String, dynamic>;
+          patches.add(patch);
+          event = {...event, ...patch};
+        }
+        return reply(event);
+      });
+      Future<void> openEditor() async {
+        await tester.tap(find.text('Manage event'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit event'));
+        await tester.pumpAndSettle();
+      }
+
+      await host(tester);
+      await openEditor();
+      final input = find.widgetWithText(TextFormField, 'Capacity');
+      if (button) {
+        await tapFormItem(tester, find.text('Set unlimited capacity'));
+      } else {
+        await tester.ensureVisible(input);
+        await tester.enterText(input, '');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+      }
+      await tapFormItem(tester, find.text('Save changes'));
+      expect(patches.single.containsKey('capacity'), isTrue);
+      expect(patches.single['capacity'], isNull);
+      expect(find.text('2 attending · Unlimited capacity'), findsOneWidget);
+      await openEditor();
+      expect(tester.widget<TextFormField>(input).controller!.text, isEmpty);
+      await tapFormItem(tester, find.text('Save changes'));
+      expect(patches.last.containsKey('capacity'), isFalse);
+      expect(find.text('2 attending · Unlimited capacity'), findsOneWidget);
+    });
+  }
+
+  testWidgets('capacity errors stay at the field and can be corrected',
+      (tester) async {
+    var event = {...fixture(), 'capacity': 3, 'attendee_count': 2};
+    final sent = <int>[];
+    ApiClient.client = MockClient((req) async {
+      if (req.url.path.endsWith('/users/me')) {
+        return reply({'id': 'owner', 'email': 'owner@example.com'});
+      }
+      if (req.method == 'PATCH') {
+        final value = jsonDecode(req.body)['capacity'] as int;
+        sent.add(value);
+        if (value < 2) {
+          return http.Response(
+              '{"field":"capacity","error":"Two riders already have a place."}',
+              422);
+        }
+        event = {...event, 'capacity': value};
+      }
+      return reply(event);
+    });
+    await host(tester);
+    await tester.tap(find.text('Manage event'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit event'));
+    await tester.pumpAndSettle();
+    final field = find.widgetWithText(TextFormField, 'Capacity');
+    Future<void> saveCapacity(String value) async {
+      await tester.ensureVisible(field);
+      await tester.enterText(field, value);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tapFormItem(tester, find.text('Save changes'));
+    }
+
+    await saveCapacity('2147483648');
+    expect(sent, isEmpty);
+    expect(find.text('Enter 2,147,483,647 or fewer places.'), findsOneWidget);
+    await saveCapacity('1.5');
+    expect(sent, isEmpty);
+    expect(find.text('Enter a positive whole number'), findsOneWidget);
+    await saveCapacity('1');
+    expect(sent, [1]);
+    expect(
+        find.descendant(
+            of: field, matching: find.text('Two riders already have a place.')),
+        findsOneWidget);
+    await saveCapacity('4');
+    expect(sent, [1, 4]);
+    expect(find.text('2 attending · 2 of 4 places available'), findsOneWidget);
+  });
+
+  testWidgets(
+      'rider refresh sees their promoted place after the limit is removed',
+      (tester) async {
+    var unlimited = false;
+    ApiClient.client = MockClient((req) async {
+      if (req.url.path.endsWith('/users/me')) {
+        return reply({'id': 'rider', 'email': 'rider@example.com'});
+      }
+      return reply({
+        ...fixture(),
+        'capacity': unlimited ? null : 2,
+        'attendee_count': unlimited ? 3 : 2,
+        'rsvp_status': unlimited ? 'GOING' : 'WAITLISTED',
+        'is_joined': unlimited,
+      });
+    });
+    await host(tester);
+    expect(find.text('Leave waitlist'), findsOneWidget);
+    unlimited = true;
+    await tester.tap(find.byTooltip('Refresh event'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 attending · Unlimited capacity'), findsOneWidget);
+    expect(find.text('Your place is confirmed.'), findsOneWidget);
+    expect(find.text('Cancel my RSVP'), findsOneWidget);
+    expect(find.text('Leave waitlist'), findsNothing);
+  });
+
   testWidgets('creator edits existing event and can remove its end time',
       (tester) async {
     var event = fixture();
@@ -346,7 +471,7 @@ void main() {
     expect(saved?['title'], 'Riders by the sea');
     expect(saved?.containsKey('end_at'), true);
     expect(saved?['end_at'], isNull);
-    expect(saved?['capacity'], 50);
+    expect(saved?.containsKey('capacity'), isFalse);
     expect(saved?.containsKey('visibility'), isFalse);
     expect(saved?.containsKey('confirm_publication'), isFalse);
     expect(find.text('Riders by the sea'), findsOneWidget);

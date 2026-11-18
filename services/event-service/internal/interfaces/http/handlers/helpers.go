@@ -19,7 +19,7 @@ func decodeEventTime(raw json.RawMessage, field string) (*time.Time, error) {
 		if field == "end_at" {
 			return nil, nil
 		}
-		return nil, &event.ScheduleError{Field: field, Message: "Start is required."}
+		return nil, &event.FieldError{Field: field, Message: "Start is required."}
 	}
 
 	var value string
@@ -33,12 +33,23 @@ func decodeEventTime(raw json.RawMessage, field string) (*time.Time, error) {
 			}
 		}
 	}
-	return nil, &event.ScheduleError{Field: field, Message: "Enter a valid RFC 3339 timestamp with a timezone offset or Z."}
+	return nil, &event.FieldError{Field: field, Message: "Enter a valid RFC 3339 timestamp with a timezone offset or Z."}
+}
+
+func decodeCapacity(raw json.RawMessage) (*int, error) {
+	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return nil, nil
+	}
+	var value int
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil, &event.FieldError{Field: "capacity", Message: "Enter a whole number or choose unlimited capacity."}
+	}
+	return &value, nil
 }
 
 func writeEventError(c *gin.Context, status int, err error) {
 	body := gin.H{"error": err.Error()}
-	var fieldErr *event.ScheduleError
+	var fieldErr *event.FieldError
 	if errors.As(err, &fieldErr) {
 		body["field"] = fieldErr.Field
 	}

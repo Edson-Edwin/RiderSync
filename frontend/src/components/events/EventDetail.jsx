@@ -83,6 +83,9 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
     setTimeout(() => setNotification(null), 3000);
   };
 
+  const waitlisted = event?.rsvp_status === 'WAITLISTED';
+  const registered = event?.is_joined || waitlisted;
+
   const handleRsvp = async () => {
     if (!user) {
       onSignIn();
@@ -90,14 +93,14 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
     }
     setRsvpLoading(true);
     try {
-      if (event.is_paid && !event.is_joined) {
+      if (event.is_paid && !registered) {
         showNotification('Paid checkout is not available yet. No payment has been taken.', 'error');
-      } else if (event.is_joined) {
+      } else if (registered) {
         await eventsApi.cancelRsvp(id);
-        showNotification('You have left this event.');
+        showNotification(waitlisted ? 'You have left the waitlist.' : 'You have left this event.');
       } else {
-        await eventsApi.rsvp(id);
-        showNotification('You\'ve joined this event! 🎉');
+        const registration = await eventsApi.rsvp(id);
+        showNotification(registration?.status === 'WAITLISTED' ? 'You are on the waitlist.' : 'You have joined this event.');
       }
       queryClient.invalidateQueries({ queryKey: ['events'] });
     } catch (err) {
@@ -284,7 +287,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#52525b' }}>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#a855f7" strokeWidth="2.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                <span>{formatCount(event.attendee_count)} interested</span>
+                <span>{formatCount(event.attendee_count)} attending</span>
                 {event.capacity && <span style={{ color: '#a1a1aa' }}>/ {event.capacity} capacity</span>}
               </div>
             </div>
@@ -383,8 +386,8 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                   {formatCount(event.attendee_count)}
                 </div>
                 <div style={{ fontSize: '12px', color: '#71717a' }}>
-                  people interested
-                  {event.capacity && ` · ${event.capacity - event.attendee_count} spots left`}
+                  attending
+                  {event.capacity != null && ` · ${Math.max(0, event.capacity - event.attendee_count)} spots left`}
                 </div>
 
                 {/* Capacity bar */}
@@ -405,16 +408,17 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                 )}
               </div>
 
+              {waitlisted && <p>You are on the waitlist.</p>}
               {/* Join button */}
               <button
                 onClick={handleRsvp}
-                disabled={rsvpLoading || (isFull && !event.is_joined)}
+                disabled={rsvpLoading || (isFull && !registered)}
                 style={{
                   width: '100%', padding: '12px',
-                  background: event.is_joined ? '#f0fdf4' : (isFull ? '#f4f5f8' : '#09090b'),
-                  color: event.is_joined ? '#16a34a' : (isFull ? '#a1a1aa' : '#fff'),
-                  border: event.is_joined ? '1.5px solid #bbf7d0' : '1.5px solid transparent',
-                  borderRadius: '12px', cursor: (rsvpLoading || (isFull && !event.is_joined)) ? 'not-allowed' : 'pointer',
+                  background: registered ? '#f0fdf4' : (isFull ? '#f4f5f8' : '#09090b'),
+                  color: registered ? '#16a34a' : (isFull ? '#a1a1aa' : '#fff'),
+                  border: registered ? '1.5px solid #bbf7d0' : '1.5px solid transparent',
+                  borderRadius: '12px', cursor: (rsvpLoading || (isFull && !registered)) ? 'not-allowed' : 'pointer',
                   fontSize: '14px', fontWeight: '700',
                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
                   fontFamily: 'var(--font-display)',
@@ -426,6 +430,8 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                     <div style={{ width: '14px', height: '14px', border: '2px solid currentColor', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
                     Processing...
                   </>
+                ) : waitlisted ? (
+                  'Leave waitlist'
                 ) : event.is_joined ? (
                   <>✓ {event.is_paid ? 'Ticket Purchased' : 'Joined'} · {event.is_paid ? 'Refund' : 'Leave'}</>
                 ) : isFull ? (
@@ -495,12 +501,10 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                     )}
                   </span>
                 </div>
-                {event.capacity && (
-                  <div style={{ display: 'flex', gap: '10px', fontSize: '12px' }}>
-                    <span style={{ color: '#a1a1aa', minWidth: '60px' }}>Capacity</span>
-                    <span style={{ color: '#09090b', fontWeight: '500' }}>{event.capacity}</span>
-                  </div>
-                )}
+                <div style={{ display: 'flex', gap: '10px', fontSize: '12px' }}>
+                  <span style={{ color: '#a1a1aa', minWidth: '60px' }}>Capacity</span>
+                  <span style={{ color: '#09090b', fontWeight: '500' }}>{event.capacity ?? 'Unlimited'}</span>
+                </div>
               </div>
             </div>
           </div>

@@ -5,6 +5,8 @@ import '../widgets/place_picker.dart';
 import '../widgets/event_venue.dart';
 import '../widgets/event_visibility.dart';
 import '../widgets/event_schedule.dart';
+import '../core/errors/exceptions.dart';
+import '../widgets/event_capacity_field.dart';
 
 class EditEventScreen extends StatefulWidget {
   final Map<String, dynamic> event;
@@ -52,6 +54,7 @@ class _EditEventScreenState extends State<EditEventScreen> {
   final _scheduleKey = GlobalKey<EventScheduleFieldsState>();
   bool _busy = false;
   String? _error;
+  String? _capacityError;
   @override
   void dispose() {
     for (final c in [
@@ -96,6 +99,7 @@ class _EditEventScreenState extends State<EditEventScreen> {
         );
         if (confirmed != true || !mounted) return;
       }
+      final capacity = int.tryParse(_capacity.text.trim(), radix: 10);
       await ApiClient.patch(
           '/events/${Uri.encodeComponent(widget.event['id'].toString())}',
           body: {
@@ -106,12 +110,14 @@ class _EditEventScreenState extends State<EditEventScreen> {
             if (makePublic) 'confirm_publication': true,
             ...?_newVenue,
             ..._schedule.payload,
-            if (_capacity.text.trim().isNotEmpty)
-              'capacity': int.parse(_capacity.text.trim()),
+            if (capacity != widget.event['capacity']) 'capacity': capacity,
           });
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      if (mounted && !_scheduleKey.currentState!.showApiError(e)) {
+      if (!mounted) return;
+      if (e is ServerException && e.field == 'capacity') {
+        setState(() => _capacityError = e.message);
+      } else if (!_scheduleKey.currentState!.showApiError(e)) {
         setState(() => _error = friendlyError(e));
       }
     } finally {
@@ -191,21 +197,15 @@ class _EditEventScreenState extends State<EditEventScreen> {
             EventScheduleFields(
                 key: _scheduleKey, schedule: _schedule, enabled: !_busy),
             const SizedBox(height: 16),
-            TextFormField(
+            EventCapacityField(
                 controller: _capacity,
                 enabled: !_busy,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                    labelText: 'Capacity',
-                    helperText: 'Leave empty to keep the current capacity.',
-                    helperMaxLines: 2),
-                validator: (s) {
-                  final value = s?.trim() ?? '';
-                  if (value.isEmpty) return null;
-                  final capacity = int.tryParse(value);
-                  return capacity == null || capacity <= 0
-                      ? 'Enter a positive whole number'
-                      : null;
+                editing: true,
+                serverError: _capacityError,
+                onChanged: () {
+                  if (_capacityError != null) {
+                    setState(() => _capacityError = null);
+                  }
                 }),
             const SizedBox(height: 24),
             if (_error != null)

@@ -44,7 +44,7 @@ func (s *eventService) CreateEvent(ctx context.Context, e *domain.Event) error {
 
 	now := time.Now()
 	if !e.StartAt.After(now) {
-		return &domain.ScheduleError{Field: "start_at", Message: "Start must be in the future."}
+		return &domain.FieldError{Field: "start_at", Message: "Start must be in the future."}
 	}
 
 	return s.repo.Create(ctx, e)

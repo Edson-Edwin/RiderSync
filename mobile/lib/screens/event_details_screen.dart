@@ -110,7 +110,17 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: const Text('Event details')),
+      appBar: AppBar(title: const Text('Event details'), actions: [
+        IconButton(
+            tooltip: 'Refresh event',
+            icon: const Icon(Icons.refresh),
+            onPressed: _busy
+                ? null
+                : () => setState(() {
+                      _rsvpStatus = null;
+                      _future = ApiClient.get('/events/${widget.id}');
+                    })),
+      ]),
       body: FutureBuilder<dynamic>(
           future: _future,
           builder: (context, snap) {
@@ -139,8 +149,12 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
             final waiting = status == 'WAITLISTED';
             final joined =
                 e['is_joined'] == true || waiting || status == 'GOING';
-            final full = e['capacity'] is num &&
-                (e['attendee_count'] as num? ?? 0) >= (e['capacity'] as num);
+            final capacity = e['capacity'] as int?;
+            final attending = e['attendee_count'] as int? ?? 0;
+            final remaining = capacity == null
+                ? null
+                : (capacity - attending).clamp(0, capacity);
+            final full = remaining == 0;
             final registrationOpen = e['status'] == 'PUBLISHED' &&
                 start != null &&
                 start.isAfter(DateTime.now());
@@ -196,14 +210,19 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
               const SizedBox(height: 24),
               Text(e['description'] ?? ''),
               const SizedBox(height: 20),
-              Text(
-                  '${e['attendee_count'] ?? 0} attending${e['capacity'] == null ? '' : ' · ${e['capacity']} spots'}'),
+              Text(remaining == null
+                  ? '$attending attending · Unlimited capacity'
+                  : '$attending attending · $remaining of $capacity places available'),
               const SizedBox(height: 24),
               if (waiting)
                 const Padding(
                     padding: EdgeInsets.only(bottom: 16),
                     child: Text(
-                        'You’re on the waitlist. A place is not confirmed yet.')),
+                        'You’re on the waitlist. A place is not confirmed yet.'))
+              else if (joined && !closed)
+                const Padding(
+                    padding: EdgeInsets.only(bottom: 16),
+                    child: Text('Your place is confirmed.')),
               if (closed)
                 Text('This event is ${e['status'].toString().toLowerCase()}.')
               else if (!joined && !registrationOpen)
