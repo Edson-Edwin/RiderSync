@@ -1,3 +1,4 @@
+import { eventSchedule, localScheduleFields, startIsLocked } from './eventSchedule';
 import { eventVisibility } from './eventVisibility';
 import { useAuth } from '../../context/AuthContext';
 import DateField from '../core/DateField';
@@ -290,10 +291,8 @@ function EventForm({ id, organizerId }) {
             return;
           }
           setGlobalError('');
-          const startDateStr = eventData.start_at ? formatLocalDate(new Date(eventData.start_at)) : '';
-          const startTimeStr = eventData.start_at ? new Date(eventData.start_at).toTimeString().substring(0, 5) : '';
-          const endDateStr = eventData.end_at ? formatLocalDate(new Date(eventData.end_at)) : '';
-          const endTimeStr = eventData.end_at ? new Date(eventData.end_at).toTimeString().substring(0, 5) : '';
+          const start = localScheduleFields(eventData.start_at);
+          const end = localScheduleFields(eventData.end_at);
 
           setSavedEvent(eventData);
           setPinNeedsReview(false);
@@ -303,10 +302,10 @@ function EventForm({ id, organizerId }) {
             description: eventData.description || '',
             event_type: eventData.event_type || '',
             visibility: eventData.visibility ?? '',
-            start_date: startDateStr,
-            start_time: startTimeStr,
-            end_date: endDateStr,
-            end_time: endTimeStr,
+            start_date: start.date,
+            start_time: start.time,
+            end_date: end.date,
+            end_time: end.time,
             location_name: eventData.location?.location_name || '',
             address: eventData.location?.address || '',
             city: eventData.location?.city || '',
@@ -358,6 +357,11 @@ function EventForm({ id, organizerId }) {
     }
   };
 
+  const updateSchedule = fields => {
+    setFormData(prev => ({ ...prev, ...fields }));
+    setErrors(prev => ({ ...prev, start_at: '', end_at: '' }));
+  };
+
   const handleImageUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -369,8 +373,8 @@ function EventForm({ id, organizerId }) {
     finally { setUploadingImage(false); }
   };
 
-  const validate = () => {
-    const newErrors = {};
+  const validate = (scheduleErrors) => {
+    const newErrors = { ...scheduleErrors };
     if (!eventVisibility.has(formData.visibility)) newErrors.visibility = 'Choose an event visibility.';
     if (requiresPublicationConfirmation && !publicationConfirmed) {
       newErrors.visibility = 'Confirm that you want to make this event public.';
@@ -383,22 +387,6 @@ function EventForm({ id, organizerId }) {
     }
     if (!CATEGORIES.some(cat => cat.id === formData.event_type)) {
       newErrors.event_type = 'Please select a category.';
-    }
-    if (!formData.start_date || !formData.start_time) {
-      newErrors.start_at = 'Start date and time are required.';
-    } else if (!isEditMode) {
-      const startDateTime = new Date(`${formData.start_date}T${formData.start_time}`);
-      if (startDateTime <= new Date()) {
-        newErrors.start_at = 'Start date and time must be in the future.';
-      }
-    }
-    if (hasEndDate && (!formData.end_date || !formData.end_time)) {
-      newErrors.end_at = 'End date and time are required when an end date is enabled.';
-    } else if (formData.end_date && formData.end_time) {
-      const endDateTime = new Date(`${formData.end_date}T${formData.end_time}`);
-      const startDateTime = new Date(`${formData.start_date}T${formData.start_time}`);
-      if (endDateTime <= startDateTime) newErrors.end_at = 'End date and time must be after the start.';
-      else if (!isEditMode && endDateTime <= new Date()) newErrors.end_at = 'End date and time must be in the future.';
     }
     if (!formData.location_name.trim()) {
       newErrors.location_name = 'Venue name is required.';
@@ -418,23 +406,16 @@ function EventForm({ id, organizerId }) {
     if (uploadingImage) return;
     setGlobalError('');
 
-    if (isSubmitting || !validate()) return;
+    const schedule = eventSchedule(formData, hasEndDate, savedEvent);
+    if (isSubmitting || !validate(schedule.errors)) return;
 
     setIsSubmitting(true);
-
-    // Format datetimes to ISO 8601
-    const start_at = new Date(`${formData.start_date}T${formData.start_time}`).toISOString();
-    let end_at = null;
-    if (formData.end_date && formData.end_time) {
-      end_at = new Date(`${formData.end_date}T${formData.end_time}`).toISOString();
-    }
 
     const payload = {
       title: formData.title,
       description: formData.description,
       ...(!isEditMode || formData.event_type !== savedEvent?.event_type ? { event_type: formData.event_type } : {}),
-      start_at,
-      end_at,
+      ...schedule.changes,
       ...(!isEditMode || venueChanged ? {
         location_name: formData.location_name.trim(),
         address: formData.address.trim(),
@@ -468,6 +449,10 @@ function EventForm({ id, organizerId }) {
         navigate(`/events/${newEvent.id}`);
       }
     } catch (error) {
+      if (error.field === 'start_at' || error.field === 'end_at') {
+        setErrors(prev => ({ ...prev, [error.field]: error.message }));
+        return;
+      }
       console.error(`Failed to ${isEditMode ? 'update' : 'create'} event:`, error);
       setGlobalError(error.message || `Failed to ${isEditMode ? 'update' : 'create'} event. Please try again.`);
     } finally {
@@ -475,6 +460,10 @@ function EventForm({ id, organizerId }) {
     }
   };
 
+  const startLocked = startIsLocked(savedEvent);
+  const cancelled = savedEvent?.status === 'CANCELLED';
+  const savedStart = localScheduleFields(savedEvent?.start_at);
+  const lockedStartChanged = startLocked && (savedStart.date !== formData.start_date || savedStart.time !== formData.start_time);
   const savedVenue = savedEvent?.location;
   const pinValid = validPin(formData.latitude, formData.longitude);
   const venueChanged = savedVenue && (
@@ -664,31 +653,41 @@ function EventForm({ id, organizerId }) {
           <div style={{ background: '#fff', padding: '24px', borderRadius: '16px', border: '1px solid rgba(0,0,0,0.08)', boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
             <h2 style={{ fontSize: '16px', fontWeight: '700', color: '#09090b', marginBottom: '20px', fontFamily: 'var(--font-display)' }}>2. Date & Time</h2>
 
+            <p>Times are shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}.</p>
+            {cancelled && <p>The schedule is fixed for this cancelled event.</p>}
+            {startLocked && !cancelled && <p>The event has started. You can update its end time.</p>}
+            {lockedStartChanged && <button type="button" onClick={() => updateSchedule({
+              start_date: savedStart.date, start_time: savedStart.time,
+            })}>Restore saved start time</button>}
+            {savedEvent?.status === 'COMPLETED' && <p>Corrections to a completed event must use past dates and times.</p>}
             <label style={{ ...labelStyle, display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
-              <input type="checkbox" checked={hasEndDate} onChange={event => {
+              <input type="checkbox" disabled={cancelled} checked={hasEndDate} onChange={event => {
                 const enabled = event.target.checked;
                 setHasEndDate(enabled);
-                setFormData(previous => ({ ...previous, end_date: enabled ? previous.start_date : '', end_time: '' }));
+                updateSchedule({ end_date: enabled ? formData.start_date : '', end_time: '' });
               }} />
               Add end date and time
             </label>
-            {hasEndDate ? <DateRangeField label="Event dates" start={formData.start_date} end={formData.end_date}
+            {hasEndDate && !startLocked ? <DateRangeField label="Event dates" start={formData.start_date} end={formData.end_date}
               startName="start_date" endName="end_date" required min={!isEditMode ? formatLocalDate(new Date()) : undefined}
-              onChange={({ start, end }) => setFormData(previous => ({ ...previous, start_date: start, end_date: end }))} />
-              : <DateField label="Start Date *" name="start_date" value={formData.start_date} min={!isEditMode ? formatLocalDate(new Date()) : undefined}
-                onChange={value => setFormData(previous => ({ ...previous, start_date: value }))} />}
+              onChange={({ start, end }) => updateSchedule({ start_date: start, end_date: end })} />
+              : <DateField label="Start Date *" disabled={startLocked} invalid={Boolean(errors.start_at)} name="start_date" value={formData.start_date} min={!isEditMode ? formatLocalDate(new Date()) : undefined}
+                onChange={value => updateSchedule({ start_date: value })} />}
+            {hasEndDate && startLocked && <DateField label="End Date *" name="end_date" value={formData.end_date}
+              disabled={cancelled} invalid={Boolean(errors.end_at)}
+              onChange={value => updateSchedule({ end_date: value })} />}
             <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginTop: '16px' }}>
               <div>
                 <label style={labelStyle} htmlFor="event-start-time">Start Time *</label>
-                <input id="event-start-time" type="time" name="start_time" value={formData.start_time} onChange={handleChange} style={inputStyle} />
+                <input id="event-start-time" disabled={startLocked} aria-invalid={Boolean(errors.start_at)} aria-describedby={errors.start_at ? 'event-start-error' : undefined} type="time" name="start_time" value={formData.start_time} onChange={e => updateSchedule({ start_time: e.target.value })} style={inputStyle} />
               </div>
               {hasEndDate && <div>
                 <label style={labelStyle} htmlFor="event-end-time">End Time *</label>
-                <input id="event-end-time" type="time" name="end_time" value={formData.end_time} onChange={handleChange} style={inputStyle} />
+                <input id="event-end-time" disabled={cancelled} aria-invalid={Boolean(errors.end_at)} aria-describedby={errors.end_at ? 'event-end-error' : undefined} type="time" name="end_time" value={formData.end_time} onChange={e => updateSchedule({ end_time: e.target.value })} style={inputStyle} />
               </div>}
             </div>
-            {errors.start_at && <p role="alert" style={{ color: '#ef4444', fontSize: '12px' }}>{errors.start_at}</p>}
-            {errors.end_at && <p role="alert" style={{ color: '#ef4444', fontSize: '12px' }}>{errors.end_at}</p>}
+            {errors.start_at && <p id="event-start-error" role="alert" style={{ color: '#ef4444', fontSize: '12px' }}>{errors.start_at}</p>}
+            {errors.end_at && <p id="event-end-error" role="alert" style={{ color: '#ef4444', fontSize: '12px' }}>{errors.end_at}</p>}
 
           </div>
 

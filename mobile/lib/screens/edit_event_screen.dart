@@ -4,6 +4,7 @@ import '../widgets/app_ui.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/event_venue.dart';
 import '../widgets/event_visibility.dart';
+import '../widgets/event_schedule.dart';
 
 class EditEventScreen extends StatefulWidget {
   final Map<String, dynamic> event;
@@ -47,10 +48,8 @@ class _EditEventScreenState extends State<EditEventScreen> {
 
   late final _capacity =
       TextEditingController(text: widget.event['capacity']?.toString());
-  late DateTime? _start =
-      DateTime.tryParse(widget.event['start_at']?.toString() ?? '')?.toLocal();
-  late DateTime? _end =
-      DateTime.tryParse(widget.event['end_at']?.toString() ?? '')?.toLocal();
+  late final _schedule = EventSchedule(widget.event);
+  final _scheduleKey = GlobalKey<EventScheduleFieldsState>();
   bool _busy = false;
   String? _error;
   @override
@@ -67,37 +66,9 @@ class _EditEventScreenState extends State<EditEventScreen> {
     super.dispose();
   }
 
-  Future<void> _schedule(bool end) async {
-    final now = DateTime.now();
-    final selected = (end ? _end ?? _start : _start) ?? now;
-    final initial = selected.isBefore(now) ? now : selected;
-    final latest = now.add(const Duration(days: 3650));
-    final date = await showDatePicker(
-        context: context,
-        initialDate: initial.isAfter(latest) ? latest : initial,
-        firstDate: DateTime(now.year, now.month, now.day),
-        lastDate: latest);
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(
-        context: context, initialTime: TimeOfDay.fromDateTime(initial));
-    if (time == null || !mounted) return;
-    setState(() {
-      final value =
-          DateTime(date.year, date.month, date.day, time.hour, time.minute);
-      if (end) {
-        _end = value;
-      } else {
-        _start = value;
-      }
-    });
-  }
-
   Future<void> _save() async {
     if (_busy || !_form.currentState!.validate()) return;
-    if (_start == null || (_end != null && !_end!.isAfter(_start!))) {
-      setState(() => _error = 'Choose a start time and an end time after it.');
-      return;
-    }
+    if (!_scheduleKey.currentState!.validate()) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -134,14 +105,15 @@ class _EditEventScreenState extends State<EditEventScreen> {
             if (visibilityChanged) 'visibility': _visibility!.apiValue,
             if (makePublic) 'confirm_publication': true,
             ...?_newVenue,
-            'start_at': _start!.toUtc().toIso8601String(),
-            'end_at': _end?.toUtc().toIso8601String(),
+            ..._schedule.payload,
             if (_capacity.text.trim().isNotEmpty)
               'capacity': int.parse(_capacity.text.trim()),
           });
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      if (mounted) setState(() => _error = friendlyError(e));
+      if (mounted && !_scheduleKey.currentState!.showApiError(e)) {
+        setState(() => _error = friendlyError(e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -152,7 +124,7 @@ class _EditEventScreenState extends State<EditEventScreen> {
       appBar: AppBar(title: const Text('Edit event')),
       body: Form(
           key: _form,
-          child: ListView(padding: const EdgeInsets.all(24), children: [
+          child: EventFormBody(children: [
             TextFormField(
                 controller: _title,
                 enabled: !_busy,
@@ -216,27 +188,8 @@ class _EditEventScreenState extends State<EditEventScreen> {
               const Text(
                   'Check the new pin before saving. Attendees will see a venue change notice.'),
             const SizedBox(height: 16),
-            Card(
-                child: ListTile(
-                    title: const Text('Start time'),
-                    subtitle: Text(shortDate(_start)),
-                    leading: const Icon(Icons.schedule),
-                    onTap: _busy ? null : () => _schedule(false))),
-            Card(
-                child: ListTile(
-                    title: const Text('End time (optional)'),
-                    subtitle: Text(
-                        _end == null ? 'No end time set' : shortDate(_end)),
-                    leading: const Icon(Icons.event_available_outlined),
-                    onTap: _busy ? null : () => _schedule(true),
-                    trailing: _end == null
-                        ? null
-                        : IconButton(
-                            tooltip: 'Clear end time',
-                            onPressed: _busy
-                                ? null
-                                : () => setState(() => _end = null),
-                            icon: const Icon(Icons.close)))),
+            EventScheduleFields(
+                key: _scheduleKey, schedule: _schedule, enabled: !_busy),
             const SizedBox(height: 16),
             TextFormField(
                 controller: _capacity,

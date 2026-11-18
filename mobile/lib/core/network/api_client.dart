@@ -81,7 +81,10 @@ class ApiClient {
             (response.statusCode == 403
                 ? 'You do not have permission to do that.'
                 : 'Could not complete the request. Please try again.'),
-        response.statusCode);
+        response.statusCode,
+        data is Map && data['field'] is String
+            ? data['field'] as String
+            : null);
   }
 
   static Future<dynamic> request(String method, String endpoint,

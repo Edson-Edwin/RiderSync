@@ -20,8 +20,8 @@ type CreateEventRequest struct {
 	Title         string              `json:"title" binding:"required,min=3,max=200"`
 	Description   string              `json:"description" binding:"required,min=10"`
 	EventType     string              `json:"event_type" binding:"required,oneof=FESTIVAL MEETUP HACKATHON CHARITY DJ PARTY CONCERT OTHERS"`
-	StartAt       string              `json:"start_at" binding:"required"`
-	EndAt         *string             `json:"end_at"`
+	StartAt       json.RawMessage     `json:"start_at"`
+	EndAt         json.RawMessage     `json:"end_at,omitempty"`
 	LocationName  string              `json:"location_name" binding:"required"`
 	Address       string              `json:"address"`
 	City          string              `json:"city"`
@@ -67,7 +67,7 @@ func (f *patchField[T]) UnmarshalJSON(data []byte) error {
 type UpdateEventRequest struct {
 	Title              *string             `json:"title"`
 	Description        *string             `json:"description"`
-	StartAt            *string             `json:"start_at"`
+	StartAt            json.RawMessage     `json:"start_at,omitempty"`
 	EndAt              json.RawMessage     `json:"end_at,omitempty"`
 	LocationName       patchField[string]  `json:"location_name,omitzero"`
 	Address            patchField[string]  `json:"address,omitzero"`
@@ -118,10 +118,14 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 		return
 	}
 
-	// Parse times
-	startAt, err := parseTime(req.StartAt)
+	startAt, err := decodeEventTime(req.StartAt, "start_at")
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid start_at format. Use ISO 8601."})
+		writeEventError(c, http.StatusBadRequest, err)
+		return
+	}
+	endAt, err := decodeEventTime(req.EndAt, "end_at")
+	if err != nil {
+		writeEventError(c, http.StatusBadRequest, err)
 		return
 	}
 
@@ -137,7 +141,8 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 		EventType:   req.EventType,
 		Status:      domain.StatusPublished, // Publish immediately
 		Visibility:  visibility,
-		StartAt:     startAt,
+		StartAt:     *startAt,
+		EndAt:       endAt,
 		Location: domain.Location{
 			Latitude:     req.Latitude,
 			Longitude:    req.Longitude,
@@ -158,14 +163,8 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 		e.CoverImageURL = req.CoverImageURL
 	}
 
-	if req.EndAt != nil {
-		if t, err := parseTime(*req.EndAt); err == nil {
-			e.EndAt = &t
-		}
-	}
-
 	if err := h.service.CreateEvent(c.Request.Context(), e); err != nil {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+		writeEventError(c, http.StatusUnprocessableEntity, err)
 		return
 	}
 
@@ -231,6 +230,7 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "expected one event update object"})
 		return
 	}
+	previous := *existing
 	if err := req.applyVenue(&existing.Location); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -250,27 +250,21 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 	if req.Description != nil {
 		existing.Description = *req.Description
 	}
-	if req.StartAt != nil {
-		if t, err := parseTime(*req.StartAt); err == nil {
-			existing.StartAt = t
+	if len(req.StartAt) > 0 {
+		startAt, err := decodeEventTime(req.StartAt, "start_at")
+		if err != nil {
+			writeEventError(c, http.StatusBadRequest, err)
+			return
 		}
+		existing.StartAt = *startAt
 	}
 	if len(req.EndAt) > 0 {
-		if bytes.Equal(bytes.TrimSpace(req.EndAt), []byte("null")) {
-			existing.EndAt = nil
-		} else {
-			var value string
-			if err := json.Unmarshal(req.EndAt, &value); err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "end_at must be a timestamp or null"})
-				return
-			}
-			t, err := parseTime(value)
-			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid end_at timestamp"})
-				return
-			}
-			existing.EndAt = &t
+		endAt, err := decodeEventTime(req.EndAt, "end_at")
+		if err != nil {
+			writeEventError(c, http.StatusBadRequest, err)
+			return
 		}
+		existing.EndAt = endAt
 	}
 	if req.CoverImageURL != nil {
 		existing.CoverImageURL = req.CoverImageURL
@@ -296,8 +290,8 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 		existing.TicketPrice = *req.TicketPrice
 	}
 
-	if err := h.service.UpdateEvent(c.Request.Context(), existing); err != nil {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+	if err := h.service.UpdateEvent(c.Request.Context(), &previous, existing); err != nil {
+		writeEventError(c, http.StatusUnprocessableEntity, err)
 		return
 	}
 

@@ -40,7 +40,7 @@ func (m *MockEventService) GetEvent(ctx context.Context, id, userID uuid.UUID) (
 	return nil, errors.New("not found")
 }
 
-func (m *MockEventService) UpdateEvent(ctx context.Context, e *domain.Event) error {
+func (m *MockEventService) UpdateEvent(ctx context.Context, _ *domain.Event, e *domain.Event) error {
 	if m.UpdateEventFunc != nil {
 		return m.UpdateEventFunc(ctx, e)
 	}
@@ -76,6 +76,10 @@ func setupEventRouter(svc *MockEventService, userID uuid.UUID) *gin.Engine {
 
 func TestCreateEvent(t *testing.T) {
 	userID := uuid.New()
+	future, err := time.Now().Add(24 * time.Hour).MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	testCases := []struct {
 		name           string
@@ -91,7 +95,7 @@ func TestCreateEvent(t *testing.T) {
 				Title:        "Awesome Concert",
 				Description:  "Best concert ever seen in the city",
 				EventType:    "CONCERT",
-				StartAt:      time.Now().Add(24 * time.Hour).Format(time.RFC3339),
+				StartAt:      future,
 				LocationName: "Stadium",
 				Latitude:     40.7128,
 				Longitude:    -74.0060,
@@ -115,7 +119,7 @@ func TestCreateEvent(t *testing.T) {
 				Title:        "Awesome Concert",
 				Description:  "Best concert ever seen in the city",
 				EventType:    "INVALID",
-				StartAt:      time.Now().Add(24 * time.Hour).Format(time.RFC3339),
+				StartAt:      future,
 				LocationName: "Stadium",
 				Latitude:     40.7128,
 				Longitude:    -74.0060,
@@ -129,7 +133,7 @@ func TestCreateEvent(t *testing.T) {
 				Title:        "Awesome Concert",
 				Description:  "Best concert ever seen in the city",
 				EventType:    "CONCERT",
-				StartAt:      time.Now().Add(24 * time.Hour).Format(time.RFC3339),
+				StartAt:      future,
 				LocationName: "Stadium",
 				Latitude:     40.7128,
 				Longitude:    -74.0060,

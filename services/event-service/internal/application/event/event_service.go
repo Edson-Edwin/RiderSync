@@ -2,7 +2,6 @@ package event
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,7 +11,7 @@ import (
 type EventService interface {
 	CreateEvent(ctx context.Context, e *domain.Event) error
 	GetEvent(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*domain.Event, error)
-	UpdateEvent(ctx context.Context, e *domain.Event) error
+	UpdateEvent(ctx context.Context, previous, e *domain.Event) error
 	DeleteEvent(ctx context.Context, id uuid.UUID) error
 }
 
@@ -44,11 +43,8 @@ func (s *eventService) CreateEvent(ctx context.Context, e *domain.Event) error {
 	}
 
 	now := time.Now()
-	if e.StartAt.Before(now) {
-		return errors.New("start_at must be a future date and time")
-	}
-	if e.EndAt != nil && e.EndAt.Before(now) {
-		return errors.New("end_at must be a future date and time")
+	if !e.StartAt.After(now) {
+		return &domain.ScheduleError{Field: "start_at", Message: "Start must be in the future."}
 	}
 
 	return s.repo.Create(ctx, e)
@@ -58,8 +54,11 @@ func (s *eventService) GetEvent(ctx context.Context, id uuid.UUID, userID uuid.U
 	return s.repo.FindByID(ctx, id, userID)
 }
 
-func (s *eventService) UpdateEvent(ctx context.Context, e *domain.Event) error {
+func (s *eventService) UpdateEvent(ctx context.Context, previous, e *domain.Event) error {
 	if err := e.Validate(); err != nil {
+		return err
+	}
+	if err := e.ValidateReschedule(previous, time.Now()); err != nil {
 		return err
 	}
 	return s.repo.Update(ctx, e)

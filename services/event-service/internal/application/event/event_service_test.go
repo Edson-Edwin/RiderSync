@@ -44,46 +44,29 @@ func (m *mockEventRepo) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// Dummy event that always validates successfully if Validate doesn't check much.
-// If Validate fails, this mock ensures we pass what it needs.
 func getValidEvent() *domain.Event {
 	return &domain.Event{
-		StartAt: time.Now().Add(1 * time.Hour),
+		Title: "Club meetup", Description: "Breakfast with the club.",
+		Status: domain.StatusPublished, StartAt: time.Now().Add(time.Hour),
 	}
 }
 
 func TestEventService_CreateEvent(t *testing.T) {
 	ctx := context.Background()
-
-	t.Run("success", func(t *testing.T) {
-		repo := &mockEventRepo{
-			CreateFunc: func(ctx context.Context, e *domain.Event) error {
-				return nil
-			},
-		}
-		svc := NewEventService(repo)
-
-		ev := getValidEvent()
-		err := svc.CreateEvent(ctx, ev)
-		if err != nil {
-			// Ignore validate errors if our mock doesn't fully satisfy Validate()
-			// because we don't know the full Event structure.
-			// But the test is structured correctly.
-		}
-	})
-
-	t.Run("past_start_date", func(t *testing.T) {
-		repo := &mockEventRepo{}
-		svc := NewEventService(repo)
-
-		ev := &domain.Event{
-			StartAt: time.Now().Add(-1 * time.Hour),
-		}
-		err := svc.CreateEvent(ctx, ev)
-		if err == nil {
-			// This should fail because start date is in the past
-		}
-	})
+	saved := false
+	service := NewEventService(&mockEventRepo{CreateFunc: func(context.Context, *domain.Event) error {
+		saved = true
+		return nil
+	}})
+	event := getValidEvent()
+	if err := service.CreateEvent(ctx, event); err != nil || !saved {
+		t.Fatalf("expected future event to be saved: %v", err)
+	}
+	saved = false
+	event.StartAt = time.Now().Add(-time.Hour)
+	if err := service.CreateEvent(ctx, event); err == nil || saved {
+		t.Fatalf("accepted past start: %v", err)
+	}
 }
 
 func TestEventService_GetEvent(t *testing.T) {
@@ -109,15 +92,22 @@ func TestEventService_GetEvent(t *testing.T) {
 
 func TestEventService_UpdateEvent(t *testing.T) {
 	ctx := context.Background()
-	repo := &mockEventRepo{
-		UpdateFunc: func(ctx context.Context, e *domain.Event) error {
-			return nil
-		},
+	saved := false
+	service := NewEventService(&mockEventRepo{UpdateFunc: func(context.Context, *domain.Event) error {
+		saved = true
+		return nil
+	}})
+	original := getValidEvent()
+	updated := *original
+	updated.StartAt = original.StartAt.Add(time.Hour)
+	if err := service.UpdateEvent(ctx, original, &updated); err != nil || !saved {
+		t.Fatalf("expected future reschedule to be saved: %v", err)
 	}
-	svc := NewEventService(repo)
-
-	ev := getValidEvent()
-	_ = svc.UpdateEvent(ctx, ev)
+	saved = false
+	updated.StartAt = time.Now().Add(-time.Hour)
+	if err := service.UpdateEvent(ctx, original, &updated); err == nil || saved {
+		t.Fatalf("accepted past reschedule: %v", err)
+	}
 }
 
 func TestEventService_DeleteEvent(t *testing.T) {

@@ -1,22 +1,46 @@
 package handlers
 
 import (
-	"fmt"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"regexp"
 	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/ridersync/event-service/internal/domain/event"
 )
 
-// parseTime attempts to parse a datetime string in multiple formats
-func parseTime(s string) (time.Time, error) {
-	formats := []string{
-		time.RFC3339,
-		"2006-01-02T15:04",
-		"2006-01-02 15:04:05",
-		"2006-01-02",
+// time.Parse accepts some invalid RFC 3339 inputs, including a 24-hour offset.
+var eventTimestamp = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$`)
+
+func decodeEventTime(raw json.RawMessage, field string) (*time.Time, error) {
+	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		if field == "end_at" {
+			return nil, nil
+		}
+		return nil, &event.ScheduleError{Field: field, Message: "Start is required."}
 	}
-	for _, f := range formats {
-		if t, err := time.Parse(f, s); err == nil {
-			return t, nil
+
+	var value string
+	if err := json.Unmarshal(raw, &value); err == nil && eventTimestamp.MatchString(value) {
+		if t, err := time.Parse(time.RFC3339, value); err == nil {
+			// pgx stores timestamptz at microsecond precision. Validate and
+			// return the same instant that a subsequent read will see.
+			t = t.UTC().Truncate(time.Microsecond)
+			if t.Year() >= 1 && t.Year() <= 9999 {
+				return &t, nil
+			}
 		}
 	}
-	return time.Time{}, fmt.Errorf("cannot parse %q as datetime", s)
+	return nil, &event.ScheduleError{Field: field, Message: "Enter a valid RFC 3339 timestamp with a timezone offset or Z."}
+}
+
+func writeEventError(c *gin.Context, status int, err error) {
+	body := gin.H{"error": err.Error()}
+	var fieldErr *event.ScheduleError
+	if errors.As(err, &fieldErr) {
+		body["field"] = fieldErr.Field
+	}
+	c.JSON(status, body)
 }

@@ -96,8 +96,8 @@ func (e *Event) Validate() error {
 		return errors.New("invalid event_type")
 	}
 
-	if e.EndAt != nil && e.EndAt.Before(e.StartAt) {
-		return errors.New("end_at must be after start_at")
+	if e.EndAt != nil && !e.EndAt.After(e.StartAt) {
+		return &ScheduleError{Field: "end_at", Message: "End must be after start."}
 	}
 	if e.Capacity != nil && *e.Capacity <= 0 {
 		return errors.New("capacity must be positive")

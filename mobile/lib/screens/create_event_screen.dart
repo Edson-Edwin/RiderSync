@@ -5,6 +5,7 @@ import '../widgets/app_ui.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/event_venue.dart';
 import '../widgets/event_visibility.dart';
+import '../widgets/event_schedule.dart';
 
 class CreateEventScreen extends StatefulWidget {
   const CreateEventScreen({super.key});
@@ -18,7 +19,8 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
       _description = TextEditingController(),
       _capacity = TextEditingController();
   GeocodingResult? _place;
-  DateTime? _date, _end;
+  final _schedule = EventSchedule();
+  final _scheduleKey = GlobalKey<EventScheduleFieldsState>();
   String _type = 'MEETUP';
   EventVisibility? _visibility;
   bool _busy = false;
@@ -31,43 +33,15 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
     super.dispose();
   }
 
-  Future<void> _schedule({bool end = false}) async {
-    final now = DateTime.now();
-    final selected = (end ? _end ?? _date : _date) ?? now;
-    final initial = selected.isBefore(now) ? now : selected;
-    final date = await showDatePicker(
-        context: context,
-        initialDate: initial,
-        firstDate: DateTime(now.year, now.month, now.day),
-        lastDate: now.add(const Duration(days: 730)));
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(
-        context: context, initialTime: TimeOfDay.fromDateTime(initial));
-    if (time != null && mounted) {
-      setState(() {
-        final value =
-            DateTime(date.year, date.month, date.day, time.hour, time.minute);
-        if (end) {
-          _end = value;
-        } else {
-          _date = value;
-        }
-      });
-    }
-  }
-
   Future<void> _save() async {
     if (_busy || !_form.currentState!.validate()) return;
     if (_visibility == null) {
       setState(() => _error = 'Choose who can see this event.');
       return;
     }
-    if (_place == null || _date == null || _date!.isBefore(DateTime.now())) {
-      setState(() => _error = 'Choose a venue and a future date.');
-      return;
-    }
-    if (_end != null && !_end!.isAfter(_date!)) {
-      setState(() => _error = 'End time must be after the start time.');
+    if (!_scheduleKey.currentState!.validate()) return;
+    if (_place == null) {
+      setState(() => _error = 'Choose a venue.');
       return;
     }
     setState(() {
@@ -79,8 +53,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
         'title': _title.text.trim(),
         'description': _description.text.trim(),
         'event_type': _type,
-        'start_at': _date!.toUtc().toIso8601String(),
-        if (_end != null) 'end_at': _end!.toUtc().toIso8601String(),
+        ..._schedule.payload,
         if (_capacity.text.trim().isNotEmpty)
           'capacity': int.parse(_capacity.text.trim()),
         'location_name': _place!.title,
@@ -95,7 +68,9 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
       });
       if (mounted) Navigator.pop(context, event['id'] as String);
     } catch (e) {
-      if (mounted) setState(() => _error = friendlyError(e));
+      if (mounted && !_scheduleKey.currentState!.showApiError(e)) {
+        setState(() => _error = friendlyError(e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -106,7 +81,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
       appBar: AppBar(title: const Text('Create an event')),
       body: Form(
           key: _form,
-          child: ListView(padding: const EdgeInsets.all(24), children: [
+          child: EventFormBody(children: [
             Text('Bring people together.',
                 style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: 24),
@@ -155,28 +130,8 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                             }
                           })),
             const SizedBox(height: 12),
-            Card(
-                child: ListTile(
-                    leading: const Icon(Icons.schedule),
-                    title: const Text('Date and time'),
-                    subtitle: Text(shortDate(_date)),
-                    onTap: _busy ? null : () => _schedule())),
-            const SizedBox(height: 12),
-            Card(
-                child: ListTile(
-                    leading: const Icon(Icons.event_available_outlined),
-                    title: const Text('End time (optional)'),
-                    subtitle: Text(
-                        _end == null ? 'No end time set' : shortDate(_end)),
-                    trailing: _end == null
-                        ? null
-                        : IconButton(
-                            tooltip: 'Clear end time',
-                            onPressed: _busy
-                                ? null
-                                : () => setState(() => _end = null),
-                            icon: const Icon(Icons.close)),
-                    onTap: _busy ? null : () => _schedule(end: true))),
+            EventScheduleFields(
+                key: _scheduleKey, schedule: _schedule, enabled: !_busy),
             const SizedBox(height: 16),
             TextFormField(
                 controller: _capacity,

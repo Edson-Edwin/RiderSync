@@ -65,6 +65,7 @@ func TestFreshSchemaMigrationAndRestart(t *testing.T) {
 	if _, err := pool.Exec(ctx, `SELECT is_paid,ticket_price,venue_changed_at FROM events; SELECT qr_code_hash FROM event_tickets; SELECT * FROM event_bookmarks`); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("event schedules", func(t *testing.T) { checkEventSchedule(t, pool) })
 	t.Run("event visibility", func(t *testing.T) { checkEventVisibility(t, pool) })
 	t.Run("relocate published event", func(t *testing.T) { checkVenueEdit(t, pool) })
 	if _, err := pool.Exec(ctx, `UPDATE event_schema_migrations SET checksum='edited' WHERE name='003_add_ticketing.up.sql'`); err != nil {

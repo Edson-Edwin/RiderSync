@@ -22,7 +22,18 @@ Regression checks include form validation, bounds, leap dates, timezone round-tr
 
 Range selection stays draft until Apply. Cancel, Escape, and outside clicks preserve saved values. Both endpoint strings update together. The range control switches between two months on wide screens and one month on phones, honors reduced motion, and stays within the visual viewport using a native top-layer popover. Reporting presets are omitted for booking forms. The locally declared `minimumDaysBetween` prop prevents zero-day daily/monthly rentals while allowing same-day hourly rentals; hourly times remain separate. Clearing a time safely disables booking instead of constructing an invalid date. Rental return dates keep their original API meaning (no extra day is added).
 
-Events expose an “Add end date and time” checkbox. Existing end dates populate the range; disabling it preserves the start and sends `end_at: null`. The event PATCH handler distinguishes an omitted end (preserve), null (clear), and a timestamp (replace), and rejects malformed timestamps. No schema migration is required. Deploy the event service with the frontend to support clearing existing end dates.
+### Event schedules
+
+Web and mobile organizers enter times in their device’s local timezone. Requests carry RFC 3339 timestamps with an explicit UTC offset or `Z`. For example, 00:15 on 9 April in India is 18:45 UTC on 8 April. An end time, when supplied, must be strictly later than the start.
+
+| Event state | Organizer edits |
+| --- | --- |
+| New, draft or upcoming | Set a future start. Publishing a draft also requires a future start. |
+| Ongoing, or published with a start that has passed | Keep the original start. A changed end must be in the future, or the organizer can remove it. |
+| Completed | Correct the historical record using dates in the past. |
+| Cancelled | Keep the saved schedule. |
+
+A PATCH can omit either timestamp to preserve it, including seconds and fractional seconds. To remove an optional end, send `"end_at": null`. Malformed timestamp values return HTTP 400. Schedule rule violations return HTTP 422. Both responses identify the field so clients can display the error beside its control.
 
 Range regressions cover Apply/Cancel/Escape, bounds, minimum duration, reverse selection, native form values, narrow/short-screen clipping, keyboard focus, wide/reduced-motion mode, actual hourly booking payloads, and event save/reload/removal in a non-UTC timezone. The event-service race suite also checks omitted/null/valid/invalid end-date updates.
 

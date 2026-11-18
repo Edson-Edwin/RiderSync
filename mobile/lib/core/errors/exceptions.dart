@@ -1,8 +1,9 @@
 class ServerException implements Exception {
   final String message;
   final int? statusCode;
+  final String? field;
 
-  ServerException(this.message, [this.statusCode]);
+  ServerException(this.message, [this.statusCode, this.field]);
 
   @override
   String toString() => 'ServerException: $message (Status: $statusCode)';
