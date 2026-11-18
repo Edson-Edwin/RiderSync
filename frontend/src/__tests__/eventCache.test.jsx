@@ -11,7 +11,7 @@ function setup() {
   return { client, wrapper };
 }
 
-it('deduplicates concurrent event reads, reuses a fresh list, and fetches an expired list', async () => {
+it('deduplicates concurrent event reads and checks current visibility on return', async () => {
   const discover = vi.spyOn(eventsApi, 'discover').mockResolvedValue({ data: [{ id: 'event' }], total: 1 });
   const { client, wrapper } = setup();
   const params = { page: 0, limit: 20 };
@@ -19,17 +19,14 @@ it('deduplicates concurrent event reads, reuses a fresh list, and fetches an exp
   await waitFor(() => expect(first.result.current.every(query => query.isSuccess)).toBe(true));
   expect(discover).toHaveBeenCalledTimes(1);
   first.unmount();
+  discover.mockResolvedValue({ data: [], total: 0 });
   const second = renderHook(() => useEventsQuery(params), { wrapper });
-  expect(second.result.current.data.data[0].id).toBe('event');
-  expect(discover).toHaveBeenCalledTimes(1);
-  second.unmount();
-  client.setQueryData(['events', 'list', params], { data: [], total: 0 }, { updatedAt: Date.now() - 31000 });
-  const third = renderHook(() => useEventsQuery(params), { wrapper });
-  await waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
-  third.unmount(); client.clear();
+  await waitFor(() => expect(second.result.current.data?.data).toEqual([]));
+  expect(discover).toHaveBeenCalledTimes(2);
+  second.unmount(); client.clear();
 });
 
-it('reuses event aggregates, invalidates after mutations, and isolates new sessions', async () => {
+it('refreshes visible event aggregates on return, after mutations, and in new sessions', async () => {
   const stats = vi.spyOn(eventsApi, 'getStats').mockResolvedValue({ total_events: 5 });
   const popular = vi.spyOn(eventsApi, 'getPopularLocations').mockResolvedValue({ locations: [] });
   const { client, wrapper } = setup();
@@ -38,12 +35,13 @@ it('reuses event aggregates, invalidates after mutations, and isolates new sessi
   await waitFor(() => expect(first.result.current.every(query => query.isSuccess)).toBe(true));
   first.unmount();
   const second = renderHook(hook, { wrapper });
-  expect(stats).toHaveBeenCalledTimes(1); expect(popular).toHaveBeenCalledTimes(1);
-  await client.invalidateQueries({ queryKey: ['events'] });
+  await waitFor(() => expect(second.result.current.every(query => !query.isFetching)).toBe(true));
   expect(stats).toHaveBeenCalledTimes(2); expect(popular).toHaveBeenCalledTimes(2);
+  await client.invalidateQueries({ queryKey: ['events'] });
+  expect(stats).toHaveBeenCalledTimes(3); expect(popular).toHaveBeenCalledTimes(3);
   second.unmount(); client.clear();
   const third = renderHook(hook, { wrapper });
-  await waitFor(() => expect(stats).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(stats).toHaveBeenCalledTimes(4));
   third.unmount(); client.clear();
 });
 

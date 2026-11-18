@@ -23,6 +23,12 @@ const (
 	VisibilityUnlisted Visibility = "UNLISTED"
 )
 
+var ErrEventNotFound = errors.New("event not found")
+
+func (v Visibility) Valid() bool {
+	return v == VisibilityPublic || v == VisibilityUnlisted || v == VisibilityPrivate
+}
+
 type Location struct {
 	Latitude     float64 `json:"latitude"`
 	Longitude    float64 `json:"longitude"`
@@ -70,9 +76,7 @@ func (e *Event) Validate() error {
 	default:
 		return errors.New("invalid event status")
 	}
-	switch e.Visibility {
-	case "", VisibilityPublic, VisibilityPrivate, VisibilityUnlisted:
-	default:
+	if e.Visibility != "" && !e.Visibility.Valid() {
 		return errors.New("invalid visibility")
 	}
 	if e.Title == "" {

@@ -3,6 +3,7 @@ import '../core/network/api_client.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/event_venue.dart';
+import '../widgets/event_visibility.dart';
 
 class EditEventScreen extends StatefulWidget {
   final Map<String, dynamic> event;
@@ -21,6 +22,10 @@ class _EditEventScreenState extends State<EditEventScreen> {
   final _streetAddress = TextEditingController();
   Map<String, dynamic>? _newVenue;
   late String? _type = widget.event['event_type'] as String?;
+
+  late final _originalVisibility =
+      EventVisibility.fromApi(widget.event['visibility']);
+  late EventVisibility? _visibility = _originalVisibility;
 
   Future<void> _chooseVenue() async {
     final place = await pickPlace(context, 'Event venue');
@@ -98,12 +103,36 @@ class _EditEventScreenState extends State<EditEventScreen> {
       _error = null;
     });
     try {
+      final visibilityChanged =
+          _visibility != null && _visibility != _originalVisibility;
+      final makePublic =
+          visibilityChanged && _visibility == EventVisibility.public;
+      if (makePublic) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+              title: const Text('Make this event public?'),
+              content: const Text(
+                  'Anyone will be able to find this event in discovery and see its venue.'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Go back')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Make public')),
+              ]),
+        );
+        if (confirmed != true || !mounted) return;
+      }
       await ApiClient.patch(
           '/events/${Uri.encodeComponent(widget.event['id'].toString())}',
           body: {
             'title': _title.text.trim(),
             'description': _description.text.trim(),
             if (_type != widget.event['event_type']) 'event_type': _type,
+            if (visibilityChanged) 'visibility': _visibility!.apiValue,
+            if (makePublic) 'confirm_publication': true,
             ...?_newVenue,
             'start_at': _start!.toUtc().toIso8601String(),
             'end_at': _end?.toUtc().toIso8601String(),
@@ -152,6 +181,12 @@ class _EditEventScreenState extends State<EditEventScreen> {
                     .toList(),
                 onChanged:
                     _busy ? null : (type) => setState(() => _type = type)),
+            const SizedBox(height: 16),
+            EventVisibilityField(
+                value: _visibility,
+                onChanged: _busy
+                    ? null
+                    : (value) => setState(() => _visibility = value)),
             const SizedBox(height: 16),
             EventVenue(venue: _newVenue ?? widget.event['location'] ?? {}),
             OutlinedButton.icon(

@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/ridersync/event-service/internal/application/ticket"
+	"github.com/ridersync/event-service/internal/domain/event"
 	"github.com/ridersync/event-service/internal/interfaces/http/middleware"
 )
 
@@ -34,6 +35,10 @@ func (h *TicketHandler) CheckoutTicket(c *gin.Context) {
 	}
 
 	t, err := h.service.Checkout(c.Request.Context(), userID, eventID)
+	if errors.Is(err, event.ErrEventNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": event.ErrEventNotFound.Error()})
+		return
+	}
 	if errors.Is(err, ticket.ErrPaymentsUnavailable) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
 		return

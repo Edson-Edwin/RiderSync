@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { eventsApi, apiFetch } from '../../api';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { eventVisibility } from './eventVisibility';
+import { eventsApi } from '../../api';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 const CATEGORY_COLORS = {
   FESTIVAL: '#f59e0b',
@@ -52,18 +53,29 @@ function formatCount(n) {
 
 export default function EventDetail() {
   const { id } = useParams();
+  const { user, loading, authError, checkAuth, setShowAuthModal } = useAuth();
+  if (loading) return <p role="status" className="page-container-responsive">Checking your session…</p>;
+  if (authError && !user) return <div role="alert" className="page-container-responsive">
+    <p>{authError}</p><button onClick={checkAuth}>Retry connection</button>
+  </div>;
+  return <EventDetailsForViewer key={JSON.stringify([id, user?.id])} id={id} user={user} onSignIn={() => setShowAuthModal(true)} />;
+}
+
+function EventDetailsForViewer({ id, user, onSignIn }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { user } = useAuth();
   const [rsvpLoading, setRsvpLoading] = useState(false);
   const [bookmarkLoading, setBookmarkLoading] = useState(false);
   const [notification, setNotification] = useState(null);
+  const [manualShareLink, setManualShareLink] = useState('');
 
   // Fetch event detail
-  const { data: event, isLoading, error } = useQuery({
-    queryKey: ['events', 'detail', id],
-    queryFn: () => eventsApi.getEvent(id),
-    enabled: Boolean(id),
+  const { data: event, isFetchedAfterMount, error, refetch } = useQuery({
+    queryKey: ['events', 'detail', id, user?.id ?? null],
+    queryFn: ({ signal }) => eventsApi.getEvent(id, { signal }),
+    refetchOnMount: 'always',
+    gcTime: 0,
+    retry: false,
   });
 
   const showNotification = (msg, type = 'success') => {
@@ -73,7 +85,7 @@ export default function EventDetail() {
 
   const handleRsvp = async () => {
     if (!user) {
-      showNotification('Please sign in to join events.', 'error');
+      onSignIn();
       return;
     }
     setRsvpLoading(true);
@@ -100,7 +112,7 @@ export default function EventDetail() {
 
   const handleBookmark = async () => {
     if (!user) {
-      showNotification('Please sign in to bookmark events.', 'error');
+      onSignIn();
       return;
     }
     setBookmarkLoading(true);
@@ -132,12 +144,23 @@ export default function EventDetail() {
     }
   };
 
+  const copyEventLink = async () => {
+    const link = new URL(`/events/${encodeURIComponent(id)}`, window.location.origin).href;
+    try {
+      await navigator.clipboard.writeText(link);
+      setManualShareLink('');
+      showNotification('Event link copied.');
+    } catch {
+      setManualShareLink(link);
+    }
+  };
+
   const isOrganizer = event && user && event.creator_id === user.id;
   const catColor = event ? (CATEGORY_COLORS[event.event_type] || '#10b981') : '#10b981';
   const isFull = event?.capacity != null && event.attendee_count >= event.capacity;
 
   // Loading state
-  if (isLoading) {
+  if (!isFetchedAfterMount && !error) {
     return (
       <div style={{ minHeight: '100vh', background: 'var(--bg-main)', paddingTop: '80px' }}>
         <div style={{ maxWidth: '800px', margin: '0 auto', padding: '24px' }}>
@@ -150,12 +173,15 @@ export default function EventDetail() {
 
   // Error state
   if (error || !event) {
+    const inaccessible = !event && !error || [401, 403, 404].includes(error?.status);
     return (
       <div style={{ minHeight: '100vh', background: 'var(--bg-main)', paddingTop: '80px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center', padding: '48px' }}>
           <div style={{ fontSize: '48px', marginBottom: '16px' }}>😕</div>
-          <h2 style={{ fontSize: '20px', fontWeight: '700', color: '#09090b', marginBottom: '8px' }}>Event not found</h2>
-          <p style={{ color: '#71717a', marginBottom: '24px' }}>This event may have been deleted or moved.</p>
+          <h2 style={{ fontSize: '20px', fontWeight: '700', color: '#09090b', marginBottom: '8px' }}>{inaccessible ? 'Event unavailable' : 'Could not load event'}</h2>
+          <p style={{ color: '#71717a', marginBottom: '24px' }}>{inaccessible ? 'Check your link and the account you used to register.' : 'Check your connection and try again.'}</p>
+          {!user && inaccessible && <button onClick={onSignIn}>Sign in</button>}
+          {!inaccessible && <button onClick={() => refetch()}>Try again</button>}
           <Link to="/events" style={{ padding: '10px 24px', background: '#09090b', color: '#fff', borderRadius: '10px', textDecoration: 'none', fontSize: '14px', fontWeight: '600' }}>
             Back to Events
           </Link>
@@ -168,7 +194,7 @@ export default function EventDetail() {
     <div style={{ minHeight: '100vh', background: 'var(--bg-main)', paddingTop: '64px' }}>
       {/* Toast notification */}
       {notification && (
-        <div style={{
+        <div role="status" style={{
           position: 'fixed', top: '80px', left: '50%', transform: 'translateX(-50%)',
           background: notification.type === 'error' ? '#fef2f2' : '#f0fdf4',
           border: `1px solid ${notification.type === 'error' ? '#fecaca' : '#bbf7d0'}`,
@@ -262,6 +288,15 @@ export default function EventDetail() {
                 {event.capacity && <span style={{ color: '#a1a1aa' }}>/ {event.capacity} capacity</span>}
               </div>
             </div>
+
+            <section aria-label="Event visibility" style={{ marginBottom: '20px' }}>
+              <strong>{eventVisibility.get(event.visibility)?.label ?? 'Visibility unavailable'}</strong>
+              <p>{eventVisibility.get(event.visibility)?.description}</p>
+              {['PUBLIC', 'UNLISTED'].includes(event.visibility) && event.status !== 'DRAFT' && <>
+                <button type="button" onClick={copyEventLink}>Copy event link</button>
+                {manualShareLink && <label>Event link<input readOnly value={manualShareLink} onFocus={e => e.target.select()} /></label>}
+              </>}
+            </section>
 
             {/* Description */}
             <div style={{ background: '#fff', borderRadius: '14px', padding: '20px', border: '1px solid rgba(0,0,0,0.08)', marginBottom: '16px' }}>
@@ -398,7 +433,7 @@ export default function EventDetail() {
                 ) : event.is_paid ? (
                   `Buy Ticket - $${event.ticket_price}`
                 ) : (
-                  'Join Event (Free)'
+                  user ? 'Join Event (Free)' : 'Sign in to join'
                 )}
               </button>
 

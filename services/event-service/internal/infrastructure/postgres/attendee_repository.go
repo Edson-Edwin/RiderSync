@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ridersync/event-service/internal/domain/attendee"
+	"github.com/ridersync/event-service/internal/domain/event"
 )
 
 type attendeeRepository struct {
@@ -32,14 +33,15 @@ func (r *attendeeRepository) RSVPTx(ctx context.Context, eventID, userID uuid.UU
 	// 1. Lock the Event Row
 	var capacity *int
 	var currentCount int
-	var status, visibility string
+	var status string
+	var privateRegistration bool
 	var startAt time.Time
 	var paid bool
-	var creator uuid.UUID
-	err = tx.QueryRow(ctx, "SELECT capacity, attendee_count, status, visibility, start_at, COALESCE(is_paid,false), creator_id FROM events WHERE id = $1 FOR UPDATE", eventID).Scan(&capacity, &currentCount, &status, &visibility, &startAt, &paid, &creator)
+	err = tx.QueryRow(ctx, `SELECT capacity, attendee_count, status, start_at, COALESCE(is_paid,false), visibility = 'PRIVATE' AND creator_id <> $2
+		FROM events e WHERE e.id = $1 AND e.status != 'DELETED' AND `+eventReadableByUser+` FOR UPDATE`, eventID, userID).Scan(&capacity, &currentCount, &status, &startAt, &paid, &privateRegistration)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", errors.New("event not found")
+			return "", event.ErrEventNotFound
 		}
 		return "", err
 	}
@@ -49,9 +51,6 @@ func (r *attendeeRepository) RSVPTx(ctx context.Context, eventID, userID uuid.UU
 	}
 	if paid {
 		return "", errors.New("paid events require confirmed payment; checkout is currently unavailable")
-	}
-	if visibility == "PRIVATE" && creator != userID {
-		return "", errors.New("private event registration requires an organizer invitation")
 	}
 	// 2. Check existing RSVP
 	var existingStatus string
@@ -63,6 +62,10 @@ func (r *attendeeRepository) RSVPTx(ctx context.Context, eventID, userID uuid.UU
 		// If cancelled previously, we will UPDATE it below
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
+	}
+
+	if privateRegistration {
+		return "", event.ErrEventNotFound
 	}
 
 	// 3. Determine Status
@@ -104,7 +107,11 @@ func (r *attendeeRepository) CancelRSVPTx(ctx context.Context, eventID, userID u
 	// 1. Lock the Event Row
 	var capacity *int
 	var currentCount int
-	err = tx.QueryRow(ctx, "SELECT capacity, attendee_count FROM events WHERE id = $1 FOR UPDATE", eventID).Scan(&capacity, &currentCount)
+	err = tx.QueryRow(ctx, `SELECT capacity, attendee_count FROM events e WHERE e.id = $1 AND e.status != 'DELETED'
+		AND `+eventReadableByUser+` FOR UPDATE`, eventID, userID).Scan(&capacity, &currentCount)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return event.ErrEventNotFound
+	}
 	if err != nil {
 		return err
 	}

@@ -1,3 +1,5 @@
+import { eventVisibility } from './eventVisibility';
+import { useAuth } from '../../context/AuthContext';
 import DateField from '../core/DateField';
 import DateRangeField from '../core/DateRangeField';
 import { formatLocalDate } from '../../lib/localDate';
@@ -229,8 +231,13 @@ function VenueAutocomplete({ value, onChange, onSelect, error, style }) {
 }
 
 export default function CreateEventForm() {
-  const navigate = useNavigate();
   const { id } = useParams();
+  const { user } = useAuth();
+  return <EventForm key={JSON.stringify([id, user?.id])} id={id} organizerId={user?.id} />;
+}
+
+function EventForm({ id, organizerId }) {
+  const navigate = useNavigate();
   const isEditMode = Boolean(id);
   const createEvent = useCreateEventMutation();
   const updateEvent = useUpdateEventMutation();
@@ -240,6 +247,7 @@ export default function CreateEventForm() {
     title: '',
     description: '',
     event_type: '',
+    visibility: 'PUBLIC',
     start_date: '',
     start_time: '',
     end_date: '',
@@ -258,6 +266,8 @@ export default function CreateEventForm() {
   });
 
   const [savedEvent, setSavedEvent] = useState(null);
+  const [publicationConfirmed, setPublicationConfirmed] = useState(false);
+  const requiresPublicationConfirmation = isEditMode && savedEvent?.visibility !== 'PUBLIC' && formData.visibility === 'PUBLIC';
   const [pinNeedsReview, setPinNeedsReview] = useState(false);
   const [hasEndDate, setHasEndDate] = useState(false);
   const [errors, setErrors] = useState({});
@@ -275,6 +285,10 @@ export default function CreateEventForm() {
       eventsApi.getEvent(id)
         .then((eventData) => {
           if (!active) return;
+          if (!organizerId || eventData.creator_id !== organizerId) {
+            setGlobalError('Only the organizer can edit this event.');
+            return;
+          }
           setGlobalError('');
           const startDateStr = eventData.start_at ? formatLocalDate(new Date(eventData.start_at)) : '';
           const startTimeStr = eventData.start_at ? new Date(eventData.start_at).toTimeString().substring(0, 5) : '';
@@ -288,6 +302,7 @@ export default function CreateEventForm() {
             title: eventData.title || '',
             description: eventData.description || '',
             event_type: eventData.event_type || '',
+            visibility: eventData.visibility ?? '',
             start_date: startDateStr,
             start_time: startTimeStr,
             end_date: endDateStr,
@@ -309,7 +324,7 @@ export default function CreateEventForm() {
         .finally(() => { if (active) setIsLoading(false); });
       return () => { active = false; };
     }
-  }, [id, isEditMode]);
+  }, [id, isEditMode, organizerId]);
 
   // Handle current location autofill
   const handleUseCurrentLocation = (e) => {
@@ -334,6 +349,7 @@ export default function CreateEventForm() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'visibility') setPublicationConfirmed(false);
     if (isEditMode && venueTextFields.includes(name)) setPinNeedsReview(true);
     setFormData(prev => ({ ...prev, [name]: value }));
     // Clear error for this field
@@ -355,6 +371,10 @@ export default function CreateEventForm() {
 
   const validate = () => {
     const newErrors = {};
+    if (!eventVisibility.has(formData.visibility)) newErrors.visibility = 'Choose an event visibility.';
+    if (requiresPublicationConfirmation && !publicationConfirmed) {
+      newErrors.visibility = 'Confirm that you want to make this event public.';
+    }
     if (!formData.title || formData.title.length < 3) {
       newErrors.title = 'Title must be at least 3 characters.';
     }
@@ -426,7 +446,8 @@ export default function CreateEventForm() {
       } : {}),
       capacity: formData.capacity ? parseInt(formData.capacity, 10) : undefined,
       cover_image_url: formData.cover_image_url || undefined,
-      ...(!isEditMode && { visibility: 'PUBLIC' }),
+      ...(!isEditMode || formData.visibility !== savedEvent.visibility ? { visibility: formData.visibility } : {}),
+      ...(requiresPublicationConfirmation && publicationConfirmed ? { confirm_publication: true } : {}),
       is_paid: formData.is_paid,
       ticket_price: formData.is_paid ? parseFloat(formData.ticket_price) : 0
     };
@@ -543,6 +564,24 @@ export default function CreateEventForm() {
                   style={{ ...inputStyle, borderColor: errors.title ? '#ef4444' : 'rgba(0,0,0,0.12)' }}
                 />
                 {errors.title && <span style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px', display: 'block' }}>{errors.title}</span>}
+              </div>
+
+              <div>
+                <label style={labelStyle} htmlFor="event-visibility">Event visibility</label>
+                <select id="event-visibility" name="visibility" value={formData.visibility}
+                  onChange={handleChange} aria-describedby="event-audience" style={inputStyle}>
+                  {!eventVisibility.has(formData.visibility) && <option value={formData.visibility} disabled>Choose visibility</option>}
+                  {Array.from(eventVisibility, ([value, { label }]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+                <p id="event-audience" aria-live="polite">{eventVisibility.get(formData.visibility)?.description}</p>
+                {requiresPublicationConfirmation && (
+                  <label><input type="checkbox" checked={publicationConfirmed}
+                    onChange={e => {
+                      setPublicationConfirmed(e.target.checked);
+                      setErrors(prev => ({ ...prev, visibility: '' }));
+                    }} /> I confirm that anyone can find and view this event.</label>
+                )}
+                {errors.visibility && <p role="alert">{errors.visibility}</p>}
               </div>
 
               <div>

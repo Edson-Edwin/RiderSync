@@ -111,13 +111,12 @@ class _EventsScreenState extends State<EventsScreen> {
       });
 
   Future<void> _create() async {
-    final created = await Navigator.push<bool>(
+    final id = await Navigator.push<String>(
         context, MaterialPageRoute(builder: (_) => const CreateEventScreen()));
-    if (created == true && mounted) {
-      _cursor = '';
-      _history.clear();
-      _load();
-    }
+    if (id == null || !mounted) return;
+    _cursor = '';
+    _history.clear();
+    await _openEvent(id);
   }
 
   @override

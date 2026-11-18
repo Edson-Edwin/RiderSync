@@ -4,6 +4,7 @@ import '../services/geocoding_service.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/event_venue.dart';
+import '../widgets/event_visibility.dart';
 
 class CreateEventScreen extends StatefulWidget {
   const CreateEventScreen({super.key});
@@ -19,6 +20,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
   GeocodingResult? _place;
   DateTime? _date, _end;
   String _type = 'MEETUP';
+  EventVisibility? _visibility;
   bool _busy = false;
   String? _error;
   @override
@@ -56,6 +58,10 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
 
   Future<void> _save() async {
     if (_busy || !_form.currentState!.validate()) return;
+    if (_visibility == null) {
+      setState(() => _error = 'Choose who can see this event.');
+      return;
+    }
     if (_place == null || _date == null || _date!.isBefore(DateTime.now())) {
       setState(() => _error = 'Choose a venue and a future date.');
       return;
@@ -69,7 +75,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
       _error = null;
     });
     try {
-      await ApiClient.post('/events', body: {
+      final event = await ApiClient.post('/events', body: {
         'title': _title.text.trim(),
         'description': _description.text.trim(),
         'event_type': _type,
@@ -84,10 +90,10 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
         'country': _place!.country,
         'latitude': _place!.location.latitude,
         'longitude': _place!.location.longitude,
-        'visibility': 'PUBLIC',
+        'visibility': _visibility!.apiValue,
         'is_paid': false
       });
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) Navigator.pop(context, event['id'] as String);
     } catch (e) {
       if (mounted) setState(() => _error = friendlyError(e));
     } finally {
@@ -187,7 +193,14 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                       : null;
                 }),
             const SizedBox(height: 24),
-            const Text('This creates a free, public event.'),
+            EventVisibilityField(
+                value: _visibility,
+                requireSelection: true,
+                onChanged: _busy
+                    ? null
+                    : (value) => setState(() => _visibility = value)),
+            const SizedBox(height: 12),
+            const Text('Registration is free.'),
             if (_error != null)
               Padding(
                   padding: const EdgeInsets.symmetric(vertical: 16),

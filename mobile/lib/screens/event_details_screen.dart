@@ -6,6 +6,7 @@ import '../core/network/api_client.dart';
 import '../core/errors/exceptions.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/event_venue.dart';
+import '../widgets/event_visibility.dart';
 import '../theme/app_theme.dart';
 
 class EventDetailsScreen extends ConsumerStatefulWidget {
@@ -126,6 +127,7 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
             }
             final e = snap.data as Map<String, dynamic>;
             final location = e['location'] as Map? ?? {};
+            final visibility = EventVisibility.fromApi(e['visibility']);
             final userId = ref.watch(userProfileProvider).valueOrNull?.id;
             final owner = userId != null &&
                 userId.isNotEmpty &&
@@ -176,6 +178,8 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
                   child: StatusPill(e['event_type'].toString().toLowerCase())),
               const SizedBox(height: 20),
               Text(e['title'], style: Theme.of(context).textTheme.displaySmall),
+              if (visibility != null)
+                Text('${visibility.label} event · ${visibility.description}'),
               const SizedBox(height: 14),
               Text(shortDate(DateTime.tryParse(e['start_at'] ?? '')),
                   style: const TextStyle(

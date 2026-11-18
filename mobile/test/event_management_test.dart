@@ -9,6 +9,7 @@ import 'package:roadsync_mobile/core/network/api_client.dart';
 import 'package:roadsync_mobile/screens/event_details_screen.dart';
 import 'package:roadsync_mobile/screens/events_screen.dart';
 import 'package:roadsync_mobile/widgets/event_venue.dart';
+import 'package:roadsync_mobile/widgets/event_visibility.dart';
 import 'package:roadsync_mobile/theme/app_theme.dart';
 
 void main() {
@@ -24,6 +25,7 @@ void main() {
         'description': 'Meet fellow riders.',
         'event_type': 'MEETUP',
         'status': 'PUBLISHED',
+        'visibility': 'PRIVATE',
         'start_at': DateTime.now()
             .add(const Duration(days: 5))
             .toUtc()
@@ -186,6 +188,124 @@ void main() {
     expect(find.text('Manage event'), findsNothing);
   });
 
+  Future<void> tapFormItem(WidgetTester tester, Finder finder) async {
+    await tester.scrollUntilVisible(finder, 180,
+        scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('create an unlisted event and open its details outside discovery',
+      (tester) async {
+    Map<String, dynamic>? saved;
+    var detailReads = 0;
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('/users/me')) {
+        return reply({'id': 'owner', 'email': 'owner@example.com'});
+      }
+      if (request.url.path.endsWith('/geocoding/search')) {
+        return reply({
+          'results': [
+            {
+              'name': 'Beach',
+              'city': 'Kochi',
+              'latitude': 9.9,
+              'longitude': 76.2
+            }
+          ]
+        });
+      }
+      if (request.method == 'POST' && request.url.path.endsWith('/events')) {
+        saved = jsonDecode(request.body) as Map<String, dynamic>;
+        return reply({'id': 'event'});
+      }
+      if (request.url.path.endsWith('/events/event')) {
+        detailReads++;
+        return reply({...fixture(), ...?saved});
+      }
+      if (request.url.path.endsWith('/venue-changes')) return reply([]);
+      return reply({'data': [], 'has_more': false});
+    });
+    await tester.pumpWidget(ProviderScope(
+        child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const Scaffold(body: EventsScreen()))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Create an event'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Event name'), 'Coastal meetup');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'What’s the plan?'),
+        'Meet fellow riders.');
+    await tapFormItem(tester, find.text('Choose a venue'));
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Search a town or place'), 'Beach');
+    await tester.pump(const Duration(milliseconds: 460));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Beach'));
+    await tester.pumpAndSettle();
+    await tapFormItem(tester, find.text('Date and time'));
+    await tester.tap(find.byTooltip('Next month'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('15'));
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tapFormItem(tester, find.text('Publish event'));
+    expect(saved, isNull);
+    expect(find.text('Choose an event visibility'), findsOneWidget);
+    await tapFormItem(tester, find.byType(DropdownButton<EventVisibility>));
+    await tester.tap(find.text('Unlisted').last);
+    await tester.pumpAndSettle();
+    await tapFormItem(tester, find.text('Publish event'));
+    expect(saved?['visibility'], 'UNLISTED');
+    expect(detailReads, 1);
+    expect(find.textContaining('Unlisted event'), findsOneWidget);
+  });
+
+  for (final original in ['UNLISTED', 'PRIVATE']) {
+    testWidgets('changing $original to public requires a separate confirmation',
+        (tester) async {
+      var event = {...fixture(), 'visibility': original};
+      final patches = <Map<String, dynamic>>[];
+      ApiClient.client = MockClient((req) async {
+        if (req.url.path.endsWith('/users/me')) {
+          return reply({'id': 'owner', 'email': 'owner@example.com'});
+        }
+        if (req.method == 'PATCH') {
+          final patch = jsonDecode(req.body) as Map<String, dynamic>;
+          patches.add(patch);
+          event = {...event, ...patch};
+        }
+        return reply(event);
+      });
+      await host(tester);
+      await tester.tap(find.text('Manage event'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit event'));
+      await tester.pumpAndSettle();
+      await tapFormItem(tester,
+          find.text(original == 'PRIVATE' ? 'Private' : 'Unlisted').first);
+      await tester.tap(find.text('Public').last);
+      await tester.pumpAndSettle();
+      await tapFormItem(tester, find.text('Save changes'));
+      expect(patches, isEmpty);
+      await tester.tap(find.text('Go back'));
+      await tester.pumpAndSettle();
+      expect(patches, isEmpty);
+      await tapFormItem(tester, find.text('Save changes'));
+      await tester.tap(find.text('Make public'));
+      await tester.pumpAndSettle();
+      expect(patches.single['visibility'], 'PUBLIC');
+      expect(patches.single['confirm_publication'], true);
+      expect(find.textContaining('Public event'), findsOneWidget);
+    });
+  }
+
   testWidgets('creator edits existing event and can remove its end time',
       (tester) async {
     var event = fixture();
@@ -227,6 +347,8 @@ void main() {
     expect(saved?.containsKey('end_at'), true);
     expect(saved?['end_at'], isNull);
     expect(saved?['capacity'], 50);
+    expect(saved?.containsKey('visibility'), isFalse);
+    expect(saved?.containsKey('confirm_publication'), isFalse);
     expect(find.text('Riders by the sea'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

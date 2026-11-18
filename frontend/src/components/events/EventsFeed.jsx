@@ -421,7 +421,6 @@ export default function EventsFeed() {
     }
   }, [listing.data, page, pageCount, filterKey]);
 
-  // These aggregates change less often than event availability. Reuse them on return visits.
   const statsParams = activeLocation ? { lat: activeLocation.latitude, lon: activeLocation.longitude, radius_km: radiusKm } : {};
   const statsQuery = useEventStatsQuery(statsParams, { enabled: Boolean(activeLocation) });
   const popularQuery = usePopularLocationsQuery({ ...statsParams, limit: 6 }, { enabled: Boolean(activeLocation) });

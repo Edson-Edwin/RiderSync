@@ -10,6 +10,15 @@ import (
 	"github.com/ridersync/event-service/internal/domain/event"
 )
 
+// Queries using this predicate bind the event as e and the viewer as $2.
+const eventReadableByUser = `(e.creator_id = $2 OR (
+	e.status IN ('PUBLISHED','ONGOING','COMPLETED','CANCELLED') AND (
+		e.visibility IN ('PUBLIC','UNLISTED') OR (e.visibility = 'PRIVATE' AND EXISTS (
+			SELECT 1 FROM event_attendees a WHERE a.event_id = e.id AND a.user_id = $2 AND a.status IN ('GOING','WAITLISTED')
+		))
+	)
+))`
+
 type eventRepository struct {
 	db *pgxpool.Pool
 }
@@ -63,11 +72,7 @@ func (r *eventRepository) FindByID(ctx context.Context, id uuid.UUID, userID uui
 			EXISTS(SELECT 1 FROM event_bookmarks eb WHERE eb.event_id = e.id AND eb.user_id = $2) AS is_bookmarked,
 			COALESCE((SELECT ea.status FROM event_attendees ea WHERE ea.event_id = e.id AND ea.user_id = $2 LIMIT 1), '') AS rsvp_status
 		FROM events e WHERE e.id = $1 AND e.status != 'DELETED'
-          AND (e.creator_id = $2 OR (e.status IN ('PUBLISHED','ONGOING','COMPLETED','CANCELLED')
-            AND (e.visibility IN ('PUBLIC','UNLISTED') OR EXISTS (
-              SELECT 1 FROM event_attendees a WHERE a.event_id=e.id AND a.user_id=$2 AND a.status IN ('GOING','WAITLISTED')
-            ))))
-	`
+          AND ` + eventReadableByUser
 	var e event.Event
 	err := r.db.QueryRow(ctx, query, id, userID).Scan(
 		&e.ID, &e.CreatorID, &e.Title, &e.Description, &e.CategoryID, &e.Status, &e.Visibility,
@@ -79,7 +84,7 @@ func (r *eventRepository) FindByID(ctx context.Context, id uuid.UUID, userID uui
 
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, errors.New("event not found")
+			return nil, event.ErrEventNotFound
 		}
 		return nil, err
 	}

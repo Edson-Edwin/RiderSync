@@ -17,23 +17,36 @@ import (
 
 // CreateEventRequest is the validated input for creating an event
 type CreateEventRequest struct {
-	Title         string  `json:"title" binding:"required,min=3,max=200"`
-	Description   string  `json:"description" binding:"required,min=10"`
-	EventType     string  `json:"event_type" binding:"required,oneof=FESTIVAL MEETUP HACKATHON CHARITY DJ PARTY CONCERT OTHERS"`
-	StartAt       string  `json:"start_at" binding:"required"`
-	EndAt         *string `json:"end_at"`
-	LocationName  string  `json:"location_name" binding:"required"`
-	Address       string  `json:"address"`
-	City          string  `json:"city"`
-	State         string  `json:"state"`
-	Country       string  `json:"country"`
-	Latitude      float64 `json:"latitude" binding:"required,min=-90,max=90"`
-	Longitude     float64 `json:"longitude" binding:"required,min=-180,max=180"`
-	CoverImageURL *string `json:"cover_image_url"`
-	Capacity      *int    `json:"capacity"`
-	Visibility    string  `json:"visibility"`
-	IsPaid        bool    `json:"is_paid"`
-	TicketPrice   float64 `json:"ticket_price"`
+	Title         string              `json:"title" binding:"required,min=3,max=200"`
+	Description   string              `json:"description" binding:"required,min=10"`
+	EventType     string              `json:"event_type" binding:"required,oneof=FESTIVAL MEETUP HACKATHON CHARITY DJ PARTY CONCERT OTHERS"`
+	StartAt       string              `json:"start_at" binding:"required"`
+	EndAt         *string             `json:"end_at"`
+	LocationName  string              `json:"location_name" binding:"required"`
+	Address       string              `json:"address"`
+	City          string              `json:"city"`
+	State         string              `json:"state"`
+	Country       string              `json:"country"`
+	Latitude      float64             `json:"latitude" binding:"required,min=-90,max=90"`
+	Longitude     float64             `json:"longitude" binding:"required,min=-180,max=180"`
+	CoverImageURL *string             `json:"cover_image_url"`
+	Capacity      *int                `json:"capacity"`
+	Visibility    requestedVisibility `json:"visibility,omitempty"`
+	IsPaid        bool                `json:"is_paid"`
+	TicketPrice   float64             `json:"ticket_price"`
+}
+
+// An omitted visibility keeps the create default or the current setting. Any
+// explicit value must name a supported audience, including on legacy clients.
+type requestedVisibility domain.Visibility
+
+func (v *requestedVisibility) UnmarshalJSON(data []byte) error {
+	var value domain.Visibility
+	if err := json.Unmarshal(data, &value); err != nil || !value.Valid() {
+		return errors.New("visibility must be PUBLIC, UNLISTED or PRIVATE")
+	}
+	*v = requestedVisibility(value)
+	return nil
 }
 
 // patchField distinguishes omitted fields from supplied zero values and rejects null.
@@ -52,24 +65,25 @@ func (f *patchField[T]) UnmarshalJSON(data []byte) error {
 
 // UpdateEventRequest for partial updates
 type UpdateEventRequest struct {
-	Title         *string             `json:"title"`
-	Description   *string             `json:"description"`
-	StartAt       *string             `json:"start_at"`
-	EndAt         json.RawMessage     `json:"end_at,omitempty"`
-	LocationName  patchField[string]  `json:"location_name,omitzero"`
-	Address       patchField[string]  `json:"address,omitzero"`
-	City          patchField[string]  `json:"city,omitzero"`
-	State         patchField[string]  `json:"state,omitzero"`
-	Country       patchField[string]  `json:"country,omitzero"`
-	Latitude      patchField[float64] `json:"latitude,omitzero"`
-	Longitude     patchField[float64] `json:"longitude,omitzero"`
-	EventType     patchField[string]  `json:"event_type,omitzero"`
-	CoverImageURL *string             `json:"cover_image_url"`
-	Capacity      *int                `json:"capacity"`
-	Status        *string             `json:"status"`
-	Visibility    *string             `json:"visibility"`
-	IsPaid        *bool               `json:"is_paid"`
-	TicketPrice   *float64            `json:"ticket_price"`
+	Title              *string             `json:"title"`
+	Description        *string             `json:"description"`
+	StartAt            *string             `json:"start_at"`
+	EndAt              json.RawMessage     `json:"end_at,omitempty"`
+	LocationName       patchField[string]  `json:"location_name,omitzero"`
+	Address            patchField[string]  `json:"address,omitzero"`
+	City               patchField[string]  `json:"city,omitzero"`
+	State              patchField[string]  `json:"state,omitzero"`
+	Country            patchField[string]  `json:"country,omitzero"`
+	Latitude           patchField[float64] `json:"latitude,omitzero"`
+	Longitude          patchField[float64] `json:"longitude,omitzero"`
+	EventType          patchField[string]  `json:"event_type,omitzero"`
+	CoverImageURL      *string             `json:"cover_image_url"`
+	Capacity           *int                `json:"capacity"`
+	Status             *string             `json:"status"`
+	Visibility         requestedVisibility `json:"visibility,omitempty"`
+	ConfirmPublication bool                `json:"confirm_publication,omitempty"`
+	IsPaid             *bool               `json:"is_paid"`
+	TicketPrice        *float64            `json:"ticket_price"`
 }
 
 type EventHandler struct {
@@ -112,8 +126,8 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 	}
 
 	visibility := domain.VisibilityPublic
-	if req.Visibility == "PRIVATE" {
-		visibility = domain.VisibilityPrivate
+	if req.Visibility != "" {
+		visibility = domain.Visibility(req.Visibility)
 	}
 
 	e := &domain.Event{
@@ -267,8 +281,13 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 	if req.Status != nil {
 		existing.Status = domain.Status(*req.Status)
 	}
-	if req.Visibility != nil {
-		existing.Visibility = domain.Visibility(*req.Visibility)
+	if req.Visibility != "" {
+		next := domain.Visibility(req.Visibility)
+		if existing.Visibility != domain.VisibilityPublic && next == domain.VisibilityPublic && !req.ConfirmPublication {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "set confirm_publication to true to make this event public"})
+			return
+		}
+		existing.Visibility = next
 	}
 	if req.IsPaid != nil {
 		existing.IsPaid = *req.IsPaid

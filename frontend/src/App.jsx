@@ -2,7 +2,7 @@ import HelpCenter from './components/HelpCenter';
 import { importWithAssetRecovery } from './lib/importWithAssetRecovery';
 import { readBrowserStorage, writeBrowserStorage } from './lib/browserStorage';
 import React, { useEffect, Suspense, lazy } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, useMatch } from 'react-router-dom';
 
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -140,6 +140,7 @@ function InnerApp() {
   const { user, loading, showAuthModal, setShowAuthModal, handleLogout, handleAuthSuccess, authNotice } = useAuth();
   useChatDelivery(user?.id);
   const navigate = useNavigate();
+  const sharedEvent = useMatch('/events/:id');
   const { data: ownerStatus } = useOwnerStatusQuery({ enabled: Boolean(user) });
 
   // Selected ride states for Map View
@@ -225,11 +226,7 @@ function InnerApp() {
           } />
 
           {/* Events Routes — EventsFeed handles its own geolocation */}
-          <Route path="/events" element={
-            <ProtectedRoute>
-              <EventsFeed />
-            </ProtectedRoute>
-          } />
+          <Route path="/events" element={<EventsFeed />} />
           <Route path="/events/create" element={
             <ProtectedRoute>
               <CreateEventForm />
@@ -240,11 +237,7 @@ function InnerApp() {
               <CreateEventForm />
             </ProtectedRoute>
           } />
-          <Route path="/events/:id" element={
-            <ProtectedRoute>
-              <EventDetail />
-            </ProtectedRoute>
-          } />
+          <Route path="/events/:id" element={<EventDetail />} />
           <Route path="/my-tickets" element={
             <ProtectedRoute>
               <MyTickets />
@@ -356,9 +349,7 @@ function InnerApp() {
           handleAuthSuccess(authenticatedUser);
           if (isNewRegistration) {
             navigate('/setup-profile');
-          } else if (readBrowserStorage('sessionStorage', 'pendingJoinCode')) {
-            navigate('/rides');
-          } else {
+          } else if (!sharedEvent || sharedEvent.params.id === 'create') {
             navigate('/rides');
           }
         }}

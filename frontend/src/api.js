@@ -774,7 +774,8 @@ export function useEventsQuery(params, options = {}) {
       readPage(response, Number(params?.limit) || 20);
       return response;
     },
-    staleTime: 30000,
+    staleTime: 0,
+    gcTime: 0,
     ...options,
   });
 }
@@ -792,7 +793,8 @@ export function useEventStatsQuery(params, options = {}) {
   return useQuery({
     queryKey: eventQueryKeys.stats(params),
     queryFn: ({ signal }) => eventsApi.getStats(params, { signal }),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 0,
+    gcTime: 0,
     ...options,
   });
 }
@@ -801,7 +803,8 @@ export function usePopularLocationsQuery(params, options = {}) {
   return useQuery({
     queryKey: eventQueryKeys.popularLocations(params),
     queryFn: ({ signal }) => eventsApi.getPopularLocations(params, { signal }),
-    staleTime: 10 * 60 * 1000,
+    staleTime: 0,
+    gcTime: 0,
     ...options,
   });
 }

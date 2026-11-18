@@ -1,12 +1,14 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/ridersync/event-service/internal/application/attendee"
+	"github.com/ridersync/event-service/internal/domain/event"
 	"github.com/ridersync/event-service/internal/interfaces/http/middleware"
 )
 
@@ -36,6 +38,10 @@ func (h *RSVPHandler) RSVP(c *gin.Context) {
 
 	status, err := h.service.RSVP(c.Request.Context(), eventID, userID)
 	if err != nil {
+		if errors.Is(err, event.ErrEventNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": event.ErrEventNotFound.Error()})
+			return
+		}
 		if err.Error() == "already rsvped" {
 			c.JSON(http.StatusConflict, gin.H{"error": "already registered for this event"})
 			return
@@ -68,6 +74,10 @@ func (h *RSVPHandler) CancelRSVP(c *gin.Context) {
 	}
 
 	if err := h.service.CancelRSVP(c.Request.Context(), eventID, userID); err != nil {
+		if errors.Is(err, event.ErrEventNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": event.ErrEventNotFound.Error()})
+			return
+		}
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return
 	}

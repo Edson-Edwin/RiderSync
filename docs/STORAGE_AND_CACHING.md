@@ -34,16 +34,14 @@ throw when browser storage is unavailable. Such sessions cannot survive a page r
 | Data | Cache | Freshness |
 | --- | --- | --- |
 | Fingerprinted JS/CSS assets | Existing Vercel/browser immutable cache | One year; new build hashes replace old assets |
-| Event discovery | TanStack Query memory | 30 seconds; full filters/page and account scope in the key |
-| Event statistics | TanStack Query memory | Five minutes per location/radius |
-| Popular event locations | TanStack Query memory | Ten minutes per location/radius |
+| Event discovery, statistics and popular locations | TanStack Query memory | Refetch on entry, discard inactive queries immediately |
+| Event detail | TanStack Query memory, keyed by event and viewer | Check access before displaying the event on each visit |
 | Nearby-discovery browser fix and city label | TanStack Query memory | Five minutes from the browser fix timestamp; browser permission/location still checked on every mount |
 | Other existing queries | Existing TanStack Query policy | Existing per-resource TTLs and mutation invalidation remain in place |
 
-Inactive event entries use the existing five-minute garbage collection default.
 Identical concurrent queries share a request. Event fetches consume cancellation signals.
-Returning to the same events view within freshness windows uses cached results; a changed
-location/filter/page gets its own result. Fresh rows stay visible during a background refresh.
+The event service reads discovery results from PostGIS on every request so an organizer's
+visibility change takes effect on the next search.
 Bookmark changes patch cached lists and invalidate detail; detail RSVP/bookmark changes
 invalidate the event cache. Existing create/update/delete hooks also invalidate event queries.
 AuthContext clears query data on logout and account changes, including discovery locations.
