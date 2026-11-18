@@ -39,7 +39,6 @@ export default function AdminDashboard() {
     email: '',
     password: '',
     fullName: '',
-    phoneNumber: '',
     role: 'ROLE_USER',
     isActive: true,
   });
@@ -121,7 +120,6 @@ export default function AdminDashboard() {
       email: '',
       password: '',
       fullName: '',
-      phoneNumber: '',
       role: 'ROLE_USER',
       isActive: true,
     });
@@ -133,7 +131,6 @@ export default function AdminDashboard() {
     setFormData({
       email: user.email,
       fullName: user.full_name || '',
-      phoneNumber: user.phone_number || '',
       role: user.role || 'ROLE_USER',
       isActive: user.is_active,
     });
@@ -163,7 +160,6 @@ export default function AdminDashboard() {
       if (editingUser) {
         await AdminAPI.updateUser(editingUser.id, {
           full_name: formData.fullName,
-          phone_number: formData.phoneNumber,
           role: formData.role,
           is_active: formData.isActive,
         });

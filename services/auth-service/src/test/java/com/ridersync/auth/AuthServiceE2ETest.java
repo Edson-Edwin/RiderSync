@@ -21,7 +21,7 @@ public class AuthServiceE2ETest extends AbstractIntegrationTest {
     @Test
     public void testRegistrationAndLoginFlow() {
         // 1. Register a new user (Returns MessageResponse)
-        AuthDto.RegisterRequest registerRequest = new AuthDto.RegisterRequest("john.doe@example.com", "password123", "John Doe", "1234567890");
+        AuthDto.RegisterRequest registerRequest = new AuthDto.RegisterRequest("john.doe@example.com", "password123", "John Doe", "9876543210");
         ResponseEntity<AuthDto.MessageResponse> regResponse = restTemplate.postForEntity("/api/v1/auth/register", registerRequest, AuthDto.MessageResponse.class);
         
         assertThat(regResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -43,6 +43,7 @@ public class AuthServiceE2ETest extends AbstractIntegrationTest {
         assertThat(verifyResponse.getBody()).isNotNull();
         assertThat(verifyResponse.getBody().getAccessToken()).isNotEmpty();
         assertThat(verifyResponse.getBody().getRefreshToken()).isNotEmpty();
+        assertThat(verifyResponse.getBody().getUser().getPhoneNumber()).isEqualTo("+919876543210");
 
         // 4. Login with the same user
         AuthDto.LoginRequest loginRequest = new AuthDto.LoginRequest("john.doe@example.com", "password123");

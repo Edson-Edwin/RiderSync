@@ -1,9 +1,10 @@
+import { normalizePhoneNumber, phoneFormatError, duplicatePhoneError } from '../lib/phoneNumber';
 import DateField from './core/DateField';
 import { garageNumberError, optionalGarageNumber } from '../lib/garageSpecs';
 import { formatLocalDate, parseLocalDate } from '../lib/localDate';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Camera, ChevronRight, Check, CheckCircle2, Plus, Trash2 } from 'lucide-react';
+import { Camera, ChevronRight, Check, Plus, Trash2 } from 'lucide-react';
 import CountrySelector from './CountrySelector';
 import PhoneInput from './PhoneInput';
 import { UserAPI, MotorcycleAPI, EmergencyContactAPI } from '../api';
@@ -12,8 +13,8 @@ export default function ProfileStepper({ user, onComplete }) {
   const [step, setStep] = useState(1);
   const [formData, setFormData] = useState({
     // Form 1
-    phoneNumberCode: '+1',
-    phoneNumber: user?.phoneNumber || '',
+    phoneNumberCode: '+91',
+    phoneNumber: user?.phone_number ?? user?.phoneNumber ?? '',
     nationality: '',
     bloodGroup: '',
     gender: '',
@@ -29,7 +30,7 @@ export default function ProfileStepper({ user, onComplete }) {
     vehiclePhoto: null,
     // Form 3 (safety contacts)
     emergencyContacts: [
-      { person: '', relationship: '', code: '+1', number: '' }
+      { person: '', relationship: '', code: '+91', number: '' }
     ]
   });
 
@@ -37,19 +38,8 @@ export default function ProfileStepper({ user, onComplete }) {
     fetch('https://ipapi.co/json/')
       .then(res => res.json())
       .then(data => {
-        if (data && data.country_calling_code) {
-          setFormData(prev => {
-            const code = data.country_calling_code;
-            const newContacts = prev.emergencyContacts.map(contact => 
-              contact.code === '+1' ? { ...contact, code } : contact
-            );
-            return {
-              ...prev,
-              phoneNumberCode: prev.phoneNumberCode === '+1' ? code : prev.phoneNumberCode,
-              nationality: prev.nationality === '' ? data.country_name : prev.nationality,
-              emergencyContacts: newContacts
-            };
-          });
+        if (data?.country_name) {
+          setFormData(prev => ({ ...prev, nationality: prev.nationality || data.country_name }));
         }
       })
       .catch(err => console.error('Failed to fetch IP location:', err));
@@ -57,6 +47,7 @@ export default function ProfileStepper({ user, onComplete }) {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const [phoneErrors, setPhoneErrors] = useState({});
   const [dobError, setDobError] = useState(null);
 
   useEffect(() => {
@@ -80,6 +71,7 @@ export default function ProfileStepper({ user, onComplete }) {
   }, [formData.dateOfBirth]);
 
   const handleEmergencyContactChange = (index, field, value) => {
+    setPhoneErrors({});
     setFormData(prev => {
       const newContacts = [...prev.emergencyContacts];
       newContacts[index] = { ...newContacts[index], [field]: value };
@@ -96,6 +88,7 @@ export default function ProfileStepper({ user, onComplete }) {
 
   const removeEmergencyContact = (index) => {
     if (formData.emergencyContacts.length <= 1) return;
+    setPhoneErrors({});
     setFormData(prev => ({
       ...prev,
       emergencyContacts: prev.emergencyContacts.filter((_, i) => i !== index)
@@ -104,6 +97,7 @@ export default function ProfileStepper({ user, onComplete }) {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'phoneNumber' || name === 'phoneNumberCode') setPhoneErrors({});
     if (name === 'year') setError(null);
     setFormData(prev => ({ ...prev, [name]: value }));
   };
@@ -113,6 +107,10 @@ export default function ProfileStepper({ user, onComplete }) {
     setError(null);
     
     if (step === 1) {
+      if (formData.phoneNumber.trim() && !normalizePhoneNumber(formData.phoneNumber, formData.phoneNumberCode)) {
+        setPhoneErrors({ phoneNumber: phoneFormatError });
+        return;
+      }
       if (dobError) {
         setError(dobError);
         return;
@@ -132,12 +130,33 @@ export default function ProfileStepper({ user, onComplete }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setIsSubmitting(true);
     setError(null);
     try {
-      // 1. Update Profile
+      const contacts = [];
+      const seen = new Set();
+      for (const [index, contact] of formData.emergencyContacts.entries()) {
+        if (!contact.person && !contact.number && !contact.relationship) continue;
+        const number = normalizePhoneNumber(contact.number, contact.code);
+        if (!number || seen.has(number)) {
+          setPhoneErrors({ [`emergencyNumber_${index}`]: number ? duplicatePhoneError : phoneFormatError });
+          return;
+        }
+        seen.add(number);
+        contacts.push({ index, id: contact.savedId, name: contact.person, relationship: contact.relationship || 'Emergency', phone_number: number });
+      }
+      if (contacts.length) {
+        const saved = await EmergencyContactAPI.list();
+        const duplicate = contacts.find(draft => saved.some(record =>
+          draft.id !== record.id && draft.phone_number === normalizePhoneNumber(record.phone_number)));
+        if (duplicate) {
+          setPhoneErrors({ [`emergencyNumber_${duplicate.index}`]: duplicatePhoneError });
+          return;
+        }
+      }
       await UserAPI.updateProfile({
-        phone_number: `${formData.phoneNumberCode}${formData.phoneNumber}`,
+        phone_number: normalizePhoneNumber(formData.phoneNumber, formData.phoneNumberCode),
         nationality: formData.nationality,
         blood_group: formData.bloodGroup,
         gender: formData.gender,
@@ -145,7 +164,22 @@ export default function ProfileStepper({ user, onComplete }) {
         address: formData.address
       });
 
-      // 2. Add Motorcycle
+      // Keep the saved contact ID so a later failure can be retried from this form.
+      for (const { index, id, ...contact } of contacts) {
+        try {
+          if (id) await EmergencyContactAPI.update(id, contact);
+          else {
+            const saved = await EmergencyContactAPI.create(contact);
+            if (saved?.id) handleEmergencyContactChange(index, 'savedId', saved.id);
+          }
+        } catch (err) {
+          if (err.status !== 409 && !(err.status === 400 && /phone/i.test(err.message))) throw err;
+          setPhoneErrors({ [`emergencyNumber_${index}`]: err.status === 409 ? duplicatePhoneError : phoneFormatError });
+          return;
+        }
+      }
+
+      // Add the motorcycle after the contacts have been saved.
       if (formData.manufacturerName || formData.model) {
         await MotorcycleAPI.create({
           make: formData.manufacturerName || 'Unknown',
@@ -157,20 +191,6 @@ export default function ProfileStepper({ user, onComplete }) {
         });
       }
 
-      // 3. Add Emergency Contacts
-      if (formData.emergencyContacts && formData.emergencyContacts.length > 0) {
-        for (const contact of formData.emergencyContacts) {
-          if (contact.person && contact.number) {
-            await EmergencyContactAPI.create({
-              name: contact.person,
-              relationship: contact.relationship || 'Emergency',
-              phone_number: `${contact.code}${contact.number}`
-            });
-          }
-        }
-      }
-
-      console.log("Setup data submitted successfully!");
       if (onComplete) onComplete();
     } catch (err) {
       console.error("Failed to save profile:", err);
@@ -289,18 +309,18 @@ export default function ProfileStepper({ user, onComplete }) {
                   </div>
 
                   <div style={{ gridColumn: '1 / -1' }}>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#4b5563' }}>Phone Number</label>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#4b5563' }} htmlFor="phoneNumber">Phone Number</label>
                     <div style={{ position: 'relative' }}>
                       <PhoneInput 
                         countryCodeValue={formData.phoneNumberCode}
                         onCountryCodeChange={handleChange}
                         phoneValue={formData.phoneNumber}
                         onPhoneChange={handleChange}
+                        required={false}
+                        error={phoneErrors.phoneNumber}
                         name="phoneNumber"
                       />
-                      <div style={{ position: 'absolute', right: '1rem', top: '50%', transform: 'translateY(-50%)', display: 'flex', alignItems: 'center', gap: '0.25rem', color: '#10b981', fontSize: '0.8rem', fontWeight: 'bold' }}>
-                        <CheckCircle2 size={16} /> Verified
-                      </div>
+                      {phoneErrors.phoneNumber && <p role="alert" id="phoneNumber-error">{phoneErrors.phoneNumber}</p>}
                     </div>
                   </div>
 
@@ -482,14 +502,16 @@ export default function ProfileStepper({ user, onComplete }) {
                         </div>
 
                         <div style={{ gridColumn: '1 / -1' }}>
-                          <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Emergency Contact Number</label>
+                          <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }} htmlFor={`emergencyNumber_${index}`}>Emergency Contact Number</label>
                           <PhoneInput 
                             countryCodeValue={contact.code}
                             onCountryCodeChange={(e) => handleEmergencyContactChange(index, 'code', e.target.value)}
                             phoneValue={contact.number}
                             onPhoneChange={(e) => handleEmergencyContactChange(index, 'number', e.target.value)}
+                            error={phoneErrors[`emergencyNumber_${index}`]}
                             name={`emergencyNumber_${index}`}
                           />
+                          {phoneErrors[`emergencyNumber_${index}`] && <p role="alert" id={`emergencyNumber_${index}-error`}>{phoneErrors[`emergencyNumber_${index}`]}</p>}
                         </div>
 
                       </div>

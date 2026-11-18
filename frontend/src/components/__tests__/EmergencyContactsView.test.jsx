@@ -58,7 +58,7 @@ it('saves a contact without changing the page into an automatic-alert promise', 
   await user.click(await screen.findByRole('button', { name: 'Add Emergency Contact Now' }));
   await user.type(screen.getByPlaceholderText('e.g. Jane Doe'), contact.name);
   await user.type(screen.getByPlaceholderText('e.g. Spouse / Parent / Friend'), contact.relationship);
-  await user.type(screen.getByPlaceholderText('e.g. +1 555-9988'), contact.phone_number);
+  await user.type(screen.getByLabelText('Phone Number *'), contact.phone_number);
   await user.click(screen.getByRole('button', { name: /Save Safety Contact/ }));
 
   await waitFor(() => expect(EmergencyContactAPI.create).toHaveBeenCalledWith({
@@ -69,4 +69,24 @@ it('saves a contact without changing the page into an automatic-alert promise', 
   expect(await screen.findByRole('link', { name: contact.phone_number })).toHaveAttribute('href', `tel:${contact.phone_number}`);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expectManualSafetyLimits();
+});
+
+it('withholds dialing for a malformed saved number and keeps a rejected edit available for repair', async () => {
+  EmergencyContactAPI.list.mockResolvedValue([{ ...contact, phone_number: 'not-a-phone' }]);
+  EmergencyContactAPI.update.mockRejectedValue(Object.assign(new Error('duplicate'), { status: 409 }));
+  render(<EmergencyContactsView />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  const number = screen.getByLabelText('Phone Number *');
+  await user.click(screen.getByRole('button', { name: /Update Contact/ }));
+  expect(number).toHaveAccessibleDescription(/complete phone number/);
+  expect(EmergencyContactAPI.update).not.toHaveBeenCalled();
+  await user.clear(number);
+  await user.type(number, '098765 43210');
+  await user.click(screen.getByRole('button', { name: /Update Contact/ }));
+  expect(number).toHaveAccessibleDescription(/already saved/);
+  expect(number).toHaveValue('098765 43210');
+  expect(screen.getByLabelText('Contact Name *')).toHaveValue(contact.name);
+  expect(EmergencyContactAPI.update).toHaveBeenCalledWith(contact.id, expect.objectContaining({ phone_number: contact.phone_number }));
 });

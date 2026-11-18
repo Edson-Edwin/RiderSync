@@ -7,6 +7,7 @@ import '../services/media_service.dart';
 import '../services/live_tracking_controller.dart';
 import '../core/network/api_client.dart';
 import '../models/user_model.dart';
+import '../models/contact_phone.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/entity_form.dart';
@@ -38,7 +39,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             fields: [
               FormFieldSpec('full_name', 'Full name', value: u.fullName),
               FormFieldSpec('phone_number', 'Phone number',
-                  value: u.phoneNumber, optional: true),
+                  value: u.phoneNumber,
+                  optional: true,
+                  hint: phoneHint,
+                  validator: (value) => value == u.phoneNumber?.trim()
+                      ? null
+                      : phoneError(value)),
               FormFieldSpec('nationality', 'Nationality',
                   value: u.nationality, optional: true),
               FormFieldSpec('blood_group', 'Blood group',
@@ -46,7 +52,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               FormFieldSpec('address', 'Address',
                   value: u.address, optional: true)
             ],
-            onSave: ApiService.updateProfile));
+            onSave: (data) async {
+              final phone = data['phone_number'] as String;
+              if (phone == (u.phoneNumber ?? '').trim()) {
+                data.remove('phone_number');
+              } else {
+                data['phone_number'] = normalizedPhone(phone) ?? '';
+              }
+              await ApiService.updateProfile(data);
+            }));
     if (saved == true && mounted) ref.invalidate(userProfileProvider);
   }
 

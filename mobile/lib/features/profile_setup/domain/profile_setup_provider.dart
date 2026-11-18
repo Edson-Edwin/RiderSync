@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../../../models/contact_phone.dart';
 import '../../../models/motorcycle_validation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../repositories/profile_setup_repository.dart';
@@ -114,6 +115,8 @@ class ProfileSetupState {
 class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
   final ProfileSetupRepository _repository;
 
+  String? _savedContactId;
+
   ProfileSetupNotifier(this._repository) : super(ProfileSetupState());
 
   void updateField({
@@ -175,6 +178,11 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
       final error =
           modelYearError(state.vehicleYear) ?? engineSizeError(state.engineCc);
       if (error != null) throw FormatException(error);
+      final phone = normalizedPhone(state.phone);
+      final emergencyPhone = normalizedPhone(state.emergencyPhone);
+      if (phone == null || emergencyPhone == null) {
+        throw const FormatException(invalidPhone);
+      }
       String? photoUrl;
       if (state.profilePhoto != null) {
         photoUrl = await _repository.uploadProfilePhoto(state.profilePhoto!);
@@ -184,7 +192,7 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
       await _repository.updatePersonalInfo({
         'full_name': state.fullName,
         'email': state.email,
-        'phone_number': state.phone,
+        'phone_number': phone,
         'nationality': state.nationality,
         'blood_group': state.bloodGroup,
         'gender': state.gender,
@@ -193,7 +201,14 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
         if (photoUrl != null) 'avatar_url': photoUrl,
       });
 
-      // 2. Submit Vehicle
+      // Check contact uniqueness before creating a bike. If the bike save fails,
+      // the next attempt edits the contact we have already created.
+      _savedContactId = await _repository.saveEmergencyContact({
+        'name': state.emergencyName,
+        'relationship': state.emergencyRelationship,
+        'phone_number': emergencyPhone,
+      }, id: _savedContactId);
+
       await _repository.addMotorcycle({
         'make': state.vehicleMake,
         'model': state.vehicleModel,
@@ -203,13 +218,7 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
         'is_primary': true,
       });
 
-      // 3. Submit Emergency Contact
-      await _repository.addEmergencyContact({
-        'name': state.emergencyName,
-        'relationship': state.emergencyRelationship,
-        'phone_number': state.emergencyPhone,
-      });
-
+      _savedContactId = null;
       state = state.copyWith(isLoading: false);
     } catch (e) {
       state = state.copyWith(

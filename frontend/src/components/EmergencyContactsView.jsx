@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import useDialogAccessibility from '../hooks/useDialogAccessibility';
 import { motion } from 'framer-motion';
 import { ShieldAlert, Plus, PhoneCall, Trash2, Edit3, HeartHandshake, X } from 'lucide-react';
+import { normalizePhoneNumber, phoneFormatError, duplicatePhoneError } from '../lib/phoneNumber';
 import { EmergencyContactAPI } from '../api';
 
 export default function EmergencyContactsView() {
@@ -21,6 +22,8 @@ export default function EmergencyContactsView() {
   const [relationship, setRelationship] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
 
+  const [phoneError, setPhoneError] = useState('');
+
   const fetchContacts = async () => {
     setLoading(true);
     try {
@@ -38,6 +41,8 @@ export default function EmergencyContactsView() {
   }, []);
 
   const openAddModal = () => {
+    setPhoneError('');
+    setError(null);
     setEditingContact(null);
     setName('');
     setRelationship('');
@@ -46,6 +51,8 @@ export default function EmergencyContactsView() {
   };
 
   const openEditModal = (contact) => {
+    setPhoneError('');
+    setError(null);
     setEditingContact(contact);
     setName(contact.name);
     setRelationship(contact.relationship);
@@ -56,9 +63,16 @@ export default function EmergencyContactsView() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (saving) return;
+    const normalized = normalizePhoneNumber(phoneNumber);
+    if (!normalized) { setPhoneError(phoneFormatError); return; }
+    if (contacts.some(c => c.id !== editingContact?.id && normalizePhoneNumber(c.phone_number) === normalized)) {
+      setPhoneError(duplicatePhoneError);
+      return;
+    }
+    setPhoneError('');
     setSaving(true);
     setError(null);
-    const payload = { name, relationship, phone_number: phoneNumber };
+    const payload = { name, relationship, phone_number: normalized };
 
     try {
       if (editingContact) {
@@ -69,7 +83,9 @@ export default function EmergencyContactsView() {
       setShowModal(false);
       fetchContacts();
     } catch (err) {
-      setError(err.message);
+      if (err.status === 409) setPhoneError(duplicatePhoneError);
+      else if (err.status === 400 && /phone/i.test(err.message)) setPhoneError(phoneFormatError);
+      else setError(err.message);
     } finally { setSaving(false); }
   };
 
@@ -128,7 +144,9 @@ export default function EmergencyContactsView() {
         </motion.div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 350px), 1fr))', gap: '1.8rem' }}>
-          {contacts.map((contact, index) => (
+          {contacts.map((contact, index) => {
+            const dialNumber = normalizePhoneNumber(contact.phone_number);
+            return (
             <motion.div
               key={contact.id}
               initial={{ opacity: 0, y: 20 }}
@@ -152,9 +170,9 @@ export default function EmergencyContactsView() {
 
                 <div style={{ background: 'var(--bg-card-subtle)', padding: '1rem', borderRadius: '12px', fontSize: '0.95rem', marginBottom: '1.5rem', border: '1px solid var(--border-color)' }}>
                   <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', fontWeight: '700', marginBottom: '0.2rem' }}>PHONE NUMBER</span>
-                  <a href={`tel:${contact.phone_number}`} style={{ color: 'var(--accent-teal)', textDecoration: 'none', fontWeight: '800', fontSize: '1.1rem', letterSpacing: '0.04em' }}>
+                  {dialNumber ? <a href={`tel:${dialNumber}`} style={{ color: 'var(--accent-teal)', textDecoration: 'none', fontWeight: '800', fontSize: '1.1rem', letterSpacing: '0.04em' }}>
                     {contact.phone_number}
-                  </a>
+                  </a> : <span>Edit this contact to add a valid phone number.</span>}
                 </div>
               </div>
 
@@ -167,7 +185,8 @@ export default function EmergencyContactsView() {
                 </button>
               </div>
             </motion.div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -192,10 +211,11 @@ export default function EmergencyContactsView() {
             {error && <p role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</p>}
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.2rem' }}>
               <div>
-                <label className="input-label-faang">Contact Name *</label>
+                <label className="input-label-faang" htmlFor="contact-name">Contact Name *</label>
                 <input
                   type="text"
                   className="input-faang"
+                  id="contact-name"
                   placeholder="e.g. Jane Doe"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -204,10 +224,11 @@ export default function EmergencyContactsView() {
               </div>
 
               <div>
-                <label className="input-label-faang">Relationship *</label>
+                <label className="input-label-faang" htmlFor="contact-relationship">Relationship *</label>
                 <input
                   type="text"
                   className="input-faang"
+                  id="contact-relationship"
                   placeholder="e.g. Spouse / Parent / Friend"
                   value={relationship}
                   onChange={(e) => setRelationship(e.target.value)}
@@ -216,15 +237,20 @@ export default function EmergencyContactsView() {
               </div>
 
               <div>
-                <label className="input-label-faang">Phone Number *</label>
+                <label className="input-label-faang" htmlFor="contact-phone">Phone Number *</label>
                 <input
                   type="tel"
                   className="input-faang"
-                  placeholder="e.g. +1 555-9988"
+                  id="contact-phone"
+                  aria-invalid={Boolean(phoneError)}
+                  aria-describedby={phoneError ? "contact-phone-help contact-phone-error" : "contact-phone-help"}
+                  placeholder="e.g. +91 98765 43210"
                   value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  onChange={(e) => { setPhoneNumber(e.target.value); setPhoneError(''); }}
                   required
                 />
+                <small id="contact-phone-help">Use a local Indian number or include + and the country calling code. Confirm the number and permission with your contact.</small>
+                {phoneError && <p id="contact-phone-error" role="alert">{phoneError}</p>}
               </div>
 
               <div style={{ display: 'flex', gap: '0.8rem', justifyContent: 'flex-end', marginTop: '1rem' }}>

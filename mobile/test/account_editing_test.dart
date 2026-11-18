@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:roadsync_mobile/core/network/api_client.dart';
+import 'package:roadsync_mobile/models/contact_phone.dart';
 import 'package:roadsync_mobile/features/auth/domain/password_policy.dart';
 import 'package:roadsync_mobile/screens/garage_screen.dart';
 import 'package:roadsync_mobile/screens/emergency_sos_screen.dart';
@@ -125,8 +126,15 @@ void main() {
     await tester.ensureVisible(find.byTooltip('Edit contact'));
     await tester.tap(find.byTooltip('Edit contact'));
     await tester.pumpAndSettle();
-    await tester.enterText(
-        find.widgetWithText(TextFormField, 'Phone number'), '+919876543211');
+    final phone = find.widgetWithText(TextFormField, 'Phone number');
+    await tester.enterText(phone, 'wrong9876543211');
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text(invalidPhone), findsOneWidget);
+    expect(saved, isNull);
+    expect(find.text('Jamie'), findsWidgets);
+    await tester.enterText(phone, '98765-43211');
     await tester.ensureVisible(find.text('Save'));
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
@@ -134,6 +142,50 @@ void main() {
     expect(saved?['phone_number'], '+919876543211');
     expect(find.textContaining('+919876543211'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+  testWidgets('legacy invalid contact cannot dial and duplicate stays editable',
+      (tester) async {
+    var writes = 0;
+    ApiClient.client = MockClient((request) async {
+      if (request.method != 'GET') writes++;
+      return http.Response(
+          jsonEncode([
+            {
+              'id': 'bad',
+              'name': 'Old',
+              'relationship': 'Friend',
+              'phone_number': 'bad9876543210'
+            },
+            {
+              'id': 'valid',
+              'name': 'Sam',
+              'relationship': 'Friend',
+              'phone_number': '09876543210'
+            }
+          ]),
+          200);
+    });
+    await host(tester, const EmergencySosScreen());
+    expect(
+        tester
+            .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Edit number to call'))
+            .onPressed,
+        isNull);
+    await tester.tap(find.byTooltip('Add safety contact'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Name'), 'New rider');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Relationship'), 'Friend');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Phone number'), '+91 98765 43210');
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text(duplicatePhone), findsOneWidget);
+    expect(find.text('New rider'), findsOneWidget);
+    expect(writes, 0);
   });
   testWidgets(
       'primary motorcycle actions fit a narrow phone with enlarged text',

@@ -35,7 +35,15 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
       const dialog = page.getByRole('dialog', { name: 'Emergency contact details' });
       await dialog.getByPlaceholder('e.g. Jane Doe').fill('Jamie Rider');
       await dialog.getByPlaceholder('e.g. Spouse / Parent / Friend').fill('Friend');
-      await dialog.getByPlaceholder('e.g. +1 555-9988').fill('+919876543210');
+      const phoneField = dialog.locator('input[type="tel"]');
+      await phoneField.fill('not-a-phone');
+      await dialog.getByRole('button', { name: /Save Safety Contact/ }).click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByPlaceholder('e.g. Jane Doe')).toHaveValue('Jamie Rider');
+      await expect(dialog.getByPlaceholder('e.g. Spouse / Parent / Friend')).toHaveValue('Friend');
+      await expect(phoneField).toHaveValue('not-a-phone');
+      expect(contactWrites).toHaveLength(0);
+      await phoneField.fill('098765 43210');
       await dialog.getByRole('button', { name: /Save Safety Contact/ }).click();
       await expect(dialog).toBeHidden();
       await expect(page.getByRole('link', { name: '+919876543210', exact: true })).toHaveAttribute('href', 'tel:+919876543210');
@@ -49,6 +57,13 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
       await expect(page.getByRole('heading', { name: /EMERGENCY SAFETY CONTACTS/ })).toBeInViewport();
       await page.screenshot({ path: testInfo.outputPath('contacts-saved.png'), fullPage: true, animations: 'disabled' });
 
+      await page.getByRole('button', { name: 'Add Emergency Contact', exact: true }).click();
+      await dialog.getByPlaceholder('e.g. Jane Doe').fill('Same friend');
+      await dialog.getByPlaceholder('e.g. Spouse / Parent / Friend').fill('Family');
+      await phoneField.fill('+91 98765-43210');
+      await dialog.getByRole('button', { name: /Save Safety Contact/ }).click();
+      await expect(dialog.getByText(/already|duplicate/i)).toBeVisible();
+      expect(contactWrites).toHaveLength(1);
       await page.goto('/location-sharing');
       await expect(page.getByText(/“Need help” is a ride-group status/)).toBeVisible();
       await expect(page.getByText(/It does not contact emergency services/)).toBeVisible();

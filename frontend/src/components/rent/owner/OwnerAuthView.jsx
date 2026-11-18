@@ -1,3 +1,4 @@
+import { normalizePhoneNumber, phoneFormatError } from '../../../lib/phoneNumber';
 import NewPasswordField from '../../core/NewPasswordField';
 import { passwordPolicyError } from '../../../lib/passwordPolicy';
 import React, { useState } from 'react';
@@ -36,6 +37,7 @@ export default function OwnerAuthView() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
+  const [phoneError, setPhoneError] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
 
   const [showPassword, setShowPassword] = useState(false);
@@ -77,7 +79,9 @@ export default function OwnerAuthView() {
       } else {
         const policyError = passwordPolicyError(password);
         if (policyError) throw new Error(policyError);
-        const res = await AuthAPI.register({ email, password, full_name: fullName, phone_number: phoneNumber });
+        const phone = normalizePhoneNumber(phoneNumber);
+        if (!phone) { setPhoneError(phoneFormatError); return; }
+        const res = await AuthAPI.register({ email, password, full_name: fullName, phone_number: phone });
         setOtpMsg(res.message || "Your OTP email is queued for delivery. Enter the code when it arrives.");
         setStep(2);
       }
@@ -226,7 +230,8 @@ export default function OwnerAuthView() {
                         <input type="text" placeholder="Agency Name" required value={fullName} onChange={handleNameChange} style={{...inputStyle, marginBottom: 0, borderColor: nameError ? '#ef4444' : '#d4d4d8'}} />
                         {nameError && <div style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px' }}>{nameError}</div>}
                       </div>
-                      <input type="tel" placeholder="Mobile Number" required value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} style={inputStyle} />
+                      <input type="tel" placeholder="Mobile Number" required value={phoneNumber} aria-label="Mobile number" aria-invalid={Boolean(phoneError)} aria-describedby={phoneError ? 'owner-phone-error' : undefined} onChange={e => { setPhoneNumber(e.target.value); setPhoneError(''); }} style={inputStyle} />
+                      {phoneError && <small role="alert" id="owner-phone-error">{phoneError}</small>}
                     </>
                   )}
                   <input type="email" placeholder="Work Email" required value={email} onChange={e => setEmail(e.target.value)} style={inputStyle} />

@@ -110,11 +110,6 @@ class _EntityFormState extends State<EntityForm> {
                                         int.parse(s) <= 0)) {
                                   return 'Enter a positive whole number';
                                 }
-                                if (f.keyName.contains('phone') &&
-                                    s.replaceAll(RegExp(r'\D'), '').length <
-                                        7) {
-                                  return 'Enter a valid phone number';
-                                }
                                 return null;
                               })),
                     if (_error != null)

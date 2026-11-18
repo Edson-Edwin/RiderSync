@@ -80,7 +80,7 @@ public class UserService {
         }
         user.updateProfile(
                 request.getFullName(), 
-                request.getPhoneNumber(), 
+                null,
                 request.getAvatarUrl(),
                 request.getNationality(),
                 request.getBloodGroup(),
@@ -89,6 +89,7 @@ public class UserService {
                 request.getAddress()
         );
 
+        if (request.isPhoneNumberSupplied()) user.setPhoneNumber(PhoneNumbers.optional(request.getPhoneNumber()));
         if (request.isDateOfBirthSupplied()) user.setDateOfBirth(request.getDateOfBirth());
         user = userRepository.save(user);
         return authService.mapToUserResponse(user);
@@ -226,7 +227,8 @@ public class UserService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
 
-        user.updateProfile(request.getFullName(), request.getPhoneNumber(), null, null, null, null, null, null);
+        user.updateProfile(request.getFullName(), null, null, null, null, null, null, null);
+        if (request.isPhoneNumberSupplied()) user.setPhoneNumber(PhoneNumbers.optional(request.getPhoneNumber()));
         
         if (request.getIsActive() != null) {
             if (request.getIsActive()) {
@@ -269,11 +271,12 @@ public class UserService {
 
     @Transactional
     public AuthDto.EmergencyContactResponse addEmergencyContact(UUID userId, AuthDto.EmergencyContactRequest request) {
+        String phone = contactPhone(userId, null, request.getPhoneNumber());
         EmergencyContact contact = EmergencyContact.builder()
                 .userId(userId)
                 .name(request.getName())
                 .relationship(request.getRelationship())
-                .phoneNumber(request.getPhoneNumber())
+                .phoneNumber(phone)
                 .build();
 
         contact = emergencyContactRepository.save(contact);
@@ -282,12 +285,13 @@ public class UserService {
 
     @Transactional
     public AuthDto.EmergencyContactResponse updateEmergencyContact(UUID userId, UUID contactId, AuthDto.EmergencyContactRequest request) {
+        String phone = contactPhone(userId, contactId, request.getPhoneNumber());
         EmergencyContact contact = emergencyContactRepository.findByIdAndUserId(contactId, userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Emergency contact not found"));
 
         contact.setName(request.getName());
         contact.setRelationship(request.getRelationship());
-        contact.setPhoneNumber(request.getPhoneNumber());
+        contact.setPhoneNumber(phone);
 
         contact = emergencyContactRepository.save(contact);
         return mapToEmergencyContactResponse(contact);
@@ -298,6 +302,19 @@ public class UserService {
         EmergencyContact contact = emergencyContactRepository.findByIdAndUserId(contactId, userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Emergency contact not found"));
         emergencyContactRepository.delete(contact);
+    }
+
+    private String contactPhone(UUID userId, UUID contactId, String input) {
+        String phone = PhoneNumbers.required(input);
+        // Serialize this rider's writes even when their contact list is still empty.
+        userRepository.findForUpdate(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        boolean duplicate = emergencyContactRepository.findByUserId(userId).stream()
+                .anyMatch(other -> !other.getId().equals(contactId)
+                        && phone.equals(PhoneNumbers.canonical(other.getPhoneNumber())));
+        if (duplicate) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "phone_number: This number is already saved in your safety contacts.");
+        return phone;
     }
 
     private AuthDto.EmergencyContactResponse mapToEmergencyContactResponse(EmergencyContact c) {

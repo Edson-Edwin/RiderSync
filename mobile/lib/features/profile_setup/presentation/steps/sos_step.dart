@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../models/contact_phone.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/profile_setup_provider.dart';
 import '../widgets/profile_select_field.dart';
@@ -113,11 +114,10 @@ class _SosStepState extends ConsumerState<SosStep> {
           AuthTextField(
             controller: _phoneController,
             label: 'Phone Number *',
-            hint: 'e.g. 98765 43210',
+            hint: phoneHint,
             prefixIcon: Icons.phone_outlined,
             keyboardType: TextInputType.phone,
-            validator: (val) =>
-                val == null || val.isEmpty ? 'Enter valid phone number' : null,
+            validator: phoneError,
           ),
           const SizedBox(height: 48),
         ],

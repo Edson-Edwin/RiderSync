@@ -1,7 +1,7 @@
 import React from 'react';
 import CountrySelector from './CountrySelector';
 
-export default function PhoneInput({ countryCodeValue, onCountryCodeChange, phoneValue, onPhoneChange, name, readOnly = false }) {
+export default function PhoneInput({ countryCodeValue, onCountryCodeChange, phoneValue, onPhoneChange, name, readOnly = false, required = true, error }) {
   return (
     <div style={{ display: 'flex', width: '100%' }}>
       <CountrySelector
@@ -13,11 +13,14 @@ export default function PhoneInput({ countryCodeValue, onCountryCodeChange, phon
       />
       <input
         type="tel"
+        id={name}
         name={name}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${name}-error` : undefined}
         value={phoneValue}
         onChange={onPhoneChange}
         readOnly={readOnly}
-        required
+        required={required}
         style={{
           flex: 1,
           minWidth: 0,
@@ -30,7 +33,7 @@ export default function PhoneInput({ countryCodeValue, onCountryCodeChange, phon
           outline: 'none',
           transition: 'border-color 0.2s'
         }}
-        placeholder="e.g. 555-0123"
+        placeholder="Phone number"
       />
     </div>
   );

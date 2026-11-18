@@ -72,6 +72,66 @@ class AccountProfileIntegrationTest extends AbstractIntegrationTest {
         assertThat(loaded.getBody()).hasSize(1);
         assertThat(loaded.getBody()[0]).containsEntry("year", null).containsEntry("engine_cc", null);
     }
+    private String contactTestToken() {
+        var rider = users.save(User.builder().email(UUID.randomUUID() + "@example.test")
+                .fullName("Test rider").hashedPassword(passwords.encode("Original123!"))
+                .isVerified(true).build());
+        return (String) login(rider.getEmail(), "Original123!").get("access_token");
+    }
+
+    private Map<String, String> contact(String phone) {
+        return Map.of("name", "Ride contact", "relationship", "Friend", "phone_number", phone);
+    }
+
+    @Test void contactNumbersAreValidatedAndUniquePerRiderEvenForConcurrentCreates() {
+        String path = "/api/v1/users/me/emergency-contacts";
+        String token = contactTestToken();
+        for (String bad : java.util.List.of("not-a-phone", "   ", "1234", "+91 987654321A", "+999123456789")) {
+            var rejected = call(HttpMethod.POST, path, token, contact(bad));
+            assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(rejected.getBody().get("message").toString()).contains("phone_number");
+        }
+
+        var first = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> call(HttpMethod.POST, path, token, contact("098765 43210")));
+        var second = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> call(HttpMethod.POST, path, token, contact(" +91 (98765) 43210 ")));
+        var results = java.util.List.of(first.join(), second.join());
+        assertThat(results).extracting(ResponseEntity::getStatusCode)
+                .containsExactlyInAnyOrder(HttpStatus.OK, HttpStatus.CONFLICT);
+        var saved = results.stream().filter(r -> r.getStatusCode().is2xxSuccessful()).findFirst().orElseThrow();
+        assertThat(saved.getBody()).containsEntry("phone_number", "+919876543210");
+        var other = call(HttpMethod.POST, path, token, contact("+44 20 7946 0958"));
+        assertThat(other.getBody()).containsEntry("phone_number", "+442079460958");
+        String updatePath = path + "/" + other.getBody().get("id");
+        assertThat(call(HttpMethod.PUT, updatePath, token, contact("+91 98765 43210")).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        assertThat(call(HttpMethod.PUT, updatePath, token, contact("invalid")).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        var loaded = http.exchange(path, HttpMethod.GET, new HttpEntity<>(headers), Map[].class);
+        assertThat(loaded.getBody()).extracting(c -> c.get("phone_number"))
+                .containsExactlyInAnyOrder("+919876543210", "+442079460958");
+        assertThat(call(HttpMethod.POST, path, contactTestToken(), contact("9876543210")).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+    }
+
+    @Test void profilePhoneCanBeNormalizedOmittedAndCleared() {
+        String token = contactTestToken();
+        String path = "/api/v1/users/me";
+        var saved = call(HttpMethod.PATCH, path, token, Map.of("phone_number", "(98765) 43210"));
+        assertThat(saved.getBody()).containsEntry("phone_number", "+919876543210");
+        var invalid = call(HttpMethod.PATCH, path, token, Map.of("phone_number", "not-a-phone"));
+        assertThat(invalid.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(invalid.getBody().get("message").toString()).contains("phone_number");
+        assertThat(call(HttpMethod.PATCH, path, token, Map.of("full_name", "Updated")).getBody())
+                .containsEntry("phone_number", "+919876543210");
+        assertThat(call(HttpMethod.PATCH, path, token, java.util.Collections.singletonMap("phone_number", null)).getBody())
+                .containsEntry("phone_number", null);
+    }
+
     @Test void passwordChangeRejectsBadInputChangesLoginAndRevokesRefreshSessions() {
         var user=users.save(User.builder().email(UUID.randomUUID()+"@example.com").fullName("Password Rider").hashedPassword(passwords.encode("Original123!")).isVerified(true).build());
         var one=login(user.getEmail(),"Original123!"); var two=login(user.getEmail(),"Original123!");

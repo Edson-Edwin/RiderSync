@@ -226,8 +226,9 @@ public class AuthDto {
     public static class UpdateUserRequest {
         @jakarta.validation.constraints.Size(max = 255)
         private String fullName;
-        @jakarta.validation.constraints.Size(max = 50)
         private String phoneNumber;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean phoneNumberSupplied;
         @jakarta.validation.constraints.Size(max = 2048)
         private String avatarUrl;
         @jakarta.validation.constraints.Size(max = 255)
@@ -247,7 +248,7 @@ public class AuthDto {
 
         public UpdateUserRequest(String fullName, String phoneNumber, String avatarUrl, String nationality, String bloodGroup, String gender, java.time.LocalDate dateOfBirth, String address) {
             this.fullName = fullName;
-            this.phoneNumber = phoneNumber;
+            setPhoneNumber(phoneNumber);
             this.avatarUrl = avatarUrl;
             this.nationality = nationality;
             this.bloodGroup = bloodGroup;
@@ -261,7 +262,9 @@ public class AuthDto {
         public void setFullName(String fullName) { this.fullName = fullName; }
 
         public String getPhoneNumber() { return phoneNumber; }
-        public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; }
+        public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; this.phoneNumberSupplied = true; }
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isPhoneNumberSupplied() { return phoneNumberSupplied; }
 
         public String getAvatarUrl() { return avatarUrl; }
         public void setAvatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; }
@@ -305,13 +308,17 @@ public class AuthDto {
     public static class AdminUpdateUserRequest {
         private String fullName;
         private String phoneNumber;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean phoneNumberSupplied;
         private Boolean isActive;
         private String role;
 
         public String getFullName() { return fullName; }
         public void setFullName(String fullName) { this.fullName = fullName; }
         public String getPhoneNumber() { return phoneNumber; }
-        public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; }
+        public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; this.phoneNumberSupplied = true; }
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isPhoneNumberSupplied() { return phoneNumberSupplied; }
         public Boolean getIsActive() { return isActive; }
         public void setIsActive(Boolean isActive) { this.isActive = isActive; }
         public String getRole() { return role; }
@@ -526,7 +533,6 @@ public class AuthDto {
         @NotBlank
         private String name;
         private String relationship;
-        @NotBlank
         private String phoneNumber;
 
         public EmergencyContactRequest() {}
