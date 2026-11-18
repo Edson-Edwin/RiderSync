@@ -24,7 +24,6 @@ public class Motorcycle {
     @Column(nullable = false)
     private String model;
 
-    @Column(nullable = false)
     private Integer year;
 
     @Column(name = "license_plate")

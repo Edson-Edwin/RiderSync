@@ -71,6 +71,7 @@ void main() {
     await host(tester);
     await edit(tester);
     for (final label in [
+      'Year (optional)',
       'Registration number (optional)',
       'Color (optional)',
       'Engine size (cc) (optional)',
@@ -81,12 +82,17 @@ void main() {
       await tester.enterText(field, '');
     }
     await save(tester);
-    for (final key in ['license_plate', 'color', 'engine_cc', 'owner_name']) {
+    for (final key in [
+      'year',
+      'license_plate',
+      'color',
+      'engine_cc',
+      'owner_name'
+    ]) {
       expect(updates.single.containsKey(key), isTrue, reason: key);
       expect(updates.single[key], isNull, reason: key);
       expect(bike[key], isNull, reason: key);
     }
-    expect(updates.single['year'], 2025);
     expect(updates.single['is_primary'], isFalse);
 
     // Recreate the provider scope so the form is rebuilt from a fresh GET.
@@ -94,6 +100,7 @@ void main() {
     await host(tester);
     await edit(tester);
     for (final label in [
+      'Year (optional)',
       'Registration number (optional)',
       'Color (optional)',
       'Engine size (cc) (optional)',
@@ -104,6 +111,30 @@ void main() {
       expect(field.controller!.text, isEmpty, reason: label);
     }
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('invalid year and cc keep the draft editable until corrected',
+      (tester) async {
+    await host(tester);
+    await edit(tester);
+    final year = find.widgetWithText(TextFormField, 'Year (optional)');
+    final cc =
+        find.widgetWithText(TextFormField, 'Engine size (cc) (optional)');
+    await tester.enterText(year, '1e3');
+    await tester.ensureVisible(cc);
+    await tester.enterText(cc, '10001');
+    await save(tester);
+    expect(updates, isEmpty);
+    expect(find.textContaining('Model year must'), findsOneWidget);
+    expect(find.textContaining('Engine size (cc) must'), findsOneWidget);
+    expect(tester.widget<TextFormField>(cc).controller!.text, '10001');
+    await tester.ensureVisible(year);
+    await tester.enterText(year, '1885');
+    await tester.ensureVisible(cc);
+    await tester.enterText(cc, '1');
+    await save(tester);
+    expect(updates.single['year'], 1885);
+    expect(updates.single['engine_cc'], 1);
   });
 
   testWidgets('unrelated garage edits preserve all populated optional details',

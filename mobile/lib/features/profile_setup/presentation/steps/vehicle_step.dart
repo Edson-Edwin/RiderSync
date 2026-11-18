@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../models/motorcycle_validation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/profile_setup_provider.dart';
 import '../widgets/profile_select_field.dart';
@@ -15,6 +16,7 @@ class VehicleStep extends ConsumerStatefulWidget {
 }
 
 class _VehicleStepState extends ConsumerState<VehicleStep> {
+  final _yearController = TextEditingController();
   final _plateController = TextEditingController();
   final _engineController = TextEditingController();
 
@@ -22,6 +24,10 @@ class _VehicleStepState extends ConsumerState<VehicleStep> {
   void initState() {
     super.initState();
     final state = ref.read(profileSetupProvider);
+    _yearController.text = state.vehicleYear;
+    _yearController.addListener(() => ref
+        .read(profileSetupProvider.notifier)
+        .updateField(vehicleYear: _yearController.text));
     _plateController.text = state.licensePlate;
     _engineController.text = state.engineCc;
 
@@ -35,6 +41,7 @@ class _VehicleStepState extends ConsumerState<VehicleStep> {
 
   @override
   void dispose() {
+    _yearController.dispose();
     _plateController.dispose();
     _engineController.dispose();
     super.dispose();
@@ -106,33 +113,22 @@ class _VehicleStepState extends ConsumerState<VehicleStep> {
             },
           ),
           const SizedBox(height: 20),
-          ProfileSelectField(
-            label: 'Year *',
-            hint: 'Select year',
-            value: state.vehicleYear,
+          AuthTextField(
+            controller: _yearController,
+            label: 'Model year (optional)',
+            hint: 'e.g. 1980',
             prefixIcon: Icons.calendar_month_outlined,
-            onTap: () {
-              SearchableBottomSheet.show(
-                context: context,
-                title: 'Year',
-                items: List.generate(
-                    20, (index) => (DateTime.now().year - index).toString()),
-                selectedItem: state.vehicleYear,
-                onSelected: (val) => ref
-                    .read(profileSetupProvider.notifier)
-                    .updateField(vehicleYear: val),
-              );
-            },
+            keyboardType: TextInputType.number,
+            validator: modelYearError,
           ),
           const SizedBox(height: 20),
           AuthTextField(
             controller: _engineController,
-            label: 'Engine Capacity (CC) *',
-            hint: 'e.g. 390',
+            label: 'Engine size (cc) (optional)',
+            hint: 'Leave blank for an electric motorcycle',
             prefixIcon: Icons.settings_outlined,
             keyboardType: TextInputType.number,
-            validator: (val) =>
-                val == null || val.isEmpty ? 'Enter engine capacity' : null,
+            validator: engineSizeError,
           ),
           const SizedBox(height: 20),
           AuthTextField(

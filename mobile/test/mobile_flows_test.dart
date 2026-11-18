@@ -138,7 +138,7 @@ void main() {
         find.widgetWithText(TextFormField, 'Brand'), 'Honda');
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Model'), 'CB350');
-    await tester.enterText(find.widgetWithText(TextFormField, 'Year'), '2024');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Year (optional)'), '2024');
     await tester.ensureVisible(find.text('Save'));
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();

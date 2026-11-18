@@ -1,10 +1,11 @@
 package com.ridersync.auth.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.IntNode;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
-
-import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.UUID;
 
@@ -342,17 +343,18 @@ public class AuthDto {
         private String make;
         @NotBlank
         private String model;
-        @NotNull
-        private Integer year;
+        private JsonNode year;
         private String licensePlate;
         private String color;
         @JsonProperty("engine_cc")
-        private Integer displacementCc;
+        private JsonNode displacementCc;
         private Boolean isPrimary;
         @JsonProperty("owner_name")
         private String ownerName;
 
         // Omitted optional fields preserve stored values; explicit null clears them.
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean yearSupplied;
         @com.fasterxml.jackson.annotation.JsonIgnore
         private boolean licensePlateSupplied;
         @com.fasterxml.jackson.annotation.JsonIgnore
@@ -367,7 +369,7 @@ public class AuthDto {
         public MotorcycleRequest(String make, String model, Integer year, String licensePlate, String color, Integer displacementCc, Boolean isPrimary, String ownerName) {
             this.make = make;
             this.model = model;
-            this.year = year;
+            setYear(year);
             setLicensePlate(licensePlate);
             setColor(color);
             setDisplacementCc(displacementCc);
@@ -381,8 +383,20 @@ public class AuthDto {
         public String getModel() { return model; }
         public void setModel(String model) { this.model = model; }
 
-        public Integer getYear() { return year; }
-        public void setYear(Integer year) { this.year = year; }
+        public Integer getYear() {
+            return MotorcycleNumber.YEAR.read(year);
+        }
+
+        public void setYear(Integer year) { readYear(year == null ? null : IntNode.valueOf(year)); }
+
+        @JsonSetter("year")
+        public void readYear(JsonNode value) {
+            year = value;
+            yearSupplied = true;
+        }
+
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isYearSupplied() { return yearSupplied; }
 
         public String getLicensePlate() { return licensePlate; }
         public void setLicensePlate(String licensePlate) { this.licensePlate = licensePlate; this.licensePlateSupplied = true; }
@@ -394,8 +408,20 @@ public class AuthDto {
         @com.fasterxml.jackson.annotation.JsonIgnore
         public boolean isColorSupplied() { return colorSupplied; }
 
-        public Integer getDisplacementCc() { return displacementCc; }
-        public void setDisplacementCc(Integer displacementCc) { this.displacementCc = displacementCc; this.displacementCcSupplied = true; }
+        public Integer getDisplacementCc() {
+            return MotorcycleNumber.ENGINE_CC.read(displacementCc);
+        }
+
+        public void setDisplacementCc(Integer value) {
+            readDisplacementCc(value == null ? null : IntNode.valueOf(value));
+        }
+
+        @JsonSetter("engine_cc")
+        public void readDisplacementCc(JsonNode value) {
+            displacementCc = value;
+            displacementCcSupplied = true;
+        }
+
         @com.fasterxml.jackson.annotation.JsonIgnore
         public boolean isDisplacementCcSupplied() { return displacementCcSupplied; }
 

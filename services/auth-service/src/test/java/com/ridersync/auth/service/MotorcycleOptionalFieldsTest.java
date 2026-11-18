@@ -11,6 +11,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import java.time.Year;
+import java.time.ZoneOffset;
 
 import java.util.List;
 import java.util.Map;
@@ -18,7 +22,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -30,13 +37,14 @@ class MotorcycleOptionalFieldsTest {
     private final UUID bikeId = UUID.randomUUID();
     private Motorcycle bike;
     private UserService service;
+    private MotorcycleRepository motorcycles;
 
     @BeforeEach void setUp() {
         bike = Motorcycle.builder().id(bikeId).userId(userId).make("Honda")
                 .model("CB350").year(2025).licensePlate("KL 01 AB 1234")
                 .color("Blue").displacementCc(350).ownerName("Jamie Rider")
                 .isPrimary(true).build();
-        var motorcycles = mock(MotorcycleRepository.class);
+        motorcycles = mock(MotorcycleRepository.class);
         when(motorcycles.findByIdAndUserId(bikeId, userId)).thenReturn(Optional.of(bike));
         when(motorcycles.findByUserId(userId)).thenAnswer(ignored -> List.of(bike));
         when(motorcycles.save(any(Motorcycle.class))).thenAnswer(call -> call.getArgument(0));
@@ -110,5 +118,64 @@ class MotorcycleOptionalFieldsTest {
         assertThat(serialized.has("color_supplied")).isFalse();
         assertThat(serialized.has("displacement_cc_supplied")).isFalse();
         assertThat(serialized.has("owner_name_supplied")).isFalse();
+    }
+    private AuthDto.MotorcycleRequest numbers(String fields) throws Exception {
+        return json.readValue("{\"make\":\"Demo\",\"model\":\"Bike\"" + fields + "}",
+                AuthDto.MotorcycleRequest.class);
+    }
+
+    @Test void supportsOptionalNumbersForElectricBikesAndExplicitYearClear() throws Exception {
+        var electric = service.addMotorcycle(userId, numbers(""));
+        assertThat(electric.getYear()).isNull();
+        assertThat(electric.getDisplacementCc()).isNull();
+
+        service.updateMotorcycle(userId, bikeId, numbers(""));
+        assertThat(bike.getYear()).isEqualTo(2025);
+        service.updateMotorcycle(userId, bikeId, numbers(",\"year\":null"));
+        assertThat(bike.getYear()).isNull();
+        assertThat(bike.getDisplacementCc()).isEqualTo(350);
+    }
+
+    @Test void preservesLegacyRowsAndDisplaysImpossibleNumbersAsUnknown() throws Exception {
+        bike.setYear(-1);
+        bike.setDisplacementCc(-100);
+        var result = service.updateMotorcycle(userId, bikeId, numbers(""));
+        assertThat(result.getYear()).isNull();
+        assertThat(result.getDisplacementCc()).isNull();
+        assertThat(bike.getYear()).isEqualTo(-1);
+        assertThat(bike.getDisplacementCc()).isEqualTo(-100);
+    }
+
+    @Test void acceptsOldBikesAndInclusiveUpperLimits() throws Exception {
+        int nextYear = Year.now(ZoneOffset.UTC).getValue() + 1;
+        var vintage = service.addMotorcycle(userId, numbers(",\"year\":1885,\"engine_cc\":1"));
+        assertThat(vintage.getYear()).isEqualTo(1885);
+        assertThat(vintage.getDisplacementCc()).isOne();
+        var nextModel = service.updateMotorcycle(userId, bikeId,
+                numbers(",\"year\":" + nextYear + ",\"engine_cc\":10000"));
+        assertThat(nextModel.getYear()).isEqualTo(nextYear);
+        assertThat(nextModel.getDisplacementCc()).isEqualTo(10000);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"year", "engine_cc"})
+    void rejectsMalformedOrOutOfRangeValuesBeforeUpdatingAnyMotorcycle(String field) throws Exception {
+        int tooLarge = field.equals("year") ? Year.now(ZoneOffset.UTC).getValue() + 2 : 10001;
+        String belowRange = field.equals("year") ? "1884" : "0";
+        for (String value : List.of("-1", belowRange, String.valueOf(tooLarge), "2.5", "2e3",
+                "true", "[]", "{}", "\"2020\"", "\"abc\"", "\"\"", "99999999999999999")) {
+            var bad = numbers(",\"is_primary\":true,\"" + field + "\":" + value);
+            for (Runnable write : List.<Runnable>of(() -> service.addMotorcycle(userId, bad),
+                    () -> service.updateMotorcycle(userId, bikeId, bad))) {
+                assertThatThrownBy(write::run).as("%s=%s", field, value)
+                        .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
+                            assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+                            assertThat(error.getReason()).contains(field);
+                        });
+            }
+        }
+        verify(motorcycles, never()).findByUserIdAndIsPrimaryTrue(userId);
+        verify(motorcycles, never()).save(any());
+        assertThat(bike.getMake()).isEqualTo("Honda");
     }
 }

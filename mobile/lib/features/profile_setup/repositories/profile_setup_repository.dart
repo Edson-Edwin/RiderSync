@@ -1,8 +1,8 @@
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../core/network/api_client.dart';
-import '../../../../services/media_service.dart';
+import '../../../core/network/api_client.dart';
+import '../../../services/media_service.dart';
 
 final profileSetupRepositoryProvider =
     Provider<ProfileSetupRepository>((ref) => ProfileSetupRepository());

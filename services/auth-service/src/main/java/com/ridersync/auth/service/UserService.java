@@ -2,6 +2,7 @@ package com.ridersync.auth.service;
 
 import com.ridersync.auth.domain.EmergencyContact;
 import com.ridersync.auth.domain.Motorcycle;
+import com.ridersync.auth.dto.MotorcycleNumber;
 import com.ridersync.auth.domain.User;
 import com.ridersync.auth.dto.AuthDto;
 import com.ridersync.auth.repository.EmergencyContactRepository;
@@ -118,6 +119,8 @@ public class UserService {
 
     @Transactional
     public AuthDto.MotorcycleResponse addMotorcycle(UUID userId, AuthDto.MotorcycleRequest request) {
+        Integer year = request.getYear();
+        Integer engineCc = request.getDisplacementCc();
         if (Boolean.TRUE.equals(request.getIsPrimary())) {
             unsetPrimaryMotorcycles(userId);
         }
@@ -126,10 +129,10 @@ public class UserService {
                 .userId(userId)
                 .make(request.getMake())
                 .model(request.getModel())
-                .year(request.getYear())
+                .year(year)
                 .licensePlate(request.getLicensePlate())
                 .color(request.getColor())
-                .displacementCc(request.getDisplacementCc())
+                .displacementCc(engineCc)
                 .isPrimary(Boolean.TRUE.equals(request.getIsPrimary()))
                 .ownerName(request.getOwnerName())
                 .build();
@@ -143,16 +146,18 @@ public class UserService {
         Motorcycle motorcycle = motorcycleRepository.findByIdAndUserId(motorcycleId, userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Motorcycle not found"));
 
+        Integer year = request.getYear();
+        Integer engineCc = request.getDisplacementCc();
         if (Boolean.TRUE.equals(request.getIsPrimary())) {
             unsetPrimaryMotorcycles(userId);
         }
 
         motorcycle.setMake(request.getMake());
         motorcycle.setModel(request.getModel());
-        motorcycle.setYear(request.getYear());
+        if (request.isYearSupplied()) motorcycle.setYear(year);
         if (request.isLicensePlateSupplied()) motorcycle.setLicensePlate(request.getLicensePlate());
         if (request.isColorSupplied()) motorcycle.setColor(request.getColor());
-        if (request.isDisplacementCcSupplied()) motorcycle.setDisplacementCc(request.getDisplacementCc());
+        if (request.isDisplacementCcSupplied()) motorcycle.setDisplacementCc(engineCc);
         if (request.getIsPrimary() != null) motorcycle.setIsPrimary(request.getIsPrimary());
         if (request.isOwnerNameSupplied()) motorcycle.setOwnerName(request.getOwnerName());
 
@@ -181,10 +186,10 @@ public class UserService {
                 .userId(m.getUserId())
                 .make(m.getMake())
                 .model(m.getModel())
-                .year(m.getYear())
+                .year(MotorcycleNumber.YEAR.displayValue(m.getYear()))
                 .licensePlate(m.getLicensePlate())
                 .color(m.getColor())
-                .displacementCc(m.getDisplacementCc())
+                .displacementCc(MotorcycleNumber.ENGINE_CC.displayValue(m.getDisplacementCc()))
                 .isPrimary(m.getIsPrimary())
                 .ownerName(m.getOwnerName())
                 .build();

@@ -76,11 +76,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('garage requires a model year before sending a create request',
+  testWidgets('garage accepts an electric bike without a year or displacement',
       (tester) async {
     var created = false;
     ApiClient.client = MockClient((request) async {
-      created = created || request.method == 'POST';
+      if (request.method == 'POST') {
+        created = true;
+        final data = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(data['year'], isNull);
+        expect(data['engine_cc'], isNull);
+        return http.Response(jsonEncode({...data, 'id': 'electric-bike'}), 201);
+      }
       return http.Response('[]', 200);
     });
     await host(tester, const GarageScreen());
@@ -93,8 +99,8 @@ void main() {
     await tester.ensureVisible(find.text('Save'));
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    expect(find.text('Enter year'), findsOneWidget);
-    expect(created, false);
+    expect(created, isTrue);
+    expect(find.text('Add your motorcycle'), findsNothing);
   });
 
   testWidgets('safety contact editing updates the existing contact',

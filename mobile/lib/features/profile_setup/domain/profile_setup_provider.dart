@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../../../models/motorcycle_validation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../repositories/profile_setup_repository.dart';
 
@@ -171,6 +172,9 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
     state = state.copyWith(isLoading: true, errorMessage: null);
 
     try {
+      final error =
+          modelYearError(state.vehicleYear) ?? engineSizeError(state.engineCc);
+      if (error != null) throw FormatException(error);
       String? photoUrl;
       if (state.profilePhoto != null) {
         photoUrl = await _repository.uploadProfilePhoto(state.profilePhoto!);
@@ -193,9 +197,9 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
       await _repository.addMotorcycle({
         'make': state.vehicleMake,
         'model': state.vehicleModel,
-        'year': int.tryParse(state.vehicleYear),
+        'year': int.tryParse(state.vehicleYear.trim(), radix: 10),
         'license_plate': state.licensePlate,
-        'engine_cc': int.tryParse(state.engineCc),
+        'engine_cc': int.tryParse(state.engineCc.trim(), radix: 10),
         'is_primary': true,
       });
 

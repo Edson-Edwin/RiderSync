@@ -63,10 +63,6 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
         _showError('Please select vehicle model');
         return;
       }
-      if (isValid && state.vehicleYear.isEmpty) {
-        _showError('Please select vehicle year');
-        return;
-      }
     } else if (state.currentStep == 2) {
       isValid = _formKeyStep3.currentState?.validate() ?? false;
       if (isValid && state.emergencyRelationship.isEmpty) {

@@ -1,4 +1,5 @@
 import DateField from './core/DateField';
+import { garageNumberError, optionalGarageNumber } from '../lib/garageSpecs';
 import { formatLocalDate, parseLocalDate } from '../lib/localDate';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -103,6 +104,7 @@ export default function ProfileStepper({ user, onComplete }) {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'year') setError(null);
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
@@ -118,10 +120,9 @@ export default function ProfileStepper({ user, onComplete }) {
     }
 
     if (step === 2) {
-      const yearVal = parseInt(formData.year, 10);
-      const currentYear = new Date().getFullYear();
-      if (yearVal > currentYear) {
-        setError(`Manufacturing year cannot exceed the current year (${currentYear}).`);
+      const yearError = garageNumberError('year', formData.year);
+      if (yearError) {
+        setError(yearError);
         return;
       }
     }
@@ -149,7 +150,7 @@ export default function ProfileStepper({ user, onComplete }) {
         await MotorcycleAPI.create({
           make: formData.manufacturerName || 'Unknown',
           model: formData.model || 'Unknown',
-          year: parseInt(formData.year, 10) || new Date().getFullYear(),
+          year: optionalGarageNumber(formData.year),
           license_plate: formData.klNumber || 'UNKNOWN',
           is_primary: true,
           owner_name: formData.ownerName
@@ -402,8 +403,8 @@ export default function ProfileStepper({ user, onComplete }) {
                   </div>
 
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }}>Manufacturing Year</label>
-                    <input type="number" name="year" value={formData.year} onChange={handleChange} required min="1900" max={new Date().getFullYear()} style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#ffffff', color: '#111827', outline: 'none' }} placeholder="e.g., 2023" />
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', marginBottom: '0.5rem', color: '#111827' }} htmlFor="setup-model-year">Model year (optional)</label>
+                    <input id="setup-model-year" type="text" inputMode="numeric" name="year" aria-invalid={Boolean(error)} aria-describedby={error ? "setup-year-error" : undefined} value={formData.year} onChange={handleChange} style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #d1d5db', background: '#ffffff', color: '#111827', outline: 'none' }} placeholder="e.g., 2023" />
                   </div>
 
                   <div>
@@ -422,7 +423,7 @@ export default function ProfileStepper({ user, onComplete }) {
                 </div>
 
                 {error && step === 2 && (
-                  <div style={{ marginTop: '1rem', padding: '1rem', background: '#fee2e2', color: '#991b1b', borderRadius: '8px', fontSize: '0.875rem' }}>
+                  <div id="setup-year-error" role="alert" style={{ marginTop: '1rem', padding: '1rem', background: '#fee2e2', color: '#991b1b', borderRadius: '8px', fontSize: '0.875rem' }}>
                     {error}
                   </div>
                 )}

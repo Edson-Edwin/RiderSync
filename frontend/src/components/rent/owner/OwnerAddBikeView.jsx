@@ -1,3 +1,4 @@
+import { garageNumberError } from '../../../lib/garageSpecs';
 import { uploadImage } from '../../../lib/uploadImage';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
@@ -120,7 +121,7 @@ export default function OwnerAddBikeView() {
   const [selectedGarageId, setSelectedGarageId] = useState('');
   const [make, setMake] = useState('');
   const [model, setModel] = useState('');
-  const [year, setYear] = useState(new Date().getFullYear());
+  const [year, setYear] = useState('');
   const [displacementCc, setDisplacementCc] = useState('');
   const [bikeTitle, setBikeTitle] = useState('');
   const [primaryImageUrl, setPrimaryImageUrl] = useState('');
@@ -157,9 +158,10 @@ export default function OwnerAddBikeView() {
     if (moto) {
       setMake(moto.make || '');
       setModel(moto.model || '');
-      setYear(moto.year || new Date().getFullYear());
-      setDisplacementCc(moto.engine_cc ?? '');
-      setBikeTitle(`${moto.make} ${moto.model} (${moto.year || ''})`.trim());
+      const importedYear = garageNumberError('year', moto.year) ? '' : moto.year ?? '';
+      setYear(importedYear);
+      setDisplacementCc(garageNumberError('engine_cc', moto.engine_cc) ? '' : moto.engine_cc ?? '');
+      setBikeTitle(`${moto.make} ${moto.model}${importedYear ? ` (${importedYear})` : ''}`.trim());
     }
   };
 
@@ -352,8 +354,8 @@ export default function OwnerAddBikeView() {
               <input
                 type="number"
                 name="year"
-                min="1990"
-                max="2030"
+                min="1885"
+                max={new Date().getUTCFullYear() + 1}
                 value={year}
                 onChange={(e) => setYear(e.target.value)}
                 style={{ width: '100%', padding: '11px 14px', borderRadius: '10px', border: '1px solid rgba(9, 9, 11, 0.15)', background: 'rgba(0, 0, 0, 0.4)', color: '#fff', fontSize: '14px', outline: 'none' }}
@@ -365,6 +367,8 @@ export default function OwnerAddBikeView() {
               </label>
               <input
                 type="number"
+                min="1"
+                max="10000"
                 value={displacementCc}
                 onChange={(e) => setDisplacementCc(e.target.value)}
                 placeholder="e.g. 452"

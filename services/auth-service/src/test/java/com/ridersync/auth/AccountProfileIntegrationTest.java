@@ -45,6 +45,33 @@ class AccountProfileIntegrationTest extends AbstractIntegrationTest {
         assertThat(call(HttpMethod.PATCH,"/api/v1/users/me",token,Map.of("avatar_url","javascript:alert(1)")).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(call(HttpMethod.PATCH,"/api/v1/users/me",null,fields).getStatusCode().value()).isIn(401,403);
     }
+    @Test void garageRejectsInvalidNumbersAndPersistsUnknownYearAndDisplacement() {
+        var rider = users.save(User.builder().email(UUID.randomUUID() + "@example.com")
+                .fullName("Garage rider").hashedPassword(passwords.encode("Original123!"))
+                .isVerified(true).build());
+        String token = (String) login(rider.getEmail(), "Original123!").get("access_token");
+        String path = "/api/v1/users/me/motorcycles";
+        var invalid = call(HttpMethod.POST, path, token,
+                Map.of("make", "Demo", "model", "Electric", "year", "2020"));
+        assertThat(invalid.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(invalid.getBody().get("message").toString()).contains("year");
+
+        var created = call(HttpMethod.POST, path, token, Map.of("make", "Demo", "model", "Electric"));
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(created.getBody()).containsEntry("year", null).containsEntry("engine_cc", null);
+
+        String bikePath = path + "/" + created.getBody().get("id");
+        var update = call(HttpMethod.PUT, bikePath, token,
+                Map.of("make", "Demo", "model", "Electric", "year", 2020, "engine_cc", -100));
+        assertThat(update.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(update.getBody().get("message").toString()).contains("engine_cc");
+
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        var loaded = http.exchange(path, HttpMethod.GET, new HttpEntity<>(headers), Map[].class);
+        assertThat(loaded.getBody()).hasSize(1);
+        assertThat(loaded.getBody()[0]).containsEntry("year", null).containsEntry("engine_cc", null);
+    }
     @Test void passwordChangeRejectsBadInputChangesLoginAndRevokesRefreshSessions() {
         var user=users.save(User.builder().email(UUID.randomUUID()+"@example.com").fullName("Password Rider").hashedPassword(passwords.encode("Original123!")).isVerified(true).build());
         var one=login(user.getEmail(),"Original123!"); var two=login(user.getEmail(),"Original123!");

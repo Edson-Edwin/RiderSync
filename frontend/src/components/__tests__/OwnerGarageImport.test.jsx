@@ -87,3 +87,14 @@ it.each([null, undefined])('does not carry the prior bike capacity into a garage
   expect(screen.getByPlaceholderText('e.g. 452')).toHaveValue(null);
   expect(await publish(user)).toMatchObject({ motorcycleId: 'unknown-engine', displacementCc: null });
 });
+
+it.each([null, 1899])('preserves optional or vintage Garage year %s in the rental draft', async year => {
+  MotorcycleAPI.list.mockResolvedValue([{ ...motorcycle, year, engine_cc: null }]);
+  const user = renderOwnerForm();
+  await user.click(await screen.findByRole('button', { name: /Honda CB350/ }));
+  expect(await publish(user)).toMatchObject({
+    year,
+    displacementCc: null,
+    bikeTitle: year ? `Honda CB350 (${year})` : 'Honda CB350',
+  });
+});
