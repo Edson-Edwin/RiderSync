@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:roadsync_mobile/core/network/api_client.dart';
 import 'package:roadsync_mobile/screens/event_details_screen.dart';
+import 'package:roadsync_mobile/screens/events_screen.dart';
+import 'package:roadsync_mobile/widgets/event_venue.dart';
 import 'package:roadsync_mobile/theme/app_theme.dart';
 
 void main() {
@@ -30,7 +32,14 @@ void main() {
             .add(const Duration(days: 5, hours: 2))
             .toUtc()
             .toIso8601String(),
-        'location': {'location_name': 'Beach', 'city': 'Kochi'},
+        'location': {
+          'location_name': 'Beach',
+          'city': 'Kochi',
+          'state': 'Kerala',
+          'country': 'India',
+          'latitude': 9.9312,
+          'longitude': 76.2673,
+        },
         'capacity': 50,
       };
   Future<void> host(WidgetTester tester) async {
@@ -43,6 +52,131 @@ void main() {
 
   http.Response reply(Object data) => http.Response(jsonEncode(data), 200);
 
+  testWidgets('changing city previews and reopens the new venue and pin',
+      (tester) async {
+    var event = fixture();
+    var patches = 0;
+    final delhi = <String, dynamic>{
+      'location_name': 'India Gate',
+      'address': 'Kartavya Path',
+      'city': 'New Delhi',
+      'state': 'Delhi',
+      'country': 'India',
+      'latitude': 28.6129,
+      'longitude': 77.2295,
+    };
+    ApiClient.client = MockClient((req) async {
+      if (req.url.path.endsWith('/users/me')) {
+        return reply({'id': 'owner', 'email': 'owner@example.com'});
+      }
+      if (req.url.path.endsWith('/geocoding/search')) {
+        return reply({
+          'results': [
+            {...delhi, 'name': 'India Gate'}
+          ]
+        });
+      }
+      if (req.method == 'PATCH') {
+        patches++;
+        final data = jsonDecode(req.body);
+        for (final field in delhi.entries) {
+          expect(data[field.key], field.value);
+        }
+        expect(data['event_type'], 'CHARITY');
+        event = {
+          ...event,
+          'event_type': data['event_type'],
+          'location': delhi,
+          'venue_changed_at': '2026-11-18T15:00:00Z'
+        };
+      }
+      return reply(event);
+    });
+    Future<void> tapVisible(Finder finder) async {
+      await tester.scrollUntilVisible(finder, 180,
+          scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await host(tester);
+    expect(
+        tester
+            .widget<EventVenue>(find.byType(EventVenue))
+            .mapLink
+            ?.queryParameters['query'],
+        '9.9312,76.2673');
+    await tester.tap(find.text('Manage event'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit event'));
+    await tester.pumpAndSettle();
+    await tapVisible(find.text('meetup').first);
+    await tester.tap(find.text('charity').last);
+    await tester.pumpAndSettle();
+    await tapVisible(find.text('Change venue'));
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Search a town or place'), 'India Gate');
+    await tester.pump(const Duration(milliseconds: 460));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'India Gate'));
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<EventVenue>(find.byType(EventVenue))
+            .mapLink
+            ?.queryParameters['query'],
+        '28.6129,77.2295');
+    expect(patches, 0);
+    await tapVisible(find.text('Save changes'));
+    expect(patches, 1);
+    expect(find.text('Venue changed'), findsOneWidget);
+    expect(find.text('India Gate'), findsOneWidget);
+    expect(find.text('Kartavya Path, New Delhi, Delhi, India'), findsOneWidget);
+    expect(
+        tester
+            .widget<EventVenue>(find.byType(EventVenue))
+            .mapLink
+            ?.queryParameters['query'],
+        '28.6129,77.2295');
+  });
+
+  testWidgets('attendee can open a moved event outside discovery results',
+      (tester) async {
+    var details = 0;
+    ApiClient.client = MockClient((req) async {
+      if (req.url.path.endsWith('/users/me')) {
+        return reply({'id': 'rider', 'email': 'rider@example.com'});
+      }
+      if (req.url.path.endsWith('/venue-changes')) {
+        return reply([
+          {
+            'id': 'event',
+            'title': 'Coastal meetup',
+            'location_name': 'India Gate',
+            'city': 'New Delhi',
+          }
+        ]);
+      }
+      if (req.url.path.endsWith('/events/event')) {
+        details++;
+        return reply(
+            {...fixture(), 'venue_changed_at': '2026-11-18T15:00:00Z'});
+      }
+      return reply({'data': [], 'has_more': false});
+    });
+    await tester.pumpWidget(ProviderScope(
+        child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const Scaffold(body: EventsScreen()))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Venue changed: Coastal meetup'));
+    await tester.pumpAndSettle();
+    expect(details, 1);
+    expect(find.text('Venue changed'), findsOneWidget);
+    expect(find.text('Manage event'), findsNothing);
+  });
   testWidgets('only creator sees organizer controls', (tester) async {
     ApiClient.client = MockClient((request) async => reply(
         request.url.path.endsWith('/users/me')

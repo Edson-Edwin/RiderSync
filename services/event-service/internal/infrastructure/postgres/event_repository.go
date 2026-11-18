@@ -26,10 +26,7 @@ func (r *eventRepository) Create(ctx context.Context, e *event.Event) error {
 		e.EventType,
 	).Scan(&categoryID)
 	if err != nil {
-		// Use a fallback OTHERS category if not found
-		_ = r.db.QueryRow(ctx,
-			`SELECT id FROM event_categories WHERE name = 'OTHERS' LIMIT 1`,
-		).Scan(&categoryID)
+		return err
 	}
 	e.CategoryID = categoryID
 
@@ -60,8 +57,8 @@ func (r *eventRepository) FindByID(ctx context.Context, id uuid.UUID, userID uui
 		SELECT 
 			e.id, e.creator_id, e.title, e.description, e.category_id, e.status, e.visibility,
 			e.event_type, e.start_at, e.end_at, ST_X(e.location::geometry), ST_Y(e.location::geometry),
-			e.location_name, e.address, e.city, e.state, e.country,
-			e.cover_image_url, e.cover_image_id, e.capacity, e.is_paid, e.ticket_price, e.attendee_count, e.version, e.created_at, e.updated_at, e.published_at, e.cancelled_at,
+			COALESCE(e.location_name, ''), COALESCE(e.address, ''), COALESCE(e.city, ''), COALESCE(e.state, ''), COALESCE(e.country, ''),
+			e.cover_image_url, e.cover_image_id, e.capacity, e.is_paid, e.ticket_price, e.attendee_count, e.version, e.created_at, e.updated_at, e.published_at, e.cancelled_at, e.venue_changed_at,
 			EXISTS(SELECT 1 FROM event_attendees ea WHERE ea.event_id = e.id AND ea.user_id = $2 AND ea.status = 'GOING') AS is_joined,
 			EXISTS(SELECT 1 FROM event_bookmarks eb WHERE eb.event_id = e.id AND eb.user_id = $2) AS is_bookmarked,
 			COALESCE((SELECT ea.status FROM event_attendees ea WHERE ea.event_id = e.id AND ea.user_id = $2 LIMIT 1), '') AS rsvp_status
@@ -76,7 +73,7 @@ func (r *eventRepository) FindByID(ctx context.Context, id uuid.UUID, userID uui
 		&e.ID, &e.CreatorID, &e.Title, &e.Description, &e.CategoryID, &e.Status, &e.Visibility,
 		&e.EventType, &e.StartAt, &e.EndAt, &e.Location.Longitude, &e.Location.Latitude,
 		&e.Location.LocationName, &e.Location.Address, &e.Location.City, &e.Location.State, &e.Location.Country,
-		&e.CoverImageURL, &e.CoverImageID, &e.Capacity, &e.IsPaid, &e.TicketPrice, &e.AttendeeCount, &e.Version, &e.CreatedAt, &e.UpdatedAt, &e.PublishedAt, &e.CancelledAt,
+		&e.CoverImageURL, &e.CoverImageID, &e.Capacity, &e.IsPaid, &e.TicketPrice, &e.AttendeeCount, &e.Version, &e.CreatedAt, &e.UpdatedAt, &e.PublishedAt, &e.CancelledAt, &e.VenueChangedAt,
 		&e.IsJoined, &e.IsBookmarked, &e.RSVPStatus,
 	)
 
@@ -94,19 +91,24 @@ func (r *eventRepository) Update(ctx context.Context, e *event.Event) error {
 		UPDATE events SET 
 			title = $1, description = $2, status = $3, visibility = $4,
 			start_at = $5, end_at = $6, location = ST_SetSRID(ST_MakePoint($7, $8), 4326)::geography,
-			location_name = $9, address = $10, city = $11, state = $12, country = $13,
+			location_name = $9::text, address = $10::text, city = $11::text, state = $12::text, country = $13::text,
 			cover_image_url = $14, cover_image_id = $15, capacity = $16, is_paid = $17, ticket_price = $18,
+			event_type = $21::text, category_id = (SELECT id FROM event_categories WHERE name = $21::text),
+			venue_changed_at = CASE WHEN status IN ('PUBLISHED', 'ONGOING') AND
+				ROW(COALESCE(location_name, ''), COALESCE(address, ''), COALESCE(city, ''), COALESCE(state, ''), COALESCE(country, ''), ST_X(location::geometry), ST_Y(location::geometry))
+				IS DISTINCT FROM ROW($9::text, $10::text, $11::text, $12::text, $13::text, $7::float8, $8::float8)
+				THEN NOW() ELSE venue_changed_at END,
 			version = version + 1, updated_at = NOW()
 		WHERE id = $19 AND version = $20 AND status != 'DELETED'
-		RETURNING version, updated_at
+		RETURNING version, updated_at, category_id, venue_changed_at
 	`
 
 	err := r.db.QueryRow(ctx, query,
 		e.Title, e.Description, e.Status, e.Visibility,
 		e.StartAt, e.EndAt, e.Location.Longitude, e.Location.Latitude,
 		e.Location.LocationName, e.Location.Address, e.Location.City, e.Location.State, e.Location.Country,
-		e.CoverImageURL, e.CoverImageID, e.Capacity, e.IsPaid, e.TicketPrice, e.ID, e.Version,
-	).Scan(&e.Version, &e.UpdatedAt)
+		e.CoverImageURL, e.CoverImageID, e.Capacity, e.IsPaid, e.TicketPrice, e.ID, e.Version, e.EventType,
+	).Scan(&e.Version, &e.UpdatedAt, &e.CategoryID, &e.VenueChangedAt)
 
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

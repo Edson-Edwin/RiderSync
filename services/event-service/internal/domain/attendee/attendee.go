@@ -21,3 +21,11 @@ type Attendee struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
+
+type VenueChange struct {
+	ID             uuid.UUID `json:"id"`
+	Title          string    `json:"title"`
+	LocationName   string    `json:"location_name"`
+	City           string    `json:"city"`
+	VenueChangedAt time.Time `json:"venue_changed_at"`
+}

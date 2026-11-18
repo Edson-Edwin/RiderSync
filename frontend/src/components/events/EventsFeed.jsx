@@ -2,7 +2,7 @@ import AppPagination from '../core/AppPagination';
 import { readPage } from '../../lib/pagination';
 import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { eventsApi, useEventsQuery, useEventStatsQuery, usePopularLocationsQuery } from '../../api';
@@ -353,6 +353,12 @@ export default function EventsFeed() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user, loading: authLoading } = useAuth();
+  const venueChanges = useQuery({
+    queryKey: ['events', 'venue-changes', user?.id],
+    queryFn: ({ signal }) => eventsApi.getVenueChanges({ signal }),
+    enabled: Boolean(user?.id),
+    refetchOnMount: 'always',
+  });
   const { location, placeName, status: geoStatus, retry: retryGeo, isDenied } = useGeolocation();
 
   // Custom location override
@@ -544,6 +550,23 @@ export default function EventsFeed() {
             </div>
           </div>
         </div>
+
+        {user?.id && venueChanges.isError && (
+          <p>Venue change notices couldn’t load.{' '}
+            <button type="button" onClick={() => venueChanges.refetch()}>Try again</button>
+          </p>
+        )}
+        {user?.id && venueChanges.data?.length > 0 && (
+          <section aria-label="Venue changes for your events">
+            <h2>Venue changes for your events</h2>
+            <ul>{venueChanges.data.map(event => (
+              <li key={event.id}>
+                <Link to={`/events/${event.id}`}>{event.title}</Link>
+                {' — '}{[event.location_name, event.city].filter(Boolean).join(', ') || 'View the updated pin'}
+              </li>
+            ))}</ul>
+          </section>
+        )}
 
         {/* ═══ CATEGORY TABS ════════════════════════════════════════════════════ */}
         <div style={{ display: 'flex', gap: '8px', padding: '20px 0 16px 0', overflowX: 'auto', scrollbarWidth: 'none' }}>

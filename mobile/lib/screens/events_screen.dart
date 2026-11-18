@@ -15,6 +15,7 @@ class EventsScreen extends StatefulWidget {
 
 class _EventsScreenState extends State<EventsScreen> {
   List<dynamic> _items = [];
+  late Future<dynamic> _venueChanges;
   final _search = TextEditingController();
   final List<String> _history = [];
   String _cursor = '', _next = '';
@@ -25,6 +26,7 @@ class _EventsScreenState extends State<EventsScreen> {
   @override
   void initState() {
     super.initState();
+    _venueChanges = ApiClient.get('/events/venue-changes');
     _load();
   }
 
@@ -63,6 +65,51 @@ class _EventsScreenState extends State<EventsScreen> {
     }
   }
 
+  void _reloadVenueChanges() {
+    setState(() {
+      _venueChanges = ApiClient.get('/events/venue-changes');
+    });
+  }
+
+  Future<void> _refresh() async {
+    _reloadVenueChanges();
+    await _load();
+  }
+
+  Future<void> _openEvent(String id) async {
+    await Navigator.push(
+        context, MaterialPageRoute(builder: (_) => EventDetailsScreen(id: id)));
+    if (mounted) await _refresh();
+  }
+
+  Widget _venueNotices() => FutureBuilder<dynamic>(
+      future: _venueChanges,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return TextButton.icon(
+            onPressed: _reloadVenueChanges,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Retry venue change notices'),
+          );
+        }
+        final notices = snapshot.data;
+        if (notices is! List || notices.isEmpty) return const SizedBox.shrink();
+        return Column(children: [
+          for (final notice in notices)
+            Card(
+                child: ListTile(
+              leading: const Icon(Icons.edit_location_alt),
+              title: Text('Venue changed: ${notice['title']}'),
+              subtitle: Text([notice['location_name'], notice['city']]
+                  .whereType<String>()
+                  .where((s) => s.isNotEmpty)
+                  .join(', ')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _openEvent(notice['id']),
+            )),
+        ]);
+      });
+
   Future<void> _create() async {
     final created = await Navigator.push<bool>(
         context, MaterialPageRoute(builder: (_) => const CreateEventScreen()));
@@ -76,7 +123,7 @@ class _EventsScreenState extends State<EventsScreen> {
   @override
   Widget build(BuildContext context) => SafeArea(
       child: RefreshIndicator(
-          onRefresh: _load,
+          onRefresh: _refresh,
           child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.only(bottom: 24),
@@ -94,6 +141,7 @@ class _EventsScreenState extends State<EventsScreen> {
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          _venueNotices(),
                           TextField(
                               controller: _search,
                               decoration: const InputDecoration(
@@ -130,15 +178,7 @@ class _EventsScreenState extends State<EventsScreen> {
                                 child: Card(
                                     clipBehavior: Clip.antiAlias,
                                     child: InkWell(
-                                        onTap: () async {
-                                          await Navigator.push(
-                                              context,
-                                              MaterialPageRoute(
-                                                  builder: (_) =>
-                                                      EventDetailsScreen(
-                                                          id: e['id'])));
-                                          if (mounted) _load();
-                                        },
+                                        onTap: () => _openEvent(e['id']),
                                         child: Padding(
                                             padding: const EdgeInsets.all(18),
                                             child: Column(

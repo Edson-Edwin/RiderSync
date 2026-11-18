@@ -277,6 +277,9 @@ export default function EventDetail() {
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
                 Location
               </h2>
+              {event.venue_changed_at && (
+                <p role="status"><strong>Venue changed.</strong> Check the updated address and map pin before travelling.</p>
+              )}
               {event.location?.location_name && (
                 <div style={{ fontSize: '14px', fontWeight: '600', color: '#09090b', marginBottom: '4px' }}>
                   {event.location.location_name}
@@ -292,9 +295,9 @@ export default function EventDetail() {
                 {event.location?.state && `, ${event.location.state}`}
                 {event.location?.country && `, ${event.location.country}`}
               </div>
-              {event.latitude && event.longitude && (
+              {event.location?.latitude != null && event.location?.longitude != null && (
                 <a
-                  href={`https://www.google.com/maps?q=${event.latitude},${event.longitude}`}
+                  href={`https://www.google.com/maps?q=${event.location.latitude},${event.location.longitude}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{

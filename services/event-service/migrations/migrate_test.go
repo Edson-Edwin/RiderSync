@@ -59,12 +59,13 @@ func TestFreshSchemaMigrationAndRestart(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM event_schema_migrations`).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
-	if count != 4 {
+	if count != 5 {
 		t.Fatalf("migration count=%d", count)
 	}
-	if _, err := pool.Exec(ctx, `SELECT is_paid,ticket_price FROM events; SELECT qr_code_hash FROM event_tickets; SELECT * FROM event_bookmarks`); err != nil {
+	if _, err := pool.Exec(ctx, `SELECT is_paid,ticket_price,venue_changed_at FROM events; SELECT qr_code_hash FROM event_tickets; SELECT * FROM event_bookmarks`); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("relocate published event", func(t *testing.T) { checkVenueEdit(t, pool) })
 	if _, err := pool.Exec(ctx, `UPDATE event_schema_migrations SET checksum='edited' WHERE name='003_add_ticketing.up.sql'`); err != nil {
 		t.Fatal(err)
 	}

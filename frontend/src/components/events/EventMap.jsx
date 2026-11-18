@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useMemo } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { escapeHtml, safeImageUrl } from '../../lib/safeHtml';
 
 /**
@@ -65,6 +65,7 @@ function ensureLeaflet() {
 export default function EventMap({ events = [], userLocation = null, onEventClick }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
+  const [mapReady, setMapReady] = useState(false);
   const markersRef = useRef([]);
   const userMarkerRef = useRef(null);
 
@@ -73,14 +74,15 @@ export default function EventMap({ events = [], userLocation = null, onEventClic
     if (userLocation) return [userLocation.latitude, userLocation.longitude];
     if (events.length > 0) return [events[0].latitude, events[0].longitude];
     return [9.0, 76.8]; // Kerala center
-  }, [userLocation?.latitude, userLocation?.longitude, events[0]?.latitude]);
+  }, [userLocation?.latitude, userLocation?.longitude, events[0]?.latitude, events[0]?.longitude]);
 
   // Initialize the map once
   useEffect(() => {
     if (mapInstanceRef.current || !mapContainerRef.current) return;
 
+    let cancelled = false;
     ensureLeaflet().then((L) => {
-      if (!L || !mapContainerRef.current) return;
+      if (cancelled || !L || !mapContainerRef.current) return;
 
       const map = L.map(mapContainerRef.current, {
         center,
@@ -95,9 +97,11 @@ export default function EventMap({ events = [], userLocation = null, onEventClic
       }).addTo(map);
 
       mapInstanceRef.current = map;
+      setMapReady(true);
     });
 
     return () => {
+      cancelled = true;
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
@@ -178,7 +182,7 @@ export default function EventMap({ events = [], userLocation = null, onEventClic
     // Fit bounds if multiple events
     if (events.length > 1) {
       const coords = events
-        .filter(e => e.latitude && e.longitude)
+        .filter(e => e.latitude != null && e.longitude != null)
         .map(e => [e.latitude, e.longitude]);
       if (coords.length > 0) {
         try {
@@ -187,10 +191,12 @@ export default function EventMap({ events = [], userLocation = null, onEventClic
           // ignore bounds errors
         }
       }
+    } else if (events.length === 1 && events[0].latitude != null && events[0].longitude != null) {
+      map.setView([events[0].latitude, events[0].longitude], 13);
     } else if (events.length === 0 && userLocation) {
       map.setView([userLocation.latitude, userLocation.longitude], 11);
     }
-  }, [events, onEventClick]);
+  }, [mapReady, events, onEventClick]);
 
   // Update user location marker
   useEffect(() => {
@@ -218,7 +224,7 @@ export default function EventMap({ events = [], userLocation = null, onEventClic
     )
       .addTo(map)
       .bindTooltip('Your location', { direction: 'top', offset: [0, -7] });
-  }, [userLocation?.latitude, userLocation?.longitude]);
+  }, [mapReady, userLocation?.latitude, userLocation?.longitude]);
 
   return (
     <div

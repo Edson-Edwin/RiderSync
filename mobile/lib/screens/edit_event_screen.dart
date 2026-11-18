@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../core/network/api_client.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/place_picker.dart';
+import '../widgets/event_venue.dart';
 
 class EditEventScreen extends StatefulWidget {
   final Map<String, dynamic> event;
@@ -15,12 +17,29 @@ class _EditEventScreenState extends State<EditEventScreen> {
       TextEditingController(text: widget.event['title']?.toString());
   late final _description =
       TextEditingController(text: widget.event['description']?.toString());
-  late final _venue = TextEditingController(
-      text: widget.event['location']?['location_name']?.toString());
-  late final _address = TextEditingController(
-      text: widget.event['location']?['address']?.toString());
-  late final _city = TextEditingController(
-      text: widget.event['location']?['city']?.toString());
+  final _venueName = TextEditingController();
+  final _streetAddress = TextEditingController();
+  Map<String, dynamic>? _newVenue;
+  late String? _type = widget.event['event_type'] as String?;
+
+  Future<void> _chooseVenue() async {
+    final place = await pickPlace(context, 'Event venue');
+    if (place == null || !mounted) return;
+    setState(() {
+      _venueName.text = place.title;
+      _streetAddress.text = place.address;
+      _newVenue = {
+        'location_name': place.title,
+        'address': place.address,
+        'city': place.city,
+        'state': place.state,
+        'country': place.country,
+        'latitude': place.location.latitude,
+        'longitude': place.location.longitude,
+      };
+    });
+  }
+
   late final _capacity =
       TextEditingController(text: widget.event['capacity']?.toString());
   late DateTime? _start =
@@ -34,10 +53,9 @@ class _EditEventScreenState extends State<EditEventScreen> {
     for (final c in [
       _title,
       _description,
-      _venue,
-      _address,
-      _city,
-      _capacity
+      _capacity,
+      _venueName,
+      _streetAddress
     ]) {
       c.dispose();
     }
@@ -85,9 +103,8 @@ class _EditEventScreenState extends State<EditEventScreen> {
           body: {
             'title': _title.text.trim(),
             'description': _description.text.trim(),
-            'location_name': _venue.text.trim(),
-            'address': _address.text.trim(),
-            'city': _city.text.trim(),
+            if (_type != widget.event['event_type']) 'event_type': _type,
+            ...?_newVenue,
             'start_at': _start!.toUtc().toIso8601String(),
             'end_at': _end?.toUtc().toIso8601String(),
             if (_capacity.text.trim().isNotEmpty)
@@ -126,23 +143,43 @@ class _EditEventScreenState extends State<EditEventScreen> {
                     ? null
                     : 'Describe your event'),
             const SizedBox(height: 16),
-            TextFormField(
-                controller: _venue,
+            DropdownButtonFormField<String>(
+                initialValue: eventTypes.contains(_type) ? _type : null,
+                decoration: const InputDecoration(labelText: 'Event type'),
+                items: eventTypes
+                    .map((type) => DropdownMenuItem(
+                        value: type, child: Text(type.toLowerCase())))
+                    .toList(),
+                onChanged:
+                    _busy ? null : (type) => setState(() => _type = type)),
+            const SizedBox(height: 16),
+            EventVenue(venue: _newVenue ?? widget.event['location'] ?? {}),
+            OutlinedButton.icon(
+                icon: const Icon(Icons.edit_location_alt),
+                onPressed: _busy ? null : _chooseVenue,
+                label: const Text('Change venue')),
+            if (_newVenue != null) ...[
+              TextFormField(
+                controller: _venueName,
                 enabled: !_busy,
                 decoration: const InputDecoration(labelText: 'Venue name'),
-                validator: (s) => s?.trim().isNotEmpty == true
-                    ? null
-                    : 'Enter the venue name'),
-            const SizedBox(height: 16),
-            TextFormField(
-                controller: _address,
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Enter the venue name'
+                    : null,
+                onChanged: (value) =>
+                    setState(() => _newVenue!['location_name'] = value.trim()),
+              ),
+              TextFormField(
+                controller: _streetAddress,
                 enabled: !_busy,
-                decoration: const InputDecoration(labelText: 'Address')),
-            const SizedBox(height: 16),
-            TextFormField(
-                controller: _city,
-                enabled: !_busy,
-                decoration: const InputDecoration(labelText: 'City')),
+                decoration: const InputDecoration(labelText: 'Street address'),
+                onChanged: (value) =>
+                    setState(() => _newVenue!['address'] = value.trim()),
+              ),
+            ],
+            if (_newVenue != null && widget.event['status'] == 'PUBLISHED')
+              const Text(
+                  'Check the new pin before saving. Attendees will see a venue change notice.'),
             const SizedBox(height: 16),
             Card(
                 child: ListTile(

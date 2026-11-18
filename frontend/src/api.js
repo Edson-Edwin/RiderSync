@@ -697,6 +697,7 @@ export const RoutingAPI = {
 // EVENTS API (Production-ready)
 // ============================================================================
 export const eventsApi = {
+  getVenueChanges: (options = {}) => apiFetch('/events/venue-changes', options),
   /**
    * Discover events near a location with search, filter, sort, date, and pagination.
    * All params are optional to support the location-denied fallback.

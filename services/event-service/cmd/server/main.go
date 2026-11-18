@@ -183,6 +183,8 @@ func main() {
 	protected := r.Group("/api/v1/events")
 	protected.Use(middleware.AuthRequired())
 	{
+		protected.GET("/venue-changes", handlers.VenueChanges(attendeeRepo.VenueChanges))
+
 		// Event CRUD
 		protected.POST("", eventHandler.CreateEvent)
 		protected.PATCH("/:id", eventHandler.UpdateEvent)

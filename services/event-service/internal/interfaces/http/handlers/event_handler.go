@@ -3,7 +3,10 @@ package handlers
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -33,21 +36,40 @@ type CreateEventRequest struct {
 	TicketPrice   float64 `json:"ticket_price"`
 }
 
+// patchField distinguishes omitted fields from supplied zero values and rejects null.
+type patchField[T any] struct {
+	value    T
+	supplied bool
+}
+
+func (f *patchField[T]) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return errors.New("venue and category fields cannot be null")
+	}
+	f.supplied = true
+	return json.Unmarshal(data, &f.value)
+}
+
 // UpdateEventRequest for partial updates
 type UpdateEventRequest struct {
-	Title         *string         `json:"title"`
-	Description   *string         `json:"description"`
-	StartAt       *string         `json:"start_at"`
-	EndAt         json.RawMessage `json:"end_at,omitempty"`
-	LocationName  *string         `json:"location_name"`
-	Address       *string         `json:"address"`
-	City          *string         `json:"city"`
-	CoverImageURL *string         `json:"cover_image_url"`
-	Capacity      *int            `json:"capacity"`
-	Status        *string         `json:"status"`
-	Visibility    *string         `json:"visibility"`
-	IsPaid        *bool           `json:"is_paid"`
-	TicketPrice   *float64        `json:"ticket_price"`
+	Title         *string             `json:"title"`
+	Description   *string             `json:"description"`
+	StartAt       *string             `json:"start_at"`
+	EndAt         json.RawMessage     `json:"end_at,omitempty"`
+	LocationName  patchField[string]  `json:"location_name,omitzero"`
+	Address       patchField[string]  `json:"address,omitzero"`
+	City          patchField[string]  `json:"city,omitzero"`
+	State         patchField[string]  `json:"state,omitzero"`
+	Country       patchField[string]  `json:"country,omitzero"`
+	Latitude      patchField[float64] `json:"latitude,omitzero"`
+	Longitude     patchField[float64] `json:"longitude,omitzero"`
+	EventType     patchField[string]  `json:"event_type,omitzero"`
+	CoverImageURL *string             `json:"cover_image_url"`
+	Capacity      *int                `json:"capacity"`
+	Status        *string             `json:"status"`
+	Visibility    *string             `json:"visibility"`
+	IsPaid        *bool               `json:"is_paid"`
+	TicketPrice   *float64            `json:"ticket_price"`
 }
 
 type EventHandler struct {
@@ -183,10 +205,28 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 		return
 	}
 
-	var req UpdateEventRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var req *UpdateEventRequest
+	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
+	}
+
+	if err := decoder.Decode(new(json.RawMessage)); req == nil || err != io.EOF {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "expected one event update object"})
+		return
+	}
+	if err := req.applyVenue(&existing.Location); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if req.EventType.supplied {
+		if req.EventType.value == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "event_type cannot be empty"})
+			return
+		}
+		existing.EventType = req.EventType.value
 	}
 
 	// Apply partial updates
@@ -218,15 +258,6 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 			existing.EndAt = &t
 		}
 	}
-	if req.LocationName != nil {
-		existing.Location.LocationName = *req.LocationName
-	}
-	if req.Address != nil {
-		existing.Location.Address = *req.Address
-	}
-	if req.City != nil {
-		existing.Location.City = *req.City
-	}
 	if req.CoverImageURL != nil {
 		existing.CoverImageURL = req.CoverImageURL
 	}
@@ -252,6 +283,39 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, existing)
+}
+
+// An address edit must carry its selected pin so old clients cannot silently
+// rename a venue while leaving directions pointed at another city.
+func (req UpdateEventRequest) applyVenue(location *domain.Location) error {
+	next := *location
+	if req.LocationName.supplied {
+		if strings.TrimSpace(req.LocationName.value) == "" {
+			return errors.New("location_name cannot be blank")
+		}
+		next.LocationName = req.LocationName.value
+	}
+	if req.Address.supplied {
+		next.Address = req.Address.value
+	}
+	if req.City.supplied {
+		next.City = req.City.value
+	}
+	if req.State.supplied {
+		next.State = req.State.value
+	}
+	if req.Country.supplied {
+		next.Country = req.Country.value
+	}
+	if req.Latitude.supplied != req.Longitude.supplied || (next != *location && !req.Latitude.supplied) {
+		return errors.New("supply latitude and longitude together when changing the venue")
+	}
+	if req.Latitude.supplied {
+		next.Latitude = req.Latitude.value
+		next.Longitude = req.Longitude.value
+	}
+	*location = next
+	return nil
 }
 
 // DeleteEvent godoc

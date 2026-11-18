@@ -3,6 +3,7 @@ import '../core/network/api_client.dart';
 import '../services/geocoding_service.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/place_picker.dart';
+import '../widgets/event_venue.dart';
 
 class CreateEventScreen extends StatefulWidget {
   const CreateEventScreen({super.key});
@@ -77,7 +78,10 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
         if (_capacity.text.trim().isNotEmpty)
           'capacity': int.parse(_capacity.text.trim()),
         'location_name': _place!.title,
-        'address': _place!.subtitle,
+        'address': _place!.address,
+        'city': _place!.city,
+        'state': _place!.state,
+        'country': _place!.country,
         'latitude': _place!.location.latitude,
         'longitude': _place!.location.longitude,
         'visibility': 'PUBLIC',
@@ -124,16 +128,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
             DropdownButtonFormField<String>(
                 initialValue: _type,
                 decoration: const InputDecoration(labelText: 'Event type'),
-                items: [
-                  'MEETUP',
-                  'FESTIVAL',
-                  'HACKATHON',
-                  'CHARITY',
-                  'DJ',
-                  'PARTY',
-                  'CONCERT',
-                  'OTHERS'
-                ]
+                items: eventTypes
                     .map((s) => DropdownMenuItem(
                         value: s, child: Text(s.toLowerCase())))
                     .toList(),

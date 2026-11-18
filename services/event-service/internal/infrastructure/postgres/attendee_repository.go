@@ -15,7 +15,7 @@ type attendeeRepository struct {
 	db *pgxpool.Pool
 }
 
-func NewAttendeeRepository(db *pgxpool.Pool) attendee.Repository {
+func NewAttendeeRepository(db *pgxpool.Pool) *attendeeRepository {
 	return &attendeeRepository{db: db}
 }
 
@@ -158,4 +158,22 @@ func (r *attendeeRepository) CancelRSVPTx(ctx context.Context, eventID, userID u
 	}
 
 	return tx.Commit(ctx)
+}
+
+// VenueChanges lists relocations affecting this rider's active RSVPs, independent
+// of the discovery radius. A venue move can put the meetup outside that radius.
+func (r *attendeeRepository) VenueChanges(ctx context.Context, userID uuid.UUID) ([]attendee.VenueChange, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT e.id, e.title, COALESCE(e.location_name, ''), COALESCE(e.city, ''), e.venue_changed_at
+		FROM event_attendees a JOIN events e ON e.id = a.event_id
+		WHERE a.user_id = $1 AND a.status IN ('GOING','WAITLISTED')
+		  AND e.status IN ('PUBLISHED','ONGOING')
+		  AND (e.status = 'ONGOING' OR COALESCE(e.end_at, e.start_at) >= NOW())
+		  AND e.venue_changed_at >= a.created_at
+		ORDER BY e.start_at, e.id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[attendee.VenueChange])
 }

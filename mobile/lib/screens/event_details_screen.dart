@@ -5,6 +5,7 @@ import 'edit_event_screen.dart';
 import '../core/network/api_client.dart';
 import '../core/errors/exceptions.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/event_venue.dart';
 import '../theme/app_theme.dart';
 
 class EventDetailsScreen extends ConsumerStatefulWidget {
@@ -181,12 +182,13 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
                       color: AppTheme.primaryTeal,
                       fontWeight: FontWeight.w600)),
               const SizedBox(height: 24),
-              Card(
-                  child: ListTile(
-                      leading: const Icon(Icons.place_outlined),
-                      title: Text(location['location_name'] ?? 'Event venue'),
-                      subtitle:
-                          Text(location['address'] ?? location['city'] ?? ''))),
+              if (e['venue_changed_at'] != null)
+                const ListTile(
+                    leading: Icon(Icons.info_outline),
+                    title: Text('Venue changed'),
+                    subtitle: Text(
+                        'Check the updated meeting point before you leave.')),
+              EventVenue(venue: location),
               const SizedBox(height: 24),
               Text(e['description'] ?? ''),
               const SizedBox(height: 20),

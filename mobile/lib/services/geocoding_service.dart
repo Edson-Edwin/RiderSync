@@ -3,12 +3,17 @@ import 'api_service.dart';
 
 class GeocodingResult {
   final String id, title, subtitle;
+  final String city, state, country, address;
   final LatLng location;
   GeocodingResult(
       {required this.id,
       required this.title,
       required this.subtitle,
-      required this.location});
+      required this.location,
+      this.city = '',
+      this.state = '',
+      this.country = '',
+      this.address = ''});
 }
 
 class GeocodingService {
@@ -23,6 +28,10 @@ class GeocodingService {
         .map((j) => GeocodingResult(
             id: '${j['latitude']},${j['longitude']}',
             title: j['name'] ?? query,
+            city: j['city'] ?? '',
+            state: j['state'] ?? '',
+            country: j['country'] ?? '',
+            address: j['address'] ?? '',
             subtitle: [j['city'], j['state'], j['country']]
                 .where((s) => s != null && s.toString().isNotEmpty)
                 .join(', '),
