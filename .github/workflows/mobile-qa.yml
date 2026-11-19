@@ -35,6 +35,7 @@ jobs:
           repository: flutter/flutter
           ref: ${{ env.FLUTTER_REVISION }}
           path: .flutter-sdk
+          fetch-depth: 0
           persist-credentials: false
       - name: Configure Flutter SDK
         run: echo "$GITHUB_WORKSPACE/.flutter-sdk/bin" >> "$GITHUB_PATH"
@@ -94,6 +95,7 @@ jobs:
           repository: flutter/flutter
           ref: ${{ env.FLUTTER_REVISION }}
           path: .flutter-sdk
+          fetch-depth: 0
           persist-credentials: false
       - name: Configure Flutter SDK
         run: echo "$GITHUB_WORKSPACE/.flutter-sdk/bin" >> "$GITHUB_PATH"
