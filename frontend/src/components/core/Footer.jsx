@@ -26,7 +26,7 @@ export default function Footer({ ownerStatus, onOpenPreferences }) {
           <Link to="/rental-owner/bikes/new">List another bike</Link>
           <Link to="/rental-owner/bookings">Booking management</Link>
           <Link to="/rental-owner/calendar">Availability calendar</Link>
-          <Link to="/rental-owner/analytics">Revenue &amp; analytics</Link>
+          <Link to="/rental-owner/analytics">Booking analytics</Link>
         </> : <>
           <Link to="/rental-owner/auth">Agency login</Link>
           <Link to="/agency/login">Partner with RiderSync</Link>

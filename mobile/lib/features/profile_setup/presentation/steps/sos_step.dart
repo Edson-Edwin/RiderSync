@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../models/contact_phone.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/profile_setup_provider.dart';
 import '../widgets/profile_select_field.dart';
@@ -64,7 +65,7 @@ class _SosStepState extends ConsumerState<SosStep> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Your emergency contact will be notified automatically if RiderSync detects an incident or you trigger an SOS.',
+                    'Save someone you can call manually from Safety contacts. You can also copy your location there and send it yourself. RiderSync does not detect crashes or automatically alert contacts or emergency services.',
                     style: TextStyle(
                       color: Colors.blueGrey.shade800,
                       fontSize: 13,
@@ -113,11 +114,10 @@ class _SosStepState extends ConsumerState<SosStep> {
           AuthTextField(
             controller: _phoneController,
             label: 'Phone Number *',
-            hint: 'e.g. 98765 43210',
+            hint: phoneHint,
             prefixIcon: Icons.phone_outlined,
             keyboardType: TextInputType.phone,
-            validator: (val) =>
-                val == null || val.isEmpty ? 'Enter valid phone number' : null,
+            validator: phoneError,
           ),
           const SizedBox(height: 48),
         ],

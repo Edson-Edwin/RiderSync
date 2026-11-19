@@ -10,7 +10,8 @@ import 'rental_details_screen.dart';
 
 class RentalsScreen extends StatefulWidget {
   final GeocodingResult? initialPlace;
-  const RentalsScreen({super.key, this.initialPlace});
+  final String? pickupName;
+  const RentalsScreen({super.key, this.initialPlace, this.pickupName});
   @override
   State<RentalsScreen> createState() => _RentalsScreenState();
 }
@@ -144,14 +145,14 @@ class _RentalsScreenState extends State<RentalsScreen> {
                       title: 'Couldn’t load rentals',
                       message: _error!,
                       onAction: _load)
-                else if (_result?.listings.isEmpty ?? true)
-                  const StatePanel(
-                      icon: Icons.two_wheeler,
-                      title: 'No rentals found',
-                      message:
-                          'Try a larger search distance or another pickup area.')
                 else ...[
-                  for (final listing in _result!.listings)
+                  if (_result?.listings.isEmpty ?? true)
+                    const StatePanel(
+                        icon: Icons.two_wheeler,
+                        title: 'No rentals found',
+                        message:
+                            'Try a larger search distance or another pickup area.'),
+                  for (final listing in _result?.listings ?? <RentalListing>[])
                     Padding(
                         padding: const EdgeInsets.only(bottom: 14),
                         child: Card(
@@ -160,8 +161,9 @@ class _RentalsScreenState extends State<RentalsScreen> {
                               onTap: () => Navigator.push(
                                   context,
                                   MaterialPageRoute(
-                                      builder: (_) =>
-                                          RentalDetailsScreen(id: listing.id))),
+                                      builder: (_) => RentalDetailsScreen(
+                                          id: listing.id,
+                                          pickupName: widget.pickupName))),
                               child: Column(
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
@@ -218,7 +220,7 @@ class _RentalsScreenState extends State<RentalsScreen> {
                                             ])),
                                   ]),
                             ))),
-                  if (_result!.totalPages > 1)
+                  if ((_result?.totalPages ?? 0) > 1)
                     Wrap(
                         alignment: WrapAlignment.spaceBetween,
                         spacing: 12,

@@ -22,7 +22,7 @@ class ConcurrentBookingTransitionTest extends AbstractIntegrationTest {
     @Test void simultaneousConfirmationAndCancellationHaveOneWinner() throws Exception {
         UUID owner=UUID.randomUUID(), renter=UUID.randomUUID(), agency=UUID.randomUUID(), listing=UUID.randomUUID(), booking=UUID.randomUUID();
         db.update("INSERT INTO rental_schema.agencies(id,owner_user_id,name) VALUES(?,?,'Test agency')",agency,owner);
-        db.update("INSERT INTO rental_schema.rental_listings(id,motorcycle_id,owner_user_id,agency_id,listing_type,status,has_rental_permission) VALUES(?,?,?,?, 'AGENCY','ACTIVE',true)",listing,UUID.randomUUID(),owner,agency);
+        db.update("INSERT INTO rental_schema.rental_listings(id,motorcycle_id,owner_user_id,agency_id,listing_type,status,has_rental_permission,make,model,year,location,daily_price) VALUES(?,?,?,?, 'AGENCY','ACTIVE',true,'Honda','CB',2020,ST_MakePoint(76,9)::geography,500)",listing,UUID.randomUUID(),owner,agency);
         db.update("INSERT INTO rental_schema.bookings(id,listing_id,renter_user_id,rental_period,status,payment_status,pricing_unit,unit_price,total_amount) VALUES(?,?,?,tstzrange(now()+interval '1 day',now()+interval '2 days'),'PENDING','UNPAID','DAILY',500,500)",booking,listing,renter);
         CyclicBarrier readBoth=new CyclicBarrier(2);
         ExecutorService pool=Executors.newFixedThreadPool(2);

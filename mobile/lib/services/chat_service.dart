@@ -17,6 +17,15 @@ class ChatService {
         body: {'ride_id': rideId, 'content': content});
   }
 
+  static Future<void> pin(String rideId, String messageId, bool enabled) async {
+    await ApiClient.post('/chat/actions', body: {
+      'ride_id': rideId,
+      'message_id': messageId,
+      'action': 'pin',
+      'enabled': enabled
+    });
+  }
+
   static Future<void> read(String rideId, List<String> ids) async {
     await ApiClient.post('/chat/receipts', body: {
       'ride_id': rideId,

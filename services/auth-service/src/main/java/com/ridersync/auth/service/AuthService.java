@@ -59,6 +59,7 @@ public class AuthService {
     @Transactional
     public AuthDto.MessageResponse register(AuthDto.RegisterRequest request, String ipAddress, String userAgent) {
         PasswordPolicy.validate(request.getPassword());
+        request.setPhoneNumber(PhoneNumbers.optional(request.getPhoneNumber()));
         otpTokenRepository.lockEmail(request.getEmail());
         if (userRepository.existsByEmail(request.getEmail())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email already registered");
@@ -129,7 +130,7 @@ public class AuthService {
                         .email(request.getEmail())
                         .hashedPassword(request.getPassword()) // Already hashed in register()
                         .fullName(request.getFullName())
-                        .phoneNumber(request.getPhoneNumber())
+                        .phoneNumber(PhoneNumbers.canonical(request.getPhoneNumber()))
                         .isActive(true)
                         .isVerified(true)
                         .build();

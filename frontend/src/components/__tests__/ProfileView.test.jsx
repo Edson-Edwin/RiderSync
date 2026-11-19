@@ -70,3 +70,19 @@ it('requires fresh sign-in only after a successful password change', async () =>
   expect(auth.setAuthNotice).toHaveBeenCalledWith('Password updated. Sign in with your new password.');
   expect(auth.setShowAuthModal).toHaveBeenCalledWith(true);
 });
+
+it('retains the profile draft for invalid phones and normalizes corrected international numbers', async () => {
+  await load();
+  const u = userEvent.setup();
+  const phone = screen.getByLabelText('Phone Number');
+  await u.clear(phone);
+  await u.type(phone, '123');
+  await u.click(screen.getByRole('button', { name: 'Save Profile Changes' }));
+  expect(phone).toHaveAccessibleDescription(/complete phone number/);
+  expect(UserAPI.updateProfile).not.toHaveBeenCalled();
+  await u.clear(phone);
+  await u.type(phone, '+44 20 7946 0018');
+  UserAPI.updateProfile.mockResolvedValue({ ...profile, phone_number: '+442079460018' });
+  await u.click(screen.getByRole('button', { name: 'Save Profile Changes' }));
+  expect(UserAPI.updateProfile).toHaveBeenCalledWith(expect.objectContaining({ phone_number: '+442079460018' }));
+});

@@ -27,6 +27,9 @@ public class BookingStateMachineTest {
     @Mock
     private com.ridersync.rental.repository.OutboxEventRepository outboxEventRepository;
 
+    @Mock
+    private java.time.Clock clock;
+
     @InjectMocks
     private BookingService bookingService;
 
@@ -42,6 +45,9 @@ public class BookingStateMachineTest {
         booking.setListing(listing);
 
         when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking));
+        var pickup = java.time.OffsetDateTime.parse("2026-11-16T15:30:00+05:30");
+        when(bookingRepository.lockPickupForConfirmation(bookingId)).thenReturn(Optional.of(pickup.toInstant()));
+        when(clock.instant()).thenReturn(pickup.minusMinutes(1).toInstant());
         when(bookingRepository.transitionStatus(bookingId, "PENDING", "CONFIRMED")).thenReturn(1);
 
         bookingService.updateBookingStatus(bookingId, ownerId, BookingStatus.CONFIRMED);

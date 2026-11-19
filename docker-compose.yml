@@ -345,6 +345,9 @@ services:
   frontend:
     build:
       context: ./frontend
+      args:
+        VITE_ANDROID_INSTALL_URL: ${VITE_ANDROID_INSTALL_URL:-}
+        VITE_IOS_INSTALL_URL: ${VITE_IOS_INSTALL_URL:-}
     container_name: ${COMPOSE_PROJECT_NAME}-frontend
     restart: unless-stopped
     ports:

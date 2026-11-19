@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/app_providers.dart';
 import '../core/network/api_client.dart';
 import '../models/motorcycle_model.dart';
+import '../models/motorcycle_validation.dart';
 import '../services/api_service.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/entity_form.dart';
@@ -22,7 +23,10 @@ class GarageScreen extends ConsumerWidget {
               FormFieldSpec('make', 'Brand', value: bike?.make),
               FormFieldSpec('model', 'Model', value: bike?.model),
               FormFieldSpec('year', 'Year',
-                  numeric: true, value: bike?.year?.toString()),
+                  numeric: true,
+                  optional: true,
+                  validator: modelYearError,
+                  value: bike?.year?.toString()),
               FormFieldSpec('license_plate', 'Registration number',
                   optional: true, value: bike?.licensePlate),
               FormFieldSpec('color', 'Color',
@@ -30,11 +34,26 @@ class GarageScreen extends ConsumerWidget {
               FormFieldSpec('engine_cc', 'Engine size (cc)',
                   numeric: true,
                   optional: true,
-                  value: bike?.engineCc?.toString())
+                  validator: engineSizeError,
+                  hint: 'Leave blank for an electric motorcycle',
+                  value: bike?.engineCc?.toString()),
+              FormFieldSpec('owner_name', 'Owner name',
+                  optional: true, value: bike?.ownerName)
             ],
             onSave: (data) async {
               for (final key in ['year', 'engine_cc']) {
                 if (data.containsKey(key)) data[key] = int.parse(data[key]);
+              }
+              // This form edits every optional detail; blank means clear.
+              // Omitted fields in other API updates still mean preserve.
+              for (final key in [
+                'year',
+                'license_plate',
+                'color',
+                'engine_cc',
+                'owner_name'
+              ]) {
+                data.putIfAbsent(key, () => null);
               }
               if (bike == null) {
                 await ApiService.createMotorcycle(data);
@@ -43,8 +62,6 @@ class GarageScreen extends ConsumerWidget {
                     '/users/me/motorcycles/${Uri.encodeComponent(bike.id)}',
                     body: {
                       ...data,
-                      'license_plate': data['license_plate'] ?? '',
-                      'color': data['color'] ?? '',
                       'is_primary': bike.isPrimary,
                     });
               }
@@ -153,10 +170,6 @@ class GarageScreen extends ConsumerWidget {
                                             const SizedBox(height: 12),
                                             OutlinedButton.icon(
                                               onPressed: () async {
-                                                if (b.year == null) {
-                                                  await _edit(context, ref, b);
-                                                  return;
-                                                }
                                                 try {
                                                   await ApiClient.request('PUT',
                                                       '/users/me/motorcycles/${Uri.encodeComponent(b.id)}',

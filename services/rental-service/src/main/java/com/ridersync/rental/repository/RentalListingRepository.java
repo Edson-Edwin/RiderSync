@@ -13,6 +13,10 @@ import java.util.UUID;
 
 @Repository
 public interface RentalListingRepository extends JpaRepository<RentalListing, UUID> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from RentalListing r where r.id = :id")
+    Optional<RentalListing> findForUpdate(@Param("id") UUID id);
+
     List<RentalListing> findByOwnerUserId(UUID ownerUserId);
 
     Optional<RentalListing> findByIdAndOwnerUserId(UUID id, UUID ownerUserId);

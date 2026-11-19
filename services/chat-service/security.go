@@ -35,36 +35,42 @@ func rideServiceURL() string {
 }
 
 func requireRideMember(r *http.Request, userID, rideID string) error {
+	_, err := acceptedRideRole(r, userID, rideID)
+	return err
+}
+
+func acceptedRideRole(r *http.Request, userID, rideID string) (string, error) {
 	if userID == "" || strings.TrimSpace(rideID) == "" {
-		return errMembershipDenied
+		return "", errMembershipDenied
 	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, rideServiceURL()+"/api/v1/rides/"+url.PathEscape(rideID)+"/membership", nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	req.Header.Set("Authorization", r.Header.Get("Authorization"))
 	resp, err := membershipClient.Do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 404 {
-		return errMembershipDenied
+		return "", errMembershipDenied
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("membership check returned %d", resp.StatusCode)
+		return "", fmt.Errorf("membership check returned %d", resp.StatusCode)
 	}
 	var membership struct {
+		Role   string `json:"role"`
 		Member bool   `json:"member"`
 		Status string `json:"status"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&membership); err != nil {
-		return err
+		return "", err
 	}
 	if !membership.Member || !strings.EqualFold(membership.Status, "ACCEPTED") {
-		return errMembershipDenied
+		return "", errMembershipDenied
 	}
-	return nil
+	return strings.ToUpper(membership.Role), nil
 }
 
 // Fetch only this user's bounded ride page; never enumerate everybody's rooms.

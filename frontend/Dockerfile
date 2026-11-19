@@ -4,6 +4,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+ARG VITE_ANDROID_INSTALL_URL
+ARG VITE_IOS_INSTALL_URL
 RUN npm run build
 
 # Stage 2: Serve static files with Nginx

@@ -68,20 +68,40 @@ public class RentalListing {
     @Column(columnDefinition = "TEXT")
     private String description;
 
+    @Column(name = "pickup_address", length = 1000)
+    private String pickupAddress;
+
+    @Column(name = "pickup_contact", length = 1000)
+    private String pickupContact;
+
+    @Column(name = "pickup_instructions", length = 2000)
+    private String pickupInstructions;
+
+    @Column(name = "rental_terms", length = 4000)
+    private String rentalTerms;
+
     @Column(name = "has_rental_permission", nullable = false)
     private boolean hasRentalPermission = false;
 
-    @Column(name = "has_rc", nullable = false)
-    private boolean hasRc = false;
+    @Column(name = "document_review_required", nullable = false)
+    private boolean documentReviewRequired;
 
-    @Column(name = "has_permit", nullable = false)
-    private boolean hasPermit = false;
+    public boolean isDocumentReviewRequired() { return documentReviewRequired; }
+    public void setDocumentReviewRequired(boolean required) { this.documentReviewRequired = required; }
 
-    @Column(name = "has_insurance", nullable = false)
-    private boolean hasInsurance = false;
+    // V5 allows SQL NULL on historical rows. Retain it until the owner changes
+    // that declaration; the public boolean denotes an affirmative declaration.
+    @Column(name = "has_rc")
+    private Boolean hasRc = false;
 
-    @Column(name = "has_puc", nullable = false)
-    private boolean hasPuc = false;
+    @Column(name = "has_permit")
+    private Boolean hasPermit = false;
+
+    @Column(name = "has_insurance")
+    private Boolean hasInsurance = false;
+
+    @Column(name = "has_puc")
+    private Boolean hasPuc = false;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
@@ -141,6 +161,18 @@ public class RentalListing {
     public String getPrimaryImageUrl() { return primaryImageUrl; }
     public void setPrimaryImageUrl(String primaryImageUrl) { this.primaryImageUrl = primaryImageUrl; }
 
+    public String getPickupAddress() { return pickupAddress; }
+    public void setPickupAddress(String value) { this.pickupAddress = value; }
+
+    public String getPickupContact() { return pickupContact; }
+    public void setPickupContact(String value) { this.pickupContact = value; }
+
+    public String getPickupInstructions() { return pickupInstructions; }
+    public void setPickupInstructions(String value) { this.pickupInstructions = value; }
+
+    public String getRentalTerms() { return rentalTerms; }
+    public void setRentalTerms(String value) { this.rentalTerms = value; }
+
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
 
@@ -153,15 +185,15 @@ public class RentalListing {
     public ZonedDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(ZonedDateTime updatedAt) { this.updatedAt = updatedAt; }
 
-    public boolean isHasRc() { return hasRc; }
+    public boolean isHasRc() { return Boolean.TRUE.equals(hasRc); }
     public void setHasRc(boolean hasRc) { this.hasRc = hasRc; }
 
-    public boolean isHasPermit() { return hasPermit; }
+    public boolean isHasPermit() { return Boolean.TRUE.equals(hasPermit); }
     public void setHasPermit(boolean hasPermit) { this.hasPermit = hasPermit; }
 
-    public boolean isHasInsurance() { return hasInsurance; }
+    public boolean isHasInsurance() { return Boolean.TRUE.equals(hasInsurance); }
     public void setHasInsurance(boolean hasInsurance) { this.hasInsurance = hasInsurance; }
 
-    public boolean isHasPuc() { return hasPuc; }
+    public boolean isHasPuc() { return Boolean.TRUE.equals(hasPuc); }
     public void setHasPuc(boolean hasPuc) { this.hasPuc = hasPuc; }
 }

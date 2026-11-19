@@ -2,9 +2,12 @@ package postgres
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ridersync/event-service/internal/domain/event"
 )
 
 // BookmarkRepository handles event bookmark persistence
@@ -18,11 +21,21 @@ func NewBookmarkRepository(db *pgxpool.Pool) *BookmarkRepository {
 
 // AddBookmark adds a bookmark for a user/event pair (idempotent)
 func (r *BookmarkRepository) AddBookmark(ctx context.Context, eventID, userID uuid.UUID) error {
-	_, err := r.db.Exec(ctx, `
-		INSERT INTO event_bookmarks (event_id, user_id, created_at)
-		VALUES ($1, $2, NOW())
-		ON CONFLICT (event_id, user_id) DO NOTHING
-	`, eventID, userID)
+	var visibleID uuid.UUID
+	err := r.db.QueryRow(ctx, `
+		WITH visible AS (
+			SELECT e.id FROM events e WHERE e.id = $1 AND e.status != 'DELETED'
+			AND `+eventReadableByUser+` FOR SHARE
+		), saved AS (
+			INSERT INTO event_bookmarks (event_id, user_id, created_at)
+			SELECT id, $2, NOW() FROM visible
+			ON CONFLICT (event_id, user_id) DO NOTHING
+		)
+		SELECT id FROM visible
+	`, eventID, userID).Scan(&visibleID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return event.ErrEventNotFound
+	}
 	return err
 }
 

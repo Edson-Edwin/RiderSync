@@ -14,7 +14,7 @@ class LocationService {
           'Location access is blocked. Enable it in your device settings.');
     }
     if (permission == LocationPermission.denied) {
-      throw Exception('Allow location access to share your position.');
+      throw Exception('Allow location access to use your current position.');
     }
     return Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(

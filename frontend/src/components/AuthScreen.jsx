@@ -1,3 +1,4 @@
+import { normalizePhoneNumber, phoneFormatError } from '../lib/phoneNumber';
 import NewPasswordField from './core/NewPasswordField';
 import { passwordPolicyError } from '../lib/passwordPolicy';
 import React, { useState } from 'react';
@@ -8,6 +9,7 @@ export default function AuthScreen({ onAuthSuccess }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
+  const [phoneError, setPhoneError] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -31,11 +33,13 @@ export default function AuthScreen({ onAuthSuccess }) {
       } else {
         const policyError = passwordPolicyError(password);
         if (policyError) throw new Error(policyError);
+        const phone = normalizePhoneNumber(phoneNumber);
+        if (phoneNumber.trim() && !phone) { setPhoneError(phoneFormatError); return; }
         const res = await AuthAPI.register({
           email,
           password,
           full_name: fullName,
-          phone_number: phoneNumber,
+          phone_number: phone,
         });
         onAuthSuccess(res.user);
       }
@@ -129,14 +133,18 @@ export default function AuthScreen({ onAuthSuccess }) {
                 />
               </div>
               <div>
-                <label className="input-label">Phone Number</label>
+                <label className="input-label" htmlFor="register-phone">Phone Number</label>
                 <input
-                  type="text"
+                  id="register-phone"
+                  type="tel"
                   className="input-field"
-                  placeholder="e.g. +1 555-0192"
+                  aria-invalid={Boolean(phoneError)}
+                  aria-describedby={phoneError ? 'register-phone-error' : undefined}
+                  placeholder="e.g. +91 98765 43210"
                   value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  onChange={(e) => { setPhoneNumber(e.target.value); setPhoneError(''); }}
                 />
+                {phoneError && <small role="alert" id="register-phone-error">{phoneError}</small>}
               </div>
             </>
           )}

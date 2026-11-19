@@ -1,3 +1,5 @@
+import ConfirmBookingButton from './ConfirmBookingButton';
+import BookingFinances from './BookingFinances';
 
 
 
@@ -21,7 +23,6 @@ import {
   Building2,
   ArrowRight,
   ChevronRight,
-  Sparkles,
   Trash2
 } from 'lucide-react';
 
@@ -113,7 +114,7 @@ export default function OwnerDashboard() {
             Owner Command Center
           </h1>
           <p style={{ fontSize: '14px', color: 'rgba(9, 9, 11, 0.6)' }}>
-            Real-time telemetry, fleet availability, and revenue optimization.
+            Track booking value, pickup requests and fleet availability.
           </p>
         </div>
 
@@ -383,29 +384,6 @@ export default function OwnerDashboard() {
           </div>
         </div>
 
-        {/* Card 7: Gross Revenue */}
-        <div
-          style={{
-            background: '#e4e4e7',
-            border: '1px solid #3f3f46',
-            borderRadius: '16px',
-            padding: '20px',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-            <span style={{ fontSize: '12px', fontWeight: 700, color: '#09090b', textTransform: 'uppercase' }}>
-              Gross Revenue
-            </span>
-            <Sparkles size={18} color="#09090b" />
-          </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 900, fontFamily: 'var(--font-display)', color: '#09090b' }}>
-            {formatPrice(overview.totalRevenue)}
-          </div>
-          <div style={{ fontSize: '12px', color: '#71717a', marginTop: '4px' }}>
-            Total confirmed bookings
-          </div>
-        </div>
-
         {/* Card 8: Fleet Utilization */}
         <div
           style={{
@@ -429,6 +407,8 @@ export default function OwnerDashboard() {
           </div>
         </div>
       </div>
+
+      <BookingFinances summary={dashboard.financialSummary} />
 
       {/* ── Upcoming Bookings & Active Trips Section ── */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 400px), 1fr))', gap: '24px' }}>
@@ -477,8 +457,9 @@ export default function OwnerDashboard() {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                     <div>
                       <h4 style={{ fontSize: '15px', fontWeight: 700, marginBottom: '2px' }}>
-                        {b.bikeTitle || 'Motorcycle Listing'}
+                        <Link to={`/rental-owner/bookings/${encodeURIComponent(b.id)}`}>{b.bikeTitle || 'View booking details'}</Link>
                       </h4>
+                      <p style={{ fontSize: '13px' }}>Name for pickup · {b.renterName || 'Unavailable'}</p>
                       <p style={{ fontSize: '12px', color: '#71717a' }}>
                         Slot: {new Date(b.startTime).toLocaleDateString('en-IN')} → {new Date(b.endTime).toLocaleDateString('en-IN')}
                       </p>
@@ -506,8 +487,9 @@ export default function OwnerDashboard() {
                   {/* Actions for PENDING bookings */}
                   {b.status === 'PENDING' && (
                     <div style={{ display: 'flex', gap: '8px', borderTop: '1px solid #d4d4d8', paddingTop: '10px' }}>
-                      <button
-                        onClick={() => handleBookingAction(b.id, 'CONFIRMED')}
+                      <ConfirmBookingButton
+                        startTime={b.startTime}
+                        onConfirm={() => handleBookingAction(b.id, 'CONFIRMED')}
                         disabled={updateStatusMutation.isPending}
                         style={{
                           flex: 1,
@@ -520,9 +502,7 @@ export default function OwnerDashboard() {
                           border: 'none',
                           cursor: 'pointer',
                         }}
-                      >
-                        Confirm Booking
-                      </button>
+                      />
                       <button
                         onClick={() => handleBookingAction(b.id, 'CANCELLED')}
                         disabled={updateStatusMutation.isPending}
@@ -582,7 +562,7 @@ export default function OwnerDashboard() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
             <div>
               <h2 style={{ fontSize: '18px', fontWeight: 800 }}>Fleet Performance</h2>
-              <p style={{ fontSize: '12px', color: '#71717a' }}>Per-bike revenue and booking counts</p>
+              <p style={{ fontSize: '12px', color: '#71717a' }}>Booked value and count of confirmed, active and completed bookings across all booking dates.</p>
             </div>
             <Link
               to="/rental-owner/bikes"
@@ -643,7 +623,7 @@ export default function OwnerDashboard() {
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <p style={{ fontSize: '14px', fontWeight: 800, color: '#09090b' }}>
-                      {formatPrice(bp.revenue)}
+                      {formatPrice(bp.bookedValue) ?? 'Unavailable'}
                     </p>
                     <p style={{ fontSize: '11px', color: '#71717a' }}>
                       {bp.bookingsCount} booking(s)

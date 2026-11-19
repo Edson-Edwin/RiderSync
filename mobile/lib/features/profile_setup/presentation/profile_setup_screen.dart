@@ -63,10 +63,6 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
         _showError('Please select vehicle model');
         return;
       }
-      if (isValid && state.vehicleYear.isEmpty) {
-        _showError('Please select vehicle year');
-        return;
-      }
     } else if (state.currentStep == 2) {
       isValid = _formKeyStep3.currentState?.validate() ?? false;
       if (isValid && state.emergencyRelationship.isEmpty) {
@@ -158,8 +154,8 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
       title = 'Your Motorcycle';
       subtitle = 'Tell us about the bike you ride.';
     } else {
-      title = 'Emergency & SOS';
-      subtitle = 'Set up your emergency information before your first ride.';
+      title = 'Safety contacts';
+      subtitle = 'Save someone you can call yourself when you need help.';
     }
 
     return PopScope(

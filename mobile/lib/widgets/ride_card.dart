@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/ride_model.dart';
 import 'app_ui.dart';
+import '../models/ride_briefing.dart';
 
 /// Matches the compact list hierarchy in the web RidesView.
 class RideCard extends StatelessWidget {
@@ -41,6 +42,8 @@ class RideCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final returnAt = DateTime.tryParse(
+        ride.briefing['estimated_return_at'] as String? ?? '');
     final live = ride.status.toUpperCase() == 'ACTIVE';
     return Card(
       margin: EdgeInsets.zero,
@@ -101,7 +104,27 @@ class RideCard extends StatelessWidget {
                 ]),
               ],
               const SizedBox(height: 5),
-              Text(shortDate(ride.date),
+              if (ride.briefing.isNotEmpty)
+                Text(
+                    [
+                      for (final key in [
+                        'experience_level',
+                        'pace_policy',
+                        'terrain',
+                        'approval_policy',
+                        'pillion_policy'
+                      ])
+                        if (briefingChoices[key]!
+                            .containsKey(ride.briefing[key]))
+                          briefingChoices[key]![ride.briefing[key]]!,
+                      if (returnAt != null) 'Returns ${shortDate(returnAt)}',
+                      if (ride.briefing['required_gear'] != null)
+                        "Gear: ${ride.briefing['required_gear']}",
+                      if (ride.briefing['participant_cap'] != null)
+                        "Limit ${ride.briefing['participant_cap']}",
+                    ].join(' · '),
+                    style: const TextStyle(color: _muted, fontSize: 12)),
+              Text(rideDepartureLabel(ride),
                   style: const TextStyle(
                       color: _muted, fontSize: 12, height: 1.4)),
               const SizedBox(height: 10),
@@ -121,7 +144,7 @@ class RideCard extends StatelessWidget {
                         icon: Icons.people_outline,
                         text:
                             '${ride.riderCount} ${ride.riderCount == 1 ? 'rider' : 'riders'}'),
-                    if (ride.isPrivate)
+                    if (ride.isPrivate == true)
                       const _RideMeta(
                           icon: Icons.lock_outline, text: 'Private'),
                     Row(mainAxisSize: MainAxisSize.min, children: [

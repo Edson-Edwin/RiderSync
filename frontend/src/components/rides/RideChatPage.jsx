@@ -4,6 +4,8 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Check, CheckCheck, Clock3, Send, Trash2 } from 'lucide-react';
 import { ChatAPI } from '../../chatApi';
+import { useRideLeadership } from '../../hooks/useRideLeadership';
+import { applyLeadership, canLeadRide, rideRole } from '../../lib/rideRoles';
 import { normalizeWaypoints } from '../../lib/navigation';
 import { RidesAPI } from '../../api';
 import { useAuth } from '../../context/AuthContext';
@@ -49,8 +51,10 @@ function RideChat({ rideId, user }) {
   const [historyPositioned, setHistoryPositioned] = useState(false);
   const clearButtonRef = useRef(null);
   const logRef = useRef(null), nearBottom = useRef(true), restoring = useRef(null), textRef = useRef(null);
-  const { data: ride } = useQuery({ queryKey: ['rides', 'chat', rideId, user.id], queryFn: () => RidesAPI.get(rideId), staleTime: 30000 });
-  const { data: participants = [] } = useQuery({ queryKey: ['rides', 'chat-participants', rideId, user.id], queryFn: () => RidesAPI.listParticipants(rideId), enabled: !chat.denied, staleTime: 30000 });
+  const { data: ride } = useQuery({ queryKey: ['rides', 'chat', rideId, user.id], queryFn: () => RidesAPI.get(rideId), refetchInterval: 5000, refetchOnWindowFocus: 'always' });
+  const { data: participants = [] } = useQuery({ queryKey: ['rides', 'chat-participants', rideId, user.id], queryFn: () => RidesAPI.listParticipants(rideId), enabled: !chat.denied, refetchInterval: 5000, refetchOnWindowFocus: 'always' });
+  const leadership = useRideLeadership(rideId, user.id, !chat.denied && chat.ready);
+  const currentRide = applyLeadership(ride && { ...ride, participants }, leadership.data);
   const participantsById = new Map(participants.map(participant => [String(participant.userId || participant.user_id), participant]));
   const scrollToBottom = () => { if (logRef.current) { logRef.current.scrollTop = logRef.current.scrollHeight; nearBottom.current = true; setUnseen(false); } };
   useLayoutEffect(() => {
@@ -77,7 +81,7 @@ function RideChat({ rideId, user }) {
   useLayoutEffect(() => { const input = textRef.current; if (input) { input.style.height = 'auto'; input.style.height = `${Math.min(120, input.scrollHeight)}px`; } }, [draft]);
   const older = async () => { const log = logRef.current; restoring.current = { top: log.scrollTop, height: log.scrollHeight }; await chat.loadOlder(); };
   const displayed = searchQuery || pinnedOnly ? results?.messages || [] : chat.messages;
-  const leader = String(ride?.creatorId || ride?.creator_id) === String(user.id);
+  const leader = canLeadRide(rideRole(currentRide, user.id));
   const bytes = new TextEncoder().encode(draft.trim()).length;
   return <section className="ride-chat" data-tools-open={toolsOpen} aria-label="Ride group chat">
     <header className="chat-header">

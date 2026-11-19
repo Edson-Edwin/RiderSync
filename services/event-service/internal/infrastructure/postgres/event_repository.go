@@ -3,6 +3,9 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -10,26 +13,40 @@ import (
 	"github.com/ridersync/event-service/internal/domain/event"
 )
 
+// Queries using this predicate bind the event as e and the viewer as $2.
+const eventReadableByUser = `(e.creator_id = $2 OR (
+	e.status IN ('PUBLISHED','ONGOING','COMPLETED','CANCELLED') AND (
+		e.visibility IN ('PUBLIC','UNLISTED') OR (e.visibility = 'PRIVATE' AND EXISTS (
+			SELECT 1 FROM event_attendees a WHERE a.event_id = e.id AND a.user_id = $2 AND a.status IN ('GOING','WAITLISTED')
+		))
+	)
+))`
+
 type eventRepository struct {
 	db *pgxpool.Pool
 }
 
-func NewEventRepository(db *pgxpool.Pool) event.Repository {
+func NewEventRepository(db *pgxpool.Pool) event.PublicationRepository {
 	return &eventRepository{db: db}
 }
 
 func (r *eventRepository) Create(ctx context.Context, e *event.Event) error {
+	return insertEvent(ctx, r.db, e)
+}
+
+type eventQueryer interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func insertEvent(ctx context.Context, db eventQueryer, e *event.Event) error {
 	// Look up category_id by event_type name
 	var categoryID uuid.UUID
-	err := r.db.QueryRow(ctx,
+	err := db.QueryRow(ctx,
 		`SELECT id FROM event_categories WHERE name = $1 LIMIT 1`,
 		e.EventType,
 	).Scan(&categoryID)
 	if err != nil {
-		// Use a fallback OTHERS category if not found
-		_ = r.db.QueryRow(ctx,
-			`SELECT id FROM event_categories WHERE name = 'OTHERS' LIMIT 1`,
-		).Scan(&categoryID)
+		return err
 	}
 	e.CategoryID = categoryID
 
@@ -45,7 +62,7 @@ func (r *eventRepository) Create(ctx context.Context, e *event.Event) error {
 		) RETURNING created_at, updated_at, published_at
 	`
 
-	err = r.db.QueryRow(ctx, query,
+	err = db.QueryRow(ctx, query,
 		e.ID, e.CreatorID, e.Title, e.Description, e.CategoryID, e.Status, e.Visibility,
 		e.EventType, e.StartAt, e.EndAt, e.Location.Longitude, e.Location.Latitude,
 		e.Location.LocationName, e.Location.Address, e.Location.City, e.Location.State, e.Location.Country,
@@ -60,29 +77,25 @@ func (r *eventRepository) FindByID(ctx context.Context, id uuid.UUID, userID uui
 		SELECT 
 			e.id, e.creator_id, e.title, e.description, e.category_id, e.status, e.visibility,
 			e.event_type, e.start_at, e.end_at, ST_X(e.location::geometry), ST_Y(e.location::geometry),
-			e.location_name, e.address, e.city, e.state, e.country,
-			e.cover_image_url, e.cover_image_id, e.capacity, e.is_paid, e.ticket_price, e.attendee_count, e.version, e.created_at, e.updated_at, e.published_at, e.cancelled_at,
+			COALESCE(e.location_name, ''), COALESCE(e.address, ''), COALESCE(e.city, ''), COALESCE(e.state, ''), COALESCE(e.country, ''),
+			e.cover_image_url, e.cover_image_id, e.capacity, e.is_paid, e.ticket_price, e.attendee_count, e.version, e.created_at, e.updated_at, e.published_at, e.cancelled_at, e.venue_changed_at,
 			EXISTS(SELECT 1 FROM event_attendees ea WHERE ea.event_id = e.id AND ea.user_id = $2 AND ea.status = 'GOING') AS is_joined,
 			EXISTS(SELECT 1 FROM event_bookmarks eb WHERE eb.event_id = e.id AND eb.user_id = $2) AS is_bookmarked,
 			COALESCE((SELECT ea.status FROM event_attendees ea WHERE ea.event_id = e.id AND ea.user_id = $2 LIMIT 1), '') AS rsvp_status
 		FROM events e WHERE e.id = $1 AND e.status != 'DELETED'
-          AND (e.creator_id = $2 OR (e.status IN ('PUBLISHED','ONGOING','COMPLETED','CANCELLED')
-            AND (e.visibility IN ('PUBLIC','UNLISTED') OR EXISTS (
-              SELECT 1 FROM event_attendees a WHERE a.event_id=e.id AND a.user_id=$2 AND a.status IN ('GOING','WAITLISTED')
-            ))))
-	`
+          AND ` + eventReadableByUser
 	var e event.Event
 	err := r.db.QueryRow(ctx, query, id, userID).Scan(
 		&e.ID, &e.CreatorID, &e.Title, &e.Description, &e.CategoryID, &e.Status, &e.Visibility,
 		&e.EventType, &e.StartAt, &e.EndAt, &e.Location.Longitude, &e.Location.Latitude,
 		&e.Location.LocationName, &e.Location.Address, &e.Location.City, &e.Location.State, &e.Location.Country,
-		&e.CoverImageURL, &e.CoverImageID, &e.Capacity, &e.IsPaid, &e.TicketPrice, &e.AttendeeCount, &e.Version, &e.CreatedAt, &e.UpdatedAt, &e.PublishedAt, &e.CancelledAt,
+		&e.CoverImageURL, &e.CoverImageID, &e.Capacity, &e.IsPaid, &e.TicketPrice, &e.AttendeeCount, &e.Version, &e.CreatedAt, &e.UpdatedAt, &e.PublishedAt, &e.CancelledAt, &e.VenueChangedAt,
 		&e.IsJoined, &e.IsBookmarked, &e.RSVPStatus,
 	)
 
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, errors.New("event not found")
+			return nil, event.ErrEventNotFound
 		}
 		return nil, err
 	}
@@ -90,31 +103,73 @@ func (r *eventRepository) FindByID(ctx context.Context, id uuid.UUID, userID uui
 }
 
 func (r *eventRepository) Update(ctx context.Context, e *event.Event) error {
+	// RSVP, withdrawal and account deletion all acquire this event row first.
+	// The count seen by the edit form may already be stale.
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var previousCapacity *int
+	var confirmed int
+	var previousVenueName string
+	err = tx.QueryRow(ctx, `SELECT capacity, attendee_count, COALESCE(location_name, '') FROM events
+		WHERE id = $1 AND version = $2 AND status != 'DELETED' FOR UPDATE`,
+		e.ID, e.Version).Scan(&previousCapacity, &confirmed, &previousVenueName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return event.ErrVersionConflict
+	}
+	if err != nil {
+		return err
+	}
+
+	capacityChanged := (previousCapacity == nil) != (e.Capacity == nil) ||
+		(previousCapacity != nil && e.Capacity != nil && *previousCapacity != *e.Capacity)
+	if capacityChanged {
+		if e.Capacity != nil && *e.Capacity < confirmed {
+			return &event.FieldError{Field: "capacity", Message: fmt.Sprintf("Capacity must be at least %d to keep all confirmed attendees.", confirmed)}
+		}
+		if e.Status == event.StatusPublished && e.StartAt.After(time.Now()) && !e.IsPaid {
+			promoted, err := promoteWaitlist(ctx, tx, e.ID, e.Capacity, confirmed)
+			if err != nil {
+				return err
+			}
+			confirmed += promoted
+		}
+	}
+
 	query := `
 		UPDATE events SET 
 			title = $1, description = $2, status = $3, visibility = $4,
 			start_at = $5, end_at = $6, location = ST_SetSRID(ST_MakePoint($7, $8), 4326)::geography,
-			location_name = $9, address = $10, city = $11, state = $12, country = $13,
+			location_name = $9::text, address = $10::text, city = $11::text, state = $12::text, country = $13::text,
 			cover_image_url = $14, cover_image_id = $15, capacity = $16, is_paid = $17, ticket_price = $18,
-			version = version + 1, updated_at = NOW()
+			event_type = $21::text, category_id = (SELECT id FROM event_categories WHERE name = $21::text),
+			venue_changed_at = CASE WHEN status IN ('PUBLISHED', 'ONGOING') AND ($23 OR
+				ROW(COALESCE(address, ''), COALESCE(city, ''), COALESCE(state, ''), COALESCE(country, ''), ST_X(location::geometry), ST_Y(location::geometry))
+				IS DISTINCT FROM ROW($10::text, $11::text, $12::text, $13::text, $7::float8, $8::float8))
+				THEN NOW() ELSE venue_changed_at END,
+			attendee_count = $22, version = version + 1, updated_at = NOW()
 		WHERE id = $19 AND version = $20 AND status != 'DELETED'
-		RETURNING version, updated_at
+		RETURNING version, updated_at, category_id, venue_changed_at,
+			COALESCE((SELECT status FROM event_attendees a WHERE a.event_id = events.id AND a.user_id = events.creator_id), '')
 	`
 
-	err := r.db.QueryRow(ctx, query,
+	err = tx.QueryRow(ctx, query,
 		e.Title, e.Description, e.Status, e.Visibility,
 		e.StartAt, e.EndAt, e.Location.Longitude, e.Location.Latitude,
 		e.Location.LocationName, e.Location.Address, e.Location.City, e.Location.State, e.Location.Country,
-		e.CoverImageURL, e.CoverImageID, e.Capacity, e.IsPaid, e.TicketPrice, e.ID, e.Version,
-	).Scan(&e.Version, &e.UpdatedAt)
+		e.CoverImageURL, e.CoverImageID, e.Capacity, e.IsPaid, e.TicketPrice, e.ID, e.Version, e.EventType, confirmed,
+		strings.TrimSpace(previousVenueName) != strings.TrimSpace(e.Location.LocationName),
+	).Scan(&e.Version, &e.UpdatedAt, &e.CategoryID, &e.VenueChangedAt, &e.RSVPStatus)
 
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return errors.New("EVENT_VERSION_CONFLICT")
-		}
 		return err
 	}
-	return nil
+	e.AttendeeCount = confirmed
+	e.IsJoined = e.RSVPStatus == "GOING"
+	return tx.Commit(ctx)
 }
 
 func (r *eventRepository) Delete(ctx context.Context, id uuid.UUID) error {

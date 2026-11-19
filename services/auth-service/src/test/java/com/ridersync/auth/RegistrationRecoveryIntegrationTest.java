@@ -29,7 +29,7 @@ class RegistrationRecoveryIntegrationTest extends AbstractIntegrationTest {
 
     private String register() {
         String email = "recovery-" + UUID.randomUUID() + "@example.com";
-        auth.register(new AuthDto.RegisterRequest(email, "test-password-123", "Rider \"Test\"", "1234567890"), "test", "test");
+        auth.register(new AuthDto.RegisterRequest(email, "test-password-123", "Rider \"Test\"", "9876543210"), "test", "test");
         return email;
     }
 
@@ -94,7 +94,7 @@ class RegistrationRecoveryIntegrationTest extends AbstractIntegrationTest {
     @Test
     void repeatedRegistrationKeepsOnlyOneChallenge() {
         String email = register();
-        auth.register(new AuthDto.RegisterRequest(email, "replacement-password", "Latest Rider", "1234567890"), "test", "test");
+        auth.register(new AuthDto.RegisterRequest(email, "replacement-password", "Latest Rider", "9876543210"), "test", "test");
         assertThat(tokens.findAll().stream().filter(t -> t.getEmail().equals(email)).count()).isEqualTo(1);
     }
 

@@ -1,3 +1,4 @@
+import ListingPickupFields, { listingPickupValues } from './ListingPickupFields';
 /**
  * ListBikeForm.jsx — "Rent My Bike (Agency)" listing creation form.
  *
@@ -13,9 +14,11 @@
  */
 
 import React, { useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import ListingErrors, { fieldAttributes } from './ListingErrors';
+import { rentalListingErrors, trimListingText } from '../../lib/rentalListing';
+import { Link, useNavigate } from 'react-router-dom';
 import { MotorcycleAPI } from '../../api';
-import { useCreateListingMutation } from '../../rentApi';
+import { useCreateListingMutation, useMyAgencyQuery } from '../../rentApi';
 import { useQuery } from '@tanstack/react-query';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { MapPin, CheckCircle, AlertTriangle, ChevronRight } from 'lucide-react';
@@ -33,7 +36,7 @@ function FormSection({ title, subtitle, children }) {
   );
 }
 
-function PriceInput({ label, checked, onChecked, value, onChange, unit }) {
+function PriceInput({ errorProps, label, checked, onChecked, value, onChange, unit }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
       <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', minWidth: '80px' }}>
@@ -44,7 +47,7 @@ function PriceInput({ label, checked, onChecked, value, onChange, unit }) {
         <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontSize: '13px', color: 'var(--text-muted)' }}>₹</span>
         <input
           type="number"
-          min="0"
+          min="0.01" step="0.01" {...errorProps}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           disabled={!checked}
@@ -81,7 +84,11 @@ export default function ListBikeForm() {
   const createListing = useCreateListingMutation();
 
   // Form state
+  const [pickupDetails, setPickupDetails] = useState(() => listingPickupValues());
   const [selectedMotoId, setSelectedMotoId] = useState('');
+  const { data: agency } = useMyAgencyQuery();
+  const [identity, setIdentity] = useState({ make: '', model: '', year: '' });
+  const [errors, setErrors] = useState({});
   const [listingType] = useState('AGENCY'); // Hardcoded to Agency for compliance
   const [hasRentalPermission, setHasRentalPermission] = useState(false);
   const [hasRc, setHasRc] = useState(false);
@@ -99,9 +106,7 @@ export default function ListBikeForm() {
   const [monthlyPrice, setMonthlyPrice] = useState('');
 
   // Location
-  const [locationQuery, setLocationQuery] = useState('');
   const [pickedLocation, setPickedLocation] = useState(null);
-  const [locationSearching, setLocationSearching] = useState(false);
 
   // Submission
   const [submitError, setSubmitError] = useState(null);
@@ -117,49 +122,36 @@ export default function ListBikeForm() {
     }
   };
 
-  const validate = () => {
-    if (!selectedMotoId) return 'Please select a motorcycle from your garage.';
-    if (!activeLocation) return 'Please set a location for your listing.';
-    if (!hasRentalPermission) return 'You must confirm the motorcycle has explicit rental permission and insurance.';
-    if (!hasRc || !hasPermit || !hasInsurance || !hasPuc) return 'You must verify all mandatory documents (RC, Permit, Insurance, PUC).';
-    if (!hourlyEnabled && !dailyEnabled && !monthlyEnabled) return 'Please enable at least one pricing tier.';
-    if (hourlyEnabled && (!hourlyPrice || Number(hourlyPrice) <= 0)) return 'Enter a valid hourly price.';
-    if (dailyEnabled && (!dailyPrice || Number(dailyPrice) <= 0)) return 'Enter a valid daily price.';
-    if (monthlyEnabled && (!monthlyPrice || Number(monthlyPrice) <= 0)) return 'Enter a valid monthly price.';
-    return null;
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSubmitError(null);
-
-    const validationErr = validate();
-    if (validationErr) {
-      setSubmitError(validationErr);
-      return;
-    }
-
     const payload = {
-      motorcycleId: selectedMotoId,
-      listingType,
-      hasRentalPermission,
-      hasRc,
-      hasPermit,
-      hasInsurance,
-      hasPuc,
-      status,
-      latitude: activeLocation.latitude,
-      longitude: activeLocation.longitude,
-      ...(hourlyEnabled && hourlyPrice ? { hourlyPrice: Number(hourlyPrice) } : {}),
-      ...(dailyEnabled && dailyPrice ? { dailyPrice: Number(dailyPrice) } : {}),
-      ...(monthlyEnabled && monthlyPrice ? { monthlyPrice: Number(monthlyPrice) } : {}),
+      ...pickupDetails,
+      motorcycleId: selectedMotoId, agencyId: agency?.id, listingType,
+      make: trimListingText(identity.make), model: trimListingText(identity.model), year: identity.year === '' ? null : Number(identity.year),
+      hasRentalPermission, hasRc, hasPermit, hasInsurance, hasPuc, status,
+      latitude: activeLocation?.latitude ?? null, longitude: activeLocation?.longitude ?? null,
+      hourlyPrice: hourlyEnabled && hourlyPrice !== '' ? hourlyPrice : null,
+      dailyPrice: dailyEnabled && dailyPrice !== '' ? dailyPrice : null,
+      monthlyPrice: monthlyEnabled && monthlyPrice !== '' ? monthlyPrice : null,
     };
-
+    const enabledRates = [hourlyEnabled && 'hourlyPrice', dailyEnabled && 'dailyPrice', monthlyEnabled && 'monthlyPrice'].filter(Boolean);
+    const validation = rentalListingErrors({ ...payload, year: identity.year }, { enabledRates });
+    if (!selectedMotoId) validation.motorcycleId = 'Select a motorcycle from your garage.';
+    if (status === 'ACTIVE' && (!hasRc || !hasPermit || !hasInsurance || !hasPuc)) {
+      validation.documents = 'Verify the RC, permit, insurance and PUC before publishing.';
+    }
+    setErrors(validation);
+    if (Object.keys(validation).length) return;
+    for (const field of ['hourlyPrice', 'dailyPrice', 'monthlyPrice']) {
+      if (payload[field] != null) payload[field] = Number(payload[field]);
+    }
     try {
       await createListing.mutateAsync(payload);
       setSubmitSuccess(true);
     } catch (err) {
-      setSubmitError(err.message || 'Failed to create listing. Please try again.');
+      if (err.field) setErrors({ [err.field]: err.message });
+      else setSubmitError(err.message || 'Failed to create listing. Please try again.');
     }
   };
 
@@ -168,10 +160,10 @@ export default function ListBikeForm() {
       <div style={{ maxWidth: '600px', margin: '80px auto', padding: '0 16px', textAlign: 'center' }}>
         <CheckCircle size={56} color="var(--text-main)" style={{ margin: '0 auto 20px' }} />
         <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.6rem', fontWeight: 800, marginBottom: '10px' }}>
-          Your Bike is Listed!
+          {status === 'ACTIVE' ? 'Your Bike is Listed!' : 'Rental draft saved'}
         </h2>
         <p style={{ color: 'var(--text-muted)', marginBottom: '28px', fontSize: '14px' }}>
-          Riders near you can now discover and book your bike. Manage it seamlessly from your Owner Dashboard.
+          {status === 'ACTIVE' ? 'Riders can now discover and book this bike.' : 'Open your fleet to finish the listing and publish it.'}
         </p>
         <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
           <button onClick={() => navigate('/rental-owner/dashboard')} style={{ padding: '12px 24px', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-display)' }}>
@@ -198,7 +190,7 @@ export default function ListBikeForm() {
         </p>
       </div>
 
-      <form onSubmit={handleSubmit}>
+      <form noValidate onSubmit={handleSubmit}>
         {/* Motorcycle selection */}
         <FormSection title="Choose a Motorcycle" subtitle="Select from your existing garage. No new records are created.">
           {loadingMoto ? (
@@ -226,7 +218,7 @@ export default function ListBikeForm() {
                     gap: '10px',
                   }}
                 >
-                  <input type="radio" name="motorcycle" value={moto.id} checked={selectedMotoId === moto.id} onChange={() => setSelectedMotoId(moto.id)} style={{ display: 'none' }} />
+                  <input type="radio" name="motorcycle" value={moto.id} checked={selectedMotoId === moto.id} onChange={() => { setSelectedMotoId(moto.id); setIdentity({ make: moto.make ?? '', model: moto.model ?? '', year: moto.year ?? '' }); }} style={{ display: 'none' }} />
                   <span style={{ fontSize: '1.6rem' }}>🏍️</span>
                   <div>
                     <p style={{ fontWeight: 700, fontSize: '13px' }}>{moto.make} {moto.model}</p>
@@ -237,15 +229,23 @@ export default function ListBikeForm() {
             </div>
           )}
 
-          {/* Listing type is strictly Agency now */}
+          {selectedMotoId && <div className="responsive-form-grid" style={{ marginTop: 12 }}>
+            {['make', 'model', 'year'].map(field => <label key={field}>
+              {field === 'year' ? 'Model year' : field === 'make' ? 'Make' : 'Model'}
+              <input type={field === 'year' ? 'number' : 'text'} value={identity[field]}
+                {...fieldAttributes(field, errors)} onChange={e => setIdentity({ ...identity, [field]: e.target.value })} />
+            </label>)}
+          </div>}
         </FormSection>
 
         {/* Pricing */}
         <FormSection title="Rental Pricing" subtitle="Enable any combination. At least one pricing tier is required.">
-          <PriceInput label="Hourly" checked={hourlyEnabled} onChecked={setHourlyEnabled} value={hourlyPrice} onChange={setHourlyPrice} unit="per hour" />
-          <PriceInput label="Daily" checked={dailyEnabled} onChecked={setDailyEnabled} value={dailyPrice} onChange={setDailyPrice} unit="per day" />
-          <PriceInput label="Monthly" checked={monthlyEnabled} onChecked={setMonthlyEnabled} value={monthlyPrice} onChange={setMonthlyPrice} unit="per month" />
+          <PriceInput errorProps={fieldAttributes('hourlyPrice', errors)} label="Hourly" checked={hourlyEnabled} onChecked={setHourlyEnabled} value={hourlyPrice} onChange={setHourlyPrice} unit="per hour" />
+          <PriceInput errorProps={fieldAttributes('dailyPrice', errors)} label="Daily" checked={dailyEnabled} onChecked={setDailyEnabled} value={dailyPrice} onChange={setDailyPrice} unit="per day" />
+          <PriceInput errorProps={fieldAttributes('monthlyPrice', errors)} label="Monthly" checked={monthlyEnabled} onChecked={setMonthlyEnabled} value={monthlyPrice} onChange={setMonthlyPrice} unit="per month" />
         </FormSection>
+
+        <ListingPickupFields value={pickupDetails} onChange={setPickupDetails} />
 
         {/* Location */}
         <FormSection title="Location" subtitle="Set the primary pickup location. Exact address is not shown publicly.">
@@ -335,6 +335,8 @@ export default function ListBikeForm() {
           </div>
         </FormSection>
 
+        <ListingErrors errors={errors} />
+        {errors.agencyId && <Link to="/rental-owner/agency">Set up rental agency</Link>}
         {/* Error */}
         {submitError && (
           <div style={{ padding: '14px 16px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '10px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -353,7 +355,7 @@ export default function ListBikeForm() {
             disabled={createListing.isPending}
             style={{ padding: '12px 28px', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 700, cursor: createListing.isPending ? 'wait' : 'pointer', fontSize: '14px', fontFamily: 'var(--font-display)', display: 'flex', alignItems: 'center', gap: '8px' }}
           >
-            {createListing.isPending ? 'Listing...' : 'List My Bike'}
+            {createListing.isPending ? 'Saving…' : status === 'INACTIVE' ? 'Save draft' : 'List My Bike'}
             {!createListing.isPending && <ChevronRight size={16} />}
           </button>
         </div>

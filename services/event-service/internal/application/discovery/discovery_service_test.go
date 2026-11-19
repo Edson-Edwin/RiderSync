@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -58,7 +57,7 @@ func TestDiscoveryService_DiscoverEvents(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name: "success without redis cache hit (bypassed with user id)",
+			name: "signed-in discovery",
 			mock: &mockDiscoveryRepo{
 				SearchNearbyFunc: func(ctx context.Context, p event.DiscoveryParams) ([]event.DiscoveredEvent, error) {
 					return []event.DiscoveredEvent{
@@ -67,7 +66,7 @@ func TestDiscoveryService_DiscoverEvents(t *testing.T) {
 				},
 			},
 			params: event.DiscoveryParams{
-				HasLocation: false, // Bypass redis cache key generation completely
+				HasLocation: false,
 				UserID:      uuid.New(),
 				Limit:       10,
 			},
@@ -89,8 +88,7 @@ func TestDiscoveryService_DiscoverEvents(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Redis client is nil here, but we pass params to bypass redis interactions
-			svc := NewDiscoveryService(tt.mock, nil)
+			svc := NewDiscoveryService(tt.mock)
 			_, err := svc.DiscoverEvents(ctx, tt.params)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("expected error %v, got %v", tt.wantErr, err)
@@ -110,7 +108,7 @@ func TestDiscoveryService_GetStats(t *testing.T) {
 			return event.StatsResult{EventsNearby: 10}, nil
 		},
 	}
-	svc := NewDiscoveryService(mock, nil)
+	svc := NewDiscoveryService(mock)
 
 	res, err := svc.GetStats(1.0, 1.0, 10, c)
 	if err != nil {
@@ -132,7 +130,7 @@ func TestDiscoveryService_GetPopularLocations(t *testing.T) {
 			return []event.PopularLocation{{City: "Park"}}, nil
 		},
 	}
-	svc := NewDiscoveryService(mock, nil)
+	svc := NewDiscoveryService(mock)
 
 	res, err := svc.GetPopularLocations(1.0, 1.0, 10, 5, c)
 	if err != nil {
@@ -143,19 +141,23 @@ func TestDiscoveryService_GetPopularLocations(t *testing.T) {
 	}
 }
 
-func TestCacheSeparatesDateWindowsAndExactLocations(t *testing.T) {
-	today := time.Date(2026, 10, 17, 0, 0, 0, 0, time.UTC)
-	tomorrow := today.Add(24 * time.Hour)
-	p := event.DiscoveryParams{HasLocation: true, Latitude: 9.9, Longitude: 76.2, StartDate: &today, EndDate: &tomorrow, Limit: 20}
-	original := discoveryCacheKey(p)
-	p.EndDate = nil
-	if original == discoveryCacheKey(p) {
-		t.Fatal("date filters must not share cached results")
+func TestRepeatedGuestSearchReflectsCurrentEventVisibility(t *testing.T) {
+	visible := []event.DiscoveredEvent{{ID: uuid.New()}}
+	repo := &mockDiscoveryRepo{
+		SearchNearbyFunc: func(context.Context, event.DiscoveryParams) ([]event.DiscoveredEvent, error) {
+			return visible, nil
+		},
 	}
-	p.EndDate = &tomorrow
-	p.Latitude += .001
-	if original == discoveryCacheKey(p) {
-		t.Fatal("distinct query centers must not share distances or boundary results")
+	service := NewDiscoveryService(repo)
+	params := event.DiscoveryParams{HasLocation: true, Latitude: 9.9, Longitude: 76.2, Limit: 20}
+	before, err := service.DiscoverEvents(context.Background(), params)
+	if err != nil || len(before.Data) != 1 {
+		t.Fatalf("expected public event, got %+v, %v", before, err)
+	}
+	visible = nil
+	after, err := service.DiscoverEvents(context.Background(), params)
+	if err != nil || len(after.Data) != 0 {
+		t.Fatalf("expected restricted event to disappear immediately, got %+v, %v", after, err)
 	}
 }
 
@@ -168,7 +170,7 @@ func TestNumberedPaginationTotalsAndCursorCompatibility(t *testing.T) {
 		},
 		CountNearbyFunc: func(context.Context, event.DiscoveryParams) (int, error) { counted = true; return 41, nil },
 	}
-	service := NewDiscoveryService(repo, nil)
+	service := NewDiscoveryService(repo)
 	result, err := service.DiscoverEvents(context.Background(), event.DiscoveryParams{Limit: 2, Page: &page})
 	if err != nil {
 		t.Fatal(err)

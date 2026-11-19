@@ -74,6 +74,25 @@ public class PlatformAccountDeletion {
         // Retain only pseudonymous ownership IDs and booking/vehicle/price records
         // needed for history. Neither the agency nor its bikes remain bookable.
         db.update("UPDATE rental_schema.rental_listings SET status='INACTIVE',description=NULL,primary_image_url=NULL,updated_at=now() WHERE owner_user_id=?", id);
+        // Rental migrations can roll out independently of auth. Each column group
+        // is introduced atomically, so older schemas still support deletion.
+        if (Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS (SELECT FROM information_schema.columns WHERE table_schema='rental_schema'
+                               AND table_name='rental_listings' AND column_name='pickup_address')
+                """, Boolean.class))) {
+            db.update("""
+                    UPDATE rental_schema.rental_listings SET pickup_address=NULL, pickup_contact=NULL,
+                    pickup_instructions=NULL, rental_terms=NULL WHERE owner_user_id=?
+                    """, id);
+        }
+        if (installed("rental_schema.booking_status_history")) {
+            db.update("UPDATE rental_schema.bookings SET renter_name=NULL WHERE renter_user_id=?", id);
+            db.update("""
+                    UPDATE rental_schema.bookings b SET agency_name=NULL, pickup_address=NULL,
+                    pickup_instructions=NULL, pickup_contact=NULL, rental_terms=NULL
+                    FROM rental_schema.rental_listings l WHERE l.id=b.listing_id AND l.owner_user_id=?
+                    """, id);
+        }
         if (installed("rental_schema.rental_listing_photos")) db.update("DELETE FROM rental_schema.rental_listing_photos WHERE listing_id IN (SELECT id FROM rental_schema.rental_listings WHERE owner_user_id=?)", id);
         if (installed("rental_schema.agencies")) db.update("UPDATE rental_schema.agencies SET name='Deleted agency',contact_info=NULL,address=NULL,location=NULL,license_number=NULL,license_validity=NULL,licensing_authority=NULL,verification_status='REJECTED',verification_note='Account deleted',deleted_at=now(),updated_at=now() WHERE owner_user_id=?", id);
         if (installed("rental_schema.rental_owners")) db.update("DELETE FROM rental_schema.rental_owners WHERE user_id=?", id);

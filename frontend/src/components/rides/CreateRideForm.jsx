@@ -1,30 +1,18 @@
 import { Dialog, DialogTrigger, DialogClose, DialogContent } from '../arc/dialog/dialog';
 import '../core/DecisionDialog.css';
-import DateField from '../core/DateField';
-import { formatLocalDate, localDateTimeToISO } from '../../lib/localDate';
+import { BriefingEditor, BriefingSummary, StopPlanFields } from './RideBriefing';
+import { prepareBriefing, stopPlanError, stopPlanPayload, stopSummary } from '../../lib/rideBriefing';
+import RideDepartureFields from './RideDepartureFields';
+import RideVisibilityField, { rideVisibility } from './RideVisibilityField';
+import { initialRideDeparture, rideDeparture } from './rideDeparture';
+import { v4 as uuidv4 } from 'uuid';
+import { moveCheckpoint } from '../../lib/navigation';
+import { useRefreshAt } from '../../hooks/useRefreshAt';
 import { uploadImage } from '../../lib/uploadImage';
 import React, { useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { MapPin, Compass, Trash2, Shield, Plus, Check, Calendar, Clock, Navigation, CheckCircle2, Upload, ImageIcon } from 'lucide-react';
+import { MapPin, Compass, ArrowUp, ArrowDown, Trash2, Shield, Plus, Check, Calendar, Clock, Navigation, CheckCircle2, Upload, ImageIcon } from 'lucide-react';
 import { RidesAPI, RoutingAPI } from '../../api';
-import ClockTimePicker from './ClockTimePicker';
-
-function format24hTo12h(time24) {
-  if (!time24) return '08:30 AM';
-  const [hStr, mStr] = time24.split(':');
-  let h = parseInt(hStr, 10);
-  if (isNaN(h)) return '08:30 AM';
-  const period = h >= 12 ? 'PM' : 'AM';
-  h = h % 12;
-  if (h === 0) h = 12;
-  return `${String(h).padStart(2, '0')}:${mStr || '00'} ${period}`;
-}
-
-function isFutureDateTime(dateStr, timeStr) {
-  if (!dateStr || !timeStr) return false;
-  const selected = new Date(`${dateStr}T${timeStr}:00`);
-  return selected > new Date();
-}
 
 export default function CreateRideForm({
   onStartMapRideDraft,
@@ -42,15 +30,11 @@ export default function CreateRideForm({
   const [privacy, setPrivacy] = useState('PUBLIC');
   const [vehicleProfile, setVehicleProfile] = useState('motorcycle');
 
-  // Default to tomorrow's date at 08:30 AM so it is strictly in the future
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = formatLocalDate(tomorrow);
-  const todayStr = formatLocalDate(new Date());
-
-  const [rideDate, setRideDate] = useState(tomorrowStr);
-  const [rideTime, setRideTime] = useState('08:30');
-  const [showClockModal, setShowClockModal] = useState(false);
+  const [departure, setDeparture] = useState(initialRideDeparture);
+  const schedule = rideDeparture(departure);
+  const [briefing, setBriefing] = useState({});
+  const prepared = prepareBriefing(briefing, schedule.scheduled_at);
+  useRefreshAt(reviewOpen ? Date.parse(schedule.scheduled_at) : NaN);
 
   const validateStep1 = () => {
     if (!title.trim()) {
@@ -58,9 +42,15 @@ export default function CreateRideForm({
       if (onError) onError('Please enter a Ride Title.');
       return false;
     }
-    if (!isFutureDateTime(rideDate, rideTime)) {
-      setReviewError('Ride date and departure time must be in the future.');
-      if (onError) onError('Ride date and departure time must be in the future.');
+    if (!rideVisibility(privacy)) {
+      setReviewError('Choose Public or Private before publishing.');
+      onError?.('Choose Public or Private before publishing.');
+      return false;
+    }
+    const { error } = rideDeparture(departure);
+    if (error || prepared.error) {
+      setReviewError(error || prepared.error);
+      if (onError) onError(error || prepared.error);
       return false;
     }
     setReviewError('');
@@ -73,25 +63,16 @@ export default function CreateRideForm({
   const [sendInvitesOnCreation, setSendInvitesOnCreation] = useState(true);
 
   const [waypoints, setWaypoints] = useState([
-    { order: 0, name: 'Kollam, Kerala, India', latitude: 8.8932, longitude: 76.5864 },
-    { order: 1, name: 'Vagamon Heights, Kerala, India', latitude: 9.6865, longitude: 76.9060 }
+    { id: 'start', name: 'Kollam, Kerala, India', latitude: 8.8932, longitude: 76.5864 },
+    { id: 'finish', name: 'Vagamon Heights, Kerala, India', latitude: 9.6865, longitude: 76.9060 }
   ]);
   const [creating, setCreating] = useState(false);
+  const unnamedStop = waypoints.findIndex(point => !point.name.trim());
+  const waypointError = unnamedStop < 0 ? stopPlanError(waypoints) : `Enter a place for route stop ${unnamedStop + 1}.`;
 
   const handleAddWaypoint = () => {
-    setWaypoints([
-      ...waypoints,
-      { order: waypoints.length, name: `Stopover ${waypoints.length}`, latitude: 37.4636, longitude: -122.4286 }
-    ]);
-  };
-
-  const handleRemoveWaypoint = (index) => {
-    if (waypoints.length <= 2) {
-      alert('At least two waypoints (Origin and Destination) are required.');
-      return;
-    }
-    const filtered = waypoints.filter((_, i) => i !== index).map((wp, idx) => ({ ...wp, order: idx }));
-    setWaypoints(filtered);
+    const stop = { id: uuidv4(), name: '', latitude: null, longitude: null };
+    setWaypoints(points => [...points.slice(0, -1), stop, points.at(-1)]);
   };
 
   const handleUpdateWaypoint = (index, field, value) => {
@@ -102,45 +83,51 @@ export default function CreateRideForm({
 
   const handleCreateRide = async (e) => {
     if (e) e.preventDefault();
-    if (publishing.current || uploadingImage || !validateStep1()) return;
+    if (publishing.current || uploadingImage || waypointError || !validateStep1()) return;
     publishing.current = true;
     setCreating(true);
 
     try {
-      const processedWaypoints = await Promise.all(waypoints.map(async (wp) => {
+      const processedWaypoints = await Promise.all(waypoints.map(async (wp, index) => {
         let lat = wp.latitude;
         let lon = wp.longitude;
-        if (!lat || !lon) {
+        if (lat == null || lon == null) {
           try {
             const res = await RoutingAPI.geocode(wp.name);
-            if (res.hits && res.hits.length > 0) {
-              lat = res.hits[0].latitude || res.hits[0].lat;
-              lon = res.hits[0].longitude || res.hits[0].lon;
-            } else {
-              throw new Error(`Could not find coordinates for: ${wp.name}`);
-            }
-          } catch (e) {
+            const match = (res.results ?? res.hits)?.[0];
+            lat = match?.latitude ?? match?.lat;
+            lon = match?.longitude ?? match?.lon;
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error('No matching coordinates');
+          } catch {
+            setCreateStep(2);
             throw new Error(`Geocoding failed for: ${wp.name}. Please try a more specific location.`);
           }
         }
         return {
-          sequence_order: wp.order,
+          sequence_order: index,
           location_name: wp.name,
           latitude: lat,
           longitude: lon,
-          is_stopover: wp.isStopover || false
+          ...stopPlanPayload(wp.stop_plan),
+          is_stopover: index > 0 && index < waypoints.length - 1
         };
       }));
 
-      const scheduledAt = localDateTimeToISO(rideDate, rideTime);
+      // Resolving waypoint coordinates may take the ride past its departure.
+      const { departure_mode, scheduled_at, error } = rideDeparture(departure);
+      if (error) throw new Error(error);
 
+      const latestBriefing = prepareBriefing(briefing, scheduled_at);
+      if (latestBriefing.error) throw new Error(latestBriefing.error);
       const payload = {
         title,
         description,
         privacy,
         vehicle_profile: vehicleProfile,
         image_url: imageUrl,
-        scheduled_at: scheduledAt,
+        departure_mode,
+        scheduled_at,
+        ...(Object.keys(latestBriefing.data).length ? { briefing: latestBriefing.data } : {}),
         waypoints: processedWaypoints
       };
 
@@ -149,6 +136,8 @@ export default function CreateRideForm({
       setReviewOpen(false);
       if (onRideCreated) onRideCreated(created);
     } catch (err) {
+      if (err.field === 'scheduled_at' || err.field === 'privacy') setCreateStep(1);
+      if (err.field?.startsWith('waypoints')) setCreateStep(2);
       setReviewError(err.message || 'Failed to create ride');
       if (onError) onError(err.message || 'Failed to create ride');
     } finally {
@@ -282,45 +271,12 @@ export default function CreateRideForm({
                 />
               </div>
 
-              <div>
-                <div style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
-                  Ride Date & Time
-                </div>
-                <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                  <DateField id="rideDate" label="Ride Date & Time" name="rideDate" min={todayStr} value={rideDate} onChange={setRideDate} required className="ride-date-field" />
-
-                  {/* Interactive Clock Time Picker Button */}
-                  <button
-                    type="button"
-                    onClick={() => setShowClockModal(true)}
-                    style={{
-                      width: '100%',
-                      boxSizing: 'border-box',
-                      padding: '9px 12px',
-                      background: '#f3f4f6',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '9px',
-                      fontSize: '13px',
-                      fontWeight: 700,
-                      color: '#111827',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between'
-                    }}
-                  >
-                    <span>{format24hTo12h(rideTime)}</span>
-                    <Clock size={15} color="#374151" />
-                  </button>
-                </div>
-                <span style={{ fontSize: '11px', color: '#6b7280', marginTop: '4px', display: 'block' }}>
-                  Click clock button to select hours & minutes on clock dial.
-                </span>
-              </div>
+              <RideDepartureFields value={departure} onChange={value => { setDeparture(value); setReviewError(''); onError?.(''); }} />
             </div>
 
 
             {/* Row 3: Vehicle Profile & Visibility */}
+            <BriefingEditor value={briefing} onChange={setBriefing} />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '16px' }}>
               <div>
                 <label htmlFor="vehicleProfile" style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
@@ -351,32 +307,7 @@ export default function CreateRideForm({
                 </select>
               </div>
 
-              <div>
-                <label htmlFor="privacy" style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
-                  Visibility
-                </label>
-                <select
-                  id="privacy"
-                  value={privacy}
-                  onChange={(e) => setPrivacy(e.target.value)}
-                  style={{
-                    width: '100%',
-                    boxSizing: 'border-box',
-                    padding: '10px 12px',
-                    background: '#f9fafb',
-                    border: '1px solid #e5e7eb',
-                    borderRadius: '9px',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    color: '#111827',
-                    outline: 'none',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <option value="PUBLIC">🌍 Public - Open to Community</option>
-                  <option value="PRIVATE">🔒 Private - Invite Code Only</option>
-                </select>
-              </div>
+              <RideVisibilityField value={privacy} onChange={setPrivacy} />
             </div>
 
             {/* Row 3: Cover Image Upload */}
@@ -559,6 +490,7 @@ export default function CreateRideForm({
                 </h4>
                 <button
                   type="button"
+                  disabled={waypoints.length >= 25}
                   onClick={handleAddWaypoint}
                   style={{ fontSize: '12px', fontWeight: 700, color: '#111827', background: '#f3f4f6', border: 'none', padding: '5px 10px', borderRadius: '7px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                 >
@@ -573,7 +505,7 @@ export default function CreateRideForm({
                   const label = isStart ? 'START' : isEnd ? 'FINISH' : `STOP ${idx}`;
 
                   return (
-                    <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '10px', background: '#f9fafb', padding: '9px 12px', borderRadius: '9px', border: '1px solid #e5e7eb' }}>
+                    <div key={wp.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', background: '#f9fafb', padding: '9px 12px', borderRadius: '9px', border: '1px solid #e5e7eb' }}>
                       <span style={{ fontSize: '10px', fontWeight: 800, letterSpacing: '0.06em', background: '#111827', color: '#ffffff', padding: '3px 7px', borderRadius: '5px' }}>
                         {label}
                       </span>
@@ -582,16 +514,18 @@ export default function CreateRideForm({
                         value={wp.name}
                         onChange={(e) => handleUpdateWaypoint(idx, 'name', e.target.value)}
                         placeholder={isStart ? 'Search starting point...' : isEnd ? 'Search destination...' : `Stopover ${idx}`}
-                        style={{ flex: 1, background: 'transparent', border: 'none', fontSize: '13px', fontWeight: 600, color: '#111827', outline: 'none' }}
+                        style={{ flex: 1, minWidth: 0, background: 'transparent', border: 'none', fontSize: '13px', fontWeight: 600, color: '#111827', outline: 'none' }}
                       />
-                      {!isStart && !isEnd && waypoints.length > 2 && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveWaypoint(idx)}
-                          style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '2px' }}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                      {!isStart && !isEnd && (
+                        <>
+                          <button type="button" aria-label={`Move checkpoint ${idx} earlier`} disabled={idx === 1}
+                            onClick={() => setWaypoints(points => moveCheckpoint(points, idx, -1))}><ArrowUp size={15} /></button>
+                          <button type="button" aria-label={`Move checkpoint ${idx} later`} disabled={idx === waypoints.length - 2}
+                            onClick={() => setWaypoints(points => moveCheckpoint(points, idx, 1))}><ArrowDown size={15} /></button>
+                          <button type="button" aria-label={`Remove checkpoint ${idx}`}
+                            onClick={() => setWaypoints(points => points.filter(point => point.id !== wp.id))}><Trash2 size={15} /></button>
+                          <StopPlanFields index={idx} value={wp.stop_plan} onChange={value => handleUpdateWaypoint(idx, 'stop_plan', value)} />
+                        </>
                       )}
                     </div>
                   );
@@ -615,8 +549,8 @@ export default function CreateRideForm({
                       vehicleProfile,
                       privacy,
                       imageUrl,
-                      rideDate,
-                      rideTime,
+                      briefing,
+                      ...departure,
                       waypoints
                     });
                   }
@@ -652,28 +586,22 @@ export default function CreateRideForm({
 
       </AnimatePresence>
 
-      {/* Clock Time Picker Modal */}
-      {showClockModal && (
-        <ClockTimePicker
-          value={rideTime}
-          onChange={(newTime) => setRideTime(newTime)}
-          onClose={() => setShowClockModal(false)}
-        />
-      )}
+
     </div>
       <DialogContent title="Review your ride" description="Check the departure details and route before publishing to riders." busy={creating} aria-busy={creating}
         onCloseAutoFocus={event => { if (reviewFocus.current?.isConnected) { event.preventDefault(); reviewFocus.current.focus({ preventScroll: true }); } }}>
         <dl className="decision-summary">
           <div><dt>Ride title</dt><dd>{title}</dd></div>
-          <div><dt>Departure · your local time</dt><dd>{rideDate} · {format24hTo12h(rideTime)}</dd></div>
-          <div><dt>Vehicle & visibility</dt><dd>{vehicleProfile} · {privacy === 'PRIVATE' ? 'Private · invite code only' : 'Public · open to community'}</dd></div>
+          <div><dt>Departure · your local time</dt><dd>{departure.departure_mode === 'IMMEDIATE' ? 'Leave now' : new Date(schedule.scheduled_at).toLocaleString()}</dd></div>
+          <div><dt>Vehicle & visibility</dt><dd>{vehicleProfile} · {privacy === 'PRIVATE' ? 'Private · invitation or join code' : privacy === 'PUBLIC' ? 'Public · open to community' : 'Choose visibility'}</dd></div>
           {description && <div><dt>Description</dt><dd>{description}</dd></div>}
-          <div><dt>Route · {waypoints.length} stops</dt><dd><ol className="decision-route">{waypoints.map((waypoint, index) => <li key={index}>{waypoint.name || 'Unnamed stop'}</li>)}</ol></dd></div>
+          <div><dt>Route · {waypoints.length} stops</dt><dd><ol className="decision-route">{waypoints.map(waypoint => <li key={waypoint.id}>{waypoint.name || 'Unnamed stop'}{stopSummary(waypoint.stop_plan) && ' · ' + stopSummary(waypoint.stop_plan)}</li>)}</ol></dd></div>
         </dl>
-        {reviewError && <p role="alert" className="decision-error">{reviewError}</p>}
+        <BriefingSummary value={prepared.data} />
+        {(reviewError || schedule.error || waypointError) && <p role="alert" className="decision-error">{reviewError || schedule.error || waypointError}</p>}
         <div className="decision-actions">
-          <DialogClose asChild><button type="button" className="decision-secondary" disabled={creating}>Back to editing</button></DialogClose>
-          <button type="button" className="decision-primary" onClick={handleCreateRide} disabled={creating || uploadingImage}>{creating ? 'Publishing…' : 'Publish Ride'}</button>
+          <DialogClose asChild><button type="button" className="decision-secondary" disabled={creating} onClick={() => { if (schedule.error) setCreateStep(1); else if (waypointError) setCreateStep(2); }}>Back to editing</button></DialogClose>
+          <button type="button" className="decision-primary" onClick={handleCreateRide} disabled={creating || uploadingImage || Boolean(schedule.error || waypointError)}>{creating ? 'Publishing…' : 'Publish Ride'}</button>
         </div>
       </DialogContent>
     </Dialog>

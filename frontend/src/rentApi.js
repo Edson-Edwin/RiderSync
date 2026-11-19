@@ -17,6 +17,7 @@ export const rentalQueryKeys = {
   nearbyBikes: (lat, lon, radius) => ['rent', 'bikes', 'nearby', { lat, lon, radius }],
   bikeDetail: (id) => ['rent', 'bikes', id],
   nearbyAgencies: (lat, lon, radius) => ['rent', 'agencies', 'nearby', { lat, lon, radius }],
+  bookingDetail: (id) => ['rent', 'booking-detail', id],
   myBookings: () => ['rent', 'bookings', 'me'],
   myListings: () => ['rent', 'listings', 'me'],
   agencyDetail: (id) => ['rent', 'agencies', id],
@@ -145,14 +146,16 @@ export const RentalAgenciesAPI = {
 };
 
 export const RentalBookingsAPI = {
-  create: async (bookingData) => {
-    const idempotencyKey = uuidv4();
+  create: async (bookingData, idempotencyKey = uuidv4(), signal) => {
     return await apiFetch('/rent/bookings', {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
+      signal,
       body: JSON.stringify(bookingData),
     });
   },
+
+  get: (id, options = {}) => apiFetch(`/rent/bookings/${encodeURIComponent(id)}`, options),
 
   mine: async () => {
     return await apiFetch('/rent/bookings/me');
@@ -255,6 +258,15 @@ export function useMyBookingsQuery(options = {}) {
   });
 }
 
+export function useBookingDetailQuery(id, userId) {
+  return useQuery({
+    queryKey: [...rentalQueryKeys.bookingDetail(id), userId],
+    queryFn: ({ signal }) => RentalBookingsAPI.get(id, { signal }),
+    enabled: Boolean(id && userId),
+    retry: false,
+  });
+}
+
 export function useMyListingsQuery(options = {}) {
   return useQuery({
     queryKey: rentalQueryKeys.myListings(),
@@ -337,6 +349,7 @@ export function useCreateListingMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myListings() });
       queryClient.invalidateQueries({ queryKey: ['rent', 'bikes'] });
+      queryClient.invalidateQueries({ queryKey: ['rent', 'agency-bikes'] });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerStatus() });
     },
@@ -351,6 +364,7 @@ export function useUpdateListingMutation() {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myListings() });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.bikeDetail(variables.id) });
       queryClient.invalidateQueries({ queryKey: ['rent', 'bikes'] });
+      queryClient.invalidateQueries({ queryKey: ['rent', 'agency-bikes'] });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
     },
   });
@@ -363,6 +377,7 @@ export function useUpdateListingStatusMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myListings() });
       queryClient.invalidateQueries({ queryKey: ['rent', 'bikes'] });
+      queryClient.invalidateQueries({ queryKey: ['rent', 'agency-bikes'] });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
     },
   });
@@ -375,6 +390,7 @@ export function useDeleteListingMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myListings() });
       queryClient.invalidateQueries({ queryKey: ['rent', 'bikes'] });
+      queryClient.invalidateQueries({ queryKey: ['rent', 'agency-bikes'] });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
     },
   });
@@ -383,7 +399,7 @@ export function useDeleteListingMutation() {
 export function useCreateBookingMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (bookingData) => RentalBookingsAPI.create(bookingData),
+    mutationFn: ({ bookingData, idempotencyKey, signal }) => RentalBookingsAPI.create(bookingData, idempotencyKey, signal),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myBookings() });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
@@ -396,10 +412,12 @@ export function useUpdateBookingStatusMutation() {
   return useMutation({
     mutationFn: ({ bookingId, status }) =>
       RentalBookingsAPI.updateStatus(bookingId, status),
-    onSuccess: () => {
+    onSuccess: (_, { bookingId }) => {
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.bookingDetail(bookingId) });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.myBookings() });
       queryClient.invalidateQueries({ queryKey: ['rent', 'owner', 'bookings'] });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerDashboard() });
+      queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerAnalytics() });
       queryClient.invalidateQueries({ queryKey: rentalQueryKeys.ownerCalendar() });
     },
   });

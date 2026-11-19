@@ -242,8 +242,9 @@ def seed_rentals(state):
     if 'pending_period' not in fixture:
         start = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=14)
         fixture['pending_period'] = {'startTime': start.isoformat(), 'endTime': (start + dt.timedelta(days=1)).isoformat()}
-        historic = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=10)
-        fixture['completed_period'] = {'startTime': historic.isoformat(), 'endTime': (historic + dt.timedelta(days=1)).isoformat()}
+        # Book a valid pickup before exercising the owner's status transitions.
+        pickup = start - dt.timedelta(days=7)
+        fixture['completed_period'] = {'startTime': pickup.isoformat(), 'endTime': (pickup + dt.timedelta(days=1)).isoformat()}
         save(state)
     for kind, listing in [('pending', listings[1]), ('completed', listings[0])]:
         booking = ok(base, '/api/v1/rent/bookings', {'listingId': listing['id'],

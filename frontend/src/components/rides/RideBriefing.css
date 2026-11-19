@@ -1,0 +1,9 @@
+.briefing-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr)); gap: 12px; border: 1px solid #ccc; border-radius: 10px; padding: 12px; margin: 10px 0; min-width: 0; }
+.briefing-fields label { display: grid; gap: 4px; min-width: 0; color: #111; font-size: .875rem; }
+.briefing-fields input,.briefing-fields select,.briefing-fields textarea { width: 100%; min-width: 0; min-height: 44px; padding: 6px; background: #fff; color: #111; border: 1px solid #888; border-radius: 6px; font: inherit; }
+.briefing-summary { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,150px),1fr)); gap: 10px; margin: 10px 0; }
+.briefing-summary dt { font-size: .75rem; }
+.briefing-summary dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.briefing-preview,.stop-plan-fields { overflow-wrap: anywhere; }
+.stop-plan-fields { width: 100%; }
+.stop-plan-fields > button { min-height: 44px; padding: 6px 10px; text-align: start; }

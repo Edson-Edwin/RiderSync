@@ -38,6 +38,12 @@ public class BookingController {
         return ResponseEntity.ok().build();
     }
 
+    @GetMapping("/{bookingId}")
+    public ResponseEntity<BookingResponse> getBooking(@PathVariable UUID bookingId, Authentication authentication) {
+        UUID userId = UUID.fromString(authentication.getName());
+        return ResponseEntity.ok(bookingService.getBooking(bookingId, userId));
+    }
+
     @GetMapping("/me")
     public ResponseEntity<java.util.List<BookingResponse>> getMyBookings(Authentication authentication) {
         UUID userId = UUID.fromString(authentication.getName());

@@ -37,10 +37,17 @@ it('preserves map, chat, invite, deletion, route order and unique participants',
 
 it.each([
   ['leader', user, ride, false, true, false],
-  ['new rider', user, { ...ride, creator_id: 'leader', participants: [] }, true, false, false],
+  ['new rider', user, { ...ride, privacy: 'PUBLIC', creator_id: 'leader', participants: [] }, true, false, false],
+  ['lowercase public ride visitor', user, { ...ride, privacy: 'public', creator_id: 'leader', participants: [] }, true, false, false],
+  ['lookalike public setting', user, { ...ride, privacy: 'publıc', creator_id: 'leader', participants: [] }, false, false, false],
+  ['padded public setting', user, { ...ride, privacy: ' PUBLIC ', creator_id: 'leader', participants: [] }, false, false, false],
+  ['private ride visitor', user, { ...ride, creator_id: 'leader', participants: [] }, false, false, false],
+  ['unknown visibility visitor', user, { ...ride, privacy: 'FRIENDS', creator_id: 'leader', participants: [] }, false, false, false],
   ['member', user, { ...ride, creator_id: 'leader' }, false, false, true],
   ['admin who is not leader', { ...user, role: 'ROLE_ADMIN' }, { ...ride, creator_id: 'leader' }, false, false, true],
-  ['appointed leader', user, { ...ride, creator_id: 'leader', participants: [{ user_id: user.id, role: 'LEADER', status: 'ACCEPTED' }] }, false, true, true],
+  ['co-leader', user, { ...ride, creator_id: 'leader', participants: [{ user_id: user.id, role: 'CO_LEADER', status: 'ACCEPTED' }] }, false, true, true],
+  ['legacy leader without ownership', user, { ...ride, creator_id: 'leader', participants: [{ user_id: user.id, role: 'LEADER', status: 'ACCEPTED' }] }, false, false, true],
+  ['unaccepted co-leader', user, { ...ride, creator_id: 'leader', participants: [{ user_id: user.id, role: 'CO_LEADER', status: 'INVITED' }] }, false, false, false],
   ['finished ride visitor', user, { ...ride, creator_id: 'leader', participants: [], status: 'COMPLETED' }, false, false, false],
   ['signed out visitor', null, { ...ride, creator_id: 'leader', participants: [] }, false, false, false],
 ])('shows the correct actions for a %s', (_name, currentUser, currentRide, canJoin, canInvite, canExit) => {
@@ -63,9 +70,15 @@ it('handles absent route data without inventing stops and remains safe when the 
   expect(screen.getByText('Not scheduled')).toBeVisible();
 });
 
+it('shows an explicitly immediate departure while the leader is preparing to start', () => {
+  load({ selectedRide: { ...ride, departure_mode: 'IMMEDIATE', scheduled_at: null, status: 'PLANNED' } });
+  expect(screen.getByText('Immediate departure')).toBeVisible();
+  expect(screen.getByText('PLANNED')).toBeVisible();
+});
+
 it('keeps join and exit actions gated by membership and prevents repeated pending actions', () => {
   const join = vi.fn(), leave = vi.fn();
-  const outsiderRide = { ...ride, creator_id: 'leader', participants: [] };
+  const outsiderRide = { ...ride, privacy: 'PUBLIC', creator_id: 'leader', participants: [] };
   const view = load({ selectedRide: outsiderRide, onJoinRide: join, onLeaveRide: leave, joining: true });
   expect(screen.getByRole('button', { name: 'Joining…' })).toBeDisabled();
   expect(screen.queryByRole('link', { name: 'Ride group chat' })).not.toBeInTheDocument();
@@ -92,4 +105,13 @@ it('preserves sharing control and displays server/GPS failures inside the sheet'
   expect(screen.getByRole('alert')).toHaveTextContent('Could not leave ride');
   expect(screen.getByText('Sharing unavailable; retrying')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Stop Sharing' })); expect(tracking.stopTracking).toHaveBeenCalledOnce();
+});
+
+it('copies a shareable install and join URL preserving the code supplied by the leader', async () => {
+  const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+  load({ selectedRide: { ...ride, join_code: 'aB3xY7kQ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Invite link copied');
+  expect(clipboard.writeText).toHaveBeenCalledWith(`${window.location.origin}/join/aB3xY7kQ`);
 });

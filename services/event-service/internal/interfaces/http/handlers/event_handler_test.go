@@ -26,11 +26,15 @@ type MockEventService struct {
 	DeleteEventFunc func(ctx context.Context, id uuid.UUID) error
 }
 
-func (m *MockEventService) CreateEvent(ctx context.Context, e *domain.Event) error {
-	if m.CreateEventFunc != nil {
-		return m.CreateEventFunc(ctx, e)
+func (m *MockEventService) Publish(ctx context.Context, _ domain.Publication, draft domain.BuildDraft) (*domain.Event, error) {
+	e, err := draft()
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	if m.CreateEventFunc != nil {
+		return e, m.CreateEventFunc(ctx, e)
+	}
+	return e, nil
 }
 
 func (m *MockEventService) GetEvent(ctx context.Context, id, userID uuid.UUID) (*domain.Event, error) {
@@ -40,7 +44,7 @@ func (m *MockEventService) GetEvent(ctx context.Context, id, userID uuid.UUID) (
 	return nil, errors.New("not found")
 }
 
-func (m *MockEventService) UpdateEvent(ctx context.Context, e *domain.Event) error {
+func (m *MockEventService) UpdateEvent(ctx context.Context, _ *domain.Event, e *domain.Event) error {
 	if m.UpdateEventFunc != nil {
 		return m.UpdateEventFunc(ctx, e)
 	}
@@ -76,6 +80,7 @@ func setupEventRouter(svc *MockEventService, userID uuid.UUID) *gin.Engine {
 
 func TestCreateEvent(t *testing.T) {
 	userID := uuid.New()
+	future := time.Now().Add(24 * time.Hour)
 
 	testCases := []struct {
 		name           string
@@ -87,14 +92,14 @@ func TestCreateEvent(t *testing.T) {
 		{
 			name:   "Success",
 			userID: userID,
-			reqBody: CreateEventRequest{
-				Title:        "Awesome Concert",
-				Description:  "Best concert ever seen in the city",
-				EventType:    "CONCERT",
-				StartAt:      time.Now().Add(24 * time.Hour).Format(time.RFC3339),
-				LocationName: "Stadium",
-				Latitude:     40.7128,
-				Longitude:    -74.0060,
+			reqBody: map[string]any{
+				"title":         "Awesome Concert",
+				"description":   "Best concert ever seen in the city",
+				"event_type":    "CONCERT",
+				"start_at":      future,
+				"location_name": "Stadium",
+				"latitude":      40.7128,
+				"longitude":     -74.0060,
 			},
 			mockCreate: func(ctx context.Context, e *domain.Event) error {
 				e.ID = uuid.New()
@@ -111,28 +116,28 @@ func TestCreateEvent(t *testing.T) {
 		{
 			name:   "Invalid EventType",
 			userID: userID,
-			reqBody: CreateEventRequest{
-				Title:        "Awesome Concert",
-				Description:  "Best concert ever seen in the city",
-				EventType:    "INVALID",
-				StartAt:      time.Now().Add(24 * time.Hour).Format(time.RFC3339),
-				LocationName: "Stadium",
-				Latitude:     40.7128,
-				Longitude:    -74.0060,
+			reqBody: map[string]any{
+				"title":         "Awesome Concert",
+				"description":   "Best concert ever seen in the city",
+				"event_type":    "INVALID",
+				"start_at":      future,
+				"location_name": "Stadium",
+				"latitude":      40.7128,
+				"longitude":     -74.0060,
 			},
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
 			name:   "Service Error",
 			userID: userID,
-			reqBody: CreateEventRequest{
-				Title:        "Awesome Concert",
-				Description:  "Best concert ever seen in the city",
-				EventType:    "CONCERT",
-				StartAt:      time.Now().Add(24 * time.Hour).Format(time.RFC3339),
-				LocationName: "Stadium",
-				Latitude:     40.7128,
-				Longitude:    -74.0060,
+			reqBody: map[string]any{
+				"title":         "Awesome Concert",
+				"description":   "Best concert ever seen in the city",
+				"event_type":    "CONCERT",
+				"start_at":      future,
+				"location_name": "Stadium",
+				"latitude":      40.7128,
+				"longitude":     -74.0060,
 			},
 			mockCreate: func(ctx context.Context, e *domain.Event) error {
 				return errors.New("service error")
@@ -224,8 +229,8 @@ func TestUpdateEvent(t *testing.T) {
 			name:    "Success",
 			userID:  creatorID,
 			eventID: eventID.String(),
-			reqBody: UpdateEventRequest{
-				Title: func(s string) *string { return &s }("Updated Title"),
+			reqBody: map[string]any{
+				"title": "Updated Title",
 			},
 			mockGet: func(ctx context.Context, id, uID uuid.UUID) (*domain.Event, error) {
 				return &domain.Event{ID: id, CreatorID: creatorID, Title: "Old Title"}, nil

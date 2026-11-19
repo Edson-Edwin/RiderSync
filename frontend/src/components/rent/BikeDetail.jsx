@@ -1,19 +1,20 @@
+import { isPublicRentalOffer, isRentalRate } from '../../lib/rentalListing';
+import { rentalPeriodError, RENTAL_LEAD_TIME_MS } from '../../lib/rentalBookingTime';
+import { clearBookingAttempt, readBookingAttempt, sameBooking, saveBookingAttempt } from '../../lib/rentalBookingAttempt';
+import { v4 as uuidv4 } from 'uuid';
+import { useRefreshAt } from '../../hooks/useRefreshAt';
 import DateRangeField from '../core/DateRangeField';
 import { formatLocalDate, localDateTimeToISO } from '../../lib/localDate';
 /**
  * BikeDetail.jsx — Single listing details + booking flow.
- *
- * NOTE: GET /api/v1/rent/bikes/:id is NOT yet implemented in backend.
- * Page gracefully shows the "endpoint not ready" state.
- * Once the backend ships this endpoint, it will work automatically.
  *
  * Backend-supported booking:
  *   POST /api/v1/rent/bookings  (Idempotency-Key header)
  *   Fields: listingId, startTime, endTime, pricingUnit
  */
 
-import React, { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { useRef, useState } from 'react';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useBikeDetailQuery, useCreateBookingMutation, estimateTotal, formatPrice, pricingUnitLabel } from '../../rentApi';
 import { ArrowLeft, MapPin, RefreshCw, AlertTriangle, CheckCircle } from 'lucide-react';
@@ -25,42 +26,58 @@ const PRICING_UNITS = [
 ];
 
 // ─── Booking form ─────────────────────────────────────────────────────────────
-function BookingForm({ listing, onSuccess }) {
+function BookingForm({ listing, guestDraft, onSuccess }) {
   const { user, setShowAuthModal } = useAuth();
   const navigate = useNavigate();
 
-  const availableUnits = PRICING_UNITS.filter((u) => listing[u.field] != null);
-  const [pricingUnit, setPricingUnit] = useState(availableUnits[0]?.value || 'DAILY');
-  const [startDate, setStartDate] = useState('');
-  const [startTimeStr, setStartTimeStr] = useState('10:00');
-  const [endDate, setEndDate] = useState('');
-  const [endTimeStr, setEndTimeStr] = useState('10:00');
+  const availableUnits = PRICING_UNITS.filter((u) => isRentalRate(listing[u.field]));
+  const scope = `ridersync:rental-booking:${user?.id}:${listing.id}`;
+  const [restored] = useState(() => user?.id ? readBookingAttempt(scope) : null);
+  const previousAttempt = useRef(restored);
+  const [unconfirmed, setUnconfirmed] = useState(restored);
+  const [renterName, setRenterName] = useState(restored?.bookingData.renterName ?? user?.full_name ?? user?.fullName ?? '');
+  const pickupName = renterName.trim();
+  const validPickupName = pickupName.length > 0 && [...pickupName].length <= 120 && !/\p{Cc}/u.test(pickupName);
+  const submitting = useRef(null);
+  React.useEffect(() => () => submitting.current?.abort(), []);
+  const restoredStart = restored && new Date(restored.bookingData.startTime);
+  const restoredEnd = restored && new Date(restored.bookingData.endTime);
+  const draft = user && guestDraft.current?.listingId === listing.id ? guestDraft.current : null;
+  const [pricingUnit, setPricingUnit] = useState(restored?.bookingData.pricingUnit ?? draft?.pricingUnit ?? availableUnits[0]?.value ?? 'DAILY');
+  const [startDate, setStartDate] = useState(restoredStart ? formatLocalDate(restoredStart) : draft?.startDate ?? '');
+  const [startTimeStr, setStartTimeStr] = useState(restoredStart ? restoredStart.toTimeString().slice(0, 5) : draft?.startTimeStr ?? '10:00');
+  const [endDate, setEndDate] = useState(restoredEnd ? formatLocalDate(restoredEnd) : draft?.endDate ?? '');
+  const [endTimeStr, setEndTimeStr] = useState(restoredEnd ? restoredEnd.toTimeString().slice(0, 5) : draft?.endTimeStr ?? '10:00');
+  React.useEffect(() => { if (user) guestDraft.current = null; }, [guestDraft, user]);
   const [step, setStep] = useState(1); // 1=select, 2=confirm, 3=done
+  const [requestError, setRequestError] = useState('');
   const [bookingResult, setBookingResult] = useState(null);
 
   const startTime = localDateTimeToISO(startDate, pricingUnit === 'HOURLY' ? startTimeStr : '10:00') || '';
   const endTime = localDateTimeToISO(endDate, pricingUnit === 'HOURLY' ? endTimeStr : '10:00') || '';
   const startObj = startTime ? new Date(startTime) : null;
   const endObj = endTime ? new Date(endTime) : null;
-  const validPeriod = Boolean(startTime && endTime && endObj > startObj
-    && startDate >= formatLocalDate(new Date()) && (pricingUnit === 'HOURLY' || endDate > startDate));
+  useRefreshAt(Date.parse(startTime) - RENTAL_LEAD_TIME_MS + 1);
+  const periodError = rentalPeriodError(startTime, endTime);
+  const validPeriod = !periodError;
+  React.useEffect(() => setRequestError(''), [startTime, endTime, pricingUnit]);
 
   React.useEffect(() => {
-    if (startObj && endObj && startObj < endObj) {
+    if (!unconfirmed && startObj && endObj && startObj < endObj) {
       const ms = endObj - startObj;
       const hours = ms / (1000 * 60 * 60);
       let best = pricingUnit;
       let minCost = Infinity;
 
-      if (listing?.hourlyPrice != null) {
+      if (isRentalRate(listing?.hourlyPrice)) {
         const cost = Math.ceil(hours) * listing.hourlyPrice;
         if (cost < minCost) { minCost = cost; best = 'HOURLY'; }
       }
-      if (listing?.dailyPrice != null && startDate < endDate) {
+      if (isRentalRate(listing?.dailyPrice) && startDate < endDate) {
         const cost = Math.ceil(hours / 24) * listing.dailyPrice;
         if (cost < minCost) { minCost = cost; best = 'DAILY'; }
       }
-      if (listing?.monthlyPrice != null && startDate < endDate) {
+      if (isRentalRate(listing?.monthlyPrice) && startDate < endDate) {
         const cost = Math.ceil(hours / (24 * 30)) * listing.monthlyPrice;
         if (cost < minCost) { minCost = cost; best = 'MONTHLY'; }
       }
@@ -79,59 +96,97 @@ function BookingForm({ listing, onSuccess }) {
 
   const handleNext = () => {
     if (!user) {
+      guestDraft.current = { listingId: listing.id, startDate, endDate, startTimeStr, endTimeStr, pricingUnit };
       setShowAuthModal(true);
       return;
     }
-    if (!startTime || !endTime) return;
-    if (startDate < formatLocalDate(new Date()) || (pricingUnit !== 'HOURLY' && endDate <= startDate)) {
-      alert('Choose a future booking period. Daily and monthly bookings need at least one day.');
+    const error = rentalPeriodError(startTime, endTime);
+    if (error) {
+      setRequestError(error);
       return;
     }
-    if (new Date(endTime) <= new Date(startTime)) {
-      alert("End time must be after start time");
-      return;
-    }
+    setRequestError('');
     setStep(2);
   };
 
   const handleConfirm = async () => {
+    if (submitting.current || !user?.id) return;
+    if (!unconfirmed && !validPickupName) return;
+    const bookingData = unconfirmed?.bookingData ?? { listingId: listing.id, startTime, endTime, pricingUnit, renterName: pickupName };
+    const error = rentalPeriodError(bookingData.startTime, bookingData.endTime);
+    if (!unconfirmed && error) {
+      setRequestError(error);
+      setStep(1);
+      return;
+    }
+
+    const previous = previousAttempt.current;
+    const attempt = sameBooking(previous?.bookingData, bookingData)
+      ? previous : { idempotencyKey: uuidv4(), bookingData };
+    const controller = new AbortController();
+    submitting.current = controller;
+    previousAttempt.current = attempt;
+    saveBookingAttempt(scope, attempt);
     try {
-      const result = await createBooking.mutateAsync({
-        listingId: listing.id,
-        startTime: new Date(startTime).toISOString(),
-        endTime: new Date(endTime).toISOString(),
-        pricingUnit,
-      });
+      const result = await createBooking.mutateAsync({ ...attempt, signal: controller.signal });
+      if (controller.signal.aborted) return;
+      if (!result?.id) throw new Error('Missing booking confirmation');
+      clearBookingAttempt(scope, attempt);
+      setUnconfirmed(null);
       setBookingResult(result);
       setStep(3);
       if (onSuccess) onSuccess(result);
     } catch (err) {
-      const msg = err.message || '';
-      let userMsg = 'Booking failed. Please try again.';
-      if (msg.toLowerCase().includes('overlap') || msg.toLowerCase().includes('conflict') || msg.toLowerCase().includes('constraint')) {
-        userMsg = 'Bike is no longer available for this time. Please choose a different slot.';
-      } else if (msg.toLowerCase().includes('unauthorized') || msg.toLowerCase().includes('401')) {
-        userMsg = 'You need to be logged in to book a bike.';
-      } else if (msg.toLowerCase().includes('active') || msg.toLowerCase().includes('not active')) {
-        userMsg = 'This listing is no longer active.';
-      } else if (msg) {
-        userMsg = msg;
+      if (controller.signal.aborted) return;
+      if (!err.status || err.status === 408 || err.status === 429 || err.status >= 500) {
+        setUnconfirmed(attempt);
+        return;
       }
-      setStep(1); // Go back to start if failed
+      clearBookingAttempt(scope, attempt);
+      setUnconfirmed(null);
+      const msg = err.message || '';
+      let userMsg = msg || 'Booking failed. Please try again.';
+      if (err.field === 'idempotencyKey') {
+        previousAttempt.current = null;
+        userMsg = <>This request key was already used for different booking details. Check <Link to="/rent/bookings">My Rentals</Link> before sending a new request.</>;
+      } else if (err.status === 409 || msg.toLowerCase().includes('overlap')) {
+        userMsg = 'Bike is no longer available for this time. Please choose a different slot.';
+      } else if (err.status === 401) {
+        userMsg = 'You need to be logged in to book a bike.';
+      }
+      setStep(1);
       createBooking.reset();
-      alert(userMsg); 
+      setRequestError(userMsg);
+    } finally {
+      submitting.current = null;
     }
   };
+
+  if (unconfirmed) {
+    const { startTime: pickup, endTime: dropoff, pricingUnit: rate } = unconfirmed.bookingData;
+    return <div style={{ display: 'grid', gap: 12 }}>
+      <h4>Booking confirmation unavailable</h4>
+      <p role="status">The owner may already have your request. Retry to check its status.</p>
+      <p>{new Date(pickup).toLocaleString()} – {new Date(dropoff).toLocaleString()} ({rate.toLowerCase()})</p>
+      <button className="btn-epic-pill" type="button" disabled={createBooking.isPending} onClick={handleConfirm}>Retry original request</button>
+      <button className="btn-epic-outline" type="button" disabled={createBooking.isPending} onClick={() => {
+        setUnconfirmed(null);
+        setStep(1);
+        setRequestError(<>Check <Link to="/rent/bookings">My Rentals</Link> before requesting a different booking. Your previous request may have succeeded.</>);
+      }}>Edit booking details</button>
+      <Link to="/rent/bookings">View My Rentals</Link>
+    </div>;
+  }
 
   if (step === 3 && bookingResult) {
     return (
       <div style={{ textAlign: 'center', padding: '32px 24px' }}>
         <CheckCircle size={48} color="#10b981" style={{ margin: '0 auto 16px' }} />
         <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '1.2rem', fontWeight: 800, marginBottom: '8px' }}>
-          Booking Requested!
+          {bookingResult.status === 'PENDING' ? 'Booking Requested!' : 'Booking status'}
         </h3>
         <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '20px' }}>
-          Your booking is <strong>{bookingResult.status}</strong>. The owner will confirm shortly.
+          Your booking is <strong>{bookingResult.status}</strong>. {bookingResult.status === 'PENDING' && 'Awaiting owner confirmation.'}
         </p>
         <div style={{ background: 'var(--bg-card-subtle)', borderRadius: '10px', padding: '16px', marginBottom: '20px', textAlign: 'left' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
@@ -153,6 +208,7 @@ function BookingForm({ listing, onSuccess }) {
         >
           View My Rentals
         </button>
+        <Link to={`/rent/bookings/${encodeURIComponent(bookingResult.id)}`}>View booking details</Link>
       </div>
     );
   }
@@ -192,8 +248,18 @@ function BookingForm({ listing, onSuccess }) {
           </div>
         </div>
         
+        <label className="input-label-faang">Name for pickup
+          <input className="input-faang" autoComplete="name" value={renterName} required
+            onChange={event => setRenterName(event.target.value)} disabled={createBooking.isPending}
+            aria-describedby="pickup-name-help" />
+        </label>
+        <p id="pickup-name-help" className="text-sm" style={{ margin: '6px 0 14px' }}>
+          {validPickupName ? 'The rental owner will use this name to identify your booking.' : 'Enter a pickup name of up to 120 characters.'}
+        </p>
+        {periodError && !createBooking.isPending && <p role="alert">{periodError} Go back to edit your rental dates.</p>}
         <div style={{ display: 'flex', gap: '10px' }}>
           <button
+            disabled={createBooking.isPending}
             onClick={() => setStep(1)}
             style={{ flex: 1, padding: '12px', background: 'transparent', border: '1px solid var(--border-color)', borderRadius: '10px', fontWeight: 600, color: 'var(--text-sub)', cursor: 'pointer' }}
           >
@@ -201,8 +267,8 @@ function BookingForm({ listing, onSuccess }) {
           </button>
           <button
             onClick={handleConfirm}
-            disabled={createBooking.isPending}
-            style={{ flex: 2, padding: '12px', background: 'var(--text-main)', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 700, cursor: createBooking.isPending ? 'wait' : 'pointer' }}
+            disabled={createBooking.isPending || !validPeriod || !validPickupName}
+            style={{ flex: 2, padding: '12px', background: validPeriod ? 'var(--text-main)' : 'var(--bg-card-subtle)', color: validPeriod ? '#fff' : 'var(--text-muted)', border: 'none', borderRadius: '10px', fontWeight: 700, cursor: createBooking.isPending ? 'wait' : !validPeriod ? 'not-allowed' : 'pointer' }}
           >
             {createBooking.isPending ? 'Processing...' : 'Confirm & Pay'}
           </button>
@@ -253,7 +319,7 @@ function BookingForm({ listing, onSuccess }) {
         <DateRangeField label="Rental dates" startName="rental_start_date" endName="rental_end_date" start={startDate} end={endDate}
           onChange={({ start, end }) => { setStartDate(start); setEndDate(end); }} min={formatLocalDate(new Date())}
           minimumDaysBetween={pricingUnit === 'HOURLY' ? 0 : 1} required
-          description={pricingUnit === 'HOURLY' ? 'Choose pickup and return dates, then set the times below.' : 'Choose pickup and return dates. Return must be at least one day later.'} />
+          description={pricingUnit === 'HOURLY' ? 'Choose pickup and return dates. Book at least 15 minutes before pickup.' : 'Pickup and return are at 10:00 AM local time on separate days. Book at least 15 minutes before pickup.'} />
         {pricingUnit === 'HOURLY' && <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
           {pricingUnit === 'HOURLY' && (
             <div>
@@ -301,6 +367,7 @@ function BookingForm({ listing, onSuccess }) {
         </div>
       )}
 
+      {(requestError || (startDate && endDate && periodError)) && <p role="alert">{requestError || periodError}</p>}
       {/* CTA */}
       <button
         onClick={handleNext}
@@ -333,6 +400,8 @@ function BookingForm({ listing, onSuccess }) {
 
 // ─── Main page ────────────────────────────────────────────────────────────────
 export default function BikeDetail() {
+  const { user } = useAuth();
+  const guestDraft = useRef(null);
   const { id } = useParams();
   const navigate = useNavigate();
   const [selectedPhoto, setSelectedPhoto] = useState(null);
@@ -341,8 +410,9 @@ export default function BikeDetail() {
 
   const { data: listing, isLoading, isError, error, refetch } = useBikeDetailQuery(id);
 
+  const bookable = isPublicRentalOffer(listing);
   React.useEffect(() => {
-    if (listing?.latitude && listing?.longitude) {
+    if (bookable && Number.isFinite(listing?.latitude) && Number.isFinite(listing?.longitude)) {
       fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${listing.latitude}&lon=${listing.longitude}&zoom=14`, {
         headers: { 'Accept-Language': 'en' }
       })
@@ -356,7 +426,7 @@ export default function BikeDetail() {
         })
         .catch(() => {});
     }
-  }, [listing?.latitude, listing?.longitude]);
+  }, [bookable, listing?.latitude, listing?.longitude]);
 
   const handleBack = () => navigate(-1);
 
@@ -408,8 +478,13 @@ export default function BikeDetail() {
         </div>
       )}
 
-      {/* Listing content */}
-      {listing && !isLoading && (
+      {listing && !isLoading && !isError && !bookable && (
+        <section role="status">
+          <h2>Bike unavailable</h2>
+          <p>This bike has no published rental offer.</p>
+        </section>
+      )}
+      {bookable && !isLoading && !isError && (
         <div className="responsive-split" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 380px', gap: '32px', alignItems: 'start' }}>
           {/* Left: details */}
           <div>
@@ -457,8 +532,8 @@ export default function BikeDetail() {
               <span style={{ padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', background: '#eff6ff', color: '#3b82f6', border: '1px solid #bfdbfe' }}>
                 🏢 {listing.agencyName || 'Verified Agency'}
               </span>
-              <span style={{ padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, background: listing.status === 'ACTIVE' ? '#d1fae5' : '#f4f5f8', color: listing.status === 'ACTIVE' ? '#065f46' : '#71717a' }}>
-                {listing.status === 'ACTIVE' ? '● Available' : listing.status}
+              <span style={{ padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, background: '#d1fae5', color: '#065f46' }}>
+                ● Available
               </span>
               {(listing.year || listing.displacementCc) && (
                 <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
@@ -479,30 +554,35 @@ export default function BikeDetail() {
             )}
 
             {/* Location */}
-            {listing.latitude && listing.longitude && (
+            {Number.isFinite(listing.latitude) && Number.isFinite(listing.longitude) && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '14px', color: 'var(--text-muted)', marginBottom: '20px' }}>
                 <MapPin size={14} />
-                <span>{locationName || `Approx. ${listing.latitude.toFixed(3)}°N, ${listing.longitude.toFixed(3)}°E`}</span>
+                <span>{locationName || `Approx. ${listing.latitude.toFixed(3)}°, ${listing.longitude.toFixed(3)}°`}</span>
               </div>
             )}
+
+            {listing.rentalTerms && <section className="mb-5" aria-label="Rental terms">
+              <h2 className="font-semibold">Rental terms</h2>
+              <p className="whitespace-pre-wrap break-words">{listing.rentalTerms}</p>
+            </section>}
 
             {/* Pricing breakdown */}
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '20px', marginBottom: '24px' }}>
               <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '15px', fontWeight: 700, marginBottom: '14px' }}>Pricing</h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 120px), 1fr))', gap: '12px' }}>
-                {listing.hourlyPrice != null && (
+                {isRentalRate(listing.hourlyPrice) && (
                   <div style={{ textAlign: 'center', padding: '14px', background: 'var(--bg-card-subtle)', borderRadius: '10px' }}>
                     <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600, textTransform: 'uppercase' }}>Per Hour</div>
                     <div style={{ fontSize: '1.1rem', fontWeight: 800, fontFamily: 'var(--font-display)' }}>₹{Number(listing.hourlyPrice).toLocaleString('en-IN')}</div>
                   </div>
                 )}
-                {listing.dailyPrice != null && (
+                {isRentalRate(listing.dailyPrice) && (
                   <div style={{ textAlign: 'center', padding: '14px', background: 'var(--bg-card-subtle)', borderRadius: '10px' }}>
                     <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600, textTransform: 'uppercase' }}>Per Day</div>
                     <div style={{ fontSize: '1.1rem', fontWeight: 800, fontFamily: 'var(--font-display)' }}>₹{Number(listing.dailyPrice).toLocaleString('en-IN')}</div>
                   </div>
                 )}
-                {listing.monthlyPrice != null && (
+                {isRentalRate(listing.monthlyPrice) && (
                   <div style={{ textAlign: 'center', padding: '14px', background: 'var(--bg-card-subtle)', borderRadius: '10px' }}>
                     <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600, textTransform: 'uppercase' }}>Per Month</div>
                     <div style={{ fontSize: '1.1rem', fontWeight: 800, fontFamily: 'var(--font-display)' }}>₹{Number(listing.monthlyPrice).toLocaleString('en-IN')}</div>
@@ -518,15 +598,7 @@ export default function BikeDetail() {
               <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '16px', fontWeight: 800, marginBottom: '20px' }}>
                 Book This Bike
               </h3>
-              {listing.status !== 'ACTIVE' ? (
-                <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>
-                  <AlertTriangle size={32} style={{ margin: '0 auto 12px' }} />
-                  <p style={{ fontWeight: 600, color: 'var(--text-sub)' }}>Not Available</p>
-                  <p style={{ fontSize: '13px' }}>This bike listing is currently {listing.status.toLowerCase()}.</p>
-                </div>
-              ) : (
-                <BookingForm listing={listing} />
-              )}
+              <BookingForm key={[user?.id, listing.id, listing.hourlyPrice, listing.dailyPrice, listing.monthlyPrice].join(':')} listing={listing} guestDraft={guestDraft} />
             </div>
           </div>
         </div>

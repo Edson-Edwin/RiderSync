@@ -35,6 +35,12 @@ public class Waypoint {
     @Column(name = "is_stopover")
     private Boolean isStopover = false;
 
+    @Embedded
+    private StopPlan stopPlan;
+
+    public StopPlan getStopPlan() { return stopPlan; }
+    public void setStopPlan(StopPlan stopPlan) { this.stopPlan = stopPlan; }
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private ZonedDateTime createdAt;

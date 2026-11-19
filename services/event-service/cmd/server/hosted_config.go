@@ -24,10 +24,6 @@ func validateHostedConfig() error {
 	if err != nil || db.Host == "" || (db.Scheme != "postgres" && db.Scheme != "postgresql") || db.Query().Get("sslmode") != "verify-full" {
 		return fmt.Errorf("DB_URL requires PostgreSQL with sslmode=verify-full")
 	}
-	cache, err := url.Parse(os.Getenv("REDIS_URL"))
-	if err != nil || cache.Scheme != "rediss" || cache.Host == "" {
-		return fmt.Errorf("REDIS_URL requires rediss://")
-	}
 	if os.Getenv("KAFKA_SECURITY_PROTOCOL") != "SASL_SSL" || os.Getenv("KAFKA_USERNAME") == "" || os.Getenv("KAFKA_PASSWORD") == "" || os.Getenv("KAFKA_CA_PEM") == "" {
 		return fmt.Errorf("hosted Kafka requires SASL_SSL credentials and CA")
 	}

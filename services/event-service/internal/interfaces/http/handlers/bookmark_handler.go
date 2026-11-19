@@ -1,12 +1,14 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/ridersync/event-service/internal/interfaces/http/middleware"
+	"github.com/ridersync/event-service/internal/domain/event"
 	"github.com/ridersync/event-service/internal/infrastructure/postgres"
+	"github.com/ridersync/event-service/internal/interfaces/http/middleware"
 )
 
 type BookmarkHandler struct {
@@ -34,6 +36,10 @@ func (h *BookmarkHandler) AddBookmark(c *gin.Context) {
 	}
 
 	if err := h.repo.AddBookmark(c.Request.Context(), eventID, userID); err != nil {
+		if errors.Is(err, event.ErrEventNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": event.ErrEventNotFound.Error()})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to bookmark event"})
 		return
 	}

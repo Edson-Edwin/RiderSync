@@ -14,7 +14,6 @@ public class RentalOwnerDashboardDto {
         private long confirmedBookings;
         private long activeRentals;
         private long completedRentals;
-        private BigDecimal totalRevenue = BigDecimal.ZERO;
         private BigDecimal unpaidAmount = BigDecimal.ZERO;
         private double utilizationRate = 0.0;
 
@@ -38,8 +37,8 @@ public class RentalOwnerDashboardDto {
         public long getCompletedRentals() { return completedRentals; }
         public void setCompletedRentals(long completedRentals) { this.completedRentals = completedRentals; }
 
-        public BigDecimal getTotalRevenue() { return totalRevenue; }
-        public void setTotalRevenue(BigDecimal totalRevenue) { this.totalRevenue = totalRevenue; }
+        /** @deprecated Use financialSummary for the source and meaning of each amount. */
+        @Deprecated public BigDecimal getTotalRevenue() { return null; }
 
         public BigDecimal getUnpaidAmount() { return unpaidAmount; }
         public void setUnpaidAmount(BigDecimal unpaidAmount) { this.unpaidAmount = unpaidAmount; }
@@ -53,7 +52,7 @@ public class RentalOwnerDashboardDto {
         private String bikeTitle;
         private String status;
         private long bookingsCount;
-        private BigDecimal revenue = BigDecimal.ZERO;
+        private BigDecimal bookedValue = BigDecimal.ZERO;
         private double utilization = 0.0;
 
         public BikePerformance() {}
@@ -70,8 +69,11 @@ public class RentalOwnerDashboardDto {
         public long getBookingsCount() { return bookingsCount; }
         public void setBookingsCount(long bookingsCount) { this.bookingsCount = bookingsCount; }
 
-        public BigDecimal getRevenue() { return revenue; }
-        public void setRevenue(BigDecimal revenue) { this.revenue = revenue; }
+        public BigDecimal getBookedValue() { return bookedValue; }
+        public void setBookedValue(BigDecimal bookedValue) { this.bookedValue = bookedValue; }
+
+        /** @deprecated See bookedValue for the value of reservations. */
+        @Deprecated public BigDecimal getRevenue() { return null; }
 
         public double getUtilization() { return utilization; }
         public void setUtilization(double utilization) { this.utilization = utilization; }
@@ -99,6 +101,11 @@ public class RentalOwnerDashboardDto {
         public String getActionUrl() { return actionUrl; }
         public void setActionUrl(String actionUrl) { this.actionUrl = actionUrl; }
     }
+
+    private OwnerFinancialSummary financialSummary;
+
+    public OwnerFinancialSummary getFinancialSummary() { return financialSummary; }
+    public void setFinancialSummary(OwnerFinancialSummary summary) { this.financialSummary = summary; }
 
     private OverviewStats overview = new OverviewStats();
     private List<BookingOwnerDto> upcomingBookings = new ArrayList<>();

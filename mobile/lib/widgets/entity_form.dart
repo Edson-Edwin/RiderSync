@@ -4,9 +4,14 @@ import 'app_ui.dart';
 class FormFieldSpec {
   final String keyName, label;
   final bool numeric, optional;
-  final String? value;
+  final String? value, hint;
+  final FormFieldValidator<String>? validator;
   const FormFieldSpec(this.keyName, this.label,
-      {this.numeric = false, this.optional = false, this.value});
+      {this.numeric = false,
+      this.optional = false,
+      this.value,
+      this.validator,
+      this.hint});
 }
 
 class EntityForm extends StatefulWidget {
@@ -90,6 +95,7 @@ class _EntityFormState extends State<EntityForm> {
                               decoration: InputDecoration(
                                   labelText:
                                       '${f.label}${f.optional ? ' (optional)' : ''}',
+                                  hintText: f.hint,
                                   counterText: ''),
                               validator: (value) {
                                 final s = value?.trim() ?? '';
@@ -98,21 +104,11 @@ class _EntityFormState extends State<EntityForm> {
                                       ? null
                                       : 'Enter ${f.label.toLowerCase()}';
                                 }
+                                if (f.validator != null) return f.validator!(s);
                                 if (f.numeric &&
                                     (int.tryParse(s) == null ||
                                         int.parse(s) <= 0)) {
                                   return 'Enter a positive whole number';
-                                }
-                                if (f.keyName == 'year' &&
-                                    (int.parse(s) < 1900 ||
-                                        int.parse(s) >
-                                            DateTime.now().year + 1)) {
-                                  return 'Enter a valid model year';
-                                }
-                                if (f.keyName.contains('phone') &&
-                                    s.replaceAll(RegExp(r'\D'), '').length <
-                                        7) {
-                                  return 'Enter a valid phone number';
                                 }
                                 return null;
                               })),

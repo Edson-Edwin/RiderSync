@@ -1,3 +1,4 @@
+import { isPublicRentalOffer, isRentalRate } from '../../lib/rentalListing';
 /**
  * BikeCard.jsx — Rental listing card component
  * Only renders fields that are actually returned by the backend RentalListingDto.
@@ -9,16 +10,16 @@
 
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { formatPrice, pricingUnitLabel, formatDistance } from '../../rentApi';
-import { MapPin, Clock, CalendarDays, Star } from 'lucide-react';
+import { formatPrice, formatDistance } from '../../rentApi';
+import { MapPin } from 'lucide-react';
 
 // Derive best available price label for card preview
 function getPrimaryPrice(listing) {
-  if (listing.dailyPrice != null)
+  if (isRentalRate(listing.dailyPrice))
     return { price: formatPrice(listing.dailyPrice), unit: '/day' };
-  if (listing.hourlyPrice != null)
+  if (isRentalRate(listing.hourlyPrice))
     return { price: formatPrice(listing.hourlyPrice), unit: '/hr' };
-  if (listing.monthlyPrice != null)
+  if (isRentalRate(listing.monthlyPrice))
     return { price: formatPrice(listing.monthlyPrice), unit: '/mo' };
   return null;
 }
@@ -50,9 +51,9 @@ function ListingTypeBadge({ listing }) {
 // Pricing pills — render all available price tiers
 function PricingPills({ listing }) {
   const tiers = [
-    listing.hourlyPrice != null && { value: listing.hourlyPrice, unit: 'HOURLY', label: '/hr' },
-    listing.dailyPrice != null && { value: listing.dailyPrice, unit: 'DAILY', label: '/day' },
-    listing.monthlyPrice != null && { value: listing.monthlyPrice, unit: 'MONTHLY', label: '/mo' },
+    isRentalRate(listing.hourlyPrice) && { value: listing.hourlyPrice, unit: 'HOURLY', label: '/hr' },
+    isRentalRate(listing.dailyPrice) && { value: listing.dailyPrice, unit: 'DAILY', label: '/day' },
+    isRentalRate(listing.monthlyPrice) && { value: listing.monthlyPrice, unit: 'MONTHLY', label: '/mo' },
   ].filter(Boolean);
 
   if (tiers.length === 0) return null;
@@ -88,6 +89,7 @@ export default function BikeCard({
 }) {
   const navigate = useNavigate();
   const [imgError, setImgError] = useState(false);
+  if (!isPublicRentalOffer(listing)) return null;
   const primary = getPrimaryPrice(listing);
 
   const title =
@@ -175,7 +177,7 @@ export default function BikeCard({
             position: 'absolute',
             top: '10px',
             right: '10px',
-            background: listing.status === 'ACTIVE' ? '#10b981' : '#71717a',
+            background: '#10b981',
             color: '#fff',
             padding: '3px 8px',
             borderRadius: '20px',
@@ -185,7 +187,7 @@ export default function BikeCard({
             zIndex: 2,
           }}
         >
-          {listing.status === 'ACTIVE' ? '● Available' : listing.status}
+          ● Available
         </div>
       </div>
 
@@ -217,7 +219,7 @@ export default function BikeCard({
         </h3>
 
         {/* Main price */}
-        {primary ? (
+        {primary && (
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '2px', marginBottom: '4px' }}>
             <span
               style={{
@@ -233,17 +235,13 @@ export default function BikeCard({
               {primary.unit}
             </span>
           </div>
-        ) : (
-          <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '4px' }}>
-            Price on request
-          </div>
         )}
 
         {/* All pricing tiers */}
         {!compact && <PricingPills listing={listing} />}
 
         {/* Location hint */}
-        {listing.latitude && listing.longitude && !compact && (
+        {Number.isFinite(listing.latitude) && Number.isFinite(listing.longitude) && !compact && (
           <div
             style={{
               display: 'flex',
@@ -256,7 +254,7 @@ export default function BikeCard({
           >
             <MapPin size={12} />
             <span>
-              {listing.latitude.toFixed(3)}°N, {listing.longitude.toFixed(3)}°E
+              {listing.latitude.toFixed(3)}°, {listing.longitude.toFixed(3)}°
             </span>
           </div>
         )}

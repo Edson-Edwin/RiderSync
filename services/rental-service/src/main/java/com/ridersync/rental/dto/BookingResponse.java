@@ -6,6 +6,9 @@ import com.ridersync.rental.domain.PricingUnit;
 import java.math.BigDecimal;
 import java.time.ZonedDateTime;
 import java.util.UUID;
+import java.util.List;
+import java.time.Instant;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 public class BookingResponse {
     private UUID id;
@@ -18,6 +21,40 @@ public class BookingResponse {
     private PricingUnit pricingUnit;
     private BigDecimal unitPrice;
     private BigDecimal totalAmount;
+
+    private String bikeTitle;
+    private String agencyName;
+    private String pickupAddress;
+    private String pickupInstructions;
+    private String pickupContact;
+    private String rentalTerms;
+    private boolean historicalDetailsAvailable;
+    private String renterName;
+
+    public record StatusChange(BookingStatus status, Instant changedAt) {}
+    private List<StatusChange> statusHistory;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public List<StatusChange> getStatusHistory() { return statusHistory; }
+    public void setStatusHistory(List<StatusChange> history) { this.statusHistory = history; }
+    public boolean isCanCancel() { return status == BookingStatus.PENDING || status == BookingStatus.CONFIRMED; }
+
+    public String getBikeTitle() { return bikeTitle; }
+    public void setBikeTitle(String bikeTitle) { this.bikeTitle = bikeTitle; }
+    public String getAgencyName() { return agencyName; }
+    public void setAgencyName(String agencyName) { this.agencyName = agencyName; }
+    public String getPickupAddress() { return pickupAddress; }
+    public void setPickupAddress(String pickupAddress) { this.pickupAddress = pickupAddress; }
+    public String getPickupInstructions() { return pickupInstructions; }
+    public void setPickupInstructions(String pickupInstructions) { this.pickupInstructions = pickupInstructions; }
+    public String getPickupContact() { return pickupContact; }
+    public void setPickupContact(String pickupContact) { this.pickupContact = pickupContact; }
+    public String getRentalTerms() { return rentalTerms; }
+    public void setRentalTerms(String rentalTerms) { this.rentalTerms = rentalTerms; }
+    public boolean isHistoricalDetailsAvailable() { return historicalDetailsAvailable; }
+    public void setHistoricalDetailsAvailable(boolean historicalDetailsAvailable) { this.historicalDetailsAvailable = historicalDetailsAvailable; }
+    public String getRenterName() { return renterName; }
+    public void setRenterName(String renterName) { this.renterName = renterName; }
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }

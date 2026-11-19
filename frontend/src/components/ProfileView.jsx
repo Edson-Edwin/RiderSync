@@ -1,3 +1,4 @@
+import { normalizePhoneNumber, phoneFormatError } from '../lib/phoneNumber';
 import NewPasswordField from './core/NewPasswordField';
 import { passwordPolicyError } from '../lib/passwordPolicy';
 import AccountControls from './AccountControls';
@@ -43,6 +44,8 @@ export default function ProfileView({ onProfileUpdated }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [errorTarget, setErrorTarget] = useState('profile');
+  const [phoneError, setPhoneError] = useState('');
+  const loadedPhone = useRef('');
   const active = useRef(true);
   const currentUserId = useRef(user?.id); currentUserId.current = user?.id;
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
@@ -53,6 +56,8 @@ export default function ProfileView({ onProfileUpdated }) {
     setLoading(true); setLoadError('');
     UserAPI.getProfile({ signal: controller.signal }).then(profile => {
       if (disposed) return;
+      loadedPhone.current = profileForm(profile).phone_number;
+      setPhoneError('');
       setForm(profileForm(profile));
       setUser(current => current?.id === user.id ? profile : current);
     }).catch(err => { if (!disposed) setLoadError(err.message || 'Unable to load your profile.'); })
@@ -69,14 +74,25 @@ export default function ProfileView({ onProfileUpdated }) {
     return () => cancelAnimationFrame(frame);
   }, [hash, loading]);
 
-  const change = event => setForm(previous => ({ ...previous, [event.target.name]: event.target.value }));
+  const change = event => {
+    const { name, value } = event.target;
+    if (name === 'phone_number') setPhoneError('');
+    setForm(previous => ({ ...previous, [name]: value }));
+  };
   const saveProfile = async event => {
     event.preventDefault();
     if (saving || loading || loadError) return;
+    const { phone_number, ...fields } = form;
+    if (phone_number !== loadedPhone.current) {
+      const number = normalizePhoneNumber(phone_number);
+      if (phone_number.trim() && !number) { setPhoneError(phoneFormatError); return; }
+      fields.phone_number = number;
+    }
     setSaving(true); setMessage(''); setError(''); setErrorTarget('profile');
     try {
-      const updated = await UserAPI.updateProfile({ ...form, full_name: form.full_name.trim(), date_of_birth: form.date_of_birth || null });
+      const updated = await UserAPI.updateProfile({ ...fields, full_name: form.full_name.trim(), date_of_birth: form.date_of_birth || null });
       if (!active.current || currentUserId.current !== user.id) return;
+      loadedPhone.current = profileForm(updated).phone_number;
       setForm(profileForm(updated));
       setUser(current => current?.id === user.id ? updated : current);
       onProfileUpdated?.(updated);
@@ -122,7 +138,8 @@ export default function ProfileView({ onProfileUpdated }) {
             <fieldset disabled={loading || Boolean(loadError) || saving} style={{ border: 0, padding: 0, minWidth: 0, display: 'grid', gap: 16 }}>
               {profileFields.map(([name, label, type, autoComplete, maxLength]) => type === 'date' ? <DateField key={name} id={`profile-${name}`} name={name} label={label} value={form[name]} onChange={value => setForm(previous => ({ ...previous, [name]: value }))} max={formatLocalDate(new Date())} /> : <div key={name}>
                 <label className="input-label-faang" htmlFor={`profile-${name}`}>{label}</label>
-                <input id={`profile-${name}`} name={name} className="input-faang" type={type} autoComplete={autoComplete} maxLength={maxLength} value={form[name]} onChange={change} required={name === 'full_name'} />
+                <input id={`profile-${name}`} name={name} className="input-faang" type={type} autoComplete={autoComplete} maxLength={maxLength} value={form[name]} onChange={change} required={name === 'full_name'} aria-invalid={name === 'phone_number' && Boolean(phoneError)} aria-describedby={name === 'phone_number' && phoneError ? 'profile-phone-error' : undefined} />
+                {name === 'phone_number' && phoneError && <p id="profile-phone-error" role="alert">{phoneError}</p>}
               </div>)}
               {[['blood_group', 'Blood Group', ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']], ['gender', 'Gender', ['Male', 'Female', 'Other', 'Prefer not to say']]].map(([name, label, values]) => <div key={name}>
                 <label className="input-label-faang" htmlFor={`profile-${name}`}>{label}</label>

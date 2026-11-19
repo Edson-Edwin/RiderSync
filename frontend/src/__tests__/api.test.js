@@ -45,6 +45,14 @@ describe('apiFetch base logic', () => {
     await expect(apiFetch('/test')).rejects.toThrow('Invalid payload');
   });
 
+  it('retains field-specific event validation errors', async () => {
+    fetch.mockResolvedValueOnce(new Response(JSON.stringify({ field: 'end_at', error: 'End must follow start.' }),
+      { status: 422, headers: { 'content-type': 'application/json' } }));
+    await expect(apiFetch('/events/club', { method: 'PATCH' })).rejects.toMatchObject({
+      status: 422, field: 'end_at', message: 'End must follow start.',
+    });
+  });
+
   it('retries transient 502 errors', async () => {
     // Fail first two times with 502, succeed on third
     global.fetch

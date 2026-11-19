@@ -3,6 +3,9 @@ package com.ridersync.rides.controller;
 import com.ridersync.rides.domain.RideLocationSnapshot;
 import com.ridersync.rides.dto.RideDto;
 import com.ridersync.rides.service.RideService;
+import com.ridersync.rides.service.RideFieldException;
+import com.fasterxml.jackson.databind.JsonMappingException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -23,10 +26,39 @@ public class RideController {
         this.rideService = rideService;
     }
 
+    @ExceptionHandler(RideFieldException.class)
+    public ResponseEntity<Map<String, String>> invalidRideField(RideFieldException ex) {
+        return ResponseEntity.badRequest().body(Map.of("field", ex.getField(), "message", ex.getMessage()));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, String>> unreadableRideField(HttpMessageNotReadableException ex) {
+        if (ex.getMostSpecificCause() instanceof RideFieldException invalid) return invalidRideField(invalid);
+        if (ex.getCause() instanceof JsonMappingException mapping) {
+            for (var field : mapping.getPath()) {
+                if ("sequence_order".equals(field.getFieldName())) {
+                    return ResponseEntity.badRequest().body(Map.of("field", "waypoints", "message", RideDto.WaypointRequest.INVALID_ORDER));
+                }
+                if ("privacy".equals(field.getFieldName())) {
+                    return ResponseEntity.badRequest().body(Map.of("field", "privacy", "message", RideDto.CreateRideRequest.INVALID_PRIVACY));
+                }
+                if ("scheduled_at".equals(field.getFieldName())) {
+                    return ResponseEntity.badRequest().body(Map.of("field", "scheduled_at",
+                            "message", "Use a departure date and time with a UTC offset."));
+                }
+                if ("departure_mode".equals(field.getFieldName())) {
+                    return ResponseEntity.badRequest().body(Map.of("field", "departure_mode",
+                            "message", "Choose IMMEDIATE or SCHEDULED for the departure mode."));
+                }
+            }
+        }
+        throw ex;
+    }
+
     @PostMapping
     public ResponseEntity<RideDto.RideResponse> createRide(
             @AuthenticationPrincipal UUID userId,
-            @Valid @RequestBody RideDto.CreateRideRequest request) {
+            @org.springframework.validation.annotation.Validated({jakarta.validation.groups.Default.class, RideDto.Create.class}) @RequestBody RideDto.CreateRideRequest request) {
         return ResponseEntity.ok(rideService.createRide(userId, request));
     }
 
@@ -62,6 +94,15 @@ public class RideController {
             @AuthenticationPrincipal UUID userId,
             @Valid @RequestBody RideDto.CreateRideRequest request) {
         return ResponseEntity.ok(rideService.updateRide(id, userId, request));
+    }
+
+    public record BriefingPatch(@jakarta.validation.constraints.NotNull java.time.ZonedDateTime expectedUpdatedAt,
+                                @jakarta.validation.constraints.NotNull com.fasterxml.jackson.databind.JsonNode briefing) {}
+
+    @org.springframework.web.bind.annotation.PatchMapping("/{id}/briefing")
+    public ResponseEntity<RideDto.RideResponse> updateBriefing(@PathVariable UUID id, @AuthenticationPrincipal UUID userId,
+                                                              @Valid @RequestBody BriefingPatch request) {
+        return ResponseEntity.ok(rideService.updateBriefing(id,userId,request.expectedUpdatedAt(),request.briefing()));
     }
 
     @DeleteMapping("/{id}")
@@ -122,11 +163,7 @@ public class RideController {
         if (userId == null) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Authentication required");
         }
-        RideDto.RideResponse ride = rideService.getRideById(id, userId);
-        if (!"PUBLIC".equalsIgnoreCase(ride.getPrivacy()) && !rideService.isRideMember(id, userId)) {
-            throw new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Only ride members can view participants");
-        }
-        return ResponseEntity.ok(rideService.getRideParticipants(id));
+        return ResponseEntity.ok(rideService.getRideParticipants(id,userId));
     }
 
     @GetMapping("/{id}/tracking-members")

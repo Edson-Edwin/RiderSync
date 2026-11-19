@@ -79,7 +79,7 @@ export default function OwnerLoginView() {
             lineHeight: 1.6,
           }}
         >
-          Exclusive platform for government-authorized rental agencies. Manage motorcycle listings, schedule bookings, prevent conflicts with database-grade calendar tracking, and track B2B revenues.
+          Exclusive platform for government-authorized rental agencies. Manage motorcycle listings, schedule bookings, prevent conflicts with database-grade calendar tracking, and track booking value.
         </p>
 
         {/* Action Button */}
@@ -161,9 +161,9 @@ export default function OwnerLoginView() {
             }}
           >
             <TrendingUp size={24} color="#09090b" style={{ marginBottom: '12px' }} />
-            <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '6px' }}>Revenue Analytics</h3>
+            <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '6px' }}>Booking Analytics</h3>
             <p style={{ fontSize: '13px', color: '#71717a', lineHeight: 1.5 }}>
-              Track earnings in INR, monitor fleet utilization percentages, and identify top performing touring motorcycles.
+              Review booked value and outstanding amounts in INR and see how often your fleet is in use.
             </p>
           </div>
         </div>

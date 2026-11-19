@@ -1,12 +1,9 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"math"
 	"net/http"
-	"net/url"
 	"strings"
 )
 
@@ -80,25 +77,6 @@ func validateMessageMetadata(r *http.Request, ride, user string, m *MessageMetad
 	}
 	return nil
 }
-func chatLeader(r *http.Request, ride, user string) bool {
-	// The membership endpoint derives the role from persisted ride membership.
-	req, err := http.NewRequestWithContext(r.Context(), "GET", rideServiceURL()+"/api/v1/rides/"+url.PathEscape(ride)+"/membership", nil)
-	if err != nil {
-		return false
-	}
-	req.Header.Set("Authorization", r.Header.Get("Authorization"))
-	res, err := membershipClient.Do(req)
-	if err != nil {
-		return false
-	}
-	defer res.Body.Close()
-	var m struct {
-		Member bool   `json:"member"`
-		Role   string `json:"role"`
-		Status string `json:"status"`
-	}
-	return res.StatusCode == 200 && json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&m) == nil && m.Member && strings.EqualFold(m.Role, "LEADER") && strings.EqualFold(m.Status, "ACCEPTED")
-}
 func handleChatAction(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		chatError(w, 405, "Method not allowed")
@@ -114,7 +92,7 @@ func handleChatAction(w http.ResponseWriter, r *http.Request) {
 	if !decodeChatBody(w, r, &in) {
 		return
 	}
-	user, ok := chatMember(w, r, in.RideID)
+	user, role, ok := chatMemberRole(w, r, in.RideID)
 	if !ok {
 		return
 	}
@@ -131,8 +109,8 @@ func handleChatAction(w http.ResponseWriter, r *http.Request) {
 		chatError(w, 400, "Choose a supported reaction")
 		return
 	}
-	if in.Action == "pin" && !chatLeader(r, in.RideID, user) {
-		chatError(w, 403, "Only the ride leader can pin messages")
+	if in.Action == "pin" && role != "LEADER" && role != "CREATOR" && role != "CO_LEADER" {
+		chatError(w, 403, "Only the ride leader or a co-leader can pin messages")
 		return
 	}
 	if chatDB != nil {

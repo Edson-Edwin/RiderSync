@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import { Bike, Plus, Trash2, Edit3, Star, Zap, ShieldAlert, CheckCircle2, X } from 'lucide-react';
 import { MotorcycleAPI } from '../api';
+import { garageNumberError, optionalGarageNumber } from '../lib/garageSpecs';
 
 export default function GarageView() {
   const [motorcycles, setMotorcycles] = useState([]);
@@ -24,6 +25,7 @@ export default function GarageView() {
   const [licensePlate, setLicensePlate] = useState('');
   const [color, setColor] = useState('');
   const [engineCc, setEngineCc] = useState('');
+  const [specErrors, setSpecErrors] = useState({});
   const [isPrimary, setIsPrimary] = useState(true);
   const [ownerName, setOwnerName] = useState('');
 
@@ -44,6 +46,8 @@ export default function GarageView() {
   }, []);
 
   const openAddModal = () => {
+    setError(null);
+    setSpecErrors({});
     setEditingBike(null);
     setMake('');
     setModel('');
@@ -57,13 +61,18 @@ export default function GarageView() {
   };
 
   const openEditModal = (bike) => {
+    setError(null);
+    setSpecErrors({
+      year: garageNumberError('year', bike.year),
+      engine_cc: garageNumberError('engine_cc', bike.engine_cc),
+    });
     setEditingBike(bike);
     setMake(bike.make);
     setModel(bike.model);
-    setYear(bike.year || '');
+    setYear(bike.year ?? '');
     setLicensePlate(bike.license_plate || '');
     setColor(bike.color || '');
-    setEngineCc(bike.displacement_cc || '');
+    setEngineCc(bike.engine_cc ?? '');
     setIsPrimary(bike.is_primary);
     setOwnerName(bike.owner_name || '');
     setShowModal(true);
@@ -72,15 +81,29 @@ export default function GarageView() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (saving) return;
+    const specs = {};
+    const errors = {};
+    for (const [field, value] of Object.entries({ year, engine_cc: engineCc })) {
+      const message = garageNumberError(field, value);
+      if (message) {
+        // Leave an untouched legacy invalid value out of a partial update.
+        if (editingBike && String(editingBike[field]) === String(value)) continue;
+        errors[field] = message;
+      } else {
+        specs[field] = optionalGarageNumber(value);
+      }
+    }
+    setSpecErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+
     setSaving(true);
     setError(null);
     const payload = {
       make,
       model,
-      year: year ? parseInt(year, 10) : null,
+      ...specs,
       license_plate: licensePlate || null,
       color: color || null,
-      displacement_cc: engineCc ? parseInt(engineCc, 10) : null,
       is_primary: isPrimary,
       owner_name: ownerName || null,
     };
@@ -169,7 +192,7 @@ export default function GarageView() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.2rem' }}>
                   <div>
                     <h4 style={{ fontSize: '1.5rem', fontWeight: '900', color: 'var(--text-main)', textTransform: 'uppercase' }}>{bike.make} {bike.model}</h4>
-                    <span style={{ fontSize: '0.85rem', color: 'var(--text-sub)' }}>{bike.year ? `${bike.year} Model` : 'Year N/A'}</span>
+                    <span style={{ fontSize: '0.85rem', color: 'var(--text-sub)' }}>{bike.year != null && !garageNumberError('year', bike.year) ? `${bike.year} Model` : 'Year N/A'}</span>
                   </div>
                   {bike.is_primary && (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', background: 'var(--accent-teal-light)', color: 'var(--accent-teal-hover)', padding: '0.3rem 0.8rem', borderRadius: '20px', fontSize: '0.75rem', fontWeight: '800', textTransform: 'uppercase' }}>
@@ -181,7 +204,7 @@ export default function GarageView() {
                 <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem', background: 'var(--bg-card-subtle)', padding: '1rem', borderRadius: '12px', fontSize: '0.9rem', marginBottom: '1.5rem', border: '1px solid var(--border-color)' }}>
                   <div>
                     <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', fontWeight: '700' }}>ENGINE</span>
-                    <strong style={{ color: 'var(--accent-teal)', fontSize: '1rem' }}>{bike.displacement_cc ? `${bike.displacement_cc} cc` : 'N/A'}</strong>
+                    <strong style={{ color: 'var(--accent-teal)', fontSize: '1rem' }}>{bike.engine_cc != null && !garageNumberError('engine_cc', bike.engine_cc) ? `${bike.engine_cc} cc` : 'N/A'}</strong>
                   </div>
                   <div>
                     <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', fontWeight: '700' }}>COLOR</span>
@@ -260,24 +283,41 @@ export default function GarageView() {
 
               <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.8rem' }}>
                 <div>
-                  <label className="input-label-faang">Year</label>
+                  <label htmlFor="garage-year" className="input-label-faang">Year (optional)</label>
                   <input
-                    type="number"
+                    id="garage-year"
+                    type="text"
+                    inputMode="numeric"
+                    aria-invalid={Boolean(specErrors.year)}
+                    aria-describedby={specErrors.year ? 'garage-year-error' : undefined}
                     className="input-faang"
                     placeholder="2024"
                     value={year}
-                    onChange={(e) => setYear(e.target.value)}
+                    onChange={(e) => {
+                      setYear(e.target.value);
+                      setSpecErrors(prev => ({ ...prev, year: '' }));
+                    }}
                   />
+                  {specErrors.year && <small role="alert" id="garage-year-error">{specErrors.year}</small>}
                 </div>
                 <div>
-                  <label className="input-label-faang">Engine (cc)</label>
+                  <label htmlFor="garage-engine_cc" className="input-label-faang">Engine (cc) (optional)</label>
                   <input
-                    type="number"
+                    id="garage-engine_cc"
+                    type="text"
+                    inputMode="numeric"
+                    aria-invalid={Boolean(specErrors.engine_cc)}
+                    aria-describedby={specErrors.engine_cc ? 'garage-engine_cc-error garage-engine-hint' : 'garage-engine-hint'}
                     className="input-faang"
                     placeholder="998"
                     value={engineCc}
-                    onChange={(e) => setEngineCc(e.target.value)}
+                    onChange={(e) => {
+                      setEngineCc(e.target.value);
+                      setSpecErrors(prev => ({ ...prev, engine_cc: '' }));
+                    }}
                   />
+                  {specErrors.engine_cc && <small role="alert" id="garage-engine_cc-error">{specErrors.engine_cc}</small>}
+                  <small id="garage-engine-hint">Leave blank for electric bikes.</small>
                 </div>
                 <div>
                   <label className="input-label-faang">Color</label>

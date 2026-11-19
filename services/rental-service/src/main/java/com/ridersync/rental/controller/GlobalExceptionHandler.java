@@ -31,6 +31,25 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "You do not have permission to modify this resource"));
     }
 
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, String>> unreadableInput(org.springframework.http.converter.HttpMessageNotReadableException ex) {
+        if (ex.getCause() instanceof com.fasterxml.jackson.databind.JsonMappingException mapping && !mapping.getPath().isEmpty()) {
+            String field = mapping.getPath().get(0).getFieldName();
+            if (field != null) return ResponseEntity.badRequest().body(Map.of("field", field, "message", "Enter a valid value for " + field + "."));
+        }
+        return ResponseEntity.badRequest().body(Map.of("message", "Supply a valid JSON request."));
+    }
+
+    @ExceptionHandler(com.ridersync.rental.service.ListingFieldException.class)
+    public ResponseEntity<Map<String, String>> handleListingField(com.ridersync.rental.service.ListingFieldException ex) {
+        return ResponseEntity.badRequest().body(Map.of("field", ex.getField(), "message", ex.getMessage()));
+    }
+
+    @ExceptionHandler(com.ridersync.rental.service.BookingFieldException.class)
+    public ResponseEntity<Map<String, String>> handleBookingField(com.ridersync.rental.service.BookingFieldException ex) {
+        return ResponseEntity.status(ex.getStatus()).body(Map.of("field", ex.getField(), "message", ex.getMessage()));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> handleIllegalArgumentException(IllegalArgumentException ex) {
         Map<String, String> response = new HashMap<>();

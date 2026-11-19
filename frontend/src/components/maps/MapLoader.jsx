@@ -1,20 +1,25 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRideLeadership } from "../../hooks/useRideLeadership";
+import { applyLeadership, rideRole } from "../../lib/rideRoles";
 import { RidesAPI } from "../../api";
+import { readRideMapDraft, saveRideMapDraft } from "../../lib/rideMapDraft";
 import { useAuth } from "../../context/AuthContext";
 import GeospatialExplorer from "./GeospatialExplorer";
 
-export default function MapLoader({
-  onBackToHome,
-  rideToLoad,
-  setRideToLoad,
-  ...rest
-}) {
+export default function MapLoader({ draftKey }) {
   const { rideId } = useParams(),
     navigate = useNavigate(),
     { user } = useAuth(),
     client = useQueryClient();
+  const [rideDraft, setRideDraft] = useState(() => readRideMapDraft(draftKey));
+  const changeDraft = useCallback(fields => {
+    setRideDraft(current => current && { ...current, ...fields });
+  }, []);
+  useEffect(() => {
+    saveRideMapDraft(draftKey, rideDraft);
+  }, [draftKey, rideDraft]);
   const [visible, setVisible] = useState(document.visibilityState !== "hidden");
   useEffect(() => {
     const changed = () => setVisible(document.visibilityState !== "hidden");
@@ -38,10 +43,14 @@ export default function MapLoader({
     queryKey: ["rides", "map-participants", rideId, user?.id],
     enabled: !!rideId,
     queryFn: () => RidesAPI.listParticipants(rideId),
-    refetchInterval: visible ? 15000 : false,
+    refetchInterval: visible ? 5000 : false,
+    refetchOnWindowFocus: "always",
   });
+  const rideWithRoster = ride ? { ...ride, participants, participantsLoaded } : null;
+  const leadership = useRideLeadership(rideId, user?.id, Boolean(ride && (ride.privacy === 'PRIVATE' || rideRole(rideWithRoster, user?.id))));
+  const currentRide = applyLeadership(rideWithRoster, leadership.data);
   if (rideId && isPending) return <p role="status">Loading ride map…</p>;
-  if (rideId && !ride && error)
+  if (rideId && error && (!ride || error.status === 403 || error.status === 404))
     return (
       <section role="alert">
         <h1>Ride map unavailable</h1>
@@ -51,16 +60,24 @@ export default function MapLoader({
     );
   return (
     <GeospatialExplorer
-      key={rideId || "solo"}
-      onBackToHome={onBackToHome || (() => navigate("/"))}
-      {...rest}
-      rideToLoad={
-        rideId ? (ride ? { ...ride, participants, participantsLoaded } : null) : rideToLoad
-      }
+      onBackToHome={() => navigate("/")}
+      rideDraft={rideDraft}
+      onChangeRideDraft={changeDraft}
+      onCancelRideDraft={() => {
+        saveRideMapDraft(draftKey, null);
+        navigate("/maps", { replace: true });
+      }}
+      onRideCreatedSuccess={created => {
+        saveRideMapDraft(draftKey, null);
+        client.invalidateQueries({ queryKey: ["rides"] });
+        client.invalidateQueries({ queryKey: ["my_rides", user.id] });
+        navigate(`/rides/${created.id}`, { replace: true });
+      }}
+      rideToLoad={currentRide}
       onRideUpdated={(updated) => {
-        setRideToLoad?.(updated);
         client.setQueryData(key, updated);
         client.invalidateQueries({ queryKey: ["rides"] });
+        client.invalidateQueries({ queryKey: ["my_rides", user.id] });
       }}
     />
   );

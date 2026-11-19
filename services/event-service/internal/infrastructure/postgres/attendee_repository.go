@@ -9,13 +9,14 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ridersync/event-service/internal/domain/attendee"
+	"github.com/ridersync/event-service/internal/domain/event"
 )
 
 type attendeeRepository struct {
 	db *pgxpool.Pool
 }
 
-func NewAttendeeRepository(db *pgxpool.Pool) attendee.Repository {
+func NewAttendeeRepository(db *pgxpool.Pool) *attendeeRepository {
 	return &attendeeRepository{db: db}
 }
 
@@ -32,14 +33,15 @@ func (r *attendeeRepository) RSVPTx(ctx context.Context, eventID, userID uuid.UU
 	// 1. Lock the Event Row
 	var capacity *int
 	var currentCount int
-	var status, visibility string
+	var status string
+	var privateRegistration bool
 	var startAt time.Time
 	var paid bool
-	var creator uuid.UUID
-	err = tx.QueryRow(ctx, "SELECT capacity, attendee_count, status, visibility, start_at, COALESCE(is_paid,false), creator_id FROM events WHERE id = $1 FOR UPDATE", eventID).Scan(&capacity, &currentCount, &status, &visibility, &startAt, &paid, &creator)
+	err = tx.QueryRow(ctx, `SELECT capacity, attendee_count, status, start_at, COALESCE(is_paid,false), visibility = 'PRIVATE' AND creator_id <> $2
+		FROM events e WHERE e.id = $1 AND e.status != 'DELETED' AND `+eventReadableByUser+` FOR UPDATE`, eventID, userID).Scan(&capacity, &currentCount, &status, &startAt, &paid, &privateRegistration)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", errors.New("event not found")
+			return "", event.ErrEventNotFound
 		}
 		return "", err
 	}
@@ -49,9 +51,6 @@ func (r *attendeeRepository) RSVPTx(ctx context.Context, eventID, userID uuid.UU
 	}
 	if paid {
 		return "", errors.New("paid events require confirmed payment; checkout is currently unavailable")
-	}
-	if visibility == "PRIVATE" && creator != userID {
-		return "", errors.New("private event registration requires an organizer invitation")
 	}
 	// 2. Check existing RSVP
 	var existingStatus string
@@ -65,6 +64,18 @@ func (r *attendeeRepository) RSVPTx(ctx context.Context, eventID, userID uuid.UU
 		return "", err
 	}
 
+	if privateRegistration {
+		return "", event.ErrEventNotFound
+	}
+
+	// Earlier versions could raise capacity without promoting existing waiters.
+	// Offer them available seats before accepting a new signup.
+	promoted, err := promoteWaitlist(ctx, tx, eventID, capacity, currentCount)
+	if err != nil {
+		return "", err
+	}
+	currentCount += promoted
+
 	// 3. Determine Status
 	finalStatus = attendee.StatusGoing
 	if capacity != nil && currentCount >= *capacity {
@@ -73,19 +84,21 @@ func (r *attendeeRepository) RSVPTx(ctx context.Context, eventID, userID uuid.UU
 
 	// 4. Upsert Attendee
 	upsertQuery := `
-		INSERT INTO event_attendees (event_id, user_id, status, updated_at) 
-		VALUES ($1, $2, $3, NOW()) 
+		INSERT INTO event_attendees (event_id, user_id, status, created_at, updated_at)
+		VALUES ($1, $2, $3, statement_timestamp(), statement_timestamp())
 		ON CONFLICT (event_id, user_id) 
-		DO UPDATE SET status = EXCLUDED.status, updated_at = NOW()
+		DO UPDATE SET status = EXCLUDED.status, created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at
 	`
 	_, err = tx.Exec(ctx, upsertQuery, eventID, userID, finalStatus)
 	if err != nil {
 		return "", err
 	}
 
-	// 5. Update Attendee Count only if GOING
 	if finalStatus == attendee.StatusGoing {
-		_, err = tx.Exec(ctx, "UPDATE events SET attendee_count = attendee_count + 1, updated_at = NOW() WHERE id = $1", eventID)
+		currentCount++
+	}
+	if promoted > 0 || finalStatus == attendee.StatusGoing {
+		_, err = tx.Exec(ctx, "UPDATE events SET attendee_count = $2, updated_at = NOW() WHERE id = $1", eventID, currentCount)
 		if err != nil {
 			return "", err
 		}
@@ -104,7 +117,13 @@ func (r *attendeeRepository) CancelRSVPTx(ctx context.Context, eventID, userID u
 	// 1. Lock the Event Row
 	var capacity *int
 	var currentCount int
-	err = tx.QueryRow(ctx, "SELECT capacity, attendee_count FROM events WHERE id = $1 FOR UPDATE", eventID).Scan(&capacity, &currentCount)
+	var open bool
+	err = tx.QueryRow(ctx, `SELECT capacity, attendee_count,
+	        status = 'PUBLISHED' AND start_at > clock_timestamp() AND NOT COALESCE(is_paid, false) FROM events e WHERE e.id = $1 AND e.status != 'DELETED'
+		AND `+eventReadableByUser+` FOR UPDATE`, eventID, userID).Scan(&capacity, &currentCount, &open)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return event.ErrEventNotFound
+	}
 	if err != nil {
 		return err
 	}
@@ -126,36 +145,63 @@ func (r *attendeeRepository) CancelRSVPTx(ctx context.Context, eventID, userID u
 	}
 
 	if status == string(attendee.StatusGoing) {
-		// Decrement Count
-		_, err = tx.Exec(ctx, "UPDATE events SET attendee_count = attendee_count - 1 WHERE id = $1", eventID)
-		if err != nil {
-			return err
-		}
-
-		// Promote Waitlist (FIFO)
-		if capacity != nil {
-			promoteQuery := `
-				UPDATE event_attendees SET status = 'GOING', updated_at = NOW()
-				WHERE event_id = $1 AND user_id = (
-					SELECT user_id FROM event_attendees 
-					WHERE event_id = $1 AND status = 'WAITLISTED' 
-					ORDER BY created_at ASC LIMIT 1
-				) RETURNING user_id
-			`
-			var promotedUserID uuid.UUID
-			err = tx.QueryRow(ctx, promoteQuery, eventID).Scan(&promotedUserID)
-			if err == nil {
-				// Re-increment Count because we promoted someone
-				_, err = tx.Exec(ctx, "UPDATE events SET attendee_count = attendee_count + 1 WHERE id = $1", eventID)
-				if err != nil {
-					return err
-				}
-				// TODO: Insert Outbox event for Waitlist Promoted notification
-			} else if !errors.Is(err, pgx.ErrNoRows) {
+		currentCount--
+		if open {
+			promoted, err := promoteWaitlist(ctx, tx, eventID, capacity, currentCount)
+			if err != nil {
 				return err
 			}
+			currentCount += promoted
+		}
+		if _, err := tx.Exec(ctx, "UPDATE events SET attendee_count = $2, updated_at = NOW() WHERE id = $1", eventID, currentCount); err != nil {
+			return err
 		}
 	}
 
 	return tx.Commit(ctx)
+}
+
+// The caller holds the event row lock. A nil LIMIT promotes the whole queue.
+// Capture a durable event for every promotion in the same transaction.
+func promoteWaitlist(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, capacity *int, confirmed int) (int, error) {
+	var slots *int
+	if capacity != nil {
+		available := *capacity - confirmed
+		if available <= 0 {
+			return 0, nil
+		}
+		slots = &available
+	}
+	result, err := tx.Exec(ctx, `
+		WITH waiting AS (
+			SELECT user_id FROM event_attendees
+			WHERE event_id = $1 AND status = 'WAITLISTED'
+			ORDER BY created_at, user_id LIMIT $2
+		), promoted AS (
+			UPDATE event_attendees a SET status = 'GOING', updated_at = statement_timestamp()
+			FROM waiting w WHERE a.event_id = $1 AND a.user_id = w.user_id
+			RETURNING a.event_id, a.user_id
+		)
+		INSERT INTO event_outbox (aggregate_type, aggregate_id, event_type, payload)
+		SELECT 'event', event_id, 'WAITLIST_PROMOTED', jsonb_build_object('event_id', event_id, 'user_id', user_id)
+		FROM promoted`, eventID, slots)
+	return int(result.RowsAffected()), err
+}
+
+// VenueChanges lists relocations affecting this rider's active RSVPs, independent
+// of the discovery radius. A venue move can put the meetup outside that radius.
+func (r *attendeeRepository) VenueChanges(ctx context.Context, userID uuid.UUID) ([]attendee.VenueChange, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT e.id, e.title, COALESCE(e.location_name, ''), COALESCE(e.city, ''), e.venue_changed_at
+		FROM event_attendees a JOIN events e ON e.id = a.event_id
+		WHERE a.user_id = $1 AND a.status IN ('GOING','WAITLISTED')
+		  AND e.status IN ('PUBLISHED','ONGOING')
+		  AND (e.status = 'ONGOING' OR COALESCE(e.end_at, e.start_at) >= NOW())
+		  AND e.venue_changed_at >= a.created_at
+		ORDER BY e.start_at, e.id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[attendee.VenueChange])
 }

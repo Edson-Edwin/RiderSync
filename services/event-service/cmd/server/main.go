@@ -12,7 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 
 	"github.com/ridersync/event-service/internal/application/attendee"
@@ -80,29 +79,6 @@ func main() {
 		}
 	}
 
-	// Redis connection
-	redisAddr := os.Getenv("REDIS_ADDR")
-	if redisAddr == "" {
-		redisAddr = "localhost:6379"
-	}
-	redisOptions := &redis.Options{Addr: redisAddr}
-	if redisURL := os.Getenv("REDIS_URL"); redisURL != "" {
-		redisOptions, err = redis.ParseURL(redisURL)
-		if err != nil {
-			zap.L().Fatal("Invalid REDIS_URL")
-		}
-	}
-	redisOptions.PoolSize = 3
-	redisOptions.MinIdleConns = 0
-	redisOptions.DialTimeout = 5 * time.Second
-	redisOptions.ReadTimeout = 2 * time.Second
-	redisOptions.WriteTimeout = 2 * time.Second
-	rdb := redis.NewClient(redisOptions)
-	defer rdb.Close()
-	if err := rdb.Ping(ctx).Err(); err != nil {
-		zap.L().Warn("Redis unavailable — caching disabled", zap.Error(err))
-	}
-
 	// Kafka Outbox Publisher
 	kafkaBroker := os.Getenv("KAFKA_BROKER")
 	if kafkaBroker == "" {
@@ -126,7 +102,7 @@ func main() {
 	eventHandler := handlers.NewEventHandler(eventService)
 
 	discoveryRepo := postgres.NewDiscoveryRepository(pool)
-	discoveryService := discovery.NewDiscoveryService(discoveryRepo, rdb)
+	discoveryService := discovery.NewDiscoveryService(discoveryRepo)
 	discoveryHandler := handlers.NewDiscoveryHandler(discoveryService)
 
 	attendeeRepo := postgres.NewAttendeeRepository(pool)
@@ -165,7 +141,9 @@ func main() {
 
 	// Public routes (with optional auth for personalized results)
 	public := r.Group("/api/v1/events")
-	public.Use(middleware.OptionalAuth())
+	public.Use(func(c *gin.Context) {
+		c.Header("Cache-Control", "private, no-store")
+	}, middleware.OptionalAuth())
 	{
 		// Discovery & listing — lat/lon optional
 		public.GET("", discoveryHandler.Discover)
@@ -183,6 +161,8 @@ func main() {
 	protected := r.Group("/api/v1/events")
 	protected.Use(middleware.AuthRequired())
 	{
+		protected.GET("/venue-changes", handlers.VenueChanges(attendeeRepo.VenueChanges))
+
 		// Event CRUD
 		protected.POST("", eventHandler.CreateEvent)
 		protected.PATCH("/:id", eventHandler.UpdateEvent)

@@ -5,6 +5,8 @@ import io.hypersistence.utils.hibernate.type.range.Range;
 import jakarta.persistence.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.Type;
+import org.hibernate.annotations.Generated;
+import org.hibernate.generator.EventType;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
@@ -12,7 +14,8 @@ import java.time.ZonedDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(name = "bookings", schema = "rental_schema")
+@Table(name = "bookings", schema = "rental_schema", uniqueConstraints =
+        @UniqueConstraint(name = "uq_bookings_renter_key", columnNames = {"renter_user_id", "idempotency_key"}))
 public class Booking {
 
     @Id
@@ -48,7 +51,7 @@ public class Booking {
     @Column(name = "total_amount", nullable = false)
     private BigDecimal totalAmount;
 
-    @Column(name = "idempotency_key", unique = true)
+    @Column(name = "idempotency_key")
     private String idempotencyKey;
 
     @CreationTimestamp
@@ -58,6 +61,47 @@ public class Booking {
     @UpdateTimestamp
     @Column(name = "updated_at")
     private ZonedDateTime updatedAt;
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "bike_title", insertable = false, updatable = false)
+    private String bikeTitle;
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "agency_name", insertable = false, updatable = false)
+    private String agencyName;
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "pickup_address", insertable = false, updatable = false)
+    private String pickupAddress;
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "pickup_instructions", insertable = false, updatable = false)
+    private String pickupInstructions;
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "pickup_contact", insertable = false, updatable = false)
+    private String pickupContact;
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "rental_terms", insertable = false, updatable = false)
+    private String rentalTerms;
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "historical_details_available", insertable = false, updatable = false)
+    private boolean historicalDetailsAvailable;
+
+    @Column(name = "renter_name", length = 120, updatable = false)
+    private String renterName;
+
+    public String getBikeTitle() { return bikeTitle; }
+    public String getAgencyName() { return agencyName; }
+    public String getPickupAddress() { return pickupAddress; }
+    public String getPickupInstructions() { return pickupInstructions; }
+    public String getPickupContact() { return pickupContact; }
+    public String getRentalTerms() { return rentalTerms; }
+    public boolean isHistoricalDetailsAvailable() { return historicalDetailsAvailable; }
+    public String getRenterName() { return renterName; }
+    public void setRenterName(String renterName) { this.renterName = renterName; }
 
     public Booking() {}
 

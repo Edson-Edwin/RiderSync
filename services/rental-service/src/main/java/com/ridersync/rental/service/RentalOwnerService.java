@@ -8,10 +8,9 @@ import com.ridersync.rental.repository.RentalListingRepository;
 import com.ridersync.rental.repository.RentalOwnerRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.ZonedDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -92,7 +91,7 @@ public class RentalOwnerService {
         return dto;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public RentalOwnerDashboardDto getDashboard(UUID userId) {
         RentalOwnerDashboardDto dashboard = new RentalOwnerDashboardDto();
         RentalOwnerDashboardDto.OverviewStats stats = dashboard.getOverview();
@@ -106,8 +105,7 @@ public class RentalOwnerService {
         long confirmedBookings = totals.getConfirmed();
         long activeRentals = totals.getActive();
         long completedRentals = totals.getCompleted();
-        BigDecimal totalRevenue = totals.getTotalRevenue();
-        BigDecimal unpaidAmount = totals.getUnpaidRevenue();
+        dashboard.setFinancialSummary(new OwnerFinancialSummary(totals.getBookedValue(), totals.getOutstandingAmount()));
 
         stats.setTotalBikes(totalBikes);
         stats.setActiveListings(activeListings);
@@ -115,8 +113,7 @@ public class RentalOwnerService {
         stats.setConfirmedBookings(confirmedBookings);
         stats.setActiveRentals(activeRentals);
         stats.setCompletedRentals(completedRentals);
-        stats.setTotalRevenue(totalRevenue != null ? totalRevenue : BigDecimal.ZERO);
-        stats.setUnpaidAmount(unpaidAmount != null ? unpaidAmount : BigDecimal.ZERO);
+        stats.setUnpaidAmount(totals.getOutstandingAmount());
 
         double utilization = totalBikes > 0 ? ((double) activeRentals / (double) totalBikes) * 100.0 : 0.0;
         stats.setUtilizationRate(Math.round(utilization * 10.0) / 10.0);
@@ -151,10 +148,10 @@ public class RentalOwnerService {
             Object[] perf = perfMap.get(listing.getId());
             if (perf != null) {
                 bp.setBookingsCount(((Number) perf[1]).longValue());
-                bp.setRevenue((BigDecimal) perf[2]);
+                bp.setBookedValue((BigDecimal) perf[2]);
             } else {
                 bp.setBookingsCount(0);
-                bp.setRevenue(BigDecimal.ZERO);
+                bp.setBookedValue(BigDecimal.ZERO);
             }
             bikePerfs.add(bp);
         }
@@ -213,8 +210,9 @@ public class RentalOwnerService {
                 .map(b -> new OwnerCalendarDto(
                         b.getId(),
                         b.getListing().getId(),
-                        b.getListing().getBikeTitle(),
+                        b.getBikeTitle(),
                         b.getRenterUserId(),
+                        b.getRenterName(),
                         b.getRentalPeriod() != null ? b.getRentalPeriod().lower() : null,
                         b.getRentalPeriod() != null ? b.getRentalPeriod().upper() : null,
                         b.getStatus()
@@ -226,14 +224,9 @@ public class RentalOwnerService {
     public RentalOwnerAnalyticsDto getOwnerAnalytics(UUID userId) {
         RentalOwnerAnalyticsDto analytics = new RentalOwnerAnalyticsDto();
         var totals = bookingRepository.summarizeOwner(userId);
-        BigDecimal totalRevenue = totals.getTotalRevenue();
-        BigDecimal paidRevenue = totals.getPaidRevenue();
-        BigDecimal unpaidRevenue = totals.getUnpaidRevenue();
+        analytics.setFinancialSummary(new OwnerFinancialSummary(totals.getBookedValue(), totals.getOutstandingAmount()));
         long totalBookings = totals.getTotalBookings();
 
-        analytics.setTotalRevenue(totalRevenue != null ? totalRevenue : BigDecimal.ZERO);
-        analytics.setPaidRevenue(paidRevenue != null ? paidRevenue : BigDecimal.ZERO);
-        analytics.setPendingRevenue(unpaidRevenue != null ? unpaidRevenue : BigDecimal.ZERO);
         analytics.setTotalBookings(totalBookings);
 
         // Status breakdown
@@ -263,7 +256,8 @@ public class RentalOwnerService {
         BookingOwnerDto dto = new BookingOwnerDto();
         dto.setId(b.getId());
         dto.setListingId(b.getListing().getId());
-        dto.setBikeTitle(b.getListing().getBikeTitle());
+        dto.setBikeTitle(b.getBikeTitle());
+        dto.setRenterName(b.getRenterName());
         dto.setPrimaryImageUrl(b.getListing().getPrimaryImageUrl());
         dto.setRenterUserId(b.getRenterUserId());
         if (b.getRentalPeriod() != null) {

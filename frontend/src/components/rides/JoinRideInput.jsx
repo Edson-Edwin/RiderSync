@@ -1,34 +1,48 @@
-import { writeBrowserStorage } from '../../lib/browserStorage';
 import React, { useState, useEffect, useRef } from 'react';
+import { normalizeWaypoints } from '../../lib/navigation';
 import { RidesAPI } from '../../api';
 import { Scanner } from '@yudiel/react-qr-scanner';
 import MapCanvas from '../maps/MapCanvas';
+import { BriefingSummary } from './RideBriefing';
+import { admissionMessage, joinLabel, pendingAdmission, stopSummary } from '../../lib/rideBriefing';
+import DecisionDialog from '../core/DecisionDialog';
 import { QrCode, X } from 'lucide-react';
 
 export default function JoinRideInput({ 
-  initialJoinCode, 
+  initialJoinCode, viewerId, onAdmissionChanged,
   onJoinSuccess, 
   onError 
 }) {
+  const admissionVersion = useRef(0);
+  const [admission, setAdmission] = useState(null);
   const [joinCodeInput, setJoinCodeInput] = useState(initialJoinCode || '');
   const [previewRide, setPreviewRide] = useState(null);
   const [loading, setLoading] = useState(false);
   const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState('');
   const [isScanning, setIsScanning] = useState(false);
 
-  const mapWaypoints = previewRide?.waypoints?.map(wp => ({
-    id: wp.id,
-    name: wp.locationName,
-    lat: wp.latitude,
-    lon: wp.longitude
-  })) || [];
+  const mapWaypoints = normalizeWaypoints(previewRide);
 
   useEffect(() => {
     if (initialJoinCode) {
       handlePreviewJoinCode(initialJoinCode);
-      writeBrowserStorage('sessionStorage', 'pendingJoinCode', null);
     }
   }, [initialJoinCode]);
+
+  const previewId = previewRide?.id;
+  useEffect(() => {
+    if (!previewId || !viewerId) return;
+    const controller = new AbortController();
+    const refresh = async () => {
+      const version = admissionVersion.current;
+      try { const result = await RidesAPI.membership(previewId, { signal: controller.signal }); if (!controller.signal.aborted && version === admissionVersion.current) setAdmission(result); }
+      catch { /* The code preview remains available when membership lookup fails. */ }
+    };
+    void refresh();
+    const timer = setInterval(refresh, 5000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [previewId, viewerId]);
 
   const handlePreviewJoinCode = async (codeToPreview) => {
     const code = codeToPreview || joinCodeInput;
@@ -36,6 +50,7 @@ export default function JoinRideInput({
     setLoading(true);
     try {
       const data = await RidesAPI.getByJoinCode(code);
+      setJoinError(''); setAdmission(null);
       setPreviewRide({ ...data, code });
     } catch (err) {
       if (onError) onError(err.message || 'Invalid or expired join code');
@@ -47,13 +62,18 @@ export default function JoinRideInput({
   const handleConfirmJoin = async () => {
     if (!previewRide) return;
     setJoining(true);
+    setJoinError('');
     try {
-      await RidesAPI.joinByCode(previewRide.code);
+      if (pendingAdmission(admission?.status)) { setPreviewRide(null); return; }
+      if (admission?.status !== 'ACCEPTED') {
+        const joined = await RidesAPI.joinByCode(previewRide.code);
+        if (pendingAdmission(joined?.status)) { admissionVersion.current++; setAdmission(joined); onAdmissionChanged?.(); return; }
+      }
       setPreviewRide(null);
       setJoinCodeInput('');
-      if (onJoinSuccess) onJoinSuccess(`Successfully joined ${previewRide.title}!`);
+      if (onJoinSuccess) onJoinSuccess(previewRide);
     } catch (err) {
-      if (onError) onError(err.message || 'Failed to join ride');
+      setJoinError(err.message || 'Failed to join ride');
     } finally {
       setJoining(false);
     }
@@ -81,7 +101,10 @@ export default function JoinRideInput({
             value={joinCodeInput}
             onChange={(e) => setJoinCodeInput(e.target.value.trim())}
             className="flex-1 bg-white border border-gray-300 text-gray-900 px-4 py-3 rounded-xl outline-none tracking-widest font-mono text-lg focus:ring-2 focus:ring-[var(--accent-teal)] transition-all"
-            maxLength={8}
+            maxLength={15}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
           />
           <button 
             onClick={() => setIsScanning(!isScanning)}
@@ -116,34 +139,18 @@ export default function JoinRideInput({
       </div>
 
       {previewRide && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 bg-black/60 backdrop-blur-md">
-          <div className="bg-white p-8 rounded-[32px] max-w-lg w-full shadow-2xl flex flex-col overflow-hidden relative">
-            
-            <div className="flex justify-between items-start mb-2">
-              <span className="inline-block px-3 py-1 bg-teal-100 text-[var(--accent-teal)] text-xs font-bold uppercase tracking-wider rounded-full">
-                Private Ride Invitation
-              </span>
-              <button 
-                onClick={() => setPreviewRide(null)}
-                className="text-gray-400 hover:text-gray-800 bg-gray-100 hover:bg-gray-200 rounded-full p-2 transition-colors cursor-pointer border-none"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            
-            <h2 className="text-3xl font-extrabold text-gray-900 mb-2">{previewRide.title}</h2>
-            <p className="text-gray-500 text-sm mb-6 leading-relaxed">
-              {previewRide.description || 'No description provided.'}
-            </p>
-
+        <DecisionDialog open onOpenChange={open => { if (!open) setPreviewRide(null); }}
+          title={previewRide.title} description={previewRide.description || 'Private ride invitation'}
+          confirmLabel={joining ? 'Please wait…' : pendingAdmission(admission?.status) ? 'Done' : admission?.status === 'ACCEPTED' ? 'Open ride' : joinLabel(previewRide, 'Confirm & Join')} onConfirm={handleConfirmJoin}
+          busy={joining} error={joinError}>
             <div className="bg-gray-50 rounded-2xl p-5 mb-6 border border-gray-100 flex flex-col gap-3 text-sm">
               <div className="flex items-center justify-between">
                 <span className="text-gray-500 font-medium">From</span>
-                <span className="font-bold text-gray-900 text-right">{previewRide.start_location_name || 'TBD'}</span>
+                <span className="font-bold text-gray-900 text-right">{previewRide.start_location_name || mapWaypoints[0]?.name || 'TBD'}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-gray-500 font-medium">To</span>
-                <span className="font-bold text-gray-900 text-right">{previewRide.end_location_name || 'TBD'}</span>
+                <span className="font-bold text-gray-900 text-right">{previewRide.end_location_name || mapWaypoints.at(-1)?.name || 'TBD'}</span>
               </div>
               <div className="flex items-center justify-between pt-3 border-t border-gray-200">
                 <span className="text-gray-500 font-medium">Distance</span>
@@ -151,6 +158,15 @@ export default function JoinRideInput({
               </div>
             </div>
             
+            <BriefingSummary value={previewRide.briefing} />
+            {mapWaypoints.some(w => stopSummary(w.stop_plan)) && <ol aria-label="Planned stops">{mapWaypoints.filter(w => stopSummary(w.stop_plan)).map(w => <li key={w.id}>{w.name} · {stopSummary(w.stop_plan)}</li>)}</ol>}
+            {pendingAdmission(admission?.status) && <div><p role="status">{admissionMessage(admission.status)}{admission.queue_position ? ' Your position is ' + admission.queue_position + '.' : ''}</p>
+              <button type="button" disabled={joining} onClick={async () => {
+                setJoining(true); setJoinError('');
+                try { await RidesAPI.leave(previewRide.id); admissionVersion.current++; setAdmission(null); onAdmissionChanged?.(); }
+                catch (error) { setJoinError(error.message || 'Unable to cancel your request.'); }
+                finally { setJoining(false); }
+              }}>Cancel join request</button></div>}
             {mapWaypoints.length > 0 && (
               <div className="w-full h-56 rounded-2xl overflow-hidden mb-6 border border-gray-200 shadow-sm relative z-0">
                 <MapCanvas 
@@ -166,15 +182,7 @@ export default function JoinRideInput({
               </div>
             )}
 
-            <button 
-              onClick={handleConfirmJoin}
-              disabled={joining}
-              className={`w-full py-4 bg-[var(--accent-teal)] hover:bg-[#059669] text-gray-900 border-none rounded-2xl font-extrabold text-lg transition-all shadow-lg shadow-teal-500/30 ${joining ? 'opacity-70 cursor-wait scale-[0.98]' : 'cursor-pointer hover:-translate-y-1'}`}
-            >
-              {joining ? 'Joining Ride...' : 'Confirm & Join'}
-            </button>
-          </div>
-        </div>
+        </DecisionDialog>
       )}
     </>
   );

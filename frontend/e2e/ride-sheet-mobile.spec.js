@@ -133,12 +133,12 @@ test('a member sees exit failures inside the sheet and can retry successfully', 
 
 test('a new rider joins once and receives chat and exit controls after membership refresh', async ({ page }) => {
   await setup(page); let joined = false, calls = 0, complete;
-  const current = () => ({ ...ride, creator_id: 'friend', participants: joined ? participants : [participants[1]] });
+  const current = () => ({ ...ride, privacy: 'PUBLIC', creator_id: 'friend', participants: joined ? participants : [participants[1]] });
   await page.route('**/api/v1/rides?**', route => route.fulfill({ json: new URL(route.request().url()).searchParams.get('mineOnly') === 'true' && !joined ? [] : [current()] }));
   await page.route('**/api/v1/rides/ride-one', route => route.fulfill({ json: current() }));
   await page.route('**/api/v1/rides/ride-one/participants', route => route.fulfill({ json: current().participants }));
   await page.route('**/api/v1/rides/ride-one/join', async route => {
-    calls++; await new Promise(resolve => { complete = resolve; }); joined = true; return route.fulfill({ json: {} });
+    calls++; await new Promise(resolve => { complete = resolve; }); joined = true; return route.fulfill({ json: participants[0] });
   });
   await page.goto('/rides/ride-one'); const sheet = sheetFor(page); await expect(sheet).toBeVisible();
   await sheet.getByRole('button', { name: 'Expand sheet' }).click();

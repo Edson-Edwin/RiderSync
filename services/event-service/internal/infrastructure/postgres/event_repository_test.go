@@ -81,7 +81,8 @@ func setupTestDB(t *testing.T) (*pgxpool.Pool, func()) {
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 			published_at TIMESTAMP,
-			cancelled_at TIMESTAMP
+			cancelled_at TIMESTAMP,
+			venue_changed_at TIMESTAMPTZ
 		);
 		CREATE TABLE event_attendees (
 			event_id UUID,

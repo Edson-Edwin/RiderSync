@@ -53,7 +53,12 @@ export function getRefreshToken() {
 }
 
 export class APIError extends Error {
-  constructor(message, status = 0) { super(message); this.name = 'APIError'; this.status = status; }
+  constructor(message, status = 0, field) {
+    super(message);
+    this.name = 'APIError';
+    this.status = status;
+    this.field = field;
+  }
 }
 let pendingRefresh = null;
 
@@ -125,7 +130,7 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
         await new Promise(resolve => setTimeout(resolve, Math.min(delayMs, Math.max(0, deadline - Date.now()))));
         return again(retries - 1, delayMs * 2);
       }
-      throw new APIError(data?.detail || data?.message || data?.error || `API Error (${response.status})`, response.status);
+      throw new APIError(data?.detail || data?.message || data?.error || `API Error (${response.status})`, response.status, data?.field);
     }
     return data;
   } catch (error) {
@@ -389,12 +394,27 @@ export const RidesAPI = {
     return await apiFetch(`/rides/${rideId}/participants`);
   },
 
-  updateParticipantRole: async (rideId, userId, role) => {
-    return await apiFetch(`/rides/${rideId}/participants/${userId}/role`, {
-      method: 'PATCH',
-      body: JSON.stringify({ role }),
-    });
-  },
+  membership: (id, options) => apiFetch(`/rides/${id}/membership`, options),
+  updateBriefing: (id, briefing, revision) => apiFetch(`/rides/${id}/briefing`, {
+    method: 'PATCH', body: JSON.stringify({ expected_updated_at: revision, briefing }),
+  }),
+  rejoin: (id, options) => apiFetch(`/rides/${id}/rejoin`, options),
+  rejoinAction: (id, payload) => apiFetch(`/rides/${id}/rejoin/actions`, { method: 'POST', body: JSON.stringify(payload) }),
+  rollCall: (id, options) => apiFetch(`/rides/${id}/roll-call`, options),
+  recordRollCall: (id, payload) => apiFetch(`/rides/${id}/roll-call/actions`, { method: 'POST', body: JSON.stringify(payload) }),
+  leadership: (id, options) => apiFetch(`/rides/${id}/leadership`, options),
+  offerRole: (id, userId, role, revision) => apiFetch(`/rides/${id}/leadership/offers`, {
+    method: 'POST', body: JSON.stringify({ user_id: userId, role, revision }),
+  }),
+  respondToRole: (id, offerId, action, revision) => apiFetch(`/rides/${id}/leadership/offers/${offerId}/${action}`, {
+    method: 'POST', body: JSON.stringify({ revision }),
+  }),
+  revokeRole: (id, userId, revision) => apiFetch(`/rides/${id}/leadership/revoke`, {
+    method: 'POST', body: JSON.stringify({ user_id: userId, revision }),
+  }),
+  removeParticipant: (id, userId) => apiFetch(`/rides/${id}/participants/${userId}`, { method: 'DELETE' }),
+  start: id => apiFetch(`/rides/${id}/start`, { method: 'POST' }),
+  end: id => apiFetch(`/rides/${id}/end`, { method: 'POST' }),
 };
 
 export const TrackingAPI = {
@@ -687,6 +707,9 @@ export function useAddEmergencyContactMutation() {
 }
 
 export const RoutingAPI = {
+  rejoinEstimate: (origin, destination, vehicleProfile, signal) => apiFetch('/routing/calculate-route', {
+    method: 'POST', body: JSON.stringify({ vehicle_profile: vehicleProfile, waypoints: [origin, destination] }), signal,
+  }),
   geocode: async (query, options = {}) => {
     return await apiFetch(`/geocoding/search?q=${encodeURIComponent(query)}`, options);
   }
@@ -697,6 +720,7 @@ export const RoutingAPI = {
 // EVENTS API (Production-ready)
 // ============================================================================
 export const eventsApi = {
+  getVenueChanges: (options = {}) => apiFetch('/events/venue-changes', options),
   /**
    * Discover events near a location with search, filter, sort, date, and pagination.
    * All params are optional to support the location-denied fallback.
@@ -773,7 +797,8 @@ export function useEventsQuery(params, options = {}) {
       readPage(response, Number(params?.limit) || 20);
       return response;
     },
-    staleTime: 30000,
+    staleTime: 0,
+    gcTime: 0,
     ...options,
   });
 }
@@ -791,7 +816,8 @@ export function useEventStatsQuery(params, options = {}) {
   return useQuery({
     queryKey: eventQueryKeys.stats(params),
     queryFn: ({ signal }) => eventsApi.getStats(params, { signal }),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 0,
+    gcTime: 0,
     ...options,
   });
 }
@@ -800,7 +826,8 @@ export function usePopularLocationsQuery(params, options = {}) {
   return useQuery({
     queryKey: eventQueryKeys.popularLocations(params),
     queryFn: ({ signal }) => eventsApi.getPopularLocations(params, { signal }),
-    staleTime: 10 * 60 * 1000,
+    staleTime: 0,
+    gcTime: 0,
     ...options,
   });
 }

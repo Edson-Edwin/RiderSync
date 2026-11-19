@@ -17,6 +17,48 @@
 - Account export includes the profile, garage, emergency contacts and recent security/support records. Cross-service ride/chat/event/booking export is a support request. Deletion creates a tracked review request; it does not automatically erase cross-service records. Administrators must transfer responsibilities before requesting deletion.
 - Public privacy, terms, cancellation, support and location-sharing pages describe these implemented behaviors. Business retention rules and legal review remain operator responsibilities.
 
+## Ride briefings and places
+
+An organizer can publish experience level, group pace, terrain, estimated return, pillion policy and required gear. These fields are optional. The return time is the organizer's estimate. Each intermediate stop can also specify fuel, meal or rest, planned minutes and available facilities. Two visits to the same place can have different plans.
+
+A participant cap counts the owner. An open ride admits riders until all places are taken. A ride that requires approval keeps applicants pending until the owner or a co-leader approves them. Approved applicants who cannot fit join the waitlist. An open place goes to the earliest eligible applicant. A rider can check their own position or cancel. Increasing the cap can admit waiting riders immediately. Switching from approval-required to open joining processes outstanding requests.
+
+An owner can revise the briefing before the ride starts. The service rejects a cap below the current number of participants. Existing rides start with open admission and unlimited places. Deploy the ride service with migrations V16 and V17 before the web and mobile clients.
+
+## Ride leadership
+
+Before departure, the owner can open ride details and offer a role to a friend who has joined the ride. A club can appoint several co-leaders and one sweep. The sweep rides at the back and can report a gap in group chat. A co-leader who accepts before departure can manage the ride if the owner's phone loses signal.
+
+| Action | Owner | Co-leader | Sweep | Rider |
+| --- | --- | --- | --- | --- |
+| Follow the route, post in chat and share a personal status | Yes | Yes | Yes | Yes |
+| Invite riders and approve outstanding invitations | Yes | Yes | | |
+| Edit or optimize the shared route | Yes | Yes | | |
+| Pin or unpin a chat announcement | Yes | Yes | | |
+| Start or finish the ride | Yes | Yes | | |
+| Remove a participant or change private ride settings | Yes | | | |
+| Offer or revoke a role, transfer ownership or delete the ride | Yes | | | |
+
+The table describes roles within a ride. Platform administrators retain their existing moderation authority to delete rides.
+
+An offer grants authority when the recipient accepts. The owner can cancel a pending offer or revoke an active delegation. To replace the sweep, revoke the current sweep's role and invite the next rider. A departing or removed delegate loses their role, and the service cancels any offer addressed to them. Members can see these changes in leadership history.
+
+During a handover the current owner stays in charge until the recipient accepts. Acceptance makes the recipient the owner and the previous owner an ordinary rider in one database transaction. Outstanding offers from the previous owner expire. The current owner must transfer ownership before leaving. When a phone reconnects or a second device changes the roles, refresh the current roles before confirming another change.
+
+Deploy the ride service with Flyway V14 and deploy the chat service before releasing the updated clients. The migration keeps earlier accepted secondary leaders as co-leaders. Chat checks the rider's current accepted role on every pin or unpin request.
+
+The owner, co-leaders and sweep can also run attendance at departure, regroup stops and the finish. [Roll-call guide and club pilot](ride-roll-call.md)
+
+## Rejoining an active ride
+
+A participant who missed departure or became separated can request a meeting point from ride details. The owner or a co-leader chooses a named stop on the shared itinerary. The affected rider reviews the fixed destination and can accept or decline it. When the organizer changes the stop, the rider must review the new proposal and accept it before navigating. Marking arrival is an explicit action.
+
+Riders can request directions to their accepted stop. The starting point is a recent reading from their own device. Any displayed travel time is a routing estimate and can change with traffic, weather, or a stop. The plan supplies the agreed destination without requiring riders to chase a moving group.
+
+After losing signal, reopen the plan and check the latest stop before continuing. An external navigation app may keep displaying a destination that was already opened there. After changing or cancelling an agreement, the organizer should check that the affected rider has received the update. Regroup acknowledgments and roll-call attendance are recorded separately.
+
+Deploy the ride service with Flyway V18 before releasing the web and mobile regroup screens. An accepted participant can use the feature after departure, including someone who missed the start. Ride registration and capacity rules still apply.
+
 ## Deployment order
 
 1. Back up the database. Deploy auth, ride, rental, chat and realtime services before the frontend. Flyway applies auth V8, rental V8 and ride V9. Chat's idempotent schema initialization adds message metadata, pins and reactions. No manual SQL is needed when these service migrations are enabled.

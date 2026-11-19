@@ -202,6 +202,29 @@ No Nginx gateway is required by this web frontend. Mobile clients that assume on
 API origin need equivalent per-service routing or a separately deployed gateway.
 `VITE_WS_URL` is unused and has been removed from the example.
 
+### Native install links on the homepage
+
+Leave `VITE_ANDROID_INSTALL_URL` and `VITE_IOS_INSTALL_URL` empty until each
+platform has a public release. Riders can continue in the browser while
+native distribution is unavailable. The Android workflow uploads a temporary
+QA artifact signed with the debug key. Keep that artifact internal.
+
+When a release is ready, set its URL in the Vercel build environment or the
+environment used by Docker Compose, then rebuild the frontend. Android accepts
+the Google Play listing for the app's package ID. If the production package
+replaces `com.example.roadsync_mobile`, update the native application ID and
+the frontend's accepted Play package together. iOS accepts a public TestFlight
+invitation or App Store listing. Open the product link signed out on a
+supported phone in India and confirm that the listing names RiderSync and
+accepts installs or beta enrollment. If enrollment closes or a release is
+withdrawn, clear the variable and rebuild.
+
+Check device requirements against the distributed build when changing either
+URL. The current Android build requires Android 7.0 (API 24) or later, and
+the QA APK contains only 64-bit ARM code. The iOS project has a deployment
+minimum of iOS 15. Installing through TestFlight currently requires iOS 16
+or later. [TestFlight compatibility in India](https://apps.apple.com/in/app/testflight/id899247664)
+
 ## Tracking and failure behavior
 
 Realtime validates the JWT and calls rides' lightweight membership endpoint. Normal
@@ -288,6 +311,154 @@ compatibility. Never automatically undo database migrations during a code rollba
 - Blueprint reference/secret wiring checks and `git diff --check` passed.
 
 These are local test results, not a completed cloud deployment or provider load test.
+
+## Ride waypoint order
+
+Each visit has its own `sequence_order`. A ride may start and finish at the
+same place, or revisit a checkpoint. Send each occurrence as a separate
+waypoint with a distinct, nonnegative integer position. The ride service sorts
+by that position before routing and saves contiguous positions starting at
+zero. This also accepts older clients that count from one or leave gaps.
+
+For the V13 rollout, drain older ride writers before running the migration.
+Before upgrading, this query identifies routes whose stops shared a position.
+The original intended order of tied stops cannot be recovered with certainty.
+
+```sql
+SELECT ride_id, sequence_order, count(*) AS visits
+FROM rides_schema.waypoints
+GROUP BY ride_id, sequence_order
+HAVING count(*) > 1
+ORDER BY ride_id, sequence_order;
+```
+
+V13 preserves the stops and their IDs, orders ties by creation time and then
+waypoint ID, and renumbers each route from zero. It updates the revision of
+each repaired ride. Leaders of affected rides can review the itinerary on the
+map and save corrections to recalculate the route and travel estimate.
+
+## Ride visibility
+
+Deploy the updated ride service before the updated clients. It accepts
+`PUBLIC` and `PRIVATE`. An unsupported value, an explicit null, or an empty
+string returns HTTP 400 with `field: privacy`. Older clients that omit the
+field on creation retain the public default. An update that omits the field
+keeps the ride's existing visibility.
+
+Earlier releases stored unsupported choices as `PUBLIC`. Those records are
+indistinguishable from rides whose leaders chose public visibility. To
+correct an affected ride on the web, open its map, choose **Edit shared ride
+route**, set **Visibility** to **Private**, and choose **Save visibility and
+route**. The ride leaves public discovery. Existing accepted members keep
+access. Changing a private ride to public revokes its old join code.
+
+## Ride departures
+
+Deploy the updated ride service before the updated apps. When publishing a
+ride, the apps send `departure_mode` as `SCHEDULED` or `IMMEDIATE`. A scheduled
+ride requires a `scheduled_at` timestamp with an offset that is still in the
+future when the service saves the ride. Immediate rides omit the timestamp.
+Both modes publish a planned ride. The leader uses Start to begin it.
+
+Older clients can send a future timestamp without specifying the mode.
+Existing undated rides keep their unspecified departure. A rejected schedule
+returns HTTP 400 with the field name so the leader can correct the time and
+publish the same route.
+
+## Rental booking pickup details
+
+Deploy the account-erasure update in auth first, then the rental service,
+then the web and mobile clients. Rental migrations V13 and V14 add listing
+pickup fields, booking snapshots, and status history. The new auth service
+also supports the earlier rental schema during rollout.
+
+The listing's rental terms are visible before checkout. Its private pickup
+address, contact and instructions are available to its owner and through
+authorized booking views. With no address or contact override, new bookings
+use the agency's published depot address or contact. Providers should check
+both on their fleet listings. A booking keeps the values recorded when it
+was made. If pickup arrangements change, the provider should notify
+affected renters directly.
+
+The upgrade labels earlier bookings and fills in the bike and agency details
+available at migration time. It preserves recorded prices and the last known
+status. Older pickup names, private instructions, terms and transition times
+may be unavailable. The full booking reference can be used with Support.
+
+## Owner booking finances
+
+Deploy the updated web frontend before the rental service. The new frontend
+shows unavailable amounts when an older API omits `financialSummary`.
+Older analytics clients may display unknown amounts as zero. This reporting
+change requires no database migration.
+
+The owner dashboard and analytics use the same all-time summary in INR.
+To reconcile it, open the owner's booking ledger and select all statuses.
+Use each reservation's current status and booked price, regardless of when
+it was created, picked up or returned.
+
+| Metric | How to reconcile it |
+| --- | --- |
+| Booked value | Sum the booking totals for confirmed, active and completed reservations. |
+| Outstanding amount | From those reservations, sum the totals flagged unpaid, payment pending or payment failed. This is a booking-ledger estimate. |
+| Collected payments, refunds, payouts | The rental service has no settlement, manual collection, refund transaction or payout records. The API returns `null` for these amounts. |
+
+A paid or refunded booking flag describes the reservation. It supplies no
+transaction amount or date. An owner with an empty ledger sees zero booked
+and outstanding value, while cash movements remain unavailable.
+
+## Rental pickup deadlines
+
+New requests need at least 15 minutes before pickup according to the rental
+service clock. Return must be strictly later than pickup. The API compares
+instants, so a timestamp expressed in India Standard Time has the same cutoff
+as its UTC equivalent. Owners can confirm a pending request until the pickup
+instant. A late approval returns HTTP 409 and leaves the request pending.
+The owner can still decline it.
+
+## Rental booking retries
+
+Before V12 starts taking bookings, drain booking writes on older rental
+instances. V11 looks up retry keys globally. V12 allows separate renters to
+use the same key and preserves keys on existing reservations.
+
+When a booking response is lost, resend the same `Idempotency-Key`, listing,
+pickup, return, and pricing unit. The service returns the original booking,
+including its current status, even if the pickup deadline has since passed.
+Times are compared as UTC instants at microsecond precision. Changing any of
+the four booking details with the original key returns HTTP 409 with
+`field: idempotencyKey`. Check My Rentals before sending a new request with
+edited details and a fresh key. The earlier booking may already exist.
+
+## Rental listing document review
+
+During the upgrade from rental V10 to V11, drain listing edits on older rental
+service instances before the new service starts its migration. Resume listing
+edits on the upgraded instances and deploy the updated rental-owner portal.
+This keeps edits made during the rollout within the audit.
+
+V11 flags existing listings with any unchecked RC, permit, insurance or PUC
+declaration. Earlier partial edits could clear these values. The database stores
+only their current state, and listing update events carry no declaration
+history. A flag therefore asks for confirmation and may include a listing whose
+owner intentionally left a document unchecked. The migration preserves the
+declarations, bookings and publication status.
+
+After V11, this read-only query counts the listings and owners awaiting review
+in that database. Record the initial count after migration and repeat the query
+to follow up on outstanding reviews.
+
+```sql
+SELECT count(*) AS listings_awaiting_review,
+       count(DISTINCT owner_user_id) AS owners_with_listings_to_review
+FROM rental_schema.rental_listings
+WHERE document_review_required;
+```
+
+Each affected owner sees a notice in their fleet. They can open the listing,
+compare all four declarations with their records, and submit the review.
+An unchecked document is a valid answer. Saving an unrelated edit keeps the
+review open.
 
 ## Administrator account deletion
 

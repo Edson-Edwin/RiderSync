@@ -2,10 +2,20 @@ package event
 
 import (
 	"errors"
+	"math"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
+
+type FieldError struct {
+	Field   string
+	Message string
+}
+
+func (e *FieldError) Error() string { return e.Message }
 
 type Status string
 type Visibility string
@@ -23,6 +33,13 @@ const (
 	VisibilityUnlisted Visibility = "UNLISTED"
 )
 
+var ErrEventNotFound = errors.New("event not found")
+var ErrVersionConflict = errors.New("EVENT_VERSION_CONFLICT")
+
+func (v Visibility) Valid() bool {
+	return v == VisibilityPublic || v == VisibilityUnlisted || v == VisibilityPrivate
+}
+
 type Location struct {
 	Latitude     float64 `json:"latitude"`
 	Longitude    float64 `json:"longitude"`
@@ -33,33 +50,41 @@ type Location struct {
 	Country      string  `json:"country,omitempty"`
 }
 
+func (l Location) ValidateName() error {
+	if length := utf8.RuneCountInString(strings.TrimSpace(l.LocationName)); length < 1 || length > 255 {
+		return &FieldError{Field: "location_name", Message: "Enter a venue name between 1 and 255 characters."}
+	}
+	return nil
+}
+
 // Event is the core aggregate root
 type Event struct {
-	ID            uuid.UUID  `json:"id"`
-	CreatorID     uuid.UUID  `json:"creator_id"`
-	Title         string     `json:"title"`
-	Description   string     `json:"description"`
-	CategoryID    uuid.UUID  `json:"category_id,omitempty"`
-	Status        Status     `json:"status"`
-	Visibility    Visibility `json:"visibility"`
-	EventType     string     `json:"event_type"`
-	StartAt       time.Time  `json:"start_at"`
-	EndAt         *time.Time `json:"end_at,omitempty"`
-	Location      Location   `json:"location"`
-	CoverImageID  *uuid.UUID `json:"cover_image_id,omitempty"`
-	CoverImageURL *string    `json:"cover_image_url,omitempty"`
-	Capacity      *int       `json:"capacity,omitempty"`
-	IsPaid        bool       `json:"is_paid"`
-	TicketPrice   float64    `json:"ticket_price"`
-	AttendeeCount int        `json:"attendee_count"`
-	Version       int64      `json:"version"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
-	PublishedAt   *time.Time `json:"published_at,omitempty"`
-	CancelledAt   *time.Time `json:"cancelled_at,omitempty"`
-	IsJoined      bool       `json:"is_joined"`
-	RSVPStatus    string     `json:"rsvp_status"`
-	IsBookmarked  bool       `json:"is_bookmarked"`
+	ID             uuid.UUID  `json:"id"`
+	CreatorID      uuid.UUID  `json:"creator_id"`
+	Title          string     `json:"title"`
+	Description    string     `json:"description"`
+	CategoryID     uuid.UUID  `json:"category_id,omitempty"`
+	Status         Status     `json:"status"`
+	Visibility     Visibility `json:"visibility"`
+	EventType      string     `json:"event_type"`
+	StartAt        time.Time  `json:"start_at"`
+	EndAt          *time.Time `json:"end_at,omitempty"`
+	Location       Location   `json:"location"`
+	CoverImageID   *uuid.UUID `json:"cover_image_id,omitempty"`
+	CoverImageURL  *string    `json:"cover_image_url,omitempty"`
+	Capacity       *int       `json:"capacity"`
+	IsPaid         bool       `json:"is_paid"`
+	TicketPrice    float64    `json:"ticket_price"`
+	AttendeeCount  int        `json:"attendee_count"`
+	Version        int64      `json:"version"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+	VenueChangedAt *time.Time `json:"venue_changed_at,omitempty"`
+	PublishedAt    *time.Time `json:"published_at,omitempty"`
+	CancelledAt    *time.Time `json:"cancelled_at,omitempty"`
+	IsJoined       bool       `json:"is_joined"`
+	RSVPStatus     string     `json:"rsvp_status"`
+	IsBookmarked   bool       `json:"is_bookmarked"`
 }
 
 // Validate checks business rules for the Event
@@ -69,19 +94,17 @@ func (e *Event) Validate() error {
 	default:
 		return errors.New("invalid event status")
 	}
-	switch e.Visibility {
-	case "", VisibilityPublic, VisibilityPrivate, VisibilityUnlisted:
-	default:
+	if e.Visibility != "" && !e.Visibility.Valid() {
 		return errors.New("invalid visibility")
 	}
-	if e.Title == "" {
-		return errors.New("title is required")
+	if length := utf8.RuneCountInString(strings.TrimSpace(e.Title)); length < 3 || length > 200 {
+		return &FieldError{Field: "title", Message: "Enter an event title between 3 and 200 characters."}
 	}
-	if len(e.Title) < 3 {
-		return errors.New("title must be at least 3 characters")
+	if utf8.RuneCountInString(strings.TrimSpace(e.Description)) < 10 {
+		return &FieldError{Field: "description", Message: "Enter a description of at least 10 characters."}
 	}
-	if e.Description == "" {
-		return errors.New("description is required")
+	if err := e.Location.ValidateName(); err != nil {
+		return err
 	}
 
 	validTypes := map[string]bool{
@@ -91,20 +114,20 @@ func (e *Event) Validate() error {
 		return errors.New("invalid event_type")
 	}
 
-	if e.EndAt != nil && e.EndAt.Before(e.StartAt) {
-		return errors.New("end_at must be after start_at")
+	if e.EndAt != nil && !e.EndAt.After(e.StartAt) {
+		return &FieldError{Field: "end_at", Message: "End must be after start."}
 	}
-	if e.Capacity != nil && *e.Capacity <= 0 {
-		return errors.New("capacity must be positive")
+	if e.Capacity != nil && (*e.Capacity <= 0 || *e.Capacity > math.MaxInt32) {
+		return &FieldError{Field: "capacity", Message: "Capacity must be a whole number from 1 to 2147483647."}
 	}
 	if e.IsPaid && e.TicketPrice <= 0 {
 		return errors.New("ticket_price must be positive for paid events")
 	}
-	if e.Location.Latitude < -90 || e.Location.Latitude > 90 {
-		return errors.New("invalid latitude")
+	if math.IsNaN(e.Location.Latitude) || e.Location.Latitude < -90 || e.Location.Latitude > 90 {
+		return &FieldError{Field: "latitude", Message: "Latitude must be between -90 and 90."}
 	}
-	if e.Location.Longitude < -180 || e.Location.Longitude > 180 {
-		return errors.New("invalid longitude")
+	if math.IsNaN(e.Location.Longitude) || e.Location.Longitude < -180 || e.Location.Longitude > 180 {
+		return &FieldError{Field: "longitude", Message: "Longitude must be between -180 and 180."}
 	}
 	return nil
 }

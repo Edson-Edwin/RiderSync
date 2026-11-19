@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/emergency_contact_model.dart';
+import '../models/contact_phone.dart';
+import '../core/errors/exceptions.dart';
 import '../core/network/api_client.dart';
 import '../services/api_service.dart';
 import '../services/location_service.dart';
@@ -23,6 +25,17 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
         _future = ApiService.listEmergencyContacts();
       });
   Future<void> _edit([EmergencyContactModel? contact]) async {
+    final existingNumbers = <String>{};
+    try {
+      final contacts = await _future;
+      existingNumbers.addAll(contacts
+          .where((c) => c.id != contact?.id)
+          .map((c) => normalizedPhone(c.phoneNumber))
+          .whereType<String>());
+    } catch (_) {
+      // The API still enforces uniqueness if loading the contact list failed.
+    }
+    if (!mounted) return;
     final saved = await showModalBottomSheet<bool>(
         context: context,
         isScrollControlled: true,
@@ -35,15 +48,30 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
               FormFieldSpec('relationship', 'Relationship',
                   value: contact?.relationship),
               FormFieldSpec('phone_number', 'Phone number',
-                  value: contact?.phoneNumber)
+                  value: contact?.phoneNumber,
+                  hint: phoneHint, validator: (input) {
+                final canonical = normalizedPhone(input);
+                if (canonical == null) return invalidPhone;
+                return existingNumbers.contains(canonical)
+                    ? duplicatePhone
+                    : null;
+              })
             ],
             onSave: (data) async {
-              if (contact == null) {
-                await ApiService.createEmergencyContact(data);
-              } else {
-                await ApiClient.request('PUT',
-                    '/users/me/emergency-contacts/${Uri.encodeComponent(contact.id)}',
-                    body: data);
+              final canonical = normalizedPhone(data['phone_number'])!;
+              data['phone_number'] = canonical;
+              try {
+                if (contact == null) {
+                  await ApiService.createEmergencyContact(data);
+                } else {
+                  await ApiClient.request('PUT',
+                      '/users/me/emergency-contacts/${Uri.encodeComponent(contact.id)}',
+                      body: data);
+                }
+              } on ServerException catch (error) {
+                if (error.statusCode != 409) rethrow;
+                existingNumbers.add(canonical);
+                throw ServerException(duplicatePhone, 409);
               }
             }));
     if (saved == true && mounted) _reload();
@@ -67,6 +95,26 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
     }
   }
 
+  Widget _dialButton(EmergencyContactModel contact) {
+    final phone = normalizedPhone(contact.phoneNumber);
+    return FilledButton.icon(
+      onPressed: phone == null
+          ? null
+          : () async {
+              try {
+                if (!await launchUrl(Uri(scheme: 'tel', path: phone))) {
+                  throw Exception(
+                      'No dialer is available. Call $phone from your phone.');
+                }
+              } catch (error) {
+                if (mounted) showMessage(context, error);
+              }
+            },
+      icon: const Icon(Icons.call_outlined),
+      label: Text(phone == null ? 'Edit number to call' : 'Open phone dialer'),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
       appBar: AppBar(title: const Text('Safety contacts')),
@@ -78,7 +126,7 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
             style: Theme.of(context).textTheme.headlineMedium),
         const SizedBox(height: 12),
         const Text(
-            'Call someone you trust or copy your location to send to them. This screen does not automatically alert contacts or emergency services.',
+            'Call someone you trust or copy your location to send to them. This screen does not automatically alert contacts or emergency services. Only the number format is checked. Confirm the number with your contact and ask before listing them.',
             style: TextStyle(color: AppTheme.muted)),
         const SizedBox(height: 22),
         OutlinedButton.icon(
@@ -163,25 +211,7 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
                                         style: const TextStyle(
                                             color: AppTheme.muted)),
                                     const SizedBox(height: 12),
-                                    FilledButton.icon(
-                                        onPressed: () async {
-                                          try {
-                                            final phone = c.phoneNumber
-                                                .replaceAll(
-                                                    RegExp(r'[^0-9+]'), '');
-                                            if (!await launchUrl(Uri(
-                                                scheme: 'tel', path: phone))) {
-                                              throw Exception(
-                                                  'No dialer is available. Call ${c.phoneNumber} from your phone.');
-                                            }
-                                          } catch (e) {
-                                            if (context.mounted) {
-                                              showMessage(context, e);
-                                            }
-                                          }
-                                        },
-                                        icon: const Icon(Icons.call_outlined),
-                                        label: const Text('Open phone dialer'))
+                                    _dialButton(c)
                                   ]))))
               ]);
             })

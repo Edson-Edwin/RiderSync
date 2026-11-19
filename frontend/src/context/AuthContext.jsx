@@ -1,4 +1,3 @@
-import { readBrowserStorage } from '../lib/browserStorage';
 import { useQueryClient } from '@tanstack/react-query';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { AuthAPI, UserAPI } from '../api';
@@ -21,9 +20,6 @@ export const AuthProvider = ({ children }) => {
     const token = AuthAPI.getToken();
     if (!token) {
       setLoading(false);
-      if (readBrowserStorage('sessionStorage', 'pendingJoinCode')) {
-        setShowAuthModal(true);
-      }
       return;
     }
     try {

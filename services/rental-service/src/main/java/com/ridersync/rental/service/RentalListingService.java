@@ -38,47 +38,26 @@ public class RentalListingService {
     @Transactional
     public RentalListingDto createListing(RentalListingDto dto, UUID ownerUserId) {
         RentalListing listing = new RentalListing();
-        listing.setMotorcycleId(dto.getMotorcycleId());
+        // Manual fleet entries have no Garage motorcycle. Give each its own inventory identity.
+        UUID motorcycle = dto.getMotorcycleId();
+        listing.setMotorcycleId(motorcycle == null || motorcycle.equals(new UUID(0, 0)) ? UUID.randomUUID() : motorcycle);
         listing.setOwnerUserId(ownerUserId);
         listing.setListingType(ListingType.AGENCY);
         listing.setStatus(dto.getStatus() != null ? dto.getStatus() : ListingStatus.ACTIVE);
 
-        if (!dto.isHasRentalPermission()) {
-            throw new IllegalArgumentException("Motorcycle must have explicit rental permission");
-        }
-        listing.setHasRentalPermission(true);
-
         if (dto.getAgencyId() == null) {
-            throw new IllegalArgumentException("Agency ID must be provided");
+            throw new ListingFieldException("agencyId", "Choose your rental agency.");
         }
         Agency agency = agencyRepository.findById(dto.getAgencyId())
-                .orElseThrow(() -> new IllegalArgumentException("Agency not found"));
+                .orElseThrow(() -> new ListingFieldException("agencyId", "Choose an existing rental agency."));
         if (!agency.getOwnerUserId().equals(ownerUserId)) {
             throw new SecurityException("User does not own this agency");
         }
         listing.setAgency(agency);
-        listing.setHasRentalPermission(dto.isHasRentalPermission());
-        listing.setHasRc(dto.isHasRc());
-        listing.setHasPermit(dto.isHasPermit());
-        listing.setHasInsurance(dto.isHasInsurance());
-        listing.setHasPuc(dto.isHasPuc());
 
-        if (dto.getLongitude() != null && dto.getLatitude() != null) {
-            org.locationtech.jts.geom.Point point = geometryFactory.createPoint(new Coordinate(dto.getLongitude(), dto.getLatitude()));
-            point.setSRID(4326);
-            listing.setLocation(point);
-        }
-
-        listing.setHourlyPrice(dto.getHourlyPrice());
-        listing.setDailyPrice(dto.getDailyPrice());
-        listing.setMonthlyPrice(dto.getMonthlyPrice());
-
-        // Snapshot fields
-        listing.setMake(dto.getMake());
-        listing.setModel(dto.getModel());
-        listing.setYear(dto.getYear());
-        listing.setDisplacementCc(dto.getDisplacementCc());
-        listing.setBikeTitle(deriveBikeTitle(dto));
+        listing.setBikeTitle(dto.getBikeTitle() == null ? null : dto.getBikeTitle().strip());
+        applyListingDetails(listing, dto);
+        listing.setBikeTitle(deriveBikeTitle(listing, listing.getBikeTitle()));
         listing.setPrimaryImageUrl(dto.getPrimaryImageUrl());
         listing.setDescription(dto.getDescription());
 
@@ -102,15 +81,19 @@ public class RentalListingService {
         saveOutboxEvent("listing", listing.getId().toString(), "LISTING_CREATED",
                 "{\"listingId\":\"" + listing.getId() + "\",\"ownerUserId\":\"" + ownerUserId + "\"}");
 
-        return toDto(listing);
+        return toDto(listing, ownerUserId);
     }
 
     @Transactional(readOnly = true)
-    public RentalListingDto getListingById(UUID id) {
-        RentalListing listing = rentalListingRepository.findById(id)
+    public RentalListingDto getListingById(UUID id, UUID viewer) {
+        return toDto(readableListing(id, viewer), viewer);
+    }
+
+    private RentalListing readableListing(UUID id, UUID viewer) {
+        return rentalListingRepository.findById(id)
+                .filter(l -> l.getStatus() == ListingStatus.ACTIVE || l.getOwnerUserId().equals(viewer))
                 .filter(l -> l.getAgency() == null || l.getAgency().getDeletedAt() == null)
-                .orElseThrow(() -> new IllegalArgumentException("Listing not found"));
-        return toDto(listing);
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Listing not found"));
     }
 
     @Transactional(readOnly = true)
@@ -128,14 +111,14 @@ public class RentalListingService {
         if (!Double.isFinite(lon) || !Double.isFinite(lat) || Math.abs(lon)>180 || Math.abs(lat)>90 || !Double.isFinite(radius) || radius<0 || radius>500000 || page<0 || page>100000 || limit<1 || limit>100 || !List.of("ALL","HOURLY","DAILY","MONTHLY").contains(pricing) || !List.of("distance","price_asc","price_desc","type_agency").contains(sort)) {
             throw new IllegalArgumentException("Invalid location, pagination or filters");
         }
-        return toListDtos(rentalListingRepository.findActivePage(lon,lat,radius,pricing,sort,limit,page*limit));
+        return toListDtos(rentalListingRepository.findActivePage(lon,lat,radius,pricing,sort,limit,page*limit), null);
     }
 
     @Transactional(readOnly = true)
     public List<RentalListingDto> findActiveForAgency(UUID agencyId, int page, int limit) {
         if (page < 0 || page > 100000 || limit < 1 || limit > 100) throw new IllegalArgumentException("Invalid pagination");
         if (!agencyRepository.existsById(agencyId)) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Agency not found");
-        return toListDtos(rentalListingRepository.findByAgencyIdAndStatusOrderByCreatedAtDescIdDesc(agencyId, ListingStatus.ACTIVE, org.springframework.data.domain.PageRequest.of(page, limit)));
+        return toListDtos(rentalListingRepository.findByAgencyIdAndStatusOrderByCreatedAtDescIdDesc(agencyId, ListingStatus.ACTIVE, org.springframework.data.domain.PageRequest.of(page, limit)), null);
     }
 
     @Transactional(readOnly = true)
@@ -152,7 +135,7 @@ public class RentalListingService {
         return java.util.Map.of("data", data, "total", total, "total_pages", (total + limit - 1) / limit);
     }
 
-    private List<RentalListingDto> toListDtos(List<RentalListing> listings) {
+    private List<RentalListingDto> toListDtos(List<RentalListing> listings, UUID viewer) {
         if (listings.isEmpty()) return List.of();
         List<UUID> ids=listings.stream().map(RentalListing::getId).collect(Collectors.toList());
         java.util.Map<UUID,List<RentalListingPhotoDto>> photos=new java.util.HashMap<>();
@@ -162,55 +145,45 @@ public class RentalListingService {
         }
         List<UUID> agencies=listings.stream().filter(l -> l.getAgency()!=null).map(l -> l.getAgency().getId()).distinct().collect(Collectors.toList());
         java.util.Map<UUID,String> names=agencyRepository.findAllById(agencies).stream().collect(Collectors.toMap(Agency::getId,Agency::getName));
-        return listings.stream().map(l -> toDto(l,photos.getOrDefault(l.getId(),List.of()),names)).collect(Collectors.toList());
+        return listings.stream().map(l -> toDto(l,photos.getOrDefault(l.getId(),List.of()),names,viewer)).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public List<RentalListingDto> getMyListings(UUID ownerUserId) {
-        return toListDtos(rentalListingRepository.findByOwnerUserId(ownerUserId));
+        return toListDtos(rentalListingRepository.findByOwnerUserId(ownerUserId), ownerUserId);
     }
 
     @Transactional
     public RentalListingDto updateListing(UUID id, UUID ownerUserId, RentalListingDto dto) {
-        RentalListing listing = rentalListingRepository.findById(id)
+        RentalListing listing = rentalListingRepository.findForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("Listing not found"));
 
         if (!listing.getOwnerUserId().equals(ownerUserId)) {
             throw new SecurityException("User does not own this listing");
         }
 
-        if (dto.getHourlyPrice() != null) listing.setHourlyPrice(dto.getHourlyPrice());
-        if (dto.getDailyPrice() != null) listing.setDailyPrice(dto.getDailyPrice());
-        if (dto.getMonthlyPrice() != null) listing.setMonthlyPrice(dto.getMonthlyPrice());
-        if (dto.getDescription() != null) listing.setDescription(dto.getDescription());
-        if (dto.getMake() != null) listing.setMake(dto.getMake());
-        if (dto.getModel() != null) listing.setModel(dto.getModel());
-        if (dto.getYear() != null) listing.setYear(dto.getYear());
-        if (dto.getDisplacementCc() != null) listing.setDisplacementCc(dto.getDisplacementCc());
-        if (dto.getBikeTitle() != null) listing.setBikeTitle(dto.getBikeTitle());
-        if (dto.getPrimaryImageUrl() != null) listing.setPrimaryImageUrl(dto.getPrimaryImageUrl());
-        listing.setHasRc(dto.isHasRc());
-        listing.setHasPermit(dto.isHasPermit());
-        listing.setHasInsurance(dto.isHasInsurance());
-        listing.setHasPuc(dto.isHasPuc());
-
-        if (dto.getLongitude() != null && dto.getLatitude() != null) {
-            org.locationtech.jts.geom.Point point = geometryFactory.createPoint(new Coordinate(dto.getLongitude(), dto.getLatitude()));
-            point.setSRID(4326);
-            listing.setLocation(point);
+        String oldDerivedTitle = deriveBikeTitle(listing, null);
+        if (dto.getStatus() != null) listing.setStatus(dto.getStatus());
+        if (dto.getBikeTitle() != null) listing.setBikeTitle(dto.getBikeTitle().strip());
+        applyListingDetails(listing, dto);
+        if (listing.getBikeTitle() == null || listing.getBikeTitle().isBlank()
+                || (dto.getBikeTitle() == null && oldDerivedTitle.equals(listing.getBikeTitle()))) {
+            listing.setBikeTitle(deriveBikeTitle(listing, null));
         }
+        if (dto.supplied("description")) listing.setDescription(dto.getDescription());
+        if (dto.getPrimaryImageUrl() != null) listing.setPrimaryImageUrl(dto.getPrimaryImageUrl());
 
         listing = rentalListingRepository.save(listing);
 
         saveOutboxEvent("listing", listing.getId().toString(), "LISTING_UPDATED",
                 "{\"listingId\":\"" + listing.getId() + "\",\"ownerUserId\":\"" + ownerUserId + "\"}");
 
-        return toDto(listing);
+        return toDto(listing, ownerUserId);
     }
 
     @Transactional
     public void updateListingStatus(UUID id, UUID ownerUserId, ListingStatus status) {
-        RentalListing listing = rentalListingRepository.findById(id)
+        RentalListing listing = rentalListingRepository.findForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("Listing not found"));
 
         if (!listing.getOwnerUserId().equals(ownerUserId)) {
@@ -218,6 +191,7 @@ public class RentalListingService {
         }
 
         listing.setStatus(status);
+        if (status == ListingStatus.ACTIVE) ListingPublication.validate(listing);
         rentalListingRepository.save(listing);
 
         saveOutboxEvent("listing", listing.getId().toString(), "LISTING_STATUS_CHANGED",
@@ -242,7 +216,12 @@ public class RentalListingService {
     // ─── Photo Management ─────────────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
-    public List<RentalListingPhotoDto> getPhotos(UUID listingId) {
+    public List<RentalListingPhotoDto> getPhotos(UUID listingId, UUID viewer) {
+        readableListing(listingId, viewer);
+        return photosForListing(listingId);
+    }
+
+    private List<RentalListingPhotoDto> photosForListing(UUID listingId) {
         return rentalListingPhotoRepository.findByListingIdOrderByDisplayOrderAsc(listingId)
                 .stream().map(p -> new RentalListingPhotoDto(p.getId(), listingId, p.getMediaUrl(), p.getDisplayOrder(), p.getCreatedAt()))
                 .collect(Collectors.toList());
@@ -329,14 +308,71 @@ public class RentalListingService {
 
     // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-    private String deriveBikeTitle(RentalListingDto dto) {
-        if (dto.getBikeTitle() != null && !dto.getBikeTitle().isBlank()) {
-            return dto.getBikeTitle().trim();
+    private String optionalText(String field, String value, int limit) {
+        if (value == null || value.isBlank()) return null;
+        String text = value.strip();
+        if (text.codePointCount(0, text.length()) > limit || text.indexOf(0) >= 0) {
+            throw new ListingFieldException(field, "Use plain text up to " + limit + " characters.");
         }
+        return text;
+    }
+
+    private void applyListingDetails(RentalListing bike, RentalListingDto dto) {
+        if (dto.supplied("pickupAddress")) bike.setPickupAddress(optionalText("pickupAddress", dto.getPickupAddress(), 1000));
+        if (dto.supplied("pickupContact")) bike.setPickupContact(optionalText("pickupContact", dto.getPickupContact(), 1000));
+        if (dto.supplied("pickupInstructions")) bike.setPickupInstructions(optionalText("pickupInstructions", dto.getPickupInstructions(), 2000));
+        if (dto.supplied("rentalTerms")) bike.setRentalTerms(optionalText("rentalTerms", dto.getRentalTerms(), 4000));
+        if (dto.supplied("make")) bike.setMake(dto.getMake());
+        if (dto.supplied("model")) bike.setModel(dto.getModel());
+        if (dto.supplied("year")) bike.setYear(dto.getYear());
+        if (dto.supplied("displacementCc")) bike.setDisplacementCc(dto.getDisplacementCc());
+        if (dto.supplied("hourlyPrice")) bike.setHourlyPrice(dto.getHourlyPrice());
+        if (dto.supplied("dailyPrice")) bike.setDailyPrice(dto.getDailyPrice());
+        if (dto.supplied("monthlyPrice")) bike.setMonthlyPrice(dto.getMonthlyPrice());
+        if (dto.isDocumentsReviewed()) {
+            // Legacy clients may echo all four values when saving unrelated edits.
+            // Only a deliberate review of the complete set resolves the audit.
+            for (String field : RentalListingDto.DOCUMENT_FIELDS) {
+                if (!dto.supplied(field)) {
+                    throw new ListingFieldException(field, "Supply the current declaration for each document to finish the review.");
+                }
+            }
+            bike.setDocumentReviewRequired(false);
+        }
+        if (dto.supplied("hasRc")) bike.setHasRc(dto.isHasRc());
+        if (dto.supplied("hasPermit")) bike.setHasPermit(dto.isHasPermit());
+        if (dto.supplied("hasInsurance")) bike.setHasInsurance(dto.isHasInsurance());
+        if (dto.supplied("hasPuc")) bike.setHasPuc(dto.isHasPuc());
+        if (dto.supplied("hasRentalPermission")) bike.setHasRentalPermission(dto.isHasRentalPermission());
+
+        if (dto.supplied("latitude") || dto.supplied("longitude")) {
+            Double lat = dto.getLatitude(), lon = dto.getLongitude();
+            if (dto.supplied("latitude") && dto.supplied("longitude") && lat == null && lon == null) {
+                bike.setLocation(null);
+            } else {
+                if (lat == null || !Double.isFinite(lat) || Math.abs(lat) > 90) {
+                    throw new ListingFieldException("latitude", "Supply a pickup latitude between −90 and 90 together with longitude.");
+                }
+                if (lon == null || !Double.isFinite(lon) || Math.abs(lon) > 180) {
+                    throw new ListingFieldException("longitude", "Supply a pickup longitude between −180 and 180 together with latitude.");
+                }
+                var point = geometryFactory.createPoint(new Coordinate(lon, lat));
+                point.setSRID(4326);
+                bike.setLocation(point);
+            }
+        }
+        // A document-only review also needs to work for legacy inventory
+        // withdrawn by V10, which can still contain an invalid old rate.
+        if (bike.getId() != null && bike.getStatus() == ListingStatus.INACTIVE && dto.reviewsOnlyDocuments()) return;
+        ListingPublication.validate(bike);
+    }
+
+    private String deriveBikeTitle(RentalListing bike, String title) {
+        if (title != null && !title.isBlank()) return title.strip();
         StringBuilder sb = new StringBuilder();
-        if (dto.getMake() != null) sb.append(dto.getMake().trim()).append(" ");
-        if (dto.getModel() != null) sb.append(dto.getModel().trim()).append(" ");
-        if (dto.getYear() != null) sb.append("(").append(dto.getYear()).append(")");
+        if (bike.getMake() != null) sb.append(bike.getMake()).append(" ");
+        if (bike.getModel() != null) sb.append(bike.getModel()).append(" ");
+        if (bike.getYear() != null) sb.append("(").append(bike.getYear()).append(")");
         String derived = sb.toString().trim();
         return derived.isEmpty() ? "Motorcycle Listing" : derived;
     }
@@ -350,11 +386,11 @@ public class RentalListingService {
         outboxEventRepository.save(event);
     }
 
-    public RentalListingDto toDto(RentalListing listing) {
-        return toDto(listing, getPhotos(listing.getId()), null);
+    private RentalListingDto toDto(RentalListing listing, UUID viewer) {
+        return toDto(listing, photosForListing(listing.getId()), null, viewer);
     }
 
-    private RentalListingDto toDto(RentalListing listing, List<RentalListingPhotoDto> photos, java.util.Map<UUID,String> agencyNames) {
+    private RentalListingDto toDto(RentalListing listing, List<RentalListingPhotoDto> photos, java.util.Map<UUID,String> agencyNames, UUID viewer) {
         RentalListingDto dto = new RentalListingDto();
         dto.setId(listing.getId());
         dto.setMotorcycleId(listing.getMotorcycleId());
@@ -373,6 +409,12 @@ public class RentalListingService {
         dto.setDailyPrice(listing.getDailyPrice());
         dto.setMonthlyPrice(listing.getMonthlyPrice());
         dto.setHasRentalPermission(listing.isHasRentalPermission());
+        if (viewer != null && viewer.equals(listing.getOwnerUserId())) {
+            dto.setPickupAddress(listing.getPickupAddress());
+            dto.setPickupContact(listing.getPickupContact());
+            dto.setPickupInstructions(listing.getPickupInstructions());
+            dto.setDocumentReviewRequired(listing.isDocumentReviewRequired());
+        }
         dto.setHasRc(listing.isHasRc());
         dto.setHasPermit(listing.isHasPermit());
         dto.setHasInsurance(listing.isHasInsurance());
@@ -386,6 +428,7 @@ public class RentalListingService {
         dto.setBikeTitle(listing.getBikeTitle() != null ? listing.getBikeTitle() : "Motorcycle Listing");
         dto.setPrimaryImageUrl(listing.getPrimaryImageUrl());
         dto.setDescription(listing.getDescription());
+        dto.setRentalTerms(listing.getRentalTerms());
 
         // Attach photos
         dto.setPhotos(photos);

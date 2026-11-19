@@ -2,6 +2,7 @@ package com.ridersync.auth.service;
 
 import com.ridersync.auth.domain.EmergencyContact;
 import com.ridersync.auth.domain.Motorcycle;
+import com.ridersync.auth.dto.MotorcycleNumber;
 import com.ridersync.auth.domain.User;
 import com.ridersync.auth.dto.AuthDto;
 import com.ridersync.auth.repository.EmergencyContactRepository;
@@ -79,7 +80,7 @@ public class UserService {
         }
         user.updateProfile(
                 request.getFullName(), 
-                request.getPhoneNumber(), 
+                null,
                 request.getAvatarUrl(),
                 request.getNationality(),
                 request.getBloodGroup(),
@@ -88,6 +89,7 @@ public class UserService {
                 request.getAddress()
         );
 
+        if (request.isPhoneNumberSupplied()) user.setPhoneNumber(PhoneNumbers.optional(request.getPhoneNumber()));
         if (request.isDateOfBirthSupplied()) user.setDateOfBirth(request.getDateOfBirth());
         user = userRepository.save(user);
         return authService.mapToUserResponse(user);
@@ -118,6 +120,8 @@ public class UserService {
 
     @Transactional
     public AuthDto.MotorcycleResponse addMotorcycle(UUID userId, AuthDto.MotorcycleRequest request) {
+        Integer year = request.getYear();
+        Integer engineCc = request.getDisplacementCc();
         if (Boolean.TRUE.equals(request.getIsPrimary())) {
             unsetPrimaryMotorcycles(userId);
         }
@@ -126,10 +130,10 @@ public class UserService {
                 .userId(userId)
                 .make(request.getMake())
                 .model(request.getModel())
-                .year(request.getYear())
+                .year(year)
                 .licensePlate(request.getLicensePlate())
                 .color(request.getColor())
-                .displacementCc(request.getDisplacementCc())
+                .displacementCc(engineCc)
                 .isPrimary(Boolean.TRUE.equals(request.getIsPrimary()))
                 .ownerName(request.getOwnerName())
                 .build();
@@ -143,18 +147,20 @@ public class UserService {
         Motorcycle motorcycle = motorcycleRepository.findByIdAndUserId(motorcycleId, userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Motorcycle not found"));
 
+        Integer year = request.getYear();
+        Integer engineCc = request.getDisplacementCc();
         if (Boolean.TRUE.equals(request.getIsPrimary())) {
             unsetPrimaryMotorcycles(userId);
         }
 
         motorcycle.setMake(request.getMake());
         motorcycle.setModel(request.getModel());
-        motorcycle.setYear(request.getYear());
-        if (request.getLicensePlate() != null) motorcycle.setLicensePlate(request.getLicensePlate());
-        if (request.getColor() != null) motorcycle.setColor(request.getColor());
-        if (request.getDisplacementCc() != null) motorcycle.setDisplacementCc(request.getDisplacementCc());
+        if (request.isYearSupplied()) motorcycle.setYear(year);
+        if (request.isLicensePlateSupplied()) motorcycle.setLicensePlate(request.getLicensePlate());
+        if (request.isColorSupplied()) motorcycle.setColor(request.getColor());
+        if (request.isDisplacementCcSupplied()) motorcycle.setDisplacementCc(engineCc);
         if (request.getIsPrimary() != null) motorcycle.setIsPrimary(request.getIsPrimary());
-        if (request.getOwnerName() != null) motorcycle.setOwnerName(request.getOwnerName());
+        if (request.isOwnerNameSupplied()) motorcycle.setOwnerName(request.getOwnerName());
 
         motorcycle = motorcycleRepository.save(motorcycle);
         return mapToMotorcycleResponse(motorcycle);
@@ -181,10 +187,10 @@ public class UserService {
                 .userId(m.getUserId())
                 .make(m.getMake())
                 .model(m.getModel())
-                .year(m.getYear())
+                .year(MotorcycleNumber.YEAR.displayValue(m.getYear()))
                 .licensePlate(m.getLicensePlate())
                 .color(m.getColor())
-                .displacementCc(m.getDisplacementCc())
+                .displacementCc(MotorcycleNumber.ENGINE_CC.displayValue(m.getDisplacementCc()))
                 .isPrimary(m.getIsPrimary())
                 .ownerName(m.getOwnerName())
                 .build();
@@ -221,7 +227,8 @@ public class UserService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
 
-        user.updateProfile(request.getFullName(), request.getPhoneNumber(), null, null, null, null, null, null);
+        user.updateProfile(request.getFullName(), null, null, null, null, null, null, null);
+        if (request.isPhoneNumberSupplied()) user.setPhoneNumber(PhoneNumbers.optional(request.getPhoneNumber()));
         
         if (request.getIsActive() != null) {
             if (request.getIsActive()) {
@@ -264,11 +271,12 @@ public class UserService {
 
     @Transactional
     public AuthDto.EmergencyContactResponse addEmergencyContact(UUID userId, AuthDto.EmergencyContactRequest request) {
+        String phone = contactPhone(userId, null, request.getPhoneNumber());
         EmergencyContact contact = EmergencyContact.builder()
                 .userId(userId)
                 .name(request.getName())
                 .relationship(request.getRelationship())
-                .phoneNumber(request.getPhoneNumber())
+                .phoneNumber(phone)
                 .build();
 
         contact = emergencyContactRepository.save(contact);
@@ -277,12 +285,13 @@ public class UserService {
 
     @Transactional
     public AuthDto.EmergencyContactResponse updateEmergencyContact(UUID userId, UUID contactId, AuthDto.EmergencyContactRequest request) {
+        String phone = contactPhone(userId, contactId, request.getPhoneNumber());
         EmergencyContact contact = emergencyContactRepository.findByIdAndUserId(contactId, userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Emergency contact not found"));
 
         contact.setName(request.getName());
         contact.setRelationship(request.getRelationship());
-        contact.setPhoneNumber(request.getPhoneNumber());
+        contact.setPhoneNumber(phone);
 
         contact = emergencyContactRepository.save(contact);
         return mapToEmergencyContactResponse(contact);
@@ -293,6 +302,19 @@ public class UserService {
         EmergencyContact contact = emergencyContactRepository.findByIdAndUserId(contactId, userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Emergency contact not found"));
         emergencyContactRepository.delete(contact);
+    }
+
+    private String contactPhone(UUID userId, UUID contactId, String input) {
+        String phone = PhoneNumbers.required(input);
+        // Serialize this rider's writes even when their contact list is still empty.
+        userRepository.findForUpdate(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        boolean duplicate = emergencyContactRepository.findByUserId(userId).stream()
+                .anyMatch(other -> !other.getId().equals(contactId)
+                        && phone.equals(PhoneNumbers.canonical(other.getPhoneNumber())));
+        if (duplicate) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "phone_number: This number is already saved in your safety contacts.");
+        return phone;
     }
 
     private AuthDto.EmergencyContactResponse mapToEmergencyContactResponse(EmergencyContact c) {

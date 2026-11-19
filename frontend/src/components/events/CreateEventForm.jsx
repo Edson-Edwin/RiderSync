@@ -1,9 +1,13 @@
+import { eventSchedule, localScheduleFields, startIsLocked } from './eventSchedule';
+import { eventVisibility } from './eventVisibility';
+import { useAuth } from '../../context/AuthContext';
 import DateField from '../core/DateField';
 import DateRangeField from '../core/DateRangeField';
 import { formatLocalDate } from '../../lib/localDate';
 import { uploadImage } from '../../lib/uploadImage';
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, Link, useParams } from 'react-router-dom';
+import { v4 as uuidv4 } from 'uuid';
+import { useLocation, useNavigate, Link, useParams } from 'react-router-dom';
 import { useCreateEventMutation, useUpdateEventMutation, eventsApi } from '../../api';
 import { useGeolocation } from '../../hooks/useGeolocation';
 
@@ -18,6 +22,33 @@ const CATEGORIES = [
   { id: 'OTHERS', label: 'Others', icon: '▦' },
 ];
 
+const venueTextFields = ['location_name', 'address', 'city', 'state', 'country'];
+
+function trimEventText(value) {
+  return (value ?? '').replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
+}
+
+function validCoordinate(value, limit) {
+  return value != null && String(value).trim() !== '' && Number.isFinite(Number(value)) && Math.abs(Number(value)) <= limit;
+}
+
+function validPin(latitude, longitude) {
+  return validCoordinate(latitude, 90) && validCoordinate(longitude, 180);
+}
+
+function fieldErrorAttributes(field, error) {
+  return { 'aria-invalid': Boolean(error), 'aria-describedby': error ? `event-${field}-error` : undefined };
+}
+
+function FieldError({ field, message }) {
+  return message ? <span id={`event-${field}-error`} role="alert"
+    style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px', display: 'block' }}>{message}</span> : null;
+}
+
+function venueSummary(venue) {
+  return venueTextFields.map(field => venue[field]).filter(Boolean).join(', ');
+}
+
 function ensureLeaflet() {
   return new Promise((resolve) => {
     if (window.L) return resolve(window.L);
@@ -27,7 +58,10 @@ function ensureLeaflet() {
       link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
       document.head.appendChild(link);
     }
-    if (!document.getElementById('leaflet-js')) {
+    const existing = document.getElementById('leaflet-js');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(window.L), { once: true });
+    } else {
       const script = document.createElement('script');
       script.id = 'leaflet-js'; script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
       script.onload = () => resolve(window.L);
@@ -41,13 +75,15 @@ function LocationPickerMap({ lat, lng, onChange }) {
   const containerRef = useRef(null);
   const markerRef = useRef(null);
 
+  const latestPin = useRef(null);
+  latestPin.current = validPin(lat, lng) ? [Number(lat), Number(lng)] : null;
   useEffect(() => {
+    let cancelled = false;
     let mapInstance = null;
     ensureLeaflet().then((L) => {
-      if (!containerRef.current) return;
+      if (cancelled || !containerRef.current) return;
 
-      const defaultLat = parseFloat(lat) || 9.13478;
-      const defaultLng = parseFloat(lng) || 76.5117;
+      const [defaultLat, defaultLng] = latestPin.current ?? [9.13478, 76.5117];
 
       mapInstance = L.map(containerRef.current, {
         center: [defaultLat, defaultLng],
@@ -86,6 +122,7 @@ function LocationPickerMap({ lat, lng, onChange }) {
     });
 
     return () => {
+      cancelled = true;
       if (mapInstance) {
         mapInstance.remove();
         mapRef.current = null;
@@ -94,9 +131,9 @@ function LocationPickerMap({ lat, lng, onChange }) {
   }, []);
 
   useEffect(() => {
-    if (mapRef.current && markerRef.current) {
-      const validLat = parseFloat(lat) || 9.13478;
-      const validLng = parseFloat(lng) || 76.5117;
+    if (mapRef.current && markerRef.current && validPin(lat, lng)) {
+      const validLat = Number(lat);
+      const validLng = Number(lng);
       markerRef.current.setLatLng([validLat, validLng]);
       mapRef.current.setView([validLat, validLng]);
     }
@@ -117,48 +154,60 @@ function VenueAutocomplete({ value, onChange, onSelect, error, style }) {
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const timeoutRef = useRef(null);
+  const searchRef = useRef(null);
+  useEffect(() => () => {
+    clearTimeout(timeoutRef.current);
+    searchRef.current?.abort();
+  }, []);
 
   const handleInputChange = (e) => {
     const query = e.target.value;
     onChange(e); // update the parent state for the input
 
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    clearTimeout(timeoutRef.current);
+    searchRef.current?.abort();
+    setSuggestions([]);
+    setIsOpen(false);
 
     if (!query.trim()) {
-      setSuggestions([]);
-      setIsOpen(false);
+      setLoading(false);
       return;
     }
 
     setLoading(true);
+    const search = new AbortController();
+    searchRef.current = search;
     timeoutRef.current = setTimeout(async () => {
       try {
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=5&addressdetails=1`);
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=5&addressdetails=1`, { signal: search.signal });
         const data = await res.json();
+        if (search.signal.aborted || !res.ok || !Array.isArray(data)) return;
         setSuggestions(data);
         setIsOpen(true);
       } catch (err) {
-        console.error("Geocoding error:", err);
+        if (!search.signal.aborted) console.error("Geocoding error:", err);
       } finally {
-        setLoading(false);
+        if (!search.signal.aborted) setLoading(false);
       }
     }, 500);
   };
 
   const handleSelect = (suggestion) => {
     onSelect(suggestion);
+    setSuggestions([]);
     setIsOpen(false);
   };
 
   return (
-    <div style={{ position: 'relative' }}>
+    <div style={{ position: 'relative' }} onBlur={e => {
+      if (!e.currentTarget.contains(e.relatedTarget)) setIsOpen(false);
+    }}>
       <input
         type="text"
-        name="location_name"
+        id="event-venue" name="location_name" {...fieldErrorAttributes('location_name', error)}
         value={value}
         onChange={handleInputChange}
         onFocus={() => { if (suggestions.length > 0) setIsOpen(true); }}
-        onBlur={() => setTimeout(() => setIsOpen(false), 200)}
         placeholder="e.g. Kottarakkara Town Square"
         style={style}
         autoComplete="off"
@@ -179,7 +228,6 @@ function VenueAutocomplete({ value, onChange, onSelect, error, style }) {
           {suggestions.map((s, i) => (
             <li
               key={i}
-              onMouseDown={() => handleSelect(s)} // Use onMouseDown instead of onClick to fire before onBlur
               style={{
                 padding: '10px 14px', cursor: 'pointer', fontSize: '13px',
                 borderBottom: i === suggestions.length - 1 ? 'none' : '1px solid rgba(0,0,0,0.05)'
@@ -187,8 +235,11 @@ function VenueAutocomplete({ value, onChange, onSelect, error, style }) {
               onMouseEnter={(e) => e.target.style.background = '#f4f5f8'}
               onMouseLeave={(e) => e.target.style.background = '#fff'}
             >
-              <div style={{ fontWeight: '600', color: '#09090b', marginBottom: '2px' }}>{s.name || (s.display_name && s.display_name.split(',')[0])}</div>
-              <div style={{ fontSize: '11px', color: '#71717a' }}>{s.display_name}</div>
+              <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => handleSelect(s)}
+                style={{ width: '100%', border: 0, background: 'transparent', textAlign: 'left', cursor: 'pointer' }}>
+                <strong>{s.name || s.display_name?.split(',')[0]}</strong>
+                <span style={{ display: 'block', fontSize: '11px', color: '#71717a' }}>{s.display_name}</span>
+              </button>
             </li>
           ))}
         </ul>
@@ -198,17 +249,39 @@ function VenueAutocomplete({ value, onChange, onSelect, error, style }) {
 }
 
 export default function CreateEventForm() {
-  const navigate = useNavigate();
   const { id } = useParams();
+  const { user } = useAuth();
+  const { key: entry } = useLocation();
+  return <EventForm key={JSON.stringify([id, user?.id, entry])} id={id} organizerId={user?.id} entry={entry} />;
+}
+
+function EventForm({ id, organizerId, entry }) {
+  const navigate = useNavigate();
   const isEditMode = Boolean(id);
   const createEvent = useCreateEventMutation();
   const updateEvent = useUpdateEventMutation();
   const { location, placeName, retry: requestLocation } = useGeolocation();
-
-  const [formData, setFormData] = useState({
+  // Only a submitted draft needs recovery. A separate Create Event entry or
+  // account starts fresh, even when the organizer enters identical details.
+  const [restored] = useState(() => {
+    const saved = window.history.state?.eventPublication;
+    return !isEditMode && organizerId && saved?.organizerId === organizerId && saved.entry === entry
+      ? saved : null;
+  });
+  const rememberPublication = (attempt) => {
+    if (isEditMode || !organizerId) return;
+    try {
+      const state = { ...window.history.state };
+      if (attempt) state.eventPublication = { ...attempt, organizerId, entry };
+      else delete state.eventPublication;
+      window.history.replaceState(state, '');
+    } catch { /* Keep the in-memory retry when browser history storage is unavailable. */ }
+  };
+  const [formData, setFormData] = useState(restored?.formData ?? {
     title: '',
     description: '',
     event_type: '',
+    visibility: 'PUBLIC',
     start_date: '',
     start_time: '',
     end_date: '',
@@ -226,60 +299,87 @@ export default function CreateEventForm() {
     ticket_price: ''
   });
 
-  const [hasEndDate, setHasEndDate] = useState(false);
+  const [savedEvent, setSavedEvent] = useState(null);
+  const [publicationConfirmed, setPublicationConfirmed] = useState(false);
+  const requiresPublicationConfirmation = isEditMode && savedEvent?.visibility !== 'PUBLIC' && formData.visibility === 'PUBLIC';
+  const [pinNeedsReview, setPinNeedsReview] = useState(false);
+  const [hasEndDate, setHasEndDate] = useState(restored?.hasEndDate ?? false);
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitting = useRef(false);
+  const publicationKey = useRef(restored?.idempotencyKey);
+  const [unconfirmedPublication, setUnconfirmedPublication] = useState(restored?.payload);
   const [isLoading, setIsLoading] = useState(isEditMode);
-  const [globalError, setGlobalError] = useState('');
+  const [globalError, setGlobalError] = useState(restored ? 'Retry the submitted event to confirm publication.' : '');
   const [uploadingImage, setUploadingImage] = useState(false);
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
   // Fetch event details if edit mode
   useEffect(() => {
     if (isEditMode) {
+      let active = true;
       setIsLoading(true);
+      setSavedEvent(null);
       eventsApi.getEvent(id)
         .then((eventData) => {
-          const startDateStr = eventData.start_at ? formatLocalDate(new Date(eventData.start_at)) : '';
-          const startTimeStr = eventData.start_at ? new Date(eventData.start_at).toTimeString().substring(0, 5) : '';
-          const endDateStr = eventData.end_at ? formatLocalDate(new Date(eventData.end_at)) : '';
-          const endTimeStr = eventData.end_at ? new Date(eventData.end_at).toTimeString().substring(0, 5) : '';
+          if (!active) return;
+          if (!organizerId || eventData.creator_id !== organizerId) {
+            setGlobalError('Only the organizer can edit this event.');
+            return;
+          }
+          setGlobalError('');
+          const start = localScheduleFields(eventData.start_at);
+          const end = localScheduleFields(eventData.end_at);
 
+          setSavedEvent(eventData);
+          setPinNeedsReview(false);
           setHasEndDate(Boolean(eventData.end_at));
           setFormData({
             title: eventData.title || '',
             description: eventData.description || '',
             event_type: eventData.event_type || '',
-            start_date: startDateStr,
-            start_time: startTimeStr,
-            end_date: endDateStr,
-            end_time: endTimeStr,
+            visibility: eventData.visibility ?? '',
+            start_date: start.date,
+            start_time: start.time,
+            end_date: end.date,
+            end_time: end.time,
             location_name: eventData.location?.location_name || '',
             address: eventData.location?.address || '',
             city: eventData.location?.city || '',
             state: eventData.location?.state || '',
             country: eventData.location?.country || '',
-            latitude: eventData.location?.latitude || '',
-            longitude: eventData.location?.longitude || '',
-            capacity: eventData.capacity || '',
+            latitude: eventData.location?.latitude ?? '',
+            longitude: eventData.location?.longitude ?? '',
+            capacity: String(eventData.capacity ?? ''),
             cover_image_url: eventData.cover_image_url || '',
             is_paid: eventData.is_paid || false,
             ticket_price: eventData.ticket_price || ''
           });
         })
-        .catch((err) => setGlobalError('Failed to load event details.'))
-        .finally(() => setIsLoading(false));
+        .catch(() => { if (active) setGlobalError('Failed to load event details.'); })
+        .finally(() => { if (active) setIsLoading(false); });
+      return () => { active = false; };
     }
-  }, [id, isEditMode]);
+  }, [id, isEditMode, organizerId]);
 
   // Handle current location autofill
   const handleUseCurrentLocation = (e) => {
     e.preventDefault();
     if (location) {
+      setPinNeedsReview(false);
+      setErrors(prev => ({ ...prev, coordinates: '', latitude: '', longitude: '', location_name: '' }));
       setFormData(prev => ({
         ...prev,
         latitude: location.latitude,
         longitude: location.longitude,
-        location_name: prev.location_name || placeName || 'Current Location',
+        location_name: placeName || 'Current Location',
+        address: '',
+        state: '',
+        country: '',
         city: placeName ? placeName.split(',')[0].trim() : ''
       }));
     } else {
@@ -289,11 +389,18 @@ export default function CreateEventForm() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'visibility') setPublicationConfirmed(false);
+    if (isEditMode && venueTextFields.includes(name)) setPinNeedsReview(true);
     setFormData(prev => ({ ...prev, [name]: value }));
     // Clear error for this field
     if (errors[name]) {
       setErrors(prev => ({ ...prev, [name]: '' }));
     }
+  };
+
+  const updateSchedule = fields => {
+    setFormData(prev => ({ ...prev, ...fields }));
+    setErrors(prev => ({ ...prev, start_at: '', end_at: '' }));
   };
 
   const handleImageUpload = async (e) => {
@@ -307,79 +414,82 @@ export default function CreateEventForm() {
     finally { setUploadingImage(false); }
   };
 
-  const validate = () => {
-    const newErrors = {};
-    if (!formData.title || formData.title.length < 3) {
-      newErrors.title = 'Title must be at least 3 characters.';
+  const validate = (scheduleErrors, text) => {
+    const newErrors = { ...scheduleErrors };
+    if (!eventVisibility.has(formData.visibility)) newErrors.visibility = 'Choose an event visibility.';
+    if (requiresPublicationConfirmation && !publicationConfirmed) {
+      newErrors.visibility = 'Confirm that you want to make this event public.';
     }
-    if (!formData.description || formData.description.length < 10) {
+    const titleLength = Array.from(text.title).length;
+    if (titleLength < 3 || titleLength > 200) {
+      newErrors.title = 'Enter a title between 3 and 200 characters.';
+    }
+    if (Array.from(text.description).length < 10) {
       newErrors.description = 'Description must be at least 10 characters.';
     }
-    if (!formData.event_type) {
+    if (!CATEGORIES.some(cat => cat.id === formData.event_type)) {
       newErrors.event_type = 'Please select a category.';
     }
-    if (!formData.start_date || !formData.start_time) {
-      newErrors.start_at = 'Start date and time are required.';
-    } else if (!isEditMode) {
-      const startDateTime = new Date(`${formData.start_date}T${formData.start_time}`);
-      if (startDateTime <= new Date()) {
-        newErrors.start_at = 'Start date and time must be in the future.';
-      }
+    if (formData.capacity !== '' && (!/^\d+$/.test(formData.capacity)
+      || Number(formData.capacity) < 1 || Number(formData.capacity) > 2147483647)) {
+      newErrors.capacity = 'Enter a whole number from 1 to 2,147,483,647, or choose unlimited.';
     }
-    if (hasEndDate && (!formData.end_date || !formData.end_time)) {
-      newErrors.end_at = 'End date and time are required when an end date is enabled.';
-    } else if (formData.end_date && formData.end_time) {
-      const endDateTime = new Date(`${formData.end_date}T${formData.end_time}`);
-      const startDateTime = new Date(`${formData.start_date}T${formData.start_time}`);
-      if (endDateTime <= startDateTime) newErrors.end_at = 'End date and time must be after the start.';
-      else if (!isEditMode && endDateTime <= new Date()) newErrors.end_at = 'End date and time must be in the future.';
+    if (!text.location_name || Array.from(text.location_name).length > 255) {
+      newErrors.location_name = 'Enter a venue name between 1 and 255 characters.';
     }
-    if (!formData.location_name) {
-      newErrors.location_name = 'Venue name is required.';
-    }
-    if (!formData.latitude || !formData.longitude) {
-      newErrors.coordinates = 'Valid latitude and longitude are required.';
+    if (!validCoordinate(formData.latitude, 90)) newErrors.latitude = 'Enter a latitude between −90 and 90.';
+    if (!validCoordinate(formData.longitude, 180)) newErrors.longitude = 'Enter a longitude between −180 and 180.';
+    if (pinNeedsReview && venueChanged && !newErrors.latitude && !newErrors.longitude) {
+      newErrors.coordinates = 'Confirm the map pin for the updated venue.';
     }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (uploadingImage) return;
-    setGlobalError('');
+  const validatedPayload = () => {
+    const schedule = eventSchedule(formData, hasEndDate, savedEvent);
+    const text = {
+      title: trimEventText(formData.title),
+      description: trimEventText(formData.description),
+      location_name: trimEventText(formData.location_name),
+    };
+    if (!validate(schedule.errors, text)) return null;
 
-    if (!validate()) return;
-
-    setIsSubmitting(true);
-
-    // Format datetimes to ISO 8601
-    const start_at = new Date(`${formData.start_date}T${formData.start_time}`).toISOString();
-    let end_at = null;
-    if (formData.end_date && formData.end_time) {
-      end_at = new Date(`${formData.end_date}T${formData.end_time}`).toISOString();
-    }
-
-    const payload = {
-      title: formData.title,
-      description: formData.description,
-      event_type: formData.event_type,
-      start_at,
-      end_at,
-      location_name: formData.location_name,
-      address: formData.address,
-      city: formData.city,
-      state: formData.state,
-      country: formData.country,
-      latitude: parseFloat(formData.latitude),
-      longitude: parseFloat(formData.longitude),
-      capacity: formData.capacity ? parseInt(formData.capacity, 10) : undefined,
+    const capacity = formData.capacity === '' ? null : Number(formData.capacity);
+    return {
+      title: text.title,
+      description: text.description,
+      ...(!isEditMode || formData.event_type !== savedEvent?.event_type ? { event_type: formData.event_type } : {}),
+      ...schedule.changes,
+      ...(!isEditMode || venueChanged ? {
+        location_name: text.location_name,
+        address: trimEventText(formData.address),
+        city: trimEventText(formData.city),
+        state: trimEventText(formData.state),
+        country: trimEventText(formData.country),
+        latitude: Number(formData.latitude),
+        longitude: Number(formData.longitude),
+      } : {}),
+      ...(capacity !== (savedEvent?.capacity ?? null) ? { capacity } : {}),
       cover_image_url: formData.cover_image_url || undefined,
-      visibility: 'PUBLIC',
+      ...(!isEditMode || formData.visibility !== savedEvent.visibility ? { visibility: formData.visibility } : {}),
+      ...(requiresPublicationConfirmation && publicationConfirmed ? { confirm_publication: true } : {}),
       is_paid: formData.is_paid,
       ticket_price: formData.is_paid ? parseFloat(formData.ticket_price) : 0
     };
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (uploadingImage || submitting.current) return;
+    // An event might already exist even if the organizer never received the
+    // response. Replay the original request, including its schedule.
+    const payload = unconfirmedPublication ?? validatedPayload();
+    if (!payload) return;
+    submitting.current = true;
+    setIsSubmitting(true);
+    setGlobalError('');
 
     try {
       if (isEditMode) {
@@ -387,21 +497,60 @@ export default function CreateEventForm() {
           id,
           eventData: payload
         });
+        if (!active.current) return;
         navigate(`/events/${id}`);
       } else {
-        const idempotencyKey = crypto.randomUUID ? crypto.randomUUID() : Date.now().toString();
+        publicationKey.current ??= uuidv4();
+        rememberPublication({ idempotencyKey: publicationKey.current, payload, formData, hasEndDate });
         const newEvent = await createEvent.mutateAsync({
           eventData: payload,
-          idempotencyKey
+          idempotencyKey: publicationKey.current
         });
+        if (!active.current) return;
+        if (!newEvent?.id) throw new Error('Missing event confirmation.');
+        rememberPublication(null);
         navigate(`/events/${newEvent.id}`);
       }
     } catch (error) {
+      if (!active.current) return;
+      if (!isEditMode && !error.field && (!error.status || error.status === 408 || error.status === 429 || error.status >= 500)) {
+        setUnconfirmedPublication(payload);
+        setGlobalError('Publication could not be confirmed. Retry to open your event once it is published.');
+        return;
+      }
+      rememberPublication(null);
+      setUnconfirmedPublication(null);
+      if (!isEditMode && error.status === 409) {
+        setGlobalError(<>An event was already published from this draft. <Link to="/events">Return to events</Link> to find it.</>);
+        return;
+      }
+      if (['title', 'description', 'location_name', 'latitude', 'longitude', 'start_at', 'end_at', 'capacity'].includes(error.field)) {
+        setErrors(prev => ({ ...prev, [error.field]: error.message }));
+        return;
+      }
       console.error(`Failed to ${isEditMode ? 'update' : 'create'} event:`, error);
       setGlobalError(error.message || `Failed to ${isEditMode ? 'update' : 'create'} event. Please try again.`);
     } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
+  };
+
+  const startLocked = startIsLocked(savedEvent);
+  const cancelled = savedEvent?.status === 'CANCELLED';
+  const savedStart = localScheduleFields(savedEvent?.start_at);
+  const lockedStartChanged = startLocked && (savedStart.date !== formData.start_date || savedStart.time !== formData.start_time);
+  const savedVenue = savedEvent?.location;
+  const pinValid = validPin(formData.latitude, formData.longitude);
+  const venueChanged = isEditMode && (
+    !savedVenue || venueTextFields.some(field => trimEventText(savedVenue[field]) !== trimEventText(formData[field]))
+    || !validPin(savedVenue.latitude, savedVenue.longitude)
+    || Number(savedVenue.latitude) !== Number(formData.latitude)
+    || Number(savedVenue.longitude) !== Number(formData.longitude)
+  );
+  const confirmPin = () => {
+    setPinNeedsReview(false);
+    setErrors(prev => ({ ...prev, coordinates: '', latitude: '', longitude: '' }));
   };
 
   const inputStyle = {
@@ -432,11 +581,18 @@ export default function CreateEventForm() {
     );
   }
 
+  if (isEditMode && !savedEvent) {
+    return <main style={{ padding: '100px 20px' }}>
+      <p role="alert">{globalError || 'Event details are unavailable.'}</p>
+      <Link to="/events">Back to events</Link>
+    </main>;
+  }
+
   return (
     <div style={{ minHeight: '100vh', background: '#f4f5f8', paddingTop: '80px', paddingBottom: '40px' }}>
       <div style={{ maxWidth: '800px', margin: '0 auto', padding: '0 20px' }}>
         <div style={{ marginBottom: '30px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <button onClick={() => navigate(-1)} style={{ background: '#fff', border: '1px solid rgba(0,0,0,0.1)', borderRadius: '50%', width: '40px', height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: '0 2px 5px rgba(0,0,0,0.05)' }}>
+          <button disabled={isSubmitting} onClick={() => navigate(-1)} aria-label="Back" style={{ background: '#fff', border: '1px solid rgba(0,0,0,0.1)', borderRadius: '50%', width: '40px', height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: '0 2px 5px rgba(0,0,0,0.05)' }}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 18l-6-6 6-6" /></svg>
           </button>
           <div>
@@ -450,7 +606,7 @@ export default function CreateEventForm() {
         </div>
 
         {globalError && (
-          <div style={{
+          <div role="alert" style={{
             background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '12px',
             padding: '16px', marginBottom: '24px', display: 'flex', gap: '10px', alignItems: 'center'
           }}>
@@ -460,20 +616,38 @@ export default function CreateEventForm() {
         )}
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-
+          <fieldset disabled={isSubmitting || Boolean(unconfirmedPublication)} style={{ display: 'grid', gap: '24px', border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           {/* Section 1: Basic Info */}
           <div style={{ background: '#fff', padding: '24px', borderRadius: '16px', border: '1px solid rgba(0,0,0,0.08)', boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
             <h2 style={{ fontSize: '16px', fontWeight: '700', color: '#09090b', marginBottom: '20px', fontFamily: 'var(--font-display)' }}>1. Basic Information</h2>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div>
-                <label style={labelStyle}>Event Title *</label>
+                <label htmlFor="event-title" style={labelStyle}>Event Title *</label>
                 <input
-                  type="text" name="title" value={formData.title} onChange={handleChange}
+                  id="event-title" type="text" name="title" {...fieldErrorAttributes('title', errors.title)} value={formData.title} onChange={handleChange}
                   placeholder="e.g. Summer Tech Festival 2026"
                   style={{ ...inputStyle, borderColor: errors.title ? '#ef4444' : 'rgba(0,0,0,0.12)' }}
                 />
-                {errors.title && <span style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px', display: 'block' }}>{errors.title}</span>}
+                <FieldError field="title" message={errors.title} />
+              </div>
+
+              <div>
+                <label style={labelStyle} htmlFor="event-visibility">Event visibility</label>
+                <select id="event-visibility" name="visibility" value={formData.visibility}
+                  onChange={handleChange} aria-describedby="event-audience" style={inputStyle}>
+                  {!eventVisibility.has(formData.visibility) && <option value={formData.visibility} disabled>Choose visibility</option>}
+                  {Array.from(eventVisibility, ([value, { label }]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+                <p id="event-audience" aria-live="polite">{eventVisibility.get(formData.visibility)?.description}</p>
+                {requiresPublicationConfirmation && (
+                  <label><input type="checkbox" checked={publicationConfirmed}
+                    onChange={e => {
+                      setPublicationConfirmed(e.target.checked);
+                      setErrors(prev => ({ ...prev, visibility: '' }));
+                    }} /> I confirm that anyone can find and view this event.</label>
+                )}
+                {errors.visibility && <p role="alert">{errors.visibility}</p>}
               </div>
 
               <div>
@@ -505,14 +679,14 @@ export default function CreateEventForm() {
               </div>
 
               <div>
-                <label style={labelStyle}>Description *</label>
+                <label htmlFor="event-description" style={labelStyle}>Description *</label>
                 <textarea
-                  name="description" value={formData.description} onChange={handleChange}
+                  id="event-description" name="description" {...fieldErrorAttributes('description', errors.description)} value={formData.description} onChange={handleChange}
                   placeholder="What is this event about? Who should attend?"
                   rows={4}
                   style={{ ...inputStyle, resize: 'vertical', borderColor: errors.description ? '#ef4444' : 'rgba(0,0,0,0.12)' }}
                 />
-                {errors.description && <span style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px', display: 'block' }}>{errors.description}</span>}
+                <FieldError field="description" message={errors.description} />
               </div>
 
               <div>
@@ -556,31 +730,41 @@ export default function CreateEventForm() {
           <div style={{ background: '#fff', padding: '24px', borderRadius: '16px', border: '1px solid rgba(0,0,0,0.08)', boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
             <h2 style={{ fontSize: '16px', fontWeight: '700', color: '#09090b', marginBottom: '20px', fontFamily: 'var(--font-display)' }}>2. Date & Time</h2>
 
+            <p>Times are shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}.</p>
+            {cancelled && <p>The schedule is fixed for this cancelled event.</p>}
+            {startLocked && !cancelled && <p>The event has started. You can update its end time.</p>}
+            {lockedStartChanged && <button type="button" onClick={() => updateSchedule({
+              start_date: savedStart.date, start_time: savedStart.time,
+            })}>Restore saved start time</button>}
+            {savedEvent?.status === 'COMPLETED' && <p>Corrections to a completed event must use past dates and times.</p>}
             <label style={{ ...labelStyle, display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
-              <input type="checkbox" checked={hasEndDate} onChange={event => {
+              <input type="checkbox" disabled={cancelled} checked={hasEndDate} onChange={event => {
                 const enabled = event.target.checked;
                 setHasEndDate(enabled);
-                setFormData(previous => ({ ...previous, end_date: enabled ? previous.start_date : '', end_time: '' }));
+                updateSchedule({ end_date: enabled ? formData.start_date : '', end_time: '' });
               }} />
               Add end date and time
             </label>
-            {hasEndDate ? <DateRangeField label="Event dates" start={formData.start_date} end={formData.end_date}
+            {hasEndDate && !startLocked ? <DateRangeField label="Event dates" start={formData.start_date} end={formData.end_date}
               startName="start_date" endName="end_date" required min={!isEditMode ? formatLocalDate(new Date()) : undefined}
-              onChange={({ start, end }) => setFormData(previous => ({ ...previous, start_date: start, end_date: end }))} />
-              : <DateField label="Start Date *" name="start_date" value={formData.start_date} min={!isEditMode ? formatLocalDate(new Date()) : undefined}
-                onChange={value => setFormData(previous => ({ ...previous, start_date: value }))} />}
+              onChange={({ start, end }) => updateSchedule({ start_date: start, end_date: end })} />
+              : <DateField label="Start Date *" disabled={startLocked} invalid={Boolean(errors.start_at)} name="start_date" value={formData.start_date} min={!isEditMode ? formatLocalDate(new Date()) : undefined}
+                onChange={value => updateSchedule({ start_date: value })} />}
+            {hasEndDate && startLocked && <DateField label="End Date *" name="end_date" value={formData.end_date}
+              disabled={cancelled} invalid={Boolean(errors.end_at)}
+              onChange={value => updateSchedule({ end_date: value })} />}
             <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginTop: '16px' }}>
               <div>
                 <label style={labelStyle} htmlFor="event-start-time">Start Time *</label>
-                <input id="event-start-time" type="time" name="start_time" value={formData.start_time} onChange={handleChange} style={inputStyle} />
+                <input id="event-start-time" disabled={startLocked} aria-invalid={Boolean(errors.start_at)} aria-describedby={errors.start_at ? 'event-start-error' : undefined} type="time" name="start_time" value={formData.start_time} onChange={e => updateSchedule({ start_time: e.target.value })} style={inputStyle} />
               </div>
               {hasEndDate && <div>
                 <label style={labelStyle} htmlFor="event-end-time">End Time *</label>
-                <input id="event-end-time" type="time" name="end_time" value={formData.end_time} onChange={handleChange} style={inputStyle} />
+                <input id="event-end-time" disabled={cancelled} aria-invalid={Boolean(errors.end_at)} aria-describedby={errors.end_at ? 'event-end-error' : undefined} type="time" name="end_time" value={formData.end_time} onChange={e => updateSchedule({ end_time: e.target.value })} style={inputStyle} />
               </div>}
             </div>
-            {errors.start_at && <p role="alert" style={{ color: '#ef4444', fontSize: '12px' }}>{errors.start_at}</p>}
-            {errors.end_at && <p role="alert" style={{ color: '#ef4444', fontSize: '12px' }}>{errors.end_at}</p>}
+            {errors.start_at && <p id="event-start-error" role="alert" style={{ color: '#ef4444', fontSize: '12px' }}>{errors.start_at}</p>}
+            {errors.end_at && <p id="event-end-error" role="alert" style={{ color: '#ef4444', fontSize: '12px' }}>{errors.end_at}</p>}
 
           </div>
 
@@ -604,16 +788,17 @@ export default function CreateEventForm() {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div>
-                <label style={labelStyle}>Venue Name *</label>
+                <label htmlFor="event-venue" style={labelStyle}>Venue Name *</label>
                 <VenueAutocomplete
-                  value={formData.location_name}
+                  value={formData.location_name} error={errors.location_name}
                   onChange={handleChange}
                   onSelect={(suggestion) => {
+                    confirmPin();
                     const addressParts = suggestion.address || {};
                     setFormData(prev => ({
                       ...prev,
-                      location_name: suggestion.name || (suggestion.display_name && suggestion.display_name.split(',')[0]),
-                      address: suggestion.display_name,
+                      location_name: suggestion.name || suggestion.display_name?.split(',')[0] || '',
+                      address: suggestion.display_name || '',
                       city: addressParts.city || addressParts.town || addressParts.village || '',
                       state: addressParts.state || '',
                       country: addressParts.country || '',
@@ -621,11 +806,10 @@ export default function CreateEventForm() {
                       longitude: suggestion.lon
                     }));
                     if (errors.location_name) setErrors(prev => ({ ...prev, location_name: '' }));
-                    if (errors.coordinates) setErrors(prev => ({ ...prev, coordinates: '' }));
                   }}
                   style={{ ...inputStyle, borderColor: errors.location_name ? '#ef4444' : 'rgba(0,0,0,0.12)' }}
                 />
-                {errors.location_name && <span style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px', display: 'block' }}>{errors.location_name}</span>}
+                <FieldError field="location_name" message={errors.location_name} />
               </div>
 
               <div>
@@ -644,15 +828,43 @@ export default function CreateEventForm() {
                 </div>
               </div>
 
+              <label style={labelStyle}>Country
+                <input type="text" name="country" value={formData.country} onChange={handleChange} placeholder="Country" style={inputStyle} />
+              </label>
+
               <div>
                 <label style={labelStyle}>Map Location *</label>
                 <LocationPickerMap
                   lat={formData.latitude}
                   lng={formData.longitude}
-                  onChange={(lat, lng) => setFormData(prev => ({ ...prev, latitude: lat, longitude: lng }))}
+                  onChange={(lat, lng) => {
+                    confirmPin();
+                    setFormData(prev => ({ ...prev, latitude: lat, longitude: lng }));
+                  }}
                 />
               </div>
-              {errors.coordinates && <span style={{ color: '#ef4444', fontSize: '12px' }}>{errors.coordinates}</span>}
+              <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                {['latitude', 'longitude'].map(field => (
+                  <div key={field}>
+                    <label htmlFor={`event-${field}`} style={labelStyle}>{field === 'latitude' ? 'Latitude' : 'Longitude'}</label>
+                    <input id={`event-${field}`} {...fieldErrorAttributes(field, errors[field])} type="number" name={field} step="any" value={formData[field]} onChange={e => {
+                      handleChange(e);
+                      setPinNeedsReview(isEditMode);
+                    }} style={inputStyle} />
+                    <FieldError field={field} message={errors[field]} />
+                  </div>
+                ))}
+              </div>
+              {venueChanged && (
+                <section aria-label="Updated venue preview">
+                  <strong>Updated venue</strong>
+                  {savedVenue && <p>Previously: {venueSummary(savedVenue)} ({savedVenue.latitude}, {savedVenue.longitude})</p>}
+                  <p>{venueSummary(formData)}{pinValid && ` (${formData.latitude}, ${formData.longitude})`}</p>
+                  {savedEvent.status === 'PUBLISHED' && <p>Attendees will see a venue change notice on the event page when you save.</p>}
+                </section>
+              )}
+              {pinNeedsReview && venueChanged && <button type="button" disabled={!pinValid} onClick={confirmPin}>Confirm map pin for this venue</button>}
+              {errors.coordinates && <span role="alert" style={{ color: '#ef4444', fontSize: '12px' }}>{errors.coordinates}</span>}
             </div>
           </div>
 
@@ -662,11 +874,18 @@ export default function CreateEventForm() {
 
             <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
               <div>
-                <label style={labelStyle}>Maximum Capacity</label>
-                <input
-                  type="number" min="1" name="capacity" value={formData.capacity} onChange={handleChange}
-                  placeholder="e.g. 500 (Optional)" style={inputStyle}
-                />
+                <label style={labelStyle} htmlFor="event-capacity">Maximum Capacity</label>
+                <input id="event-capacity" type="text" inputMode="numeric" name="capacity"
+                  value={formData.capacity} onChange={handleChange} placeholder="Unlimited" style={inputStyle}
+                  aria-invalid={Boolean(errors.capacity)} aria-describedby={errors.capacity ? 'capacity-help capacity-error' : 'capacity-help'} />
+                <button type="button" disabled={formData.capacity === ''} onClick={() => {
+                  setFormData(previous => ({ ...previous, capacity: '' }));
+                  setErrors(previous => ({ ...previous, capacity: '' }));
+                }}>Set unlimited capacity</button>
+                <p id="capacity-help">Leave blank for unlimited registration.{savedEvent?.capacity != null &&
+                  savedEvent.status === 'PUBLISHED' && !formData.is_paid && Date.parse(savedEvent.start_at) > Date.now() &&
+                  ' Newly available places go to waitlisted riders in signup order.'}</p>
+                {errors.capacity && <p id="capacity-error" role="alert">{errors.capacity}</p>}
               </div>
               <div>
                 <label style={labelStyle}>Ticket Type</label>
@@ -715,11 +934,13 @@ export default function CreateEventForm() {
             </div>
           </div>
 
+          </fieldset>
           {/* Submit Actions */}
           <div style={{ display: 'flex', gap: '16px', justifyContent: 'flex-end', marginTop: '8px' }}>
             <button
               type="button"
-              onClick={() => navigate('/events')}
+              disabled={isSubmitting}
+              onClick={() => { rememberPublication(null); navigate('/events'); }}
               style={{
                 padding: '14px 24px',
                 background: '#fff',
@@ -731,7 +952,7 @@ export default function CreateEventForm() {
                 cursor: 'pointer',
               }}
             >
-              Cancel
+              {unconfirmedPublication ? 'Back to events' : 'Cancel'}
             </button>
             <button
               type="submit"
@@ -755,7 +976,7 @@ export default function CreateEventForm() {
               {isSubmitting && (
                 <div style={{ width: '16px', height: '16px', border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
               )}
-              {isSubmitting ? 'Saving...' : (isEditMode ? 'Save Changes' : 'Publish Event')}
+              {isSubmitting ? 'Saving...' : unconfirmedPublication ? 'Retry publication' : (isEditMode ? 'Save Changes' : 'Publish Event')}
             </button>
           </div>
 

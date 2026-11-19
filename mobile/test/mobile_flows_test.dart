@@ -5,6 +5,8 @@ import 'package:roadsync_mobile/screens/event_details_screen.dart';
 import 'package:roadsync_mobile/screens/profile_screen.dart';
 import 'package:roadsync_mobile/screens/invitations_screen.dart';
 import 'package:roadsync_mobile/screens/ride_details_screen.dart';
+import 'package:roadsync_mobile/screens/rides_screen.dart';
+import 'package:roadsync_mobile/screens/ride_details_tabs/route_tab.dart';
 import 'package:roadsync_mobile/services/geocoding_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -106,6 +108,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Send reset instructions'), findsOneWidget);
   });
+
+  testWidgets('a rider can enter a mixed-case web invite and open that ride',
+      (tester) async {
+    String? submittedCode;
+    ApiClient.client = MockClient((req) async {
+      final path = req.url.path;
+      if (path.contains('/rides/code/')) return response(ride);
+      if (req.method == 'POST' && path.contains('/join-by-code/')) {
+        submittedCode = req.url.pathSegments.last;
+        return response({'ride_id': ride['id']});
+      }
+      if (path.endsWith('/rides/ride-1')) return response(ride);
+      if (path.endsWith('/membership')) return response({'member': true});
+      return defaults(req);
+    });
+    await host(tester, const RidesScreen());
+    final join = find.text('Join by code');
+    await tester.scrollUntilVisible(join, 200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(join);
+    await tester.pumpAndSettle();
+    final input = find.descendant(
+        of: find.byType(AlertDialog), matching: find.byType(TextField));
+    final keyboard = tester.widget<TextField>(input);
+    expect(keyboard.textCapitalization, TextCapitalization.none);
+    expect(keyboard.autocorrect, isFalse);
+    expect(keyboard.enableSuggestions, isFalse);
+    await tester.enterText(input, 'aB3xY7kQ');
+    await tester.tap(find.text('Preview ride'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Join ride'));
+    await tester.pumpAndSettle();
+    expect(submittedCode, 'aB3xY7kQ');
+    final details = tester.widget<RideDetailsScreen>(find.byType(RideDetailsScreen));
+    expect(details.ride.id, ride['id']);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('garage errors offer retry and never invent motorcycles',
       (tester) async {
     var failed = true;
@@ -138,7 +177,8 @@ void main() {
         find.widgetWithText(TextFormField, 'Brand'), 'Honda');
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Model'), 'CB350');
-    await tester.enterText(find.widgetWithText(TextFormField, 'Year'), '2024');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Year (optional)'), '2024');
     await tester.ensureVisible(find.text('Save'));
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
@@ -270,12 +310,180 @@ void main() {
     expect(tester.takeException(), isNull);
   });
   testWidgets(
-      'ride creation validates schedule and sends ordered stops and privacy',
+      'a leader can reorder and remove stopovers while keeping repeat visits and both endpoints',
+      (tester) async {
+    final places = {'Cafe': 9.5, 'Hill': 10.0, 'Tea': 10.2};
+    final attempts = <Map<String, dynamic>>[];
+    ApiClient.client = MockClient((req) async {
+      if (req.url.path.endsWith('/geocoding/search')) {
+        final name = req.url.queryParameters['q']!;
+        return response({
+          'results': [
+            {'name': name, 'latitude': places[name], 'longitude': 76.2}
+          ]
+        });
+      }
+      if (req.url.path.endsWith('/rides') && req.method == 'POST') {
+        attempts.add(jsonDecode(req.body));
+        return http.Response(
+            '{"field":"waypoints","message":"Review the route order."}', 400);
+      }
+      return defaults(req);
+    });
+    await host(
+        tester,
+        CreateRideScreen(
+          start: GeocodingResult(
+              id: 'start',
+              title: 'Kochi',
+              subtitle: '',
+              location: const LatLng(9.93, 76.26)),
+          destination: GeocodingResult(
+              id: 'finish',
+              title: 'Cherai',
+              subtitle: '',
+              location: const LatLng(10.14, 76.18)),
+        ));
+    Future<void> tap(Finder control) async {
+      await tester.ensureVisible(control);
+      await tester.tap(control);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> add(String name) async {
+      await tap(find.text('Add stopover'));
+      await tester.enterText(
+          find.byWidgetPredicate((widget) =>
+              widget is TextField &&
+              widget.decoration?.hintText == 'Search a town or place'),
+          name);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      await tap(find.widgetWithText(ListTile, name).last);
+    }
+
+    Future<void> action(int position, String label) async {
+      await tap(find.byTooltip('Edit stop $position'));
+      await tap(find.text(label));
+    }
+
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Ride name'), 'Morning loop');
+    for (final name in ['Cafe', 'Hill', 'Cafe', 'Tea']) {
+      await add(name);
+    }
+    await action(4, 'Edit stop plan');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Planned minutes'),
+      '1441',
+    );
+    await tap(find.text('Save stop'));
+    expect(find.text('Enter 0 to 1440 whole minutes.'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Planned minutes'),
+      '20',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Facilities'),
+      'Drinking water',
+    );
+    await tap(find.text('Save stop'));
+    await tap(find.text('Leave now'));
+    await tap(find.text('Ride briefing (optional)'));
+    await tap(find.text('Add ride briefing'));
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Rider limit (including owner)'),
+      '0',
+    );
+    await tap(find.text('Save briefing'));
+    expect(find.text('Enter a positive whole number.'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Rider limit (including owner)'),
+      '12',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Required gear'),
+      'Gloves',
+    );
+    await tap(find.text('Save briefing'));
+    await tap(find.text('Create ride'));
+    expect(find.textContaining('Review the route order.'), findsOneWidget);
+    await action(4, 'Move later');
+    await action(4, 'Move earlier');
+    await action(4, 'Remove stopover');
+    await tap(find.text('Create ride'));
+
+    expect(attempts.length, 2);
+    final first = attempts.first['waypoints'] as List;
+    final revised = attempts.last['waypoints'] as List;
+    expect(attempts.last['briefing'], {
+      'participant_cap': 12,
+      'required_gear': 'Gloves',
+    });
+    expect(first[3]['stop_plan'], {
+      'dwell_minutes': 20,
+      'facilities': 'Drinking water',
+    });
+    expect(revised[3]['stop_plan'], first[3]['stop_plan']);
+    expect(revised[1]['stop_plan'], isNull);
+    expect(first.map((w) => w['location_name']),
+        ['Kochi', 'Cafe', 'Hill', 'Cafe', 'Tea', 'Cherai']);
+    expect(revised.map((w) => w['location_name']),
+        ['Kochi', 'Cafe', 'Tea', 'Cafe', 'Cherai']);
+    expect(revised.map((w) => w['sequence_order']), [0, 1, 2, 3, 4]);
+    expect(revised.map((w) => w['latitude']), [9.93, 9.5, 10.2, 9.5, 10.14]);
+    expect(
+        revised.map((w) => w['is_stopover']), [false, true, true, true, false]);
+    expect(attempts.last['start_location_name'], 'Kochi');
+    expect(attempts.last['end_location_name'], 'Cherai');
+    expect(attempts.last['title'], 'Morning loop');
+  });
+
+  testWidgets(
+      'the route tab recalculates in the revised visit order after a ride refresh',
+      (tester) async {
+    final requests = <List>[];
+    ApiClient.client = MockClient((req) async {
+      if (req.url.path.endsWith('/routing/calculate-route')) {
+        requests.add(jsonDecode(req.body)['waypoints']);
+        return http.Response('{"message":"Route unavailable"}', 503);
+      }
+      return defaults(req);
+    });
+    RideModel itinerary(List<double> latitudes) => RideModel.fromJson({
+          ...ride,
+          'waypoints': [
+            for (var i = latitudes.length - 1; i >= 0; i--)
+              {
+                'sequence_order': i,
+                'location_name': 'Stop $i',
+                'latitude': latitudes[i],
+                'longitude': 76.2
+              }
+          ]
+        });
+    await host(tester, RouteTab(ride: itinerary([9, 10, 11, 12])));
+    await host(tester, RouteTab(ride: itinerary([9, 11, 10, 9, 12])));
+    expect(
+        requests.map((points) => points.map((p) => p['latitude']).toList()), [
+      [9, 10, 11, 12],
+      [9, 11, 10, 9, 12]
+    ]);
+  });
+
+  testWidgets(
+      'ride creation keeps the private choice and ordered stops after a rejected submission',
       (tester) async {
     Map<String, dynamic>? saved;
+    Map<String, dynamic>? firstAttempt;
     ApiClient.client = MockClient((req) async {
       if (req.url.path.endsWith('/rides') && req.method == 'POST') {
         saved = jsonDecode(req.body) as Map<String, dynamic>;
+        if (firstAttempt == null) {
+          firstAttempt = saved;
+          return http.Response(
+              '{"field":"privacy","message":"Choose Public or Private."}', 400);
+        }
         return response({...ride, ...saved!, 'id': 'ride-1'});
       }
       if (req.url.path.endsWith('/rides/ride-1')) {
@@ -309,10 +517,17 @@ void main() {
     expect(find.text('Choose a departure time in the future.'), findsOneWidget);
     expect(saved, isNull);
     await tester.ensureVisible(find.text('Private ride'));
+    expect(find.text('Anyone can find this ride. Signed-in riders can join.'),
+        findsOneWidget);
     await tester.tap(find.text('Private ride'));
-    await tester.scrollUntilVisible(find.text('Departure'), -200,
+    await tester.pumpAndSettle();
+    expect(
+        find.text(
+            'Only members can see the ride details. Riders can join by invitation or code.'),
+        findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Departure date and time'), -200,
         scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.text('Departure'));
+    await tester.tap(find.text('Departure date and time'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Next month'));
     await tester.pumpAndSettle();
@@ -326,6 +541,14 @@ void main() {
     await tester.tap(find.text('Create ride'));
     await tester.pumpAndSettle();
     expect(saved!['privacy'], 'PRIVATE');
+    expect(find.textContaining('Choose Public or Private.'), findsOneWidget);
+    expect(
+        tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, true);
+    await tester.ensureVisible(find.text('Create ride'));
+    await tester.tap(find.text('Create ride'));
+    await tester.pumpAndSettle();
+    expect(saved, equals(firstAttempt));
+    expect(saved!['departure_mode'], 'SCHEDULED');
     expect(saved!['title'], 'Sunday with friends');
     expect(saved!['waypoints'], [
       {
@@ -347,6 +570,95 @@ void main() {
     expect(
         DateTime.parse(saved!['scheduled_at']).isAfter(DateTime.now()), isTrue);
     expect(find.text('Ride details'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('stale departure and server rejection keep the route editable',
+      (tester) async {
+    var now = DateTime(2026, 11, 19, 23, 55);
+    final attempts = <Map<String, dynamic>>[];
+    ApiClient.client = MockClient((req) async {
+      if (req.url.path.endsWith('/rides') && req.method == 'POST') {
+        final body = Map<String, dynamic>.from(jsonDecode(req.body));
+        attempts.add(body);
+        if (attempts.length == 1) {
+          return http.Response(
+              jsonEncode({
+                'field': 'scheduled_at',
+                'message': 'Departure must be in the future.'
+              }),
+              400);
+        }
+        return response({...ride, ...body, 'scheduled_at': null});
+      }
+      if (req.url.path.endsWith('/rides/ride-1')) {
+        return response({...ride, ...attempts.last, 'scheduled_at': null});
+      }
+      if (req.url.path.endsWith('/membership')) {
+        return response({'member': true, 'user_id': 'me'});
+      }
+      return defaults(req);
+    });
+    await host(
+        tester,
+        CreateRideScreen(
+          now: () => now,
+          start: GeocodingResult(
+              id: 'start',
+              title: 'Kochi',
+              subtitle: 'Kerala',
+              location: const LatLng(9.93, 76.26)),
+          destination: GeocodingResult(
+              id: 'end',
+              title: 'Cherai',
+              subtitle: 'Kerala',
+              location: const LatLng(10.14, 76.18)),
+        ));
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Ride name'), 'Midnight club ride');
+    Future<void> tap(String text) async {
+      final button = find.text(text);
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> chooseDefault() async {
+      await tap('Departure date and time');
+      await tap('OK');
+      await tap('OK');
+    }
+
+    await chooseDefault();
+    expect(find.text('20 Nov · 00:55'), findsOneWidget);
+    now = DateTime(2026, 11, 20, 0, 55);
+    await tap('Create ride');
+    expect(find.text('Choose a departure time in the future.'), findsOneWidget);
+    expect(attempts, isEmpty);
+
+    await chooseDefault();
+    expect(find.text('Choose a departure time in the future.'), findsNothing);
+    await tap('Departure date and time');
+    await tap('OK');
+    now = DateTime(2026, 11, 20, 2);
+    await tap('OK');
+    expect(find.text('Choose a departure time in the future.'), findsOneWidget);
+    expect(attempts, isEmpty);
+
+    await chooseDefault();
+    await tap('Create ride');
+    expect(attempts.single['departure_mode'], 'SCHEDULED');
+    expect(attempts.single['scheduled_at'],
+        DateTime(2026, 11, 20, 3).toUtc().toIso8601String());
+    expect(find.text('Departure must be in the future.'), findsOneWidget);
+    await tap('Leave now');
+    expect(find.text('Departure must be in the future.'), findsNothing);
+    await tap('Create ride');
+    expect(attempts.last['departure_mode'], 'IMMEDIATE');
+    expect(attempts.last.containsKey('scheduled_at'), isFalse);
+    expect(attempts.last['title'], 'Midnight club ride');
+    expect(attempts.last['waypoints'], attempts.first['waypoints']);
+    expect(find.text('Immediate departure'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   testWidgets(

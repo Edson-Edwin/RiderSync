@@ -10,6 +10,10 @@ public class BookingRequest {
     private ZonedDateTime endTime;
     private PricingUnit pricingUnit;
 
+    private String renterName;
+    public String getRenterName() { return renterName; }
+    public void setRenterName(String renterName) { this.renterName = renterName; }
+
     public UUID getListingId() { return listingId; }
     public void setListingId(UUID listingId) { this.listingId = listingId; }
     public ZonedDateTime getStartTime() { return startTime; }

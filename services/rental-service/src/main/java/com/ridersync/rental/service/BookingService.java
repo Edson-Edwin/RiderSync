@@ -11,13 +11,24 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.web.server.ResponseStatusException;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
 @Service
 public class BookingService {
 
+    private static final Duration MINIMUM_PICKUP_LEAD = Duration.ofMinutes(15);
+
+    private final Clock clock;
     private final BookingRepository bookingRepository;
     private final RentalListingRepository rentalListingRepository;
     private final OutboxEventRepository outboxEventRepository;
@@ -25,7 +36,9 @@ public class BookingService {
     public BookingService(
             BookingRepository bookingRepository,
             RentalListingRepository rentalListingRepository,
-            OutboxEventRepository outboxEventRepository) {
+            OutboxEventRepository outboxEventRepository,
+            Clock clock) {
+        this.clock = clock;
         this.bookingRepository = bookingRepository;
         this.rentalListingRepository = rentalListingRepository;
         this.outboxEventRepository = outboxEventRepository;
@@ -33,25 +46,59 @@ public class BookingService {
 
     @Transactional
     public BookingResponse createBooking(BookingRequest request, UUID renterUserId, String idempotencyKey) {
-        if (request.getListingId() == null || request.getStartTime() == null || request.getEndTime() == null || request.getPricingUnit() == null) {
-            throw new IllegalArgumentException("Listing, start/end times and pricing unit are required");
+        if (request.getListingId() == null || request.getPricingUnit() == null) {
+            throw new IllegalArgumentException("Listing and pricing unit are required");
         }
-        if (!request.getEndTime().isAfter(request.getStartTime())) {
-            throw new IllegalArgumentException("End time must be after start time");
+        if (request.getStartTime() == null) {
+            throw new BookingFieldException(HttpStatus.BAD_REQUEST, "startTime", "Choose a pickup time.");
+        }
+        if (request.getEndTime() == null) {
+            throw new BookingFieldException(HttpStatus.BAD_REQUEST, "endTime", "Choose a return time after pickup.");
+        }
+        // The range serializer writes six fractional digits. Compare, price, and return
+        // the same instants that PostgreSQL preserves, including for pre-V12 bookings.
+        Instant pickup = request.getStartTime().toInstant().truncatedTo(ChronoUnit.MICROS);
+        Instant dropoff = request.getEndTime().toInstant().truncatedTo(ChronoUnit.MICROS);
+        String renterName = request.getRenterName();
+        if (renterName != null) {
+            renterName = renterName.strip();
+            if (renterName.codePointCount(0, renterName.length()) > 120 || renterName.codePoints().anyMatch(Character::isISOControl)) {
+                throw new BookingFieldException(HttpStatus.BAD_REQUEST, "renterName", "Use a pickup name of at most 120 characters without control characters.");
+            }
+            if (renterName.isEmpty()) renterName = null;
         }
         if (idempotencyKey != null) {
-            Optional<Booking> existingBooking = bookingRepository.findByIdempotencyKey(idempotencyKey);
+            if (idempotencyKey.isBlank() || idempotencyKey.codePointCount(0, idempotencyKey.length()) > 255) {
+                throw new BookingFieldException(HttpStatus.BAD_REQUEST, "idempotencyKey",
+                        "Provide a nonblank booking retry key of at most 255 characters.");
+            }
+            bookingRepository.lockBookingIntent("rental-booking:" + renterUserId + ":" + idempotencyKey);
+            Optional<Booking> existingBooking = bookingRepository.findByRenterUserIdAndIdempotencyKey(renterUserId, idempotencyKey);
             if (existingBooking.isPresent()) {
                 Booking booking = existingBooking.get();
-                if (!booking.getRenterUserId().equals(renterUserId)) {
-                    throw new SecurityException("Idempotency key mismatch on user");
+                var period = booking.getRentalPeriod();
+                if (!Objects.equals(renterName, booking.getRenterName())
+                        || !booking.getListing().getId().equals(request.getListingId())
+                        || booking.getPricingUnit() != request.getPricingUnit()
+                        || period.lower() == null || !pickup.equals(period.lower().toInstant())
+                        || period.upper() == null || !dropoff.equals(period.upper().toInstant())) {
+                    throw new BookingFieldException(HttpStatus.CONFLICT, "idempotencyKey",
+                            "This retry key was used for different booking details. Check My Rentals before making a new request.");
                 }
                 return toResponse(booking);
             }
         }
 
-        RentalListing listing = rentalListingRepository.findById(request.getListingId())
+        if (!dropoff.isAfter(pickup)) {
+            throw new BookingFieldException(HttpStatus.BAD_REQUEST, "endTime", "Choose a return time after pickup.");
+        }
+        // Serialize new reservations for one bike before their ranges reach the exclusion index.
+        RentalListing listing = rentalListingRepository.findForUpdate(request.getListingId())
                 .orElseThrow(() -> new IllegalArgumentException("Listing not found"));
+        if (pickup.isBefore(clock.instant().plus(MINIMUM_PICKUP_LEAD))) {
+            throw new BookingFieldException(HttpStatus.BAD_REQUEST, "startTime",
+                    "Choose a pickup time at least " + MINIMUM_PICKUP_LEAD.toMinutes() + " minutes from now.");
+        }
 
         if (listing.getStatus() != ListingStatus.ACTIVE) {
             throw new IllegalStateException("Listing is not active");
@@ -60,7 +107,8 @@ public class BookingService {
         Booking booking = new Booking();
         booking.setListing(listing);
         booking.setRenterUserId(renterUserId);
-        booking.setRentalPeriod(Range.closedOpen(request.getStartTime(), request.getEndTime()));
+        booking.setRenterName(renterName);
+        booking.setRentalPeriod(Range.closedOpen(pickup.atZone(ZoneOffset.UTC), dropoff.atZone(ZoneOffset.UTC)));
         booking.setStatus(BookingStatus.PENDING);
         booking.setPaymentStatus(PaymentStatus.UNPAID);
         booking.setPricingUnit(request.getPricingUnit());
@@ -78,8 +126,8 @@ public class BookingService {
         booking.setUnitPrice(unitPrice);
         
         // A billing day is 24 hours; a billing month is 30 days, matching the quote.
-        BigDecimal seconds = BigDecimal.valueOf(java.time.Duration.between(request.getStartTime().toInstant(), request.getEndTime().toInstant()).getSeconds())
-                .add(BigDecimal.valueOf(java.time.Duration.between(request.getStartTime().toInstant(), request.getEndTime().toInstant()).getNano(), 9));
+        Duration period = Duration.between(pickup, dropoff);
+        BigDecimal seconds = BigDecimal.valueOf(period.getSeconds()).add(BigDecimal.valueOf(period.getNano(), 9));
         long secondsPerUnit = switch (request.getPricingUnit()) {
             case HOURLY -> 3600L;
             case DAILY -> 86400L;
@@ -110,6 +158,14 @@ public class BookingService {
         res.setPricingUnit(booking.getPricingUnit());
         res.setUnitPrice(booking.getUnitPrice());
         res.setTotalAmount(booking.getTotalAmount());
+        res.setBikeTitle(booking.getBikeTitle());
+        res.setAgencyName(booking.getAgencyName());
+        res.setPickupAddress(booking.getPickupAddress());
+        res.setPickupInstructions(booking.getPickupInstructions());
+        res.setPickupContact(booking.getPickupContact());
+        res.setRentalTerms(booking.getRentalTerms());
+        res.setHistoricalDetailsAvailable(booking.isHistoricalDetailsAvailable());
+        res.setRenterName(booking.getRenterName());
         return res;
     }
 
@@ -128,6 +184,14 @@ public class BookingService {
         // Validate state machine transitions
         switch (newStatus) {
             case CONFIRMED:
+                if (booking.getStatus() != BookingStatus.PENDING) throw transitionConflict();
+                // Read the clock after acquiring the lock. Another writer may hold it past pickup.
+                var pickup = bookingRepository.lockPickupForConfirmation(bookingId).orElseThrow(this::transitionConflict);
+                if (!pickup.isAfter(clock.instant())) {
+                    throw new BookingFieldException(HttpStatus.CONFLICT, "startTime",
+                            "Pickup time has passed. Ask the renter to choose a new pickup time.");
+                }
+                break;
             case EXPIRED:
                 if (booking.getStatus() != BookingStatus.PENDING) throw transitionConflict();
                 break;
@@ -166,6 +230,17 @@ public class BookingService {
         return bookingRepository.findByRenterUserId(renterUserId).stream()
                 .map(this::toResponse)
                 .collect(java.util.stream.Collectors.toList());
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public BookingResponse getBooking(UUID id, UUID caller) {
+        Booking booking = bookingRepository.findVisibleBooking(id, caller)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found."));
+        BookingResponse response = toResponse(booking);
+        response.setStatusHistory(bookingRepository.getHistory(id).stream()
+                .map(entry -> new BookingResponse.StatusChange(BookingStatus.valueOf(entry.getStatus()), entry.getChangedAt()))
+                .toList());
+        return response;
     }
 
     private void saveOutboxEvent(String aggregateType, String aggregateId, String eventType, String payload) {

@@ -16,10 +16,10 @@ import java.util.UUID;
 public interface RideRepository extends JpaRepository<Ride, UUID> {
     interface MembershipView {
         UUID getRideId(); UUID getCreatorId(); UUID getUserId();
-        String getRole(); String getStatus();
+        String getRole(); String getStatus(); String getPrivacy();
     }
 
-    @Query("SELECT r.id AS rideId, r.creatorId AS creatorId, p.userId AS userId, p.role AS role, p.status AS status " +
+    @Query("SELECT r.id AS rideId, r.creatorId AS creatorId, r.privacy AS privacy, p.userId AS userId, p.role AS role, p.status AS status " +
            "FROM Ride r LEFT JOIN RideParticipant p ON p.rideId=r.id AND p.userId=:userId WHERE r.id=:rideId")
     Optional<MembershipView> findMembership(@Param("rideId") UUID rideId, @Param("userId") UUID userId);
 
@@ -27,9 +27,20 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
     @Query("SELECT r FROM Ride r WHERE r.id=:id")
     Optional<Ride> findForUpdate(@Param("id") UUID id);
 
+    // Serialize membership changes with handovers and record the actor for departure history.
+    @Query(value = "SELECT set_config('rides.actor', cast(:actor AS text), true) FROM rides_schema.rides WHERE id=:rideId FOR UPDATE", nativeQuery = true)
+    Optional<String> lockMembershipChanges(@Param("rideId") UUID rideId, @Param("actor") UUID actor);
+
+    @Query(value = "SELECT rides_schema.roll_call_transition_error(:rideId,:target)", nativeQuery = true)
+    Optional<String> rollCallTransitionIssue(@Param("rideId") UUID rideId, @Param("target") String target);
+
     List<Ride> findByCreatorId(UUID creatorId);
     List<Ride> findByStatus(String status);
     Optional<Ride> findByJoinCode(String joinCode);
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM Ride r WHERE r.joinCode=:code AND r.privacy='PRIVATE'")
+    Optional<Ride> findPrivateForJoin(@Param("code") String code);
+
     List<Ride> findByPrivacy(String privacy);
     List<Ride> findByStatusAndPrivacy(String status, String privacy);
 
@@ -65,7 +76,7 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
      * Returns a list of [rideId, count] object arrays to populate the participantCount field
      * without issuing N individual queries.
      */
-    @Query("SELECT p.rideId, COUNT(p) FROM RideParticipant p WHERE p.rideId IN :rideIds AND p.status = 'ACCEPTED' GROUP BY p.rideId")
+    @Query(value="SELECT id,rides_schema.occupied_seats(id) FROM rides_schema.rides WHERE id IN (:rideIds)", nativeQuery=true)
     List<Object[]> countParticipantsByRideIds(@Param("rideIds") List<UUID> rideIds);
 
     /**

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { eventsApi, apiFetch } from '../../api';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { eventVisibility } from './eventVisibility';
+import { eventsApi } from '../../api';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 const CATEGORY_COLORS = {
   FESTIVAL: '#f59e0b',
@@ -52,18 +53,29 @@ function formatCount(n) {
 
 export default function EventDetail() {
   const { id } = useParams();
+  const { user, loading, authError, checkAuth, setShowAuthModal } = useAuth();
+  if (loading) return <p role="status" className="page-container-responsive">Checking your session…</p>;
+  if (authError && !user) return <div role="alert" className="page-container-responsive">
+    <p>{authError}</p><button onClick={checkAuth}>Retry connection</button>
+  </div>;
+  return <EventDetailsForViewer key={JSON.stringify([id, user?.id])} id={id} user={user} onSignIn={() => setShowAuthModal(true)} />;
+}
+
+function EventDetailsForViewer({ id, user, onSignIn }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { user } = useAuth();
   const [rsvpLoading, setRsvpLoading] = useState(false);
   const [bookmarkLoading, setBookmarkLoading] = useState(false);
   const [notification, setNotification] = useState(null);
+  const [manualShareLink, setManualShareLink] = useState('');
 
   // Fetch event detail
-  const { data: event, isLoading, error } = useQuery({
-    queryKey: ['events', 'detail', id],
-    queryFn: () => eventsApi.getEvent(id),
-    enabled: Boolean(id),
+  const { data: event, isFetchedAfterMount, error, refetch } = useQuery({
+    queryKey: ['events', 'detail', id, user?.id ?? null],
+    queryFn: ({ signal }) => eventsApi.getEvent(id, { signal }),
+    refetchOnMount: 'always',
+    gcTime: 0,
+    retry: false,
   });
 
   const showNotification = (msg, type = 'success') => {
@@ -71,21 +83,24 @@ export default function EventDetail() {
     setTimeout(() => setNotification(null), 3000);
   };
 
+  const waitlisted = event?.rsvp_status === 'WAITLISTED';
+  const registered = event?.is_joined || waitlisted;
+
   const handleRsvp = async () => {
     if (!user) {
-      showNotification('Please sign in to join events.', 'error');
+      onSignIn();
       return;
     }
     setRsvpLoading(true);
     try {
-      if (event.is_paid && !event.is_joined) {
+      if (event.is_paid && !registered) {
         showNotification('Paid checkout is not available yet. No payment has been taken.', 'error');
-      } else if (event.is_joined) {
+      } else if (registered) {
         await eventsApi.cancelRsvp(id);
-        showNotification('You have left this event.');
+        showNotification(waitlisted ? 'You have left the waitlist.' : 'You have left this event.');
       } else {
-        await eventsApi.rsvp(id);
-        showNotification('You\'ve joined this event! 🎉');
+        const registration = await eventsApi.rsvp(id);
+        showNotification(registration?.status === 'WAITLISTED' ? 'You are on the waitlist.' : 'You have joined this event.');
       }
       queryClient.invalidateQueries({ queryKey: ['events'] });
     } catch (err) {
@@ -100,7 +115,7 @@ export default function EventDetail() {
 
   const handleBookmark = async () => {
     if (!user) {
-      showNotification('Please sign in to bookmark events.', 'error');
+      onSignIn();
       return;
     }
     setBookmarkLoading(true);
@@ -132,12 +147,23 @@ export default function EventDetail() {
     }
   };
 
+  const copyEventLink = async () => {
+    const link = new URL(`/events/${encodeURIComponent(id)}`, window.location.origin).href;
+    try {
+      await navigator.clipboard.writeText(link);
+      setManualShareLink('');
+      showNotification('Event link copied.');
+    } catch {
+      setManualShareLink(link);
+    }
+  };
+
   const isOrganizer = event && user && event.creator_id === user.id;
   const catColor = event ? (CATEGORY_COLORS[event.event_type] || '#10b981') : '#10b981';
   const isFull = event?.capacity != null && event.attendee_count >= event.capacity;
 
   // Loading state
-  if (isLoading) {
+  if (!isFetchedAfterMount && !error) {
     return (
       <div style={{ minHeight: '100vh', background: 'var(--bg-main)', paddingTop: '80px' }}>
         <div style={{ maxWidth: '800px', margin: '0 auto', padding: '24px' }}>
@@ -150,12 +176,15 @@ export default function EventDetail() {
 
   // Error state
   if (error || !event) {
+    const inaccessible = !event && !error || [401, 403, 404].includes(error?.status);
     return (
       <div style={{ minHeight: '100vh', background: 'var(--bg-main)', paddingTop: '80px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center', padding: '48px' }}>
           <div style={{ fontSize: '48px', marginBottom: '16px' }}>😕</div>
-          <h2 style={{ fontSize: '20px', fontWeight: '700', color: '#09090b', marginBottom: '8px' }}>Event not found</h2>
-          <p style={{ color: '#71717a', marginBottom: '24px' }}>This event may have been deleted or moved.</p>
+          <h2 style={{ fontSize: '20px', fontWeight: '700', color: '#09090b', marginBottom: '8px' }}>{inaccessible ? 'Event unavailable' : 'Could not load event'}</h2>
+          <p style={{ color: '#71717a', marginBottom: '24px' }}>{inaccessible ? 'Check your link and the account you used to register.' : 'Check your connection and try again.'}</p>
+          {!user && inaccessible && <button onClick={onSignIn}>Sign in</button>}
+          {!inaccessible && <button onClick={() => refetch()}>Try again</button>}
           <Link to="/events" style={{ padding: '10px 24px', background: '#09090b', color: '#fff', borderRadius: '10px', textDecoration: 'none', fontSize: '14px', fontWeight: '600' }}>
             Back to Events
           </Link>
@@ -168,7 +197,7 @@ export default function EventDetail() {
     <div style={{ minHeight: '100vh', background: 'var(--bg-main)', paddingTop: '64px' }}>
       {/* Toast notification */}
       {notification && (
-        <div style={{
+        <div role="status" style={{
           position: 'fixed', top: '80px', left: '50%', transform: 'translateX(-50%)',
           background: notification.type === 'error' ? '#fef2f2' : '#f0fdf4',
           border: `1px solid ${notification.type === 'error' ? '#fecaca' : '#bbf7d0'}`,
@@ -258,10 +287,19 @@ export default function EventDetail() {
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#52525b' }}>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#a855f7" strokeWidth="2.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                <span>{formatCount(event.attendee_count)} interested</span>
+                <span>{formatCount(event.attendee_count)} attending</span>
                 {event.capacity && <span style={{ color: '#a1a1aa' }}>/ {event.capacity} capacity</span>}
               </div>
             </div>
+
+            <section aria-label="Event visibility" style={{ marginBottom: '20px' }}>
+              <strong>{eventVisibility.get(event.visibility)?.label ?? 'Visibility unavailable'}</strong>
+              <p>{eventVisibility.get(event.visibility)?.description}</p>
+              {['PUBLIC', 'UNLISTED'].includes(event.visibility) && event.status !== 'DRAFT' && <>
+                <button type="button" onClick={copyEventLink}>Copy event link</button>
+                {manualShareLink && <label>Event link<input readOnly value={manualShareLink} onFocus={e => e.target.select()} /></label>}
+              </>}
+            </section>
 
             {/* Description */}
             <div style={{ background: '#fff', borderRadius: '14px', padding: '20px', border: '1px solid rgba(0,0,0,0.08)', marginBottom: '16px' }}>
@@ -277,6 +315,9 @@ export default function EventDetail() {
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
                 Location
               </h2>
+              {event.venue_changed_at && (
+                <p role="status"><strong>Venue changed.</strong> Check the updated address and map pin before travelling.</p>
+              )}
               {event.location?.location_name && (
                 <div style={{ fontSize: '14px', fontWeight: '600', color: '#09090b', marginBottom: '4px' }}>
                   {event.location.location_name}
@@ -292,9 +333,9 @@ export default function EventDetail() {
                 {event.location?.state && `, ${event.location.state}`}
                 {event.location?.country && `, ${event.location.country}`}
               </div>
-              {event.latitude && event.longitude && (
+              {event.location?.latitude != null && event.location?.longitude != null && (
                 <a
-                  href={`https://www.google.com/maps?q=${event.latitude},${event.longitude}`}
+                  href={`https://www.google.com/maps?q=${event.location.latitude},${event.location.longitude}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{
@@ -345,8 +386,8 @@ export default function EventDetail() {
                   {formatCount(event.attendee_count)}
                 </div>
                 <div style={{ fontSize: '12px', color: '#71717a' }}>
-                  people interested
-                  {event.capacity && ` · ${event.capacity - event.attendee_count} spots left`}
+                  attending
+                  {event.capacity != null && ` · ${Math.max(0, event.capacity - event.attendee_count)} spots left`}
                 </div>
 
                 {/* Capacity bar */}
@@ -367,16 +408,17 @@ export default function EventDetail() {
                 )}
               </div>
 
+              {waitlisted && <p>You are on the waitlist.</p>}
               {/* Join button */}
               <button
                 onClick={handleRsvp}
-                disabled={rsvpLoading || (isFull && !event.is_joined)}
+                disabled={rsvpLoading || (isFull && !registered)}
                 style={{
                   width: '100%', padding: '12px',
-                  background: event.is_joined ? '#f0fdf4' : (isFull ? '#f4f5f8' : '#09090b'),
-                  color: event.is_joined ? '#16a34a' : (isFull ? '#a1a1aa' : '#fff'),
-                  border: event.is_joined ? '1.5px solid #bbf7d0' : '1.5px solid transparent',
-                  borderRadius: '12px', cursor: (rsvpLoading || (isFull && !event.is_joined)) ? 'not-allowed' : 'pointer',
+                  background: registered ? '#f0fdf4' : (isFull ? '#f4f5f8' : '#09090b'),
+                  color: registered ? '#16a34a' : (isFull ? '#a1a1aa' : '#fff'),
+                  border: registered ? '1.5px solid #bbf7d0' : '1.5px solid transparent',
+                  borderRadius: '12px', cursor: (rsvpLoading || (isFull && !registered)) ? 'not-allowed' : 'pointer',
                   fontSize: '14px', fontWeight: '700',
                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
                   fontFamily: 'var(--font-display)',
@@ -388,6 +430,8 @@ export default function EventDetail() {
                     <div style={{ width: '14px', height: '14px', border: '2px solid currentColor', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
                     Processing...
                   </>
+                ) : waitlisted ? (
+                  'Leave waitlist'
                 ) : event.is_joined ? (
                   <>✓ {event.is_paid ? 'Ticket Purchased' : 'Joined'} · {event.is_paid ? 'Refund' : 'Leave'}</>
                 ) : isFull ? (
@@ -395,7 +439,7 @@ export default function EventDetail() {
                 ) : event.is_paid ? (
                   `Buy Ticket - $${event.ticket_price}`
                 ) : (
-                  'Join Event (Free)'
+                  user ? 'Join Event (Free)' : 'Sign in to join'
                 )}
               </button>
 
@@ -457,12 +501,10 @@ export default function EventDetail() {
                     )}
                   </span>
                 </div>
-                {event.capacity && (
-                  <div style={{ display: 'flex', gap: '10px', fontSize: '12px' }}>
-                    <span style={{ color: '#a1a1aa', minWidth: '60px' }}>Capacity</span>
-                    <span style={{ color: '#09090b', fontWeight: '500' }}>{event.capacity}</span>
-                  </div>
-                )}
+                <div style={{ display: 'flex', gap: '10px', fontSize: '12px' }}>
+                  <span style={{ color: '#a1a1aa', minWidth: '60px' }}>Capacity</span>
+                  <span style={{ color: '#09090b', fontWeight: '500' }}>{event.capacity ?? 'Unlimited'}</span>
+                </div>
               </div>
             </div>
           </div>

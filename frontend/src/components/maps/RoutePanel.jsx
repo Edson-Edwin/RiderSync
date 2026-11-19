@@ -1,3 +1,6 @@
+import { StopPlanFields } from '../rides/RideBriefing';
+import { stopSummary } from '../../lib/rideBriefing';
+import RideVisibilityField from '../rides/RideVisibilityField';
 import useReducedMotion from '../../hooks/useReducedMotion';
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -23,12 +26,12 @@ const getCategoryIcon = (cat) => {
 };
 
 const RoutePanel = React.memo(({
-  editable = true, isLeader, hasRide, editing, onEdit, onCancelEdit, onSave, saving, notice,
+  editable = true, isLeader, canChangeVisibility, hasRide, editing, visibility, visibilityChanged, onChangeVisibility, onEdit, onCancelEdit, onSave, saving, notice,
   isPanelCollapsed,
   setIsPanelCollapsed,
   routeResult,
-  waypoints,
-  setWaypoints,
+  waypoints, onStopPlan,
+  onChangeWaypointName,
   activeInputIndex,
   setActiveInputIndex,
   activeQuery,
@@ -79,8 +82,12 @@ const RoutePanel = React.memo(({
           {hasRide && <div className="route-publish-controls">
             <p>Navigation starts at your GPS location, then follows the ride start, checkpoints and destination.</p>
             {isLeader && !editing && <button type="button" onClick={onEdit}>Edit shared ride route</button>}
-            {editing && <><button type="button" onClick={onSave} disabled={saving}>{saving ? 'Saving…' : 'Publish route to all riders'}</button><button type="button" onClick={onCancelEdit} disabled={saving}>Cancel edits</button></>}
-            {!isLeader && <small>The ride leader manages these shared stops.</small>}
+            {isLeader && editing && <>
+              {canChangeVisibility && <RideVisibilityField value={visibility} onChange={onChangeVisibility} disabled={saving} />}
+              <button type="button" onClick={onSave} disabled={saving}>{saving ? 'Saving…' : visibilityChanged ? 'Save visibility and route' : 'Publish route to all riders'}</button>
+              <button type="button" onClick={onCancelEdit} disabled={saving}>Cancel edits</button>
+            </>}
+            {!isLeader && <small>The owner and co-leaders manage these shared stops.</small>}
           </div>}
           {error && <p role="alert" style={{ color: '#b91c1c', fontSize: 13 }}>{error}</p>}
           {searching && <p role="status" style={{ fontSize: 13 }}>Searching locations…</p>}
@@ -116,9 +123,7 @@ const RoutePanel = React.memo(({
                       }}
                       onChange={(e) => {
                         setActiveQuery(e.target.value);
-                        const copy = [...waypoints];
-                        copy[idx] = { ...copy[idx], name: e.target.value, lat: null, lon: null };
-                        setWaypoints(copy);
+                        onChangeWaypointName(idx, e.target.value);
                       }}
                       placeholder={isStart ? 'Choose starting point...' : isEnd ? 'Choose destination...' : `Stopover ${idx}...`}
                       style={{ flex: 1, minWidth: 0, border: 'none', background: 'transparent', fontWeight: '700', fontSize: '0.85rem', color: '#0f172a', outline: 'none' }}
@@ -136,10 +141,10 @@ const RoutePanel = React.memo(({
 
                     {!isStart && !isEnd && editable && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
-                        <button aria-label={`Move checkpoint ${idx} earlier`} onClick={() => handleMoveWaypoint(idx, -1)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
+                        <button type="button" disabled={idx === 1} aria-label={`Move checkpoint ${idx} earlier`} onClick={() => handleMoveWaypoint(idx, -1)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
                           <UpIcon size={14} />
                         </button>
-                        <button aria-label={`Move checkpoint ${idx} later`} onClick={() => handleMoveWaypoint(idx, 1)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
+                        <button type="button" disabled={idx === waypoints.length - 2} aria-label={`Move checkpoint ${idx} later`} onClick={() => handleMoveWaypoint(idx, 1)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)' }}>
                           <DownIcon size={14} />
                         </button>
                         <button aria-label={`Remove checkpoint ${idx}`} onClick={() => handleRemoveStopover(idx)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#ef4444' }}>
@@ -149,6 +154,8 @@ const RoutePanel = React.memo(({
                     )}
                   </div>
 
+                    {!isStart && !isEnd && editable && onStopPlan && <StopPlanFields index={idx} value={wp.stop_plan} onChange={plan => onStopPlan(idx, plan)} />}
+                    {!editable && stopSummary(wp.stop_plan) && <p>{stopSummary(wp.stop_plan)}</p>}
                     {isFocused && searchResults.length > 0 && (
                       <div className="map-search-results" aria-label="Location search results"
                         style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, zIndex: 1300, background: '#ffffff', borderRadius: '14px', border: '1px solid rgba(10, 92, 83, 0.2)', boxShadow: '0 12px 32px rgba(15, 23, 42, 0.2)', padding: '0.5rem', maxHeight: '200px', overflowY: 'auto' }}

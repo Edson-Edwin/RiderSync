@@ -21,6 +21,10 @@ public class RentalListingController {
         this.rentalListingService = rentalListingService;
     }
 
+    private static UUID viewerId(Authentication auth) {
+        return auth == null ? null : UUID.fromString(auth.getName());
+    }
+
     @PostMapping("/bikes")
     public ResponseEntity<RentalListingDto> createListing(@RequestBody RentalListingDto request, Authentication authentication) {
         UUID userId = UUID.fromString(authentication.getName());
@@ -41,8 +45,8 @@ public class RentalListingController {
     }
 
     @GetMapping("/bikes/{id}")
-    public ResponseEntity<RentalListingDto> getListingById(@PathVariable UUID id) {
-        return ResponseEntity.ok(rentalListingService.getListingById(id));
+    public ResponseEntity<RentalListingDto> getListingById(@PathVariable UUID id, Authentication authentication) {
+        return ResponseEntity.ok(rentalListingService.getListingById(id, viewerId(authentication)));
     }
 
     @GetMapping({"/my/listings", "/bikes/my/listings"})
@@ -82,8 +86,8 @@ public class RentalListingController {
     // ─── Photos Endpoints ─────────────────────────────────────────────────────────
 
     @GetMapping("/bikes/{id}/photos")
-    public ResponseEntity<List<RentalListingPhotoDto>> getPhotos(@PathVariable UUID id) {
-        return ResponseEntity.ok(rentalListingService.getPhotos(id));
+    public ResponseEntity<List<RentalListingPhotoDto>> getPhotos(@PathVariable UUID id, Authentication authentication) {
+        return ResponseEntity.ok(rentalListingService.getPhotos(id, viewerId(authentication)));
     }
 
     @PostMapping("/bikes/{id}/photos")

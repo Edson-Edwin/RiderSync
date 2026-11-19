@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { escapeHtml } from '../../lib/safeHtml';
 import React, { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
@@ -165,7 +166,7 @@ const MapCanvas = React.memo(({
                 if (updated.length === 0) {
                   updated.push({ id: '1', name: placeName, lat, lon: lng });
                 } else {
-                  updated[0] = { id: '1', name: placeName, lat, lon: lng };
+                  updated[0] = { ...updated[0], name: placeName, lat, lon: lng };
                 }
                 updateWaypointMarkers(map, updated);
                 handleCalculateRoute(map, updated);
@@ -179,11 +180,11 @@ const MapCanvas = React.memo(({
               setWaypoints((prev) => {
                 let updated;
                 if (prev.length <= 1) {
-                  updated = [...prev, { id: String(Date.now()), name: placeName, lat, lon: lng }];
+                  updated = [...prev, { id: uuidv4(), name: placeName, lat, lon: lng }];
                 } else {
                   updated = [
                     ...prev.slice(0, prev.length - 1),
-                    { id: String(Date.now()), name: placeName, lat, lon: lng },
+                    { id: uuidv4(), name: placeName, lat, lon: lng },
                     prev[prev.length - 1]
                   ];
                 }
@@ -204,7 +205,7 @@ const MapCanvas = React.memo(({
                 } else if (updated.length === 1) {
                   updated.push({ id: '2', name: placeName, lat, lon: lng });
                 } else {
-                  updated[updated.length - 1] = { id: String(updated.length), name: placeName, lat, lon: lng };
+                  updated[updated.length - 1] = { ...updated[updated.length - 1], name: placeName, lat, lon: lng };
                 }
                 updateWaypointMarkers(map, updated);
                 handleCalculateRoute(map, updated);

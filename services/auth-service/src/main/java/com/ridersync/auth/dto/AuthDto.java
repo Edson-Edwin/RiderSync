@@ -1,10 +1,11 @@
 package com.ridersync.auth.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.IntNode;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
-
-import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.UUID;
 
@@ -225,8 +226,9 @@ public class AuthDto {
     public static class UpdateUserRequest {
         @jakarta.validation.constraints.Size(max = 255)
         private String fullName;
-        @jakarta.validation.constraints.Size(max = 50)
         private String phoneNumber;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean phoneNumberSupplied;
         @jakarta.validation.constraints.Size(max = 2048)
         private String avatarUrl;
         @jakarta.validation.constraints.Size(max = 255)
@@ -246,7 +248,7 @@ public class AuthDto {
 
         public UpdateUserRequest(String fullName, String phoneNumber, String avatarUrl, String nationality, String bloodGroup, String gender, java.time.LocalDate dateOfBirth, String address) {
             this.fullName = fullName;
-            this.phoneNumber = phoneNumber;
+            setPhoneNumber(phoneNumber);
             this.avatarUrl = avatarUrl;
             this.nationality = nationality;
             this.bloodGroup = bloodGroup;
@@ -260,7 +262,9 @@ public class AuthDto {
         public void setFullName(String fullName) { this.fullName = fullName; }
 
         public String getPhoneNumber() { return phoneNumber; }
-        public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; }
+        public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; this.phoneNumberSupplied = true; }
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isPhoneNumberSupplied() { return phoneNumberSupplied; }
 
         public String getAvatarUrl() { return avatarUrl; }
         public void setAvatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; }
@@ -304,13 +308,17 @@ public class AuthDto {
     public static class AdminUpdateUserRequest {
         private String fullName;
         private String phoneNumber;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean phoneNumberSupplied;
         private Boolean isActive;
         private String role;
 
         public String getFullName() { return fullName; }
         public void setFullName(String fullName) { this.fullName = fullName; }
         public String getPhoneNumber() { return phoneNumber; }
-        public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; }
+        public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; this.phoneNumberSupplied = true; }
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isPhoneNumberSupplied() { return phoneNumberSupplied; }
         public Boolean getIsActive() { return isActive; }
         public void setIsActive(Boolean isActive) { this.isActive = isActive; }
         public String getRole() { return role; }
@@ -342,27 +350,38 @@ public class AuthDto {
         private String make;
         @NotBlank
         private String model;
-        @NotNull
-        private Integer year;
+        private JsonNode year;
         private String licensePlate;
         private String color;
         @JsonProperty("engine_cc")
-        private Integer displacementCc;
+        private JsonNode displacementCc;
         private Boolean isPrimary;
         @JsonProperty("owner_name")
         private String ownerName;
+
+        // Omitted optional fields preserve stored values; explicit null clears them.
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean yearSupplied;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean licensePlateSupplied;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean colorSupplied;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean displacementCcSupplied;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean ownerNameSupplied;
 
         public MotorcycleRequest() {}
 
         public MotorcycleRequest(String make, String model, Integer year, String licensePlate, String color, Integer displacementCc, Boolean isPrimary, String ownerName) {
             this.make = make;
             this.model = model;
-            this.year = year;
-            this.licensePlate = licensePlate;
-            this.color = color;
-            this.displacementCc = displacementCc;
+            setYear(year);
+            setLicensePlate(licensePlate);
+            setColor(color);
+            setDisplacementCc(displacementCc);
             this.isPrimary = isPrimary;
-            this.ownerName = ownerName;
+            setOwnerName(ownerName);
         }
 
         public String getMake() { return make; }
@@ -371,23 +390,55 @@ public class AuthDto {
         public String getModel() { return model; }
         public void setModel(String model) { this.model = model; }
 
-        public Integer getYear() { return year; }
-        public void setYear(Integer year) { this.year = year; }
+        public Integer getYear() {
+            return MotorcycleNumber.YEAR.read(year);
+        }
+
+        public void setYear(Integer year) { readYear(year == null ? null : IntNode.valueOf(year)); }
+
+        @JsonSetter("year")
+        public void readYear(JsonNode value) {
+            year = value;
+            yearSupplied = true;
+        }
+
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isYearSupplied() { return yearSupplied; }
 
         public String getLicensePlate() { return licensePlate; }
-        public void setLicensePlate(String licensePlate) { this.licensePlate = licensePlate; }
+        public void setLicensePlate(String licensePlate) { this.licensePlate = licensePlate; this.licensePlateSupplied = true; }
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isLicensePlateSupplied() { return licensePlateSupplied; }
 
         public String getColor() { return color; }
-        public void setColor(String color) { this.color = color; }
+        public void setColor(String color) { this.color = color; this.colorSupplied = true; }
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isColorSupplied() { return colorSupplied; }
 
-        public Integer getDisplacementCc() { return displacementCc; }
-        public void setDisplacementCc(Integer displacementCc) { this.displacementCc = displacementCc; }
+        public Integer getDisplacementCc() {
+            return MotorcycleNumber.ENGINE_CC.read(displacementCc);
+        }
+
+        public void setDisplacementCc(Integer value) {
+            readDisplacementCc(value == null ? null : IntNode.valueOf(value));
+        }
+
+        @JsonSetter("engine_cc")
+        public void readDisplacementCc(JsonNode value) {
+            displacementCc = value;
+            displacementCcSupplied = true;
+        }
+
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isDisplacementCcSupplied() { return displacementCcSupplied; }
 
         public Boolean getIsPrimary() { return isPrimary; }
         public void setIsPrimary(Boolean isPrimary) { this.isPrimary = isPrimary; }
 
         public String getOwnerName() { return ownerName; }
-        public void setOwnerName(String ownerName) { this.ownerName = ownerName; }
+        public void setOwnerName(String ownerName) { this.ownerName = ownerName; this.ownerNameSupplied = true; }
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isOwnerNameSupplied() { return ownerNameSupplied; }
     }
 
     public static class MotorcycleResponse {
@@ -482,7 +533,6 @@ public class AuthDto {
         @NotBlank
         private String name;
         private String relationship;
-        @NotBlank
         private String phoneNumber;
 
         public EmergencyContactRequest() {}

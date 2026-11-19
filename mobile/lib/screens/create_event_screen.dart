@@ -1,8 +1,16 @@
+import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../core/network/api_client.dart';
 import '../services/geocoding_service.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/place_picker.dart';
+import '../widgets/event_venue.dart';
+import '../widgets/event_form_fields.dart';
+import '../widgets/event_visibility.dart';
+import '../widgets/event_schedule.dart';
+import '../core/errors/exceptions.dart';
+import '../widgets/event_capacity_field.dart';
 
 class CreateEventScreen extends StatefulWidget {
   const CreateEventScreen({super.key});
@@ -16,10 +24,28 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
       _description = TextEditingController(),
       _capacity = TextEditingController();
   GeocodingResult? _place;
-  DateTime? _date, _end;
+  final _schedule = EventSchedule();
+  final _scheduleKey = GlobalKey<EventScheduleFieldsState>();
   String _type = 'MEETUP';
+  EventVisibility? _visibility;
+  late final String _publicationKey = _newPublicationKey();
+  // A retry replays the original body, even after the event has started.
+  Map<String, dynamic>? _pendingPublication;
   bool _busy = false;
   String? _error;
+  ServerException? _fieldError;
+
+  bool get _editable => !_busy && _pendingPublication == null;
+
+  static String _newPublicationKey() {
+    final random = Random.secure();
+    return base64UrlEncode(List.generate(24, (_) => random.nextInt(256)));
+  }
+
+  void _changed(String field) {
+    if (_fieldError?.field == field) setState(() => _fieldError = null);
+  }
+
   @override
   void dispose() {
     _title.dispose();
@@ -28,64 +54,63 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
     super.dispose();
   }
 
-  Future<void> _schedule({bool end = false}) async {
-    final now = DateTime.now();
-    final selected = (end ? _end ?? _date : _date) ?? now;
-    final initial = selected.isBefore(now) ? now : selected;
-    final date = await showDatePicker(
-        context: context,
-        initialDate: initial,
-        firstDate: DateTime(now.year, now.month, now.day),
-        lastDate: now.add(const Duration(days: 730)));
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(
-        context: context, initialTime: TimeOfDay.fromDateTime(initial));
-    if (time != null && mounted) {
-      setState(() {
-        final value =
-            DateTime(date.year, date.month, date.day, time.hour, time.minute);
-        if (end) {
-          _end = value;
-        } else {
-          _date = value;
-        }
-      });
-    }
-  }
-
   Future<void> _save() async {
-    if (_busy || !_form.currentState!.validate()) return;
-    if (_place == null || _date == null || _date!.isBefore(DateTime.now())) {
-      setState(() => _error = 'Choose a venue and a future date.');
-      return;
-    }
-    if (_end != null && !_end!.isAfter(_date!)) {
-      setState(() => _error = 'End time must be after the start time.');
-      return;
+    if (_busy) return;
+    if (_pendingPublication == null) {
+      if (!validateEventForm(_form.currentState!)) return;
+      if (_visibility == null) {
+        setState(() => _error = 'Choose who can see this event.');
+        return;
+      }
+      if (!_scheduleKey.currentState!.validate()) return;
+      _pendingPublication = {
+        'title': trimEventText(_title.text),
+        'description': trimEventText(_description.text),
+        'event_type': _type,
+        ..._schedule.payload,
+        if (_capacity.text.trim().isNotEmpty)
+          'capacity': int.parse(_capacity.text.trim()),
+        'location_name': trimEventText(_place!.title),
+        'address': _place!.address,
+        'city': _place!.city,
+        'state': _place!.state,
+        'country': _place!.country,
+        'latitude': _place!.location.latitude,
+        'longitude': _place!.location.longitude,
+        'visibility': _visibility!.apiValue,
+        'is_paid': false
+      };
     }
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await ApiClient.post('/events', body: {
-        'title': _title.text.trim(),
-        'description': _description.text.trim(),
-        'event_type': _type,
-        'start_at': _date!.toUtc().toIso8601String(),
-        if (_end != null) 'end_at': _end!.toUtc().toIso8601String(),
-        if (_capacity.text.trim().isNotEmpty)
-          'capacity': int.parse(_capacity.text.trim()),
-        'location_name': _place!.title,
-        'address': _place!.subtitle,
-        'latitude': _place!.location.latitude,
-        'longitude': _place!.location.longitude,
-        'visibility': 'PUBLIC',
-        'is_paid': false
-      });
-      if (mounted) Navigator.pop(context, true);
+      final event = await ApiClient.post('/events',
+          body: _pendingPublication,
+          headers: {'Idempotency-Key': _publicationKey});
+      if (mounted) Navigator.pop(context, event['id'] as String);
     } catch (e) {
-      if (mounted) setState(() => _error = friendlyError(e));
+      if (!mounted) return;
+      final status = e is ServerException ? e.statusCode : null;
+      final rejected = e is UnauthorizedException ||
+          (status != null && status >= 400 && status < 500 && status != 408);
+      if (!rejected) {
+        setState(() => _error =
+            'Publication could not be confirmed. Retry to open your event, then you can edit its details.');
+        return;
+      }
+      _pendingPublication = null;
+      if (e is ServerException &&
+          {'title', 'description', 'capacity', ...EventVenueField.fields}
+              .contains(e.field)) {
+        setState(() => _fieldError = e);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) validateEventForm(_form.currentState!);
+        });
+      } else if (!_scheduleKey.currentState!.showApiError(e)) {
+        setState(() => _error = friendlyError(e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -96,103 +121,75 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
       appBar: AppBar(title: const Text('Create an event')),
       body: Form(
           key: _form,
-          child: ListView(padding: const EdgeInsets.all(24), children: [
+          child: EventFormBody(children: [
             Text('Bring people together.',
                 style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: 24),
-            TextFormField(
-                controller: _title,
-                enabled: !_busy,
-                maxLength: 200,
-                decoration: const InputDecoration(labelText: 'Event name'),
-                validator: (s) => (s?.trim().length ?? 0) < 3
-                    ? 'Use at least 3 characters'
-                    : null),
-            const SizedBox(height: 12),
-            TextFormField(
-                controller: _description,
-                enabled: !_busy,
-                minLines: 3,
-                maxLines: 6,
-                maxLength: 3000,
-                decoration:
-                    const InputDecoration(labelText: 'What’s the plan?'),
-                validator: (s) => (s?.trim().length ?? 0) < 10
-                    ? 'Use at least 10 characters'
-                    : null),
+            EventTextFields(
+                title: _title,
+                description: _description,
+                descriptionLabel: 'What’s the plan?',
+                enabled: _editable,
+                serverError: _fieldError,
+                onChanged: _changed),
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
                 initialValue: _type,
                 decoration: const InputDecoration(labelText: 'Event type'),
-                items: [
-                  'MEETUP',
-                  'FESTIVAL',
-                  'HACKATHON',
-                  'CHARITY',
-                  'DJ',
-                  'PARTY',
-                  'CONCERT',
-                  'OTHERS'
-                ]
+                items: eventTypes
                     .map((s) => DropdownMenuItem(
                         value: s, child: Text(s.toLowerCase())))
                     .toList(),
-                onChanged: _busy ? null : (s) => setState(() => _type = s!)),
+                onChanged:
+                    !_editable ? null : (s) => setState(() => _type = s!)),
             const SizedBox(height: 16),
-            Card(
-                child: ListTile(
-                    leading: const Icon(Icons.place_outlined),
-                    title: Text(_place?.title ?? 'Choose a venue'),
-                    subtitle: _place == null ? null : Text(_place!.subtitle),
-                    onTap: _busy
-                        ? null
-                        : () async {
-                            final place =
-                                await pickPlace(context, 'Event venue');
-                            if (place != null && mounted) {
-                              setState(() => _place = place);
-                            }
-                          })),
+            EventVenueField(
+                key: ObjectKey(_place),
+                name: _place?.title,
+                latitude: _place?.location.latitude,
+                longitude: _place?.location.longitude,
+                serverError: _fieldError,
+                child: Card(
+                    child: ListTile(
+                        leading: const Icon(Icons.place_outlined),
+                        title: Text(_place?.title ?? 'Choose a venue'),
+                        subtitle:
+                            _place == null ? null : Text(_place!.subtitle),
+                        onTap: !_editable
+                            ? null
+                            : () async {
+                                final place =
+                                    await pickPlace(context, 'Event venue');
+                                if (place != null && mounted) {
+                                  setState(() {
+                                    _place = place;
+                                    if (EventVenueField.fields
+                                        .contains(_fieldError?.field)) {
+                                      _fieldError = null;
+                                    }
+                                  });
+                                }
+                              }))),
             const SizedBox(height: 12),
-            Card(
-                child: ListTile(
-                    leading: const Icon(Icons.schedule),
-                    title: const Text('Date and time'),
-                    subtitle: Text(shortDate(_date)),
-                    onTap: _busy ? null : () => _schedule())),
-            const SizedBox(height: 12),
-            Card(
-                child: ListTile(
-                    leading: const Icon(Icons.event_available_outlined),
-                    title: const Text('End time (optional)'),
-                    subtitle: Text(
-                        _end == null ? 'No end time set' : shortDate(_end)),
-                    trailing: _end == null
-                        ? null
-                        : IconButton(
-                            tooltip: 'Clear end time',
-                            onPressed: _busy
-                                ? null
-                                : () => setState(() => _end = null),
-                            icon: const Icon(Icons.close)),
-                    onTap: _busy ? null : () => _schedule(end: true))),
+            EventScheduleFields(
+                key: _scheduleKey, schedule: _schedule, enabled: _editable),
             const SizedBox(height: 16),
-            TextFormField(
+            EventCapacityField(
                 controller: _capacity,
-                enabled: !_busy,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                    labelText: 'Capacity (optional)',
-                    helperText: 'Leave blank for unlimited places.'),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) return null;
-                  final capacity = int.tryParse(value.trim());
-                  return capacity == null || capacity <= 0
-                      ? 'Enter a positive whole number'
-                      : null;
-                }),
+                enabled: _editable,
+                serverError: _fieldError?.field == 'capacity'
+                    ? _fieldError?.message
+                    : null,
+                onChanged: () => _changed('capacity')),
             const SizedBox(height: 24),
-            const Text('This creates a free, public event.'),
+            EventVisibilityField(
+                value: _visibility,
+                requireSelection: true,
+                onChanged: !_editable
+                    ? null
+                    : (value) => setState(() => _visibility = value)),
+            const SizedBox(height: 12),
+            const Text('Registration is free.'),
             if (_error != null)
               Padding(
                   padding: const EdgeInsets.symmetric(vertical: 16),
@@ -202,6 +199,10 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
             const SizedBox(height: 20),
             FilledButton(
                 onPressed: _busy ? null : _save,
-                child: Text(_busy ? 'Publishing…' : 'Publish event'))
+                child: Text(_busy
+                    ? 'Publishing…'
+                    : _pendingPublication != null
+                        ? 'Retry publication'
+                        : 'Publish event'))
           ])));
 }

@@ -81,7 +81,7 @@ test('same-day hourly booking preserves pickup and return instants and daily ren
   let booked;
   await page.route('**/api/v1/rent/bookings', route => {
     booked = route.request().postDataJSON();
-    return route.fulfill({ status: 201, json: { ...mobileBooking, ...booked } });
+    return route.fulfill({ status: 201, json: { ...mobileBooking, ...booked, status: 'PENDING' } });
   });
   await page.goto('/rent/bikes/listing-one');
   await page.getByRole('button', { name: /^Daily ₹/ }).click();
@@ -103,8 +103,9 @@ test('same-day hourly booking preserves pickup and return instants and daily ren
 });
 
 test('editing event dates saves local instants and can clear the optional end', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-01-01T12:00:00Z'));
   await installMobileFixtures(page);
-  let event = { ...mobileEvent, start_at: '2027-01-15T17:00:00Z', end_at: '2027-01-16T02:00:00Z',
+  let event = { ...mobileEvent, creator_id: mobileUser.id, visibility: 'PUBLIC', start_at: '2027-01-15T17:00:00Z', end_at: '2027-01-16T02:00:00Z',
     location: { location_name: 'Riders Cafe', latitude: 9.93, longitude: 76.26 } };
   let updated;
   await page.route('**/api/v1/events/event-one', route => {
@@ -117,10 +118,12 @@ test('editing event dates saves local instants and can clear the optional end', 
   await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
   await expect.poll(() => updated?.end_at).toBe('2027-01-18T02:00:00.000Z');
   expect(updated.start_at).toBe('2027-01-16T17:00:00.000Z');
+  await expect(page.getByRole('heading', { name: event.title })).toBeVisible();
   await page.goto('/events/event-one/edit');
   await page.getByLabel('Add end date and time').uncheck();
   await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
   await expect.poll(() => updated?.end_at).toBe(null);
+  await expect(page.getByRole('heading', { name: event.title })).toBeVisible();
   await page.goto('/events/event-one/edit');
   await expect(page.getByLabel('Add end date and time')).not.toBeChecked();
   await expect(page.getByRole('button', { name: 'Start Date *', exact: true })).toContainText('Jan 16, 2027');

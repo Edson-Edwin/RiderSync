@@ -215,8 +215,10 @@ def main():
         assert request(rentals, '/api/v1/rent/bookings', booking, token, headers={'Idempotency-Key':str(uuid.uuid4())})[0] in (400,409)
         print('rentals: agency, listing, PostGIS nearby search, booking and conflict protection passed', flush=True)
 
-        event = ok(events, '/api/v1/events', {'title':'Render Test Meetup','description':'An integration test community event',
-            'event_type':'MEETUP','start_at':tomorrow.isoformat(),'location_name':'Test location','latitude':9,'longitude':76,'capacity':5}, token)
+        event_draft = {'title':'Render Test Meetup','description':'An integration test community event',
+            'event_type':'MEETUP','start_at':tomorrow.isoformat(),'location_name':'Test location','latitude':9,'longitude':76,'capacity':5}
+        publication_headers = {'Idempotency-Key': str(uuid.uuid4())}
+        event = ok(events, '/api/v1/events', event_draft, token, headers=publication_headers)
         event_id = event['id']
         ok(events, f'/api/v1/events/{event_id}/rsvp', {}, rider_token)
         ok(events, f'/api/v1/events/{event_id}/bookmark', {}, rider_token)
@@ -239,7 +241,9 @@ def main():
             time.sleep(1)
         assert ready, 'Events did not become ready after restart'
         assert ok(events, f'/api/v1/events/{event_id}')['id']==event_id
-        print('events: restart preserved data and did not replay migrations', flush=True)
+        replay = ok(events, '/api/v1/events', event_draft, token, headers=publication_headers)
+        assert replay['id'] == event_id, 'Retry after restart published a duplicate event'
+        print('events: restart preserved event data and publication keys', flush=True)
         deadline = time.monotonic() + 45
         pending = ''
         while time.monotonic() < deadline:

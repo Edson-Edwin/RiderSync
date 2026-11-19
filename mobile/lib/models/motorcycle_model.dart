@@ -6,6 +6,7 @@ class MotorcycleModel {
   final String? licensePlate;
   final String? color;
   final int? engineCc;
+  final String? ownerName;
   final bool isPrimary;
 
   MotorcycleModel({
@@ -16,6 +17,7 @@ class MotorcycleModel {
     this.licensePlate,
     this.color,
     this.engineCc,
+    this.ownerName,
     this.isPrimary = false,
   });
 
@@ -28,6 +30,7 @@ class MotorcycleModel {
       licensePlate: json['license_plate'],
       color: json['color'],
       engineCc: json['displacement_cc'] ?? json['engine_cc'],
+      ownerName: json['owner_name'],
       isPrimary: json['is_primary'] ?? false,
     );
   }
@@ -41,6 +44,7 @@ class MotorcycleModel {
       'license_plate': licensePlate,
       'color': color,
       'engine_cc': engineCc,
+      'owner_name': ownerName,
       'is_primary': isPrimary,
     };
   }

@@ -1,3 +1,4 @@
+import { isPublicRentalOffer } from '../../lib/rentalListing';
 import { usePageSelection } from '../../hooks/usePageSelection';
 import AppPagination from '../core/AppPagination';
 import { pendingPage } from '../../lib/pagination';
@@ -20,7 +21,7 @@ export default function AgencyDetail() {
   if (agencyQuery.isLoading) return <p role="status">Loading agency…</p>;
   if (agencyQuery.isError) return <div role="alert"><p>{agencyQuery.error.message}</p><button onClick={() => agencyQuery.refetch()}>Retry agency</button></div>;
   const agency = agencyQuery.data;
-  const bikes = bikesQuery.data?.data ?? [];
+  const bikes = (bikesQuery.data?.data ?? []).filter(isPublicRentalOffer);
   return <section style={{ maxWidth: 1200, margin: '0 auto', overflowWrap: 'anywhere' }}>
     <Link to="/rent/agencies">← Back to agencies</Link>
     <h1 style={{ fontSize: 'clamp(1.8rem, 5vw, 2.5rem)', margin: '24px 0 12px' }}>{agency.name}</h1>

@@ -55,6 +55,8 @@ public class RentalListingCrudTest {
         dto.setMake("Royal Enfield");
         dto.setModel("Himalayan 450");
         dto.setYear(2024);
+        dto.setLatitude(0.0);
+        dto.setLongitude(0.0);
         dto.setDisplacementCc(452);
         
         dto.setHasRentalPermission(true);
@@ -102,7 +104,7 @@ public class RentalListingCrudTest {
         when(rentalListingRepository.findById(listingId)).thenReturn(Optional.of(listing));
         when(rentalListingPhotoRepository.findByListingIdOrderByDisplayOrderAsc(listingId)).thenReturn(Collections.emptyList());
 
-        RentalListingDto result = rentalListingService.getListingById(listingId);
+        RentalListingDto result = rentalListingService.getListingById(listingId, null);
 
         assertNotNull(result);
         assertEquals("KTM", result.getMake());

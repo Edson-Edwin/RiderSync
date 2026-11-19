@@ -4,6 +4,7 @@ import '../services/api_service.dart';
 import '../core/network/api_client.dart';
 import '../providers/app_providers.dart';
 import '../widgets/app_ui.dart';
+import '../models/ride_model.dart';
 import 'ride_details_screen.dart';
 
 class InvitationsScreen extends ConsumerStatefulWidget {
@@ -21,7 +22,7 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
     try {
       // A private invitation cannot expose the ride until it has been accepted.
       final membership = await ApiService.membership(id);
-      await ApiClient.post(
+      final result = await ApiClient.post(
           '/rides/$id/participants/${membership['user_id']}/${accept ? 'accept' : 'reject'}');
       ref.invalidate(ridesProvider);
       ref.invalidate(dashboardStatsProvider);
@@ -29,11 +30,41 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
       setState(() {
         _future = ApiService.invitations();
       });
-      if (accept) await _open(id);
+      if (accept &&
+          result is Map &&
+          ['REQUESTED', 'WAITLISTED'].contains(result['status'])) {
+        Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (_) => RideDetailsScreen(
+                    admissionStatus: result['status'],
+                    ride: RideModel(
+                        id: id,
+                        title: item['ride_title'] ?? 'Ride',
+                        creatorId: ''))));
+      } else if (accept) {
+        await _open(id);
+      }
     } catch (e) {
       if (mounted) showMessage(context, e);
     } finally {
       if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  Future<void> _admission(dynamic item) async {
+    await Navigator.push(
+        context,
+        MaterialPageRoute(
+            builder: (_) => RideDetailsScreen(
+                ride: RideModel(
+                    id: item['ride_id'],
+                    title: item['ride_title'] ?? 'Ride',
+                    creatorId: ''))));
+    if (mounted) {
+      setState(() {
+        _future = ApiService.invitations();
+      });
     }
   }
 
@@ -92,8 +123,15 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                                     style:
                                         Theme.of(context).textTheme.titleLarge),
                                 const SizedBox(height: 8),
-                                Text(
-                                    'From ${item['inviter_name'] ?? 'a rider'}'),
+                                Text(switch (item['status']) {
+                                  'REQUESTED' =>
+                                    'Your request is awaiting organizer approval.',
+                                  'WAITLISTED' => item['queue_position'] == null
+                                      ? 'You are on the waitlist.'
+                                      : 'Waitlist position ${item['queue_position']}',
+                                  _ =>
+                                    'From ${item['inviter_name'] ?? 'a rider'}'
+                                }),
                                 const SizedBox(height: 16),
                                 if (pending)
                                   Row(children: [
@@ -113,6 +151,11 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                                                 ? 'Joining…'
                                                 : 'Accept')))
                                   ])
+                                else if (['REQUESTED', 'WAITLISTED']
+                                    .contains(item['status']))
+                                  OutlinedButton(
+                                      onPressed: () => _admission(item),
+                                      child: const Text('Manage place request'))
                                 else if (item['status'] == 'ACCEPTED')
                                   OutlinedButton(
                                       onPressed: () => _open(item['ride_id']),
