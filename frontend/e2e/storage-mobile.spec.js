@@ -76,7 +76,7 @@ test('a preference withdrawal in another tab removes saved display settings imme
   await other.close();
 });
 
-test('returning to events reuses discovery and sidebar requests without a reload', async ({ page }) => {
+test('returning to events refreshes discovery and hides a newly private event', async ({ page }) => {
   await installMobileFixtures(page);
   const counts = { discover: 0, stats: 0, popular: 0 };
   page.on('request', request => {
@@ -89,16 +89,19 @@ test('returning to events reuses discovery and sidebar requests without a reload
   await expect(page.getByRole('heading', { name: 'Weekend Riders Meetup', exact: true })).toBeVisible();
   await expect.poll(() => counts.stats).toBe(1);
   await expect.poll(() => counts.popular).toBe(1);
-  // Obtaining the initial browser location can legitimately replace the no-location discovery request.
-  const before = { ...counts };
   await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
   await page.getByRole('navigation', { name: 'Mobile navigation', exact: true }).getByRole('link', { name: 'Rent Bike', exact: true }).click();
   await expect(page.getByRole('button', { name: 'grid view', exact: true })).toBeVisible();
+  const before = { ...counts };
+  // The organizer changes the event to private while the rider is away.
+  await page.route('**/api/v1/events?**', route => route.fulfill({ json: { data: [], total: 0 } }));
   await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
   await page.getByRole('navigation', { name: 'Mobile navigation', exact: true }).getByRole('link', { name: 'Events', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Weekend Riders Meetup', exact: true })).toBeVisible();
-  await expect.poll(() => counts).toEqual(before);
-  await expect(page.getByText('No events found', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'No events found', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: mobileEvent.title, exact: true })).toHaveCount(0);
+  for (const key of ['discover', 'stats', 'popular']) {
+    await expect.poll(() => counts[key]).toBeGreaterThan(before[key]);
+  }
 });
 
 test('bookmark changes and deletion update cached event pages', async ({ page }) => {

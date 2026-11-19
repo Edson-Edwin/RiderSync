@@ -187,11 +187,12 @@ jobs:
         java-version: '21'
         distribution: temurin
         cache: maven
+        cache-dependency-path: services/${{ matrix.service }}/pom.xml
     - name: Run Java Tests
       env:
         DOCKER_API_VERSION: '1.44'
       working-directory: services/${{ matrix.service }}
-      run: mvn -B -ntp -Dmaven.wagon.http.retryHandler.count=3 verify
+      run: mvn -B -U -ntp -Dmaven.wagon.http.retryHandler.count=3 verify
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:

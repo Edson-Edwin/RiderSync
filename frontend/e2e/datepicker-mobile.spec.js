@@ -81,7 +81,7 @@ test('same-day hourly booking preserves pickup and return instants and daily ren
   let booked;
   await page.route('**/api/v1/rent/bookings', route => {
     booked = route.request().postDataJSON();
-    return route.fulfill({ status: 201, json: { ...mobileBooking, ...booked } });
+    return route.fulfill({ status: 201, json: { ...mobileBooking, ...booked, status: 'PENDING' } });
   });
   await page.goto('/rent/bikes/listing-one');
   await page.getByRole('button', { name: /^Daily ₹/ }).click();

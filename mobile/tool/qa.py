@@ -259,7 +259,9 @@ def main(argv=None):
             run.command('dependencies', [flutter, 'pub', 'get'], MOBILE)
         if 'unit' in selected:
             run.command('analyze', [flutter, 'analyze', '--no-pub'], MOBILE)
-            run.command('flutter-tests', [flutter, 'test', '--no-pub', '--coverage', '--machine'], MOBILE, machine=True)
+            # The schedule regression exercises both New York DST transitions.
+            run.command('flutter-tests', [flutter, 'test', '--no-pub', '--coverage', '--machine'],
+                        MOBILE, machine=True, env={'TZ': 'America/New_York'})
             run.command('qa-tool-tests', [sys.executable, '-m', 'unittest', 'discover', '-s', 'mobile/tool', '-p', 'test_*.py'])
             shutil.copy2(MOBILE / 'coverage/lcov.info', run.output / 'lcov.info')
             def check_coverage():
@@ -325,7 +327,7 @@ def main(argv=None):
         if 'visual' in selected:
             run.command('browser-dependencies', ['npm', 'ci'], ROOT / 'frontend', timeout=600)
             run.command('chromium', ['npx', 'playwright', 'install', 'chromium'], ROOT / 'frontend', timeout=600)
-            run.command('web-build', [flutter, 'build', 'web', '--release'], MOBILE, timeout=600)
+            run.command('web-build', [flutter, 'build', 'web', '--release', '--no-web-resources-cdn'], MOBILE, timeout=600)
             run.command('browser-smoke', ['node', 'mobile/tool/browser_smoke.cjs'])
             shutil.copytree(MOBILE / 'build/visual-review', run.output / 'screenshots')
         if 'package' in selected:
