@@ -67,6 +67,7 @@ const event = {id:'event-1',title:'Riders coffee meetup',description:'Meet the l
       else if (p === '/rent/bikes/nearby') data={data:[bike],total:1,total_pages:1};
       else if (p === '/rent/bikes/bike-1') data=bike;
       else if (p === '/rent/bookings/me') data=[];
+      else if (p === '/events/venue-changes') data=[];
       else if (p === '/events') data={data:[event],total:1};
       else if (p === '/events/event-1') data=event;
       else if (p === '/users/me/motorcycles' || p === '/users/me/emergency-contacts' || p === '/rides/invitations/me') data=[];
@@ -118,7 +119,7 @@ const event = {id:'event-1',title:'Riders coffee meetup',description:'Meet the l
     await screenshot('rental-details');
     await page.getByRole('button', {name:/^Back/}).click();
     await page.getByRole('button', {name:'My bookings',exact:true}).click();
-    await page.getByText('Your next ride awaits', {exact:true}).waitFor();
+    await page.getByRole('group').filter({hasText:'Your next ride awaits'}).waitFor();
     await screenshot('rental-bookings');
     await page.getByRole('button', {name:/^Back/}).click();
     await page.getByRole('button', {name:'My bookings',exact:true}).waitFor();
