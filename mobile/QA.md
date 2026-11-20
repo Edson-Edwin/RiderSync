@@ -12,6 +12,20 @@ Install Flutter and Android SDK tools and accept their licenses before running l
 
 An authorized physical Android phone is optional: CI uses emulators. For a phone, enable USB debugging, authorize the host, and select its serial explicitly. The device lane installs and runs the integration-test app, so use a test device/profile rather than relying on an existing app session.
 
+## Lightweight local checks on Linux
+
+Run one check at a time from a RiderSync checkout with a systemd user session and cgroup v2. The runner uses at most one quarter of one CPU core, 384 MiB of memory, zero swap and 48 tasks. It runs at low priority, limits each job to five minutes and refuses a second job while one is active. It verifies the kernel limits before starting. Dependency installation, emulators, containers, browser suites and release builds are outside these commands.
+
+```sh
+scripts/testing/light-check diff
+scripts/testing/light-check pipeline
+scripts/testing/light-check web src/lib/offlineRidePack.test.js
+scripts/testing/light-check mobile test/offline_ride_pack_test.dart
+scripts/testing/light-check preview
+```
+
+The preview serves an existing web build on `127.0.0.1:4173` under the same limits. It starts no backend. The mobile command runs one host-side Flutter test file with dependencies already installed. The web command uses the checkout's installed dependencies and runs one test file in a single worker. Stop an active check with `systemctl --user stop ridersync-light-check.service`. A resource-limit exit means the check did not pass. Record that result and defer the heavier test to a suitable runner.
+
 ## Commands
 
 ```sh
