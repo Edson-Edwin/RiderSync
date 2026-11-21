@@ -75,22 +75,28 @@ class DetailsTab extends StatelessWidget {
             child: Column(children: [
           ListTile(
               leading: const Icon(Icons.route),
-              title: const Text('Distance'),
-              subtitle: Text(ride.distanceMeters > 0
+              title: Text(ride.routingBasis.straightLine
+                  ? 'Straight-line distance'
+                  : 'Estimated distance'),
+              subtitle: Text(ride.routingBasis.kind != 'unavailable' &&
+                      ride.distanceMeters > 0
                   ? '${(ride.distanceMeters / 1000).toStringAsFixed(1)} km'
                   : 'Not calculated')),
           const Divider(height: 1),
           ListTile(
               leading: const Icon(Icons.schedule),
               title: const Text('Estimated riding time'),
-              subtitle: Text(ride.durationSeconds > 0
+              subtitle: Text(!ride.routingBasis.straightLine &&
+                      ride.routingBasis.kind != 'unavailable' &&
+                      ride.durationSeconds > 0
                   ? '${(ride.durationSeconds / 60).round()} min'
                   : 'Not calculated')),
           const Divider(height: 1),
           ListTile(
               leading: const Icon(Icons.two_wheeler),
               title: const Text('Vehicle'),
-              subtitle: Text(ride.vehicleProfile))
+              subtitle:
+                  Text('${ride.vehicleProfile}\n${ride.routingBasis.label}'))
         ])),
         const SizedBox(height: 24),
         Text('Meet along the way',

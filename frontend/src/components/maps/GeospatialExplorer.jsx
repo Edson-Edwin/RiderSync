@@ -17,11 +17,13 @@ import { canLeadRide, rideRole } from '../../lib/rideRoles';
 import { BriefingEditor, BriefingSummary } from '../rides/RideBriefing';
 import { prepareBriefing, stopPlanError, stopPlanPayload, stopSummary } from '../../lib/rideBriefing';
 import RoutePanel from './RoutePanel';
+import RouteHandoff from './RouteHandoff';
+import { routeEstimateLabel } from '../../lib/routeGuidance';
 import TelemetryOverlay from './TelemetryOverlay';
 
 import { useAuth } from '../../context/AuthContext';
 import { v4 as uuidv4 } from 'uuid';
-import { moveCheckpoint, normalizeWaypoints } from '../../lib/navigation';
+import { moveCheckpoint, normalizeWaypoints, hasStopCoordinates } from '../../lib/navigation';
 import useRideNavigation from '../../hooks/useRideNavigation';
 import useMapRouting from '../../hooks/useMapRouting';
 import useLiveRiders from '../../hooks/useLiveRiders';
@@ -76,7 +78,7 @@ export default function GeospatialExplorer({
     if (Array.isArray(rideDraft?.mapWaypoints) && rideDraft.mapWaypoints.length >= 2 &&
         rideDraft.mapWaypoints.every(point => point && typeof point.name === 'string')) return rideDraft.mapWaypoints;
     if (rideDraft?.waypoints?.length >= 2) return normalizeWaypoints(rideDraft, { keepUnplaced: true });
-    if (rideToLoad?.waypoints?.length >= 2) return normalizeWaypoints(rideToLoad);
+    if (rideToLoad?.waypoints?.length >= 2) return normalizeWaypoints(rideToLoad, { keepUnplaced: true });
     return [{ id: '1', name: '', lat: null, lon: null }, { id: '2', name: '', lat: null, lon: null }];
   });
   const missingLocation = waypoints.findIndex(point => point.lat == null || point.lon == null);
@@ -91,7 +93,8 @@ export default function GeospatialExplorer({
   const myTelemetryRef = useRef(null);
   const [showInstructionsList, setShowInstructionsList] = useState(false);
 
-  const { calculating, routeResult, error, handleCalculateRoute, renderRouteOnMap } = useMapRouting();
+  const vehicleProfile = rideToLoad?.vehicleProfile || rideToLoad?.vehicle_profile || rideDraft?.vehicleProfile || rideDraft?.vehicle_profile || 'motorcycle';
+  const { calculating, routeResult, error, handleCalculateRoute, renderRouteOnMap } = useMapRouting(vehicleProfile);
   const navigation = useRideNavigation({ mapRef, waypoints, calculate: handleCalculateRoute, location: myLatestLocation, voiceEnabled });
   const isNavigating = navigation.active;
   const { renderGoogleMapsTorchMarker, fitAllRiders, otherRiderCount, offlineRiderCount, connectionStatus, connectionError, selectedRider, closeRiderDetails } = useLiveRiders(rideToLoad, mapRef, mapLoaded);
@@ -104,7 +107,7 @@ export default function GeospatialExplorer({
   useEffect(() => {
     if (rideToLoad && rideToLoad.waypoints && rideToLoad.waypoints.length > 0 && mapLoaded) {
       if (editing) return;
-      const loadedWps = normalizeWaypoints(rideToLoad);
+      const loadedWps = normalizeWaypoints(rideToLoad, { keepUnplaced: true });
       setWaypoints(loadedWps);
 
       if (mapRef.current) {
@@ -231,8 +234,12 @@ export default function GeospatialExplorer({
   }, [sharingHere, rideToLoad?.id, startTracking, stopTracking]);
 
   const startReviewedNavigation = async reviewed => {
-    const stops = reviewed?.id ? normalizeWaypoints(reviewed) : undefined;
-    if (stops) setWaypoints(stops);
+    const stops = reviewed?.id ? normalizeWaypoints(reviewed, { keepUnplaced: true }) : waypoints;
+    if (stops.length < 2 || stops.some(stop => !hasStopCoordinates(stop))) {
+      setRouteNotice('Every agreed stop needs a map pin before navigation can start.');
+      return;
+    }
+    if (reviewed?.id) setWaypoints(stops);
     if (!isTracking) startTracking('solo');
     if (await navigation.start(stops)) setIsPanelCollapsed(true);
   };
@@ -406,6 +413,8 @@ export default function GeospatialExplorer({
     handleCalculateRoute(mapRef.current, waypoints, isNavigating);
   }, [waypoints, isNavigating, handleCalculateRoute]);
 
+  const handoff = <RouteHandoff key={JSON.stringify([user?.id, rideToLoad?.id, rideToLoad?.updated_at || rideToLoad?.updatedAt])}
+    ride={rideToLoad} userId={user?.id} member={Boolean(role)} waypoints={waypoints} />;
   return (
     <div className="ride-map-view" style={{ position: 'fixed', inset: 0, width: '100%', height: '100dvh', zIndex: 1000, overflow: 'hidden', background: '#0f172a' }}>
 
@@ -423,6 +432,7 @@ export default function GeospatialExplorer({
       <RiderDetails rider={selectedRider} connection={connectionStatus} onClose={closeRiderDetails} />
       {rideToLoad?.id && <RideTools ride={rideToLoad} userId={user?.id} waypoints={normalizeWaypoints(rideToLoad)} />}
       <TelemetryOverlay
+        handoff={handoff}
         navigation={navigation}
         isNavigating={isNavigating}
         rideDraft={rideDraft}
@@ -457,6 +467,7 @@ export default function GeospatialExplorer({
 
       {!isNavigating && (
         <RoutePanel
+          handoff={handoff}
           editable={editable}
           isLeader={isLeader}
           canChangeVisibility={role === 'OWNER'}
@@ -516,7 +527,7 @@ export default function GeospatialExplorer({
             <div><dt>Ride title</dt><dd>{rideDraft.title}</dd></div>
 
             <div><dt>Vehicle</dt><dd>{rideDraft.vehicleProfile || 'motorcycle'}</dd></div>
-            <div><dt>Route distance & time</dt><dd>{routeResult ? `${(routeResult.distance_meters / 1000).toFixed(1)} km · ${routeResult.eta_formatted}` : 'Route not calculated'}</dd></div>
+            <div><dt>Route distance & time</dt><dd>{routeResult ? routeEstimateLabel(routeResult) : 'Route not calculated'}</dd></div>
             {rideDraft.description && <div><dt>Description</dt><dd>{rideDraft.description}</dd></div>}
             <div><dt>Selected map route</dt><dd><ol className="decision-route">{waypoints.map((waypoint, index) => <li key={waypoint.id}>
               {waypoint.name || `Waypoint ${index + 1}`}{stopSummary(waypoint.stop_plan) && ' · ' + stopSummary(waypoint.stop_plan)}<br /><small>{waypoint.lat == null || waypoint.lon == null ? 'Location required' : `${Number(waypoint.lat).toFixed(4)}, ${Number(waypoint.lon).toFixed(4)}`}</small>

@@ -1,3 +1,4 @@
+import { savedDistanceLabel } from '../../lib/routeGuidance';
 import React, { useState, useEffect, useRef } from 'react';
 import { normalizeWaypoints } from '../../lib/navigation';
 import { RidesAPI } from '../../api';
@@ -161,7 +162,7 @@ export default function JoinRideInput({
               </div>
               <div className="flex items-center justify-between pt-3 border-t border-gray-200">
                 <span className="text-gray-500 font-medium">Distance</span>
-                <span className="font-black text-[var(--accent-teal)] text-base">{previewRide.total_distance_km ? previewRide.total_distance_km.toFixed(1) : 0} km</span>
+                <span className="font-black text-[var(--accent-teal)] text-base">{savedDistanceLabel(previewRide)}</span>
               </div>
             </div>
             

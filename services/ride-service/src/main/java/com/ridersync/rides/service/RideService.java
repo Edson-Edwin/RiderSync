@@ -157,9 +157,8 @@ public class RideService {
                 .vehicleProfile(request.getVehicleProfile())
                 .imageUrl(request.getImageUrl())
                 .scheduledAt(request.getScheduledAt())
-                .totalDistanceKm(routeResult.getDistanceKm())
-                .estimatedDurationMin(routeResult.getDurationMin())
                 .build();
+        recordRoute(ride,routeResult);
 
         ride.getBriefing().apply(request.getBriefing(),request.getScheduledAt(),clock);
         ride.setImmediateDeparture("IMMEDIATE".equals(request.getDepartureMode()));
@@ -303,8 +302,7 @@ public class RideService {
         ride.setUpdatedAt(java.time.ZonedDateTime.now());
         ride.setStartLocationName(request.getStartLocationName());
         ride.setEndLocationName(request.getEndLocationName());
-        ride.setTotalDistanceKm(routeResult.getDistanceKm());
-        ride.setEstimatedDurationMin(routeResult.getDurationMin());
+        recordRoute(ride,routeResult);
 
         waypointRepository.deleteByRideId(rideId);
         ride.getWaypoints().clear();
@@ -443,8 +441,7 @@ public class RideService {
             if (!optimized.isEmpty() && !waypoints.getLast().getId().equals(optimized.getLast().getId())) {
                 ride.setEndLocationName(optimized.getLast().getLocationName());
             }
-            ride.setTotalDistanceKm(result.getDistanceKm());
-            ride.setEstimatedDurationMin(result.getDurationMin());
+            recordRoute(ride,result);
             ride.setUpdatedAt(java.time.ZonedDateTime.now());
             ride.getWaypoints().sort(java.util.Comparator.comparingInt(Waypoint::getSequenceOrder));
             rideRepository.saveAndFlush(ride);
@@ -879,6 +876,12 @@ public class RideService {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported ride status: " + status);
     }
 
+    private static void recordRoute(Ride ride,GraphHopperClient.RouteCalculationResult route) {
+        ride.setTotalDistanceKm(route.getDistanceKm());
+        ride.setEstimatedDurationMin(route.getDurationMin());
+        ride.setRouteProvider(route.getProvider());
+    }
+
     private RideDto.RideResponse mapToRideResponse(Ride ride, UUID requesterId) {
         long count = participantRepository.countByRideId(ride.getId());
         return mapToRideResponse(ride, requesterId, count);
@@ -922,6 +925,7 @@ public class RideService {
                 .createdAt(ride.getCreatedAt())
                 .updatedAt(ride.getUpdatedAt())
                 .build();
+        response.setRouting(com.ridersync.rides.dto.RoutingDetails.saved(ride.getVehicleProfile(),ride.getRouteProvider()));
         response.setBriefing(ride.getBriefing());
         response.setDepartureMode(ride.getDepartureMode());
         return response;
@@ -966,6 +970,7 @@ public class RideService {
                 ride.getTotalDistanceKm(),
                 waypointResponses
         );
+        preview.setRouting(com.ridersync.rides.dto.RoutingDetails.saved(ride.getVehicleProfile(),ride.getRouteProvider()));
         preview.setStatus(ride.getStatus());
         preview.setScheduledAt(ride.getScheduledAt());
         preview.setDepartureMode(ride.getDepartureMode());

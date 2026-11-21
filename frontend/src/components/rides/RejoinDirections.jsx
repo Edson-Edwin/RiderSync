@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { straightLineOnly, routeProfileLabel } from '../../lib/routeGuidance';
 import { RoutingAPI } from '../../api';
 import { PlanReviewDialog } from './RidePlanUpdates';
 
@@ -51,13 +52,13 @@ export default function RejoinDirections({ plan, ride, userId, verify, vehiclePr
       try { route = await RoutingAPI.rejoinEstimate({ latitude, longitude }, { latitude: plan.latitude, longitude: plan.longitude }, vehicleProfile, controller.signal); }
       catch { throw new Error('The road-routing provider is unavailable. You can still open directions to the agreed stop.'); }
       if (controller.signal.aborted) return;
-      if (route?.approximate || /^estimated/i.test(route?.eta_formatted || '') || !Array.isArray(route?.geometry?.coordinates) ||
+      if (straightLineOnly(route) || !Array.isArray(route?.geometry?.coordinates) ||
           route.geometry.coordinates.length < 2 || !Number.isFinite(route.duration_seconds) || route.duration_seconds < 0 ||
           !Number.isFinite(route.distance_meters) || route.distance_meters < 0) {
         throw new Error('A road estimate is unavailable. You can still open directions to the agreed stop.');
       }
       if (!(await verify(plan)) || controller.signal.aborted) return;
-      setEstimate({ distance: route.distance_meters, minutes: Math.ceil(route.duration_seconds / 60) });
+      setEstimate({ profile: routeProfileLabel(route), distance: route.distance_meters, minutes: Math.ceil(route.duration_seconds / 60) });
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure.message || 'Could not get road directions.');
     } finally {
@@ -76,7 +77,7 @@ export default function RejoinDirections({ plan, ride, userId, verify, vehiclePr
     {progress && <p role="status">{progress}</p>}
     {fix && <p>Origin recorded at <time dateTime={new Date(fix.timestamp).toISOString()}>{new Date(fix.timestamp).toLocaleTimeString()}</time> ({originAge ? originAge + ' min ago' : 'less than a minute ago'}) · GPS accuracy about {Math.round(fix.accuracy)} m.</p>}
     {estimate && originAge > 0 && <p>The origin is over a minute old. Request another estimate from your current location.</p>}
-    {estimate && !originAge && <p role="status">Estimated road travel · {(estimate.distance / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} km · about {estimate.minutes} min from that origin.</p>}
+    {estimate && !originAge && <p role="status">Estimated road travel · {(estimate.distance / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} km · about {estimate.minutes} min from that origin. {estimate.profile}. Motorcycle access is unverified.</p>}
     {error && <p role="alert">{error}</p>}
   </div>;
 }

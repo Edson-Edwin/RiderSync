@@ -1,9 +1,11 @@
+import { hasStopCoordinates } from '../lib/navigation';
+import { straightLineOnly } from '../lib/routeGuidance';
 import { mapViewportPadding } from '../lib/mapViewport';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { apiFetch } from '../api';
 import * as maplibregl from 'maplibre-gl';
 
-export default function useMapRouting() {
+export default function useMapRouting(vehicleProfile = 'motorcycle') {
   const activeRequest = useRef(null);
   useEffect(() => () => activeRequest.current?.abort(), []);
   const [calculating, setCalculating] = useState(false);
@@ -65,7 +67,7 @@ export default function useMapRouting() {
   }, []);
 
   const handleCalculateRoute = useCallback(async (targetMap, waypoints, isNavigating) => {
-    if (!waypoints || waypoints.length < 2 || waypoints.some(w => w.lat == null || w.lon == null)) {
+    if (!waypoints || waypoints.length < 2 || waypoints.some(w => !hasStopCoordinates(w))) {
       activeRequest.current?.abort();
       activeRequest.current = null;
       setCalculating(false);
@@ -90,7 +92,7 @@ export default function useMapRouting() {
     try {
       const payload = {
         waypoints: waypoints.map((w) => ({ latitude: w.lat, longitude: w.lon })),
-        vehicle_profile: 'motorcycle',
+        vehicle_profile: vehicleProfile,
       };
       const res = await apiFetch('/routing/calculate-route', {
         method: 'POST',
@@ -99,7 +101,7 @@ export default function useMapRouting() {
       });
 
       if (controller.signal.aborted || activeRequest.current !== controller) return;
-      if (isNavigating && (res?.approximate || /^Estimated/i.test(res?.eta_formatted || ''))) throw new Error('Road routing is unavailable. A straight-line estimate cannot be used for navigation.');
+      if (isNavigating && straightLineOnly(res)) throw new Error('Road routing is unavailable. A straight-line estimate cannot be used for navigation.');
       if (!res?.geometry || !Array.isArray(res.geometry.coordinates) || res.geometry.coordinates.length < 2) throw new Error('No road route was returned. Please retry.');
       setRouteResult(res);
       renderRouteOnMap(res, targetMap, isNavigating);
@@ -109,7 +111,7 @@ export default function useMapRouting() {
     } finally {
       if (activeRequest.current === controller) setCalculating(false);
     }
-  }, [renderRouteOnMap]);
+  }, [renderRouteOnMap, vehicleProfile]);
 
   return {
     calculating,

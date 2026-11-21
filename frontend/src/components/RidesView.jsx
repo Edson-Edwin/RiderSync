@@ -23,6 +23,7 @@ import { pendingAdmission, admissionMessage, joinLabel } from '../lib/rideBriefi
 import RideRejoinPanel from './rides/RideRejoinPanel';
 import RideRollCallPanel from './rides/RideRollCallPanel';
 import RideLeadershipPanel from './rides/RideLeadershipPanel';
+import { savedDistanceLabel } from '../lib/routeGuidance';
 import RideDetailsPane from './rides/RideDetailsPane';
 import RiderAvatars from './rides/RiderAvatars';
 import SkeletonReveal from './core/SkeletonReveal';
@@ -44,8 +45,8 @@ const HERO_MAP_IMAGE =
   'https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=80&w=800&auto=format&fit=crop';
 
 function formatDuration(minutes) {
-  const total = Math.round(minutes || 0);
-  if (total === 0) return '0m';
+  if (!Number.isFinite(minutes) || minutes <= 0) return 'ETA unavailable';
+  const total = Math.max(1, Math.round(minutes));
   const hrs = Math.floor(total / 60);
   const mins = total % 60;
   if (hrs > 0 && mins > 0) return `${hrs}h ${mins}m`;
@@ -93,14 +94,14 @@ function getRelativeTimeStatus(scheduledAt) {
 }
 
 function RideMeta({ ride }) {
-  const distance = ride.total_distance_km ? `${Number(ride.total_distance_km).toFixed(0)} km` : '0 km';
+  const distance = savedDistanceLabel(ride);
   const elevation = ride.elevation_gain_m ? `${Number(ride.elevation_gain_m).toLocaleString()} m` : '—';
 
   return (
     <div className="ride-row-meta">
       <span><MapPin size={13} /> {distance}</span>
       <span><Mountain size={13} /> {elevation}</span>
-      <span><Clock size={13} /> {formatDuration(ride.estimated_duration_min)}</span>
+      <span><Clock size={13} /> {formatDuration(ride.routing?.route_kind === 'unavailable' ? null : ride.estimated_duration_min)}</span>
     </div>
   );
 }

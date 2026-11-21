@@ -497,7 +497,7 @@ class _RideRejoinScreenState extends State<RideRejoinScreen>
             onPressed: _writing ? null : () => _directions(p),
             child: const Text('Open fixed stop in Maps')),
         const Text(
-            'External directions keep this destination. Check RiderSync for changes when stopped.'),
+            'Google Maps uses driving directions to this fixed stop. Motorcycle access is unverified. Check RiderSync for changes when stopped.'),
         OutlinedButton(
             onPressed: _writing || _routing ? null : () => _estimate(p),
             child:
@@ -506,9 +506,8 @@ class _RideRejoinScreenState extends State<RideRejoinScreen>
         if (_routeError != null) Text(_routeError!),
         if (_route != null && _origin != null && _usable(_origin!)) ...[
           Text(
-              'Estimated route: ${_route!.distanceKm.toStringAsFixed(1)} km${_route!.duration.isEmpty ? ' · travel time unavailable' : ' · about ${_route!.duration}'}'),
-          const Text(
-              'Traffic, stops and road conditions can change this estimate.'),
+              '${_route!.straightLine ? 'Straight-line distance' : 'Estimated route'}: ${_route!.distanceKm.toStringAsFixed(1)} km${_route!.duration.isEmpty ? ' · travel time unavailable' : ' · about ${_route!.duration}'}'),
+          Text(_route!.profileLabel),
           if (_route!.instructions.isNotEmpty)
             ExpansionTile(title: const Text('Route directions'), children: [
               for (final step in _route!.instructions)

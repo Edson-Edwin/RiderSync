@@ -737,6 +737,8 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen>
                                 if (v != null) _edit(() => _vehicle = v);
                               }),
                     const SizedBox(height: 16),
+                    const Text(
+                        'Vehicle records the group’s preference. Motorbike, scooter and car previews use driving routes. Check local access restrictions and road conditions.'),
                     SwitchListTile.adaptive(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Private ride'),

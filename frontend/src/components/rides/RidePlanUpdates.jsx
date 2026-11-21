@@ -1,3 +1,4 @@
+import { routeProfileLabel } from '../../lib/routeGuidance';
 import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { v4 as uuid } from 'uuid';
@@ -22,6 +23,7 @@ export function CurrentRideBriefing({ ride }) {
     <p><strong>{ride.title}</strong></p>
     <p>Departure · {ride.departure_mode === 'IMMEDIATE' ? 'Immediate departure' : date(ride.scheduled_at || ride.scheduledAt) || 'Time not provided'}</p>
     {meeting && <p>Meet at {meeting}</p>}
+    <p>{routeProfileLabel(ride)}. Motorcycle access and live closures are unverified.</p>
     {stops.length > 1 && <ol aria-label="Route in order">{stops.map((w,i) => <li key={w.id || i}>{stopName(w) || `Stop ${i + 1}`}</li>)}</ol>}
     <BriefingSummary value={ride.briefing} />
     {ride.status === 'CANCELLED' && <p role="alert">The organizer cancelled this ride.</p>}

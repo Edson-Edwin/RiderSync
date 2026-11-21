@@ -1,3 +1,4 @@
+import { savedDistanceLabel, routeProfileLabel } from '../../lib/routeGuidance';
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MessageCircle, Trash2, MapPin, Navigation, UserPlus, Radio, Copy, Wifi, WifiOff } from 'lucide-react';
@@ -21,7 +22,7 @@ const dateLabel = value => {
   return Number.isNaN(date.getTime()) ? 'Not scheduled' : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 };
 const durationLabel = minutes => {
-  if (!Number.isFinite(Number(minutes)) || minutes == null) return 'Not calculated';
+  if (!Number.isFinite(minutes) || minutes <= 0) return 'ETA unavailable';
   const total = Math.round(Number(minutes));
   return total >= 60 ? `${Math.floor(total / 60)}h ${total % 60}m` : `${total} min`;
 };
@@ -130,10 +131,11 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
     {selectedRide.description && <p className="ride-details-description">{selectedRide.description}</p>}
     <dl className="ride-details-facts">
       <div><dt>Departure · local time</dt><dd>{selectedRide.departure_mode === 'IMMEDIATE' ? 'Immediate departure' : dateLabel(selectedRide.scheduled_at || selectedRide.scheduledAt)}</dd></div>
-      <div><dt>Distance</dt><dd>{selectedRide.total_distance_km != null ? `${Number(selectedRide.total_distance_km).toLocaleString()} km` : 'Not calculated'}</dd></div>
-      <div><dt>Estimated duration</dt><dd>{durationLabel(selectedRide.estimated_duration_min)}</dd></div>
+      <div><dt>Distance</dt><dd>{savedDistanceLabel(selectedRide)}</dd></div>
+      <div><dt>Estimated duration</dt><dd>{durationLabel(selectedRide.routing?.route_kind === 'unavailable' ? null : selectedRide.estimated_duration_min)}</dd></div>
       <div><dt>Visibility</dt><dd>{privateRide ? 'Private · invite code' : publicRide ? 'Public' : 'Visibility unavailable'}</dd></div>
       <div><dt>Status</dt><dd>{String(selectedRide.status || 'Scheduled').replaceAll('_', ' ')}</dd></div>
+      <div><dt>Road directions</dt><dd>{routeProfileLabel(selectedRide)}. Motorcycle access is unverified.</dd></div>
       <div><dt>Vehicle</dt><dd>{selectedRide.vehicle_profile || selectedRide.vehicleProfile || 'Motorcycle'}</dd></div>
     </dl>
     {(selectedRide.briefing || (isCreator && onSaveBriefing)) && <section className="ride-details-section" aria-label="Ride briefing">

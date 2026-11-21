@@ -1,3 +1,4 @@
+import { motorcycleRoutingNote } from '../../lib/routeGuidance';
 import { Dialog, DialogTrigger, DialogClose, DialogContent } from '../arc/dialog/dialog';
 import '../core/DecisionDialog.css';
 import { BriefingEditor, BriefingSummary, StopPlanFields } from './RideBriefing';
@@ -316,6 +317,7 @@ function CreateRideEditor({
                   Vehicle Profile
                 </label>
                 <select
+                  aria-describedby="vehicle-routing-note"
                   id="vehicleProfile"
                   value={vehicleProfile}
                   onChange={(e) => setVehicleProfile(e.target.value)}
@@ -338,6 +340,7 @@ function CreateRideEditor({
                   <option value="adventure">⛰️ Adventure / Dual-Sport</option>
                   <option value="scooter">🛵 Scooter / Urban Commuter</option>
                 </select>
+                <p id="vehicle-routing-note">{motorcycleRoutingNote}</p>
               </div>
 
               <RideVisibilityField value={privacy} onChange={setPrivacy} />

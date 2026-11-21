@@ -2,6 +2,7 @@ import { StopPlanFields } from '../rides/RideBriefing';
 import { stopSummary } from '../../lib/rideBriefing';
 import RideVisibilityField from '../rides/RideVisibilityField';
 import useReducedMotion from '../../hooks/useReducedMotion';
+import { motorcycleRoutingNote, routeEstimateLabel, routeProfileLabel, straightLineOnly } from '../../lib/routeGuidance';
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { motionTransition } from '../../lib/motion';
@@ -26,7 +27,7 @@ const getCategoryIcon = (cat) => {
 };
 
 const RoutePanel = React.memo(({
-  editable = true, isLeader, canChangeVisibility, hasRide, editing, visibility, visibilityChanged, onChangeVisibility, onEdit, onCancelEdit, onSave, saving, notice,
+  handoff, editable = true, isLeader, canChangeVisibility, hasRide, editing, visibility, visibilityChanged, onChangeVisibility, onEdit, onCancelEdit, onSave, saving, notice,
   isPanelCollapsed,
   setIsPanelCollapsed,
   routeResult,
@@ -66,7 +67,7 @@ const RoutePanel = React.memo(({
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
           {routeResult && (
             <span style={{ fontSize: '0.75rem', fontWeight: '800', background: '#e6f2f0', color: 'var(--accent-teal)', padding: '0.2rem 0.6rem', borderRadius: '12px' }}>
-              {(routeResult.distance_meters / 1000).toFixed(1)} km • {routeResult.eta_formatted}
+              {routeEstimateLabel(routeResult)}
             </span>
           )}
           <button aria-label={isPanelCollapsed ? 'Expand route planner' : 'Collapse route planner'} aria-expanded={!isPanelCollapsed} aria-controls={contentId} onClick={() => setIsPanelCollapsed(!isPanelCollapsed)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-sub)', padding: 8 }}>
@@ -78,6 +79,9 @@ const RoutePanel = React.memo(({
       <AnimatePresence initial={false}>
       {!isPanelCollapsed && (
         <motion.div id={contentId} className="route-panel-content" initial={{ opacity: 0, height: reduced ? 'auto' : 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: reduced ? 'auto' : 0 }} transition={reduced ? { duration: 0 } : motionTransition}>
+          <p>{routeResult && <strong>{routeProfileLabel(routeResult)}. </strong>}{motorcycleRoutingNote}</p>
+          {straightLineOnly(routeResult) && <p>Road directions are unavailable. Open an agreed stop in Google Maps to request directions.</p>}
+          {handoff}
           {notice && <p role="status">{notice}</p>}
           {hasRide && <div className="route-publish-controls">
             <p>Navigation starts at your GPS location, then follows the ride start, checkpoints and destination.</p>
@@ -206,7 +210,7 @@ const RoutePanel = React.memo(({
 
             <button
               onClick={handleStartNavigation}
-              disabled={!routeResult || calculating || editing}
+              disabled={!routeResult || straightLineOnly(routeResult) || calculating || editing}
               style={{ background: '#10b981', color: '#ffffff', border: 'none', padding: '0.8rem', borderRadius: '14px', fontWeight: '800', fontSize: '1rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', boxShadow: '0 6px 20px rgba(16, 185, 129, 0.4)' }}
             >
               <Play size={18} /> START RIDE NAVIGATION

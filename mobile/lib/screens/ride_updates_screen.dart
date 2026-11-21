@@ -31,7 +31,9 @@ class RideUpdateChanges extends StatelessWidget {
 }
 
 Future<bool> reviewBeforeRideNavigation(BuildContext context, String rideId,
-    {String action = 'Continue'}) async {
+    {String action = 'Continue',
+    bool Function(RideModel)? matchesItinerary,
+    String? handoffSummary}) async {
   final api = RideUpdates(rideId), account = SecureStorage.sessionGeneration;
   bool visible() =>
       context.mounted &&
@@ -43,6 +45,11 @@ Future<bool> reviewBeforeRideNavigation(BuildContext context, String rideId,
     final ride = await api.currentRide();
     final feed = await api.get();
     if (!visible()) return false;
+    if (matchesItinerary != null && !matchesItinerary(ride)) {
+      showMessage(context,
+          'The ordered stops changed. Refresh the ride and choose the route again.');
+      return false;
+    }
     final update = feed.latest;
     final cancelled = ride.status == 'CANCELLED' || update?.cancelled == true;
     final accepted = await showDialog<bool>(
@@ -57,6 +64,7 @@ Future<bool> reviewBeforeRideNavigation(BuildContext context, String rideId,
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(ride.title),
+                      if (handoffSummary != null) Text(handoffSummary),
                       Text(rideDepartureLabel(ride)),
                       if (ride.waypoints.isNotEmpty)
                         Text('Meeting point: ${ride.waypoints.first.name}'),
@@ -91,7 +99,20 @@ Future<bool> reviewBeforeRideNavigation(BuildContext context, String rideId,
           'The plan changed. Review the latest version before continuing.');
       return false;
     }
-    return !cancelled && checked.latest?.cancelled != true;
+    if (cancelled || checked.latest?.cancelled == true) return false;
+    if (matchesItinerary != null) {
+      final current = await api.currentRide();
+      if (!visible()) return false;
+      if (!matchesItinerary(current) ||
+          current.status == 'CANCELLED' ||
+          current.status == 'COMPLETED' ||
+          current.updatedAt != ride.updatedAt) {
+        showMessage(
+            context, 'The ride changed. Refresh and review the current route.');
+        return false;
+      }
+    }
+    return true;
   } catch (e) {
     if (visible())
       showMessage(context,

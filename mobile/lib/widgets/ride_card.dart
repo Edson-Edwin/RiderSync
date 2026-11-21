@@ -133,12 +133,15 @@ class RideCard extends StatelessWidget {
                   runSpacing: 7,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    if (ride.distanceMeters > 0)
+                    if (ride.routingBasis.kind != 'unavailable' &&
+                        ride.distanceMeters > 0)
                       _RideMeta(
                           icon: Icons.route_outlined,
                           text:
-                              '${(ride.distanceMeters / 1000).toStringAsFixed(0)} km'),
-                    if (ride.durationSeconds > 0)
+                              '${(ride.distanceMeters / 1000).toStringAsFixed(0)} km${ride.routingBasis.straightLine ? ' straight-line' : ' estimated'}'),
+                    if (!ride.routingBasis.straightLine &&
+                        ride.routingBasis.kind != 'unavailable' &&
+                        ride.durationSeconds > 0)
                       _RideMeta(icon: Icons.schedule_outlined, text: _duration),
                     _RideMeta(
                         icon: Icons.people_outline,

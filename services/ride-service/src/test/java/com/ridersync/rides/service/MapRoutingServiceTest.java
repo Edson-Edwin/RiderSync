@@ -152,8 +152,30 @@ class MapRoutingServiceTest {
         assertEquals("[0,1]",step.get("interval").toString());
         assertEquals(1000.0,step.get("duration_seconds"));
         for (String profile : List.of("motorcycle","adventure","scooter")) {
-            assertEquals(result,service.calculate(new MapRoutingService.Request(stops().waypoints(),profile)));
+            var cached=service.calculate(new MapRoutingService.Request(stops().waypoints(),profile));
+            assertEquals(result.get("geometry"),cached.get("geometry"));
+            var routing=(com.ridersync.rides.dto.RoutingDetails)cached.get("routing");
+            assertEquals(profile,routing.requestedProfile());
+            assertEquals("openrouteservice",routing.provider());
+            assertEquals("driving-car",routing.effectiveProfile());
+            assertEquals("road",routing.routeKind());
+            assertFalse(routing.motorcycleAccessVerified());
+            assertEquals(false,cached.get("approximate"));
         }
+        upstream.verify();
+    }
+    @Test void localCarDatasetDisclosesItsProfileAndRejectsWalkingAndCycling() {
+        var service = new MapRoutingService("graphhopper","https://unused","","http://local","https://places.example","photon");
+        var upstream = server(service);
+        for (String mode:List.of("bike","foot")) {
+            assertEquals(400,assertThrows(ResponseStatusException.class,()->service.calculate(
+                    new MapRoutingService.Request(stops().waypoints(),mode))).getStatusCode().value());
+        }
+        upstream.expect(requestTo("http://local/route?profile=car&points_encoded=false&point=9.0,76.0&point=10.0,77.0"))
+                .andRespond(withSuccess("{\"paths\":[{\"points\":{\"type\":\"LineString\",\"coordinates\":[[76,9],[77,10]]},\"distance\":520,\"time\":61000}]}",MediaType.APPLICATION_JSON));
+        var route=service.calculate(new MapRoutingService.Request(stops().waypoints(),"scooter"));
+        assertEquals(new com.ridersync.rides.dto.RoutingDetails("scooter","graphhopper","car","road",false),route.get("routing"));
+        assertTrue(((List<?>)route.get("instructions")).isEmpty(),"a provider without maneuvers must not invent directions");
         upstream.verify();
     }
     @Test void neverReplacesProviderFailureWithStraightLineNavigation() {

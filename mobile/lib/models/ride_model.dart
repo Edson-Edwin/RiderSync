@@ -1,3 +1,5 @@
+import 'routing_basis.dart';
+
 class WaypointModel {
   final String? id;
   final bool? isStopover;
@@ -52,6 +54,8 @@ class RideModel {
   final List<WaypointModel> waypoints;
   final double distanceMeters;
   final int durationSeconds;
+  final Map<String, dynamic> routing;
+  RoutingBasis get routingBasis => RoutingBasis.read(routing);
   final bool? isPrivate;
   final String? secretCode, updatedAt;
   final Map<String, dynamic> briefing;
@@ -74,6 +78,7 @@ class RideModel {
     this.waypoints = const [],
     this.distanceMeters = 0.0,
     this.durationSeconds = 0,
+    this.routing = const {},
     this.isPrivate,
     this.secretCode,
     this.updatedAt,
@@ -101,6 +106,19 @@ class RideModel {
       status: json['status'] ?? 'PLANNED',
       creatorId: json['creator_id']?.toString() ?? '',
       waypoints: wps,
+      routing: json['routing'] is Map
+          ? {
+              for (final key in [
+                'requested_profile',
+                'provider',
+                'effective_profile',
+                'route_kind',
+                'motorcycle_access_verified'
+              ])
+                if ((json['routing'] as Map).containsKey(key))
+                  key: json['routing'][key]
+            }
+          : const {},
       distanceMeters: (json['total_distance_km'] as num?) != null
           ? (json['total_distance_km'] as num).toDouble() * 1000
           : (json['distance_meters'] as num?)?.toDouble() ?? 0.0,
@@ -141,6 +159,7 @@ class RideModel {
       'waypoints': waypoints.map((w) => w.toJson()).toList(),
       'distance_meters': distanceMeters,
       'duration_seconds': durationSeconds,
+      if (routing.isNotEmpty) 'routing': routing,
       'is_private': isPrivate,
       'secret_code': secretCode,
       if (updatedAt != null) 'updated_at': updatedAt,

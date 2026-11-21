@@ -1,4 +1,6 @@
 import useReducedMotion from '../../hooks/useReducedMotion';
+import { Dialog, DialogContent } from '../arc/dialog/dialog';
+import { routeProfileLabel } from '../../lib/routeGuidance';
 import React from 'react';
 import { formatDuration, formatDistance } from '../../lib/navigation';
 import { createPortal } from 'react-dom';
@@ -11,7 +13,7 @@ import {
 } from 'lucide-react';
 
 const TelemetryOverlay = React.memo(({
-  navigation,
+  handoff, navigation,
   isNavigating,
   rideDraft,
   onCancelRideDraft,
@@ -141,9 +143,10 @@ const TelemetryOverlay = React.memo(({
             <Navigation size={26} />
           </div>
           <div style={{ flex: 1 }}>
+            <small>{routeProfileLabel(routeResult)} · Motorcycle access unverified</small>
             <div style={{ fontSize: '0.8rem', textTransform: 'uppercase', opacity: 0.8, fontWeight: '700' }}>Next Maneuver</div>
             <div style={{ fontSize: '1.1rem', fontWeight: '800', marginTop: '0.1rem' }}>
-              {navigation?.arrived ? 'You have arrived' : navigation?.busy ? 'Updating your route…' : navigation?.error || navigation?.progress?.instruction?.text || 'Follow the route to your next stop'}
+              {navigation?.error || (navigation?.arrived ? 'You have arrived' : navigation?.busy ? 'Updating your route…' : navigation?.progress?.instruction?.text || 'Follow the route to your next stop')}
             </div>
           </div>
           <button
@@ -155,6 +158,15 @@ const TelemetryOverlay = React.memo(({
         </motion.div>
       )}
 
+      {isNavigating && showInstructionsList && <Dialog open onOpenChange={setShowInstructionsList}>
+        <DialogContent title="Route instructions" description={routeProfileLabel(routeResult) + '. Motorcycle access is unverified.'}>
+          {navigation?.error || navigation?.busy
+            ? <p>{navigation.error || 'Updating the route…'}</p>
+            : routeResult?.instructions?.some(step => step.text)
+              ? <ol>{routeResult.instructions.filter(step => step.text).map((step, index) => <li key={index}>{step.text}</li>)}</ol>
+              : <p>The routing provider supplied no turn instructions.</p>}
+        </DialogContent>
+      </Dialog>}
       {/* NAVIGATION FOOTER */}
       {isNavigating && (
         <motion.div
@@ -164,15 +176,17 @@ const TelemetryOverlay = React.memo(({
         >
           <div>
             <div style={{ fontSize: '1.6rem', fontWeight: '800', color: 'var(--accent-teal)' }}>
-              {formatDuration(navigation?.progress?.remainingSeconds)}
+              {Number.isFinite(navigation?.progress?.remainingSeconds) ? 'Est. ' : ''}{formatDuration(navigation?.progress?.remainingSeconds)}
             </div>
             <div style={{ fontSize: '0.85rem', color: '#94a3b8', marginTop: '0.1rem' }}>
-              {formatDistance(navigation?.progress?.remaining ?? routeResult?.distance_meters ?? 0)} remaining
+              {Number.isFinite(navigation?.progress?.remaining ?? routeResult?.distance_meters)
+                ? formatDistance(navigation?.progress?.remaining ?? routeResult.distance_meters) + ' remaining' : 'Distance unavailable'}
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            {handoff}
+            <button aria-label="Show route instructions"
               onClick={() => setShowInstructionsList(!showInstructionsList)}
               style={{ background: 'rgba(255,255,255,0.15)', color: '#fff', border: 'none', padding: '0.8rem', borderRadius: '14px', cursor: 'pointer' }}
             >

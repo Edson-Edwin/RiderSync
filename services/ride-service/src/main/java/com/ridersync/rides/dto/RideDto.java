@@ -281,6 +281,9 @@ public class RideDto {
     }
 
     public static class RideResponse {
+        private RoutingDetails routing;
+        public RoutingDetails getRouting() { return routing; }
+        public void setRouting(RoutingDetails value) { routing=value; }
         private com.ridersync.rides.domain.RideBriefing briefing;
         public void setBriefing(com.ridersync.rides.domain.RideBriefing value) { briefing = value; }
         public com.ridersync.rides.domain.RideBriefing getBriefing() { return briefing; }
@@ -432,6 +435,9 @@ public class RideDto {
     }
 
     public static class RidePreviewResponse {
+        private RoutingDetails routing;
+        public RoutingDetails getRouting() { return routing; }
+        public void setRouting(RoutingDetails value) { routing=value; }
         private ZonedDateTime scheduledAt;
         private String departureMode, status;
         public ZonedDateTime getScheduledAt() { return scheduledAt; }

@@ -38,6 +38,11 @@ public class Ride {
     @Column(name = "estimated_duration_min")
     private Double estimatedDurationMin = 0.0;
 
+    @Column(name = "route_provider")
+    private String routeProvider;
+    public String getRouteProvider() { return routeProvider; }
+    public void setRouteProvider(String value) { routeProvider=value; }
+
     @Column(name = "start_location_name")
     private String startLocationName;
 
