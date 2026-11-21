@@ -20,6 +20,10 @@ void main() {
     Map<String, dynamic>? saved;
     final api = RentalHandoverService('a/b');
     ApiClient.client = MockClient((request) async {
+      if (request.headers['Authorization'] != 'Bearer test-access') {
+        throw StateError(
+            'A private handover request was sent without the signed-in session.');
+      }
       final path = request.url.path;
       if (!path.contains('/rent/bookings/a%2Fb/handover'))
         throw StateError('booking scope');
@@ -27,6 +31,15 @@ void main() {
           request.url.queryParameters['caseId'] != 'reviewed-case')
         throw StateError('Changed dispute target');
       seen.add('${request.method} $path');
+      if (request.method == 'GET' && path.endsWith('/photos')) {
+        return http.Response(
+            jsonEncode({
+              'photos': [
+                {'id': id, 'bound': false}
+              ]
+            }),
+            200);
+      }
       if (request.method == 'GET') {
         final result = path.endsWith(id)
             ? {'id': id, 'data': 'AQI=', 'contentType': 'image/png'}
@@ -66,6 +79,13 @@ void main() {
         throw StateError('Oversized image accepted');
       } on FormatException {}
       if (seen.length != 9) throw StateError('Oversized image was transmitted');
+      final drafts = await api.listPhotos('RETURN');
+      if (drafts.single['id'] != id || drafts.single['bound'] != false)
+        throw StateError('Draft recovery failed');
+      await api.discard('RETURN', id);
+      if (!seen.last.startsWith('DELETE ') ||
+          !seen.last.endsWith('/RETURN/photos/$id'))
+        throw StateError('Wrong draft was discarded');
     } finally {
       ApiClient.client.close();
       ApiClient.client = old;
