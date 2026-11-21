@@ -3,7 +3,7 @@ import '../core/network/api_client.dart';
 final _reference = RegExp(
     r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
 
-enum NotificationTarget { ride, invitation, event, booking }
+enum NotificationTarget { ride, invitation, event, booking, motorcycle }
 
 class TripNotice {
   final String id, title, kind, objectType, objectId, emailStatus;
@@ -25,6 +25,9 @@ class TripNotice {
       'ride' when kind == 'RIDE_INVITED' || kind == 'RIDE_WAITLISTED' =>
         NotificationTarget.invitation,
       'ride' => NotificationTarget.ride,
+      'motorcycle'
+          when kind == 'GARAGE_SERVICE_DUE' || kind == 'GARAGE_DOCUMENT_DUE' =>
+        NotificationTarget.motorcycle,
       'booking' => NotificationTarget.booking,
       'event' => NotificationTarget.event,
       _ => null,

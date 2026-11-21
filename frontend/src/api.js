@@ -269,8 +269,8 @@ export const UserAPI = {
 };
 
 export const MotorcycleAPI = {
-  list: async () => {
-    return await apiFetch('/users/me/motorcycles');
+  list: async (options = {}) => {
+    return await apiFetch('/users/me/motorcycles', options);
   },
 
   create: async (motoData) => {

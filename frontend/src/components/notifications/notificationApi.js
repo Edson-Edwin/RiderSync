@@ -9,7 +9,7 @@ export const notificationApi = {
 };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const paths = new Map([['ride','/rides/'], ['event','/events/'], ['booking','/rent/bookings/']]);
+const paths = new Map([['ride','/rides/'], ['event','/events/'], ['booking','/rent/bookings/'], ['motorcycle','/garage/']]);
 export function notificationPath(item) {
   const path = paths.get(item.object_type);
   if (!path || typeof item.object_id !== 'string' || !uuid.test(item.object_id)) return null;

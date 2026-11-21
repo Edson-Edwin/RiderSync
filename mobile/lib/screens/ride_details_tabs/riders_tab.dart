@@ -1,3 +1,4 @@
+import '../ride_bike_screen.dart';
 import 'package:flutter/material.dart';
 import '../../models/ride_model.dart';
 import '../../services/api_service.dart';
@@ -245,6 +246,19 @@ class _RidersTabState extends State<RidersTab> {
                     onPressed: _busy ? null : _reload,
                     icon: const Icon(Icons.refresh))
               ]),
+              if ((widget.isMember || widget.isOwner) && rolesOpen)
+                OutlinedButton.icon(
+                    icon: const Icon(Icons.two_wheeler),
+                    label: const Text('Ride motorcycles'),
+                    onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => RideBikeScreen(
+                                    rideId: widget.ride.id,
+                                    names: {
+                                      for (final id in names.keys)
+                                        id.toString(): name(id)
+                                    })))),
               if (_notice != null)
                 Semantics(liveRegion: true, child: Text(_notice!)),
               if (crew.roleError != null)

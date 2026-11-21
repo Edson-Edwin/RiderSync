@@ -3,10 +3,13 @@ import useDialogAccessibility from '../hooks/useDialogAccessibility';
 import { motion } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import { Bike, Plus, Trash2, Edit3, Star, Zap, ShieldAlert, CheckCircle2, X } from 'lucide-react';
+import GarageMaintenance from './garage/GarageMaintenance';
 import { MotorcycleAPI } from '../api';
 import { garageNumberError, optionalGarageNumber } from '../lib/garageSpecs';
 
-export default function GarageView() {
+export default function GarageView({ userId, initialBikeId }) {
+  const [selectedBike,setSelectedBike] = useState(initialBikeId || null);
+  const listRequest = useRef(null);
   const [motorcycles, setMotorcycles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -30,19 +33,23 @@ export default function GarageView() {
   const [ownerName, setOwnerName] = useState('');
 
   const fetchMotorcycles = async () => {
-    setLoading(true);
+    listRequest.current?.abort();
+    const controller = new AbortController();
+    listRequest.current = controller;
+    setLoading(true);setError(null);
     try {
-      const data = await MotorcycleAPI.list();
-      setMotorcycles(data);
+      const data = await MotorcycleAPI.list({ signal:controller.signal });
+      if (!controller.signal.aborted) setMotorcycles(data);
     } catch (err) {
-      setError(err.message);
+      if (!controller.signal.aborted) { setError(err.message); setMotorcycles([]); }
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchMotorcycles();
+    return () => listRequest.current?.abort();
   }, []);
 
   const openAddModal = () => {
@@ -159,6 +166,8 @@ export default function GarageView() {
         </div>
       )}
 
+      {initialBikeId && !loading && !error && !motorcycles.some(b => b.id === initialBikeId) &&
+        <p role="status">This motorcycle is unavailable in your garage.</p>}
       {loading ? (
         <div style={{ textAlign: 'center', padding: '4rem', color: 'var(--text-muted)' }}>Loading garage fleet...</div>
       ) : motorcycles.length === 0 ? (
@@ -171,7 +180,7 @@ export default function GarageView() {
           <div style={{ fontSize: '3.5rem', marginBottom: '1rem' }}>🏍️</div>
           <h3 style={{ fontSize: '1.4rem', fontWeight: '800', marginBottom: '0.5rem', textTransform: 'uppercase' }}>YOUR GARAGE IS EMPTY</h3>
           <p style={{ color: 'var(--text-sub)', fontSize: '0.95rem', marginBottom: '1.8rem', maxWidth: '480px', margin: '0 auto 1.8rem auto' }}>
-            Add your first motorcycle to configure your telemetry profile and participate in group rides.
+            Add a motorcycle to keep private service records and reminders. You can browse and join rides with an empty garage.
           </p>
           <button onClick={openAddModal} className="btn-epic-pill" style={{ padding: '0.6rem 1.2rem', display: 'inline-flex', gap: '8px', fontSize: '14px', background: 'var(--text-main)', color: '#fff' }}>
             <Plus size={18} /> Add First Motorcycle
@@ -223,6 +232,9 @@ export default function GarageView() {
                 </div>
               </div>
 
+              <button type="button" className="garage-record-trigger" aria-expanded={selectedBike===bike.id}
+                onClick={()=>setSelectedBike(selectedBike===bike.id ? null : bike.id)}>{selectedBike===bike.id ? 'Close maintenance records' : 'Open maintenance records'}</button>
+              {selectedBike===bike.id && <GarageMaintenance key={bike.id} bikeId={bike.id} userId={userId} />}
               <div style={{ display: 'flex', gap: '0.8rem', justifyContent: 'flex-end' }}>
                 <button onClick={() => openEditModal(bike)} style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem', background: 'var(--bg-main)', border: '1px solid var(--border-color)', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--text-main)', fontWeight: '600' }}>
                   <Edit3 size={14} /> Edit

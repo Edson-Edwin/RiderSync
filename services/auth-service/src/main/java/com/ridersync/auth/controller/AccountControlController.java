@@ -102,6 +102,18 @@ public class AccountControlController {
         profiles.getUserProfile(user.getId()),
         "motorcycles",
         profiles.getUserMotorcycles(user.getId()),
+        "garage_history",
+        db.queryForList("""
+            SELECT h.bike_id,h.id,h.kind,h.recorded_on,h.odometer_km,h.note,'OWNER_ENTERED' AS source
+            FROM auth_schema.garage_history h JOIN auth_schema.motorcycles b ON b.id=h.bike_id
+            WHERE b.user_id=? ORDER BY h.bike_id,h.recorded_on,h.entered_at,h.id
+            """,user.getId()),
+        "garage_reminders",
+        db.queryForList("""
+            SELECT r.bike_id,r.id,r.kind,r.label,r.due_on,r.due_km,r.status,'OWNER_ENTERED' AS source
+            FROM auth_schema.garage_reminders r JOIN auth_schema.motorcycles b ON b.id=r.bike_id
+            WHERE b.user_id=? ORDER BY r.bike_id,r.created_at,r.id
+            """,user.getId()),
         "emergency_contacts",
         profiles.getUserEmergencyContacts(user.getId()),
         "security_events",

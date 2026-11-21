@@ -1,3 +1,4 @@
+import 'garage_maintenance_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../features/auth/domain/auth_provider.dart';
@@ -78,6 +79,8 @@ class _InboxState extends State<_AccountInbox> with WidgetsBindingObserver {
     if (!_current || notice.target == null) return;
     try {
       final screen = switch (notice.target!) {
+        NotificationTarget.motorcycle =>
+          GarageMaintenanceScreen(bikeId: notice.objectId),
         NotificationTarget.event => EventDetailsScreen(id: notice.objectId),
         NotificationTarget.booking =>
           RentalBookingDetailScreen(id: notice.objectId),

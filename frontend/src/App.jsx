@@ -145,7 +145,7 @@ class MapErrorBoundary extends React.Component {
 }
 
 // Protected Route Wrapper
-const ProtectedRoute = ({ children, requireAdmin = false, bookingSignIn = false, updateSignIn = false, tripSignIn = false, eventOpsSignIn = false }) => {
+const ProtectedRoute = ({ children, requireAdmin = false, bookingSignIn = false, updateSignIn = false, tripSignIn = false, eventOpsSignIn = false, garageSignIn = false }) => {
   const { user, loading, authError, checkAuth, setShowAuthModal } = useAuth();
 
   React.useEffect(() => {
@@ -158,6 +158,8 @@ const ProtectedRoute = ({ children, requireAdmin = false, bookingSignIn = false,
   if (!user) {
     if (eventOpsSignIn) return <div className="page-container-responsive"><h1>Event access</h1><button onClick={()=>setShowAuthModal(true)}>Sign in to continue</button></div>;
     if (tripSignIn) return <div className="page-container-responsive"><h1>Private event itinerary</h1><button onClick={() => setShowAuthModal(true)}>Sign in to view your itinerary</button></div>;
+    if (garageSignIn) return <div className="page-container-responsive"><h1>Private garage</h1>
+      <button onClick={() => setShowAuthModal(true)}>Sign in to view your garage record</button></div>;
     if (updateSignIn) return <div className="page-container-responsive"><h1>Ride plan update</h1>
       <button onClick={() => setShowAuthModal(true)}>Sign in to view ride updates</button></div>;
     if (bookingSignIn) return <div className="page-container-responsive">
@@ -188,6 +190,7 @@ function InnerApp() {
   const privateTrip = tripDetail || tripList;
   const clubRoute = useMatch('/clubs/*');
   const sharedInbox = useMatch('/shared-locations');
+  const garageRecord = useMatch('/garage/:motorcycleId');
   const notificationInbox = useMatch('/notifications');
   const rideUpdateLink = Boolean(useMatch('/rides/:rideId')) && window.location.hash === '#ride-plan-updates';
   const privateSharing = useMatch('/rides/:rideId/family-sharing');
@@ -350,10 +353,10 @@ function InnerApp() {
             <Route path="agency" element={<OwnerAgencyView />} />
           </Route>
 
-          <Route path="/garage" element={
-            <ProtectedRoute>
+          <Route path="/garage/:motorcycleId?" element={
+            <ProtectedRoute garageSignIn={Boolean(garageRecord)}>
               <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
-                <GarageView />
+                <GarageView key={user?.id+':'+(garageRecord?.params.motorcycleId || '')} userId={user?.id} initialBikeId={garageRecord?.params.motorcycleId} />
               </div>
             </ProtectedRoute>
           } />
@@ -411,7 +414,7 @@ function InnerApp() {
           handleAuthSuccess(authenticatedUser);
           if (isNewRegistration) {
             navigate('/setup-profile');
-          } else if (!notificationInbox && !operations && !staffEvents && !entryPass && !privateTrip && !clubRoute && !rideUpdateLink && !sharedInbox && !privateSharing && !renterBooking && !ownerBooking && (!sharedEvent || sharedEvent.params.id === 'create')) {
+          } else if (!garageRecord && !notificationInbox && !operations && !staffEvents && !entryPass && !privateTrip && !clubRoute && !rideUpdateLink && !sharedInbox && !privateSharing && !renterBooking && !ownerBooking && (!sharedEvent || sharedEvent.params.id === 'create')) {
             navigate('/rides');
           }
         }}

@@ -1,3 +1,4 @@
+import 'garage_maintenance_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/app_providers.dart';
@@ -100,8 +101,9 @@ class GarageScreen extends ConsumerWidget {
                       if (bikes.isEmpty)
                         StatePanel(
                             icon: Icons.two_wheeler,
-                            title: 'Every ride starts here',
-                            message: 'Add your first motorcycle.',
+                            title: 'Your garage is empty',
+                            message:
+                                'Add a motorcycle to track service and reminders. You can join a ride with a borrowed or rented bike.',
                             actionLabel: 'Add motorcycle',
                             onAction: () => _edit(context, ref)),
                       for (final b in bikes)
@@ -166,6 +168,19 @@ class GarageScreen extends ConsumerWidget {
                                               ].join(' · '),
                                               style: const TextStyle(
                                                   color: AppTheme.muted)),
+                                          OutlinedButton.icon(
+                                              onPressed: () => Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                      builder: (_) =>
+                                                          GarageMaintenanceScreen(
+                                                              bikeId: b.id,
+                                                              title:
+                                                                  '${b.make} ${b.model}'))),
+                                              icon: const Icon(
+                                                  Icons.build_outlined),
+                                              label: const Text(
+                                                  'Service and reminders')),
                                           if (!b.isPrimary) ...[
                                             const SizedBox(height: 12),
                                             OutlinedButton.icon(

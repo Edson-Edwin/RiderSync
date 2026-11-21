@@ -7,6 +7,7 @@ import { rideVisibility } from './RideVisibilityField';
 import { canLeadRide, participantId, rideRole, roleLabel } from '../../lib/rideRoles';
 import { BriefingSummary, ManageRideBriefing } from './RideBriefing';
 import { admissionMessage, joinLabel, pendingAdmission, stopSummary } from '../../lib/rideBriefing';
+import RideBikeChoice from './RideBikeChoice';
 import OwnerEventListings from './OwnerEventListings';
 import OfflineRidePack from './OfflineRidePack';
 import UserAvatar from '../core/UserAvatar';
@@ -165,6 +166,8 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
           </li>;
       })}</ul>
     </section>
+    {user?.id && isMember && !finished && <RideBikeChoice key={'bike:'+user.id+':'+selectedRide.id} userId={user.id} rideId={selectedRide.id}
+      names={new Map(riders.map(person=>[participantId(person),person.full_name || person.fullName]))} />}
     {isCreator && <OwnerEventListings key={creatorId+selectedRide.id} rideId={selectedRide.id} userId={user.id} />}
     {isMember && children}
     {isMember && <section className="ride-details-section" aria-label="Live location sharing">
