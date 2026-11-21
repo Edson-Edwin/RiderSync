@@ -282,6 +282,9 @@ export default function OwnerBookingsView() {
                     </>
                   )}
 
+                  {['CONFIRMED','ACTIVE','COMPLETED'].includes(b.status) && (
+                    <Link to={`/rental-owner/bookings/${encodeURIComponent(b.id)}#handover`}>Open pickup and return checklist</Link>
+                  )}
                   {b.status === 'CONFIRMED' && (
                     <button
                       onClick={() => handleAction(b.id, 'ACTIVE')}
@@ -297,7 +300,7 @@ export default function OwnerBookingsView() {
                         cursor: 'pointer',
                       }}
                     >
-                      Handover Bike & Start Ride
+                      Mark rental active
                     </button>
                   )}
 
@@ -316,7 +319,7 @@ export default function OwnerBookingsView() {
                         cursor: 'pointer',
                       }}
                     >
-                      Mark Ride Completed & Returned
+                      Mark rental returned
                     </button>
                   )}
 

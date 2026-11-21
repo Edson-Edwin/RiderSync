@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../api";
 import { useAuth } from "../context/AuthContext";
 import "./AccountControls.css";
+import HandoverDisputeQueue from "./rent/handover/HandoverDisputeQueue";
 import AppPagination from "./core/AppPagination";
 export default function AdminOperations() {
   const { user } = useAuth(),
@@ -29,6 +30,7 @@ export default function AdminOperations() {
     queryKey: ["admin-operations", user.id, path],
     queryFn: () => apiFetch(path),
     retry: 1,
+    enabled: tab !== "handover-disputes",
   });
   const choose = (key) => {
     setTab(key);
@@ -71,6 +73,7 @@ export default function AdminOperations() {
       <nav className="admin-operation-tabs" aria-label="Operations sections">
         {[
           ["cases", "Support, moderation & disputes"],
+          ["handover-disputes", "Rental handover disputes"],
           ["agencies", "Agency verification"],
           ["audit", "Account audit trail"],
           ["agency-audit", "Agency audit trail"],
@@ -85,6 +88,7 @@ export default function AdminOperations() {
           </button>
         ))}
       </nav>
+      {tab === "handover-disputes" ? <HandoverDisputeQueue key={user.id} userId={user.id} /> : <>
       {(tab === "cases" || tab === "agencies") && (
         <label>
           Queue status
@@ -206,6 +210,7 @@ export default function AdminOperations() {
           busy={isPending}
         />
       )}
+      </>}
     </section>
   );
 }

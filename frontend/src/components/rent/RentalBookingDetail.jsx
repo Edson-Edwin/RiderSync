@@ -1,10 +1,21 @@
 import {recordedMoney} from '../../lib/bookingMoney';
-import React from 'react';
-import { Link, useParams } from 'react-router-dom';
+import React, { useState } from 'react';
+import BookingHandover from './handover/BookingHandover';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { pricingUnitLabel, useBookingDetailQuery } from '../../rentApi';
 import CancelBookingButton from './CancelBookingButton';
 import './RentalBookingDetail.css';
+
+function HandoverSection({ booking, userId }) {
+  const { hash } = useLocation();
+  const [open, setOpen] = useState(() => hash === '#handover');
+  return <section id="handover" aria-label="Rental handover">
+    <h2>Pickup and return handover</h2>
+    <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Close handover record' : 'Open handover record'}</button>
+    {open && <BookingHandover bookingId={booking.id} userId={userId} />}
+  </section>;
+}
 
 function dateTime(value) {
   if (!Number.isFinite(Date.parse(value))) return 'Time unavailable';
@@ -69,9 +80,12 @@ export default function RentalBookingDetail({ owner = false }) {
     <section aria-label="Rental terms">
       <h2>Rental terms</h2>
       <p>{booking.rentalTerms || 'No provider terms on file.'}</p>
+      <p>Confirm any proposed deposit, taxes or extra charges separately with the agency before agreeing to them.</p>
       <Link to="/cancellations">Cancellation and refund information</Link>
       <CancelBookingButton booking={booking} />
     </section>
+    {user?.id && ['CONFIRMED','ACTIVE','COMPLETED','CANCELLED','EXPIRED'].includes(booking.status) &&
+      <HandoverSection key={user.id + booking.id} booking={booking} userId={user.id} />}
     <section aria-label="Status history">
       <h2>Status history</h2>
       <p>Collection, refund and payout records are unavailable. The booking reference identifies the reservation.</p>

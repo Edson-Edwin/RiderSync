@@ -29,6 +29,8 @@ class PlatformAccountDeletionIntegrationTest extends AbstractIntegrationTest {
           CREATE TABLE rental_schema.rental_listings(id uuid PRIMARY KEY,owner_user_id uuid,status text,description text,primary_image_url text,updated_at timestamptz,pickup_address text,pickup_contact text,pickup_instructions text,rental_terms text);
           CREATE TABLE rental_schema.bookings(id uuid PRIMARY KEY,listing_id uuid REFERENCES rental_schema.rental_listings(id),renter_user_id uuid,status text,total_amount numeric,updated_at timestamptz,renter_name text,agency_name text,pickup_address text,pickup_contact text,pickup_instructions text,rental_terms text);
           CREATE TABLE rental_schema.booking_status_history(id bigint PRIMARY KEY);
+          CREATE TABLE rental_schema.handover_photos(id uuid PRIMARY KEY, uploader_id uuid, first_revision integer);
+          CREATE TABLE rental_schema.handover_disputes(booking_id uuid PRIMARY KEY, assigned_reviewer uuid, status text);
           CREATE TABLE rental_schema.fleet_blocks(id uuid PRIMARY KEY, owner_user_id uuid NOT NULL, note text);
           CREATE TABLE rental_schema.fleet_block_history(id uuid, owner_user_id uuid NOT NULL, note text);
           CREATE TABLE rental_schema.rental_listing_photos(id uuid,listing_id uuid);
@@ -74,6 +76,10 @@ class PlatformAccountDeletionIntegrationTest extends AbstractIntegrationTest {
         User victim=account(), other=account(); UUID id=victim.getId();
         UUID owned=listing(id), pending=booking(owned,other.getId(),"PENDING"), completed=booking(owned,other.getId(),"COMPLETED");
         UUID asRenter=booking(listing(other.getId()),id,"COMPLETED");
+        UUID attached = UUID.randomUUID(), draft = UUID.randomUUID();
+        db.update("INSERT INTO rental_schema.handover_photos VALUES(?,?,1),(?,?,NULL)",attached,id,draft,id);
+        UUID assignedCase = UUID.randomUUID();
+        db.update("INSERT INTO rental_schema.handover_disputes VALUES(?,?,'ESCALATED')", assignedCase, id);
         UUID block = UUID.randomUUID(), otherBlock = UUID.randomUUID();
         db.update("INSERT INTO rental_schema.fleet_blocks VALUES(?,?,'Workshop contact'),(?,?,'Walk-in note')", block,id,otherBlock,other.getId());
         db.update("INSERT INTO rental_schema.fleet_block_history SELECT * FROM rental_schema.fleet_blocks");
@@ -94,6 +100,8 @@ class PlatformAccountDeletionIntegrationTest extends AbstractIntegrationTest {
         service.adminDeleteUser(id,other.getId());
         service.adminDeleteUser(id,other.getId());
         assertThat(users.existsById(id)).isFalse();
+        assertThat(db.queryForList("SELECT id FROM rental_schema.handover_photos WHERE uploader_id=?", UUID.class,id)).containsExactly(attached);
+        assertThat(db.queryForObject("SELECT assigned_reviewer FROM rental_schema.handover_disputes WHERE booking_id=?", UUID.class, assignedCase)).isNull();
         for (String table : List.of("rental_schema.fleet_blocks", "rental_schema.fleet_block_history")) {
             assertThat(db.queryForList("SELECT id FROM " + table + " WHERE id IN (?,?)", UUID.class, block,otherBlock)).containsExactly(otherBlock);
         }

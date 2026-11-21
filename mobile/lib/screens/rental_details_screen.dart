@@ -183,7 +183,7 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                     Text('Rental rate (INR): ${quote['unitPrice']} per $_unit'),
                     Text('Estimated total (INR): ${quote['totalAmount']}'),
                     const Text(
-                        'Ask the agency about any additional fees, taxes or deposit before pickup.'),
+                        'Deposit, taxes and extra charges have no agreed amounts on this request. Review any proposed charges with the agency before confirming them.'),
                     const SizedBox(height: 12),
                     const Text(
                         'The owner must confirm availability. No payment is collected here.'),

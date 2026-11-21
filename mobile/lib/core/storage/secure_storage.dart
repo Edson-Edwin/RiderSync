@@ -1,9 +1,16 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class SecureStorage {
   static const _storage = FlutterSecureStorage();
   static int sessionGeneration = 0;
+  static final _sessionChanges = StreamController<int>.broadcast();
+  static Stream<int> get sessionChanges => _sessionChanges.stream;
+  static void _changeSession() {
+    sessionGeneration++;
+    _sessionChanges.add(sessionGeneration);
+  }
 
   static const String _accessTokenKey = 'access_token';
   static const String _refreshTokenKey = 'refresh_token';
@@ -12,7 +19,7 @@ class SecureStorage {
       {required String accessToken,
       String? refreshToken,
       bool renewing = false}) async {
-    if (!renewing) sessionGeneration++;
+    if (!renewing) _changeSession();
     await _storage.write(key: _accessTokenKey, value: accessToken);
     if (refreshToken != null) {
       await _storage.write(key: _refreshTokenKey, value: refreshToken);
@@ -30,7 +37,7 @@ class SecureStorage {
   }
 
   static Future<void> clearTokens() async {
-    sessionGeneration++;
+    _changeSession();
     await _storage.delete(key: _accessTokenKey);
     await _storage.delete(key: _refreshTokenKey);
     await OfflinePackStorage.clear();

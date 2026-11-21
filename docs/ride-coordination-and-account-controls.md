@@ -163,3 +163,11 @@ In the owner calendar, select the listing for the individual bike. Enter a start
 A pending request, confirmed booking, active rental or another block can prevent a change. Review the conflict and choose another time. If someone has already edited the block, reload its latest revision before editing again. The owner can inspect earlier revisions, including removals. Deleting the owner’s account clears private scheduling notes and their history.
 
 On the bike details screen a renter can check the exact pickup and return times. The result shows availability without disclosing the owner’s reason or another renter’s details. Times can change between checking and booking. The reservation request checks the interval again.
+
+## Pickup, return and damage disputes
+
+Open the confirmed booking to record the fuel percentage, odometer reading, included equipment and existing damage. At the depot, review the same revision with the other person. Both people acknowledge independently. Until they agree, either can propose a corrected checklist. The earlier readings, photos and acknowledgments stay attached to their original revision. Updating the booking’s rental status does not certify its condition or authorize charges.
+
+If the parties disagree at return, either can open a dispute against the specific revision, add their account and escalate it to RiderSync. One support reviewer claims responsibility. During escalation, that reviewer can inspect the disputed revision and, for a return dispute, the jointly acknowledged pickup baseline. Other staff can see an unassigned queue entry without access to the private photos. After the reviewer resolves the case, either party can open a separate case against a different checklist revision. Both parties keep the earlier case history until expiry. The reviewer’s decision does not debit a deposit or issue a payment.
+
+Photos are private to the booking participants and the assigned reviewer within that review scope. An unattached upload expires after 24 hours. Attached evidence is retained for 30 days after return or dispute resolution, whichever is later. An unresolved dispute suspends expiry. A cancellation or expiry ends the evidence window for a rental that did not go ahead. Open a dispute before the evidence expires.

@@ -256,7 +256,7 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
     return (
       <div>
         <h4 style={{ fontSize: '14px', fontWeight: 700, marginBottom: '16px' }}>Review booking request</h4>
-        <p>Rental rate and estimated total in INR. No online payment is collected. Ask the agency about any additional fees, taxes or deposit before pickup.</p>
+        <p>Rental rate and estimated total in INR. No online payment is collected. Deposit, taxes and extra charges have no agreed amounts on this request. Review any proposed charges with the agency before confirming them.</p>
         <div style={{ background: 'var(--bg-card-subtle)', borderRadius: '10px', padding: '16px', marginBottom: '20px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
             <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Start</span>

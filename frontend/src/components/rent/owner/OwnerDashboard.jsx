@@ -523,6 +523,9 @@ export default function OwnerDashboard() {
                   )}
 
                   {/* Action for CONFIRMED bookings: Handover & Start */}
+                  {['CONFIRMED','ACTIVE','COMPLETED'].includes(b.status) && (
+                    <Link to={`/rental-owner/bookings/${encodeURIComponent(b.id)}#handover`}>Open pickup and return checklist</Link>
+                  )}
                   {b.status === 'CONFIRMED' && (
                     <div style={{ display: 'flex', gap: '8px', borderTop: '1px solid #d4d4d8', paddingTop: '10px' }}>
                       <button
@@ -540,7 +543,7 @@ export default function OwnerDashboard() {
                           cursor: 'pointer',
                         }}
                       >
-                        Handover & Start Ride
+                        Mark rental active
                       </button>
                     </div>
                   )}

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/rental_service.dart';
+import 'rental_handover_screen.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/rental_booking_summary.dart';
 
@@ -58,6 +59,17 @@ class _RentalBookingDetailScreenState extends State<RentalBookingDetailScreen> {
                     padding: const EdgeInsets.all(20),
                     children: [
                       RentalBookingSummary(booking),
+                      if (['CONFIRMED', 'ACTIVE', 'COMPLETED', 'CANCELLED']
+                          .contains(booking['status']))
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.fact_check_outlined),
+                          label: const Text('Pickup, return and disputes'),
+                          onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                  builder: (_) => RentalHandoverScreen(
+                                      bookingId: widget.id))),
+                        ),
                       const SizedBox(height: 20),
                       Text('Pickup details', style: style),
                       if (booking['renterName'] case final String name)
@@ -86,7 +98,7 @@ class _RentalBookingDetailScreenState extends State<RentalBookingDetailScreen> {
                       if (booking['unitPrice'] is num &&
                           booking['pricingUnit'] is String)
                         Text(
-                            'Booked rate: ${rentalMoney(booking['unitPrice'])} · ${booking['pricingUnit']}'),
+                            'Booked rate: ${recordedRentalMoney(booking['unitPrice'], booking['currency'])} · ${booking['pricingUnit']}'),
                       SelectableText(booking['rentalTerms'] ??
                           'Rental terms not recorded.'),
                       const Text(

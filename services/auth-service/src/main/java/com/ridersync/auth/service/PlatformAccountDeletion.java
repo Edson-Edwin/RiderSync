@@ -88,6 +88,9 @@ public class PlatformAccountDeletion {
 
     private void rentals(UUID id, boolean orphan) {
         if (!installed("rental_schema.bookings")) return;
+        if (installed("rental_schema.handover_disputes")) {
+            db.update("UPDATE rental_schema.handover_disputes SET assigned_reviewer=NULL WHERE assigned_reviewer=?", id);
+        }
         var bookings = db.queryForList("SELECT b.id,b.status FROM rental_schema.bookings b JOIN rental_schema.rental_listings l ON l.id=b.listing_id WHERE b.renter_user_id=? OR l.owner_user_id=? ORDER BY b.id FOR UPDATE OF b", id, id);
         if (!orphan && bookings.stream().anyMatch(b -> "ACTIVE".equals(b.get("status")))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Resolve active rental bookings before deleting this account.");
@@ -97,6 +100,9 @@ public class PlatformAccountDeletion {
             if (!Set.of("PENDING", "CONFIRMED").contains(booking.get("status"))) continue;
             db.update("UPDATE rental_schema.bookings SET status='CANCELLED',updated_at=now() WHERE id=?", booking.get("id"));
             db.update("INSERT INTO rental_schema.outbox_events(id,aggregate_type,aggregate_id,event_type,payload) VALUES(?,'booking',?,'BOOKING_STATUS_CHANGED',json_build_object('bookingId',?::text,'newStatus','CANCELLED','reason','ACCOUNT_DELETED')::text)", UUID.randomUUID(), booking.get("id").toString(), booking.get("id").toString());
+        }
+        if (installed("rental_schema.handover_photos")) {
+            db.update("DELETE FROM rental_schema.handover_photos WHERE uploader_id=? AND first_revision IS NULL", id);
         }
         // Retain only pseudonymous ownership IDs and booking/vehicle/price records
         // needed for history. Neither the agency nor its bikes remain bookable.
