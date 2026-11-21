@@ -12,7 +12,7 @@ vi.mock('../../api', async importOriginal => ({ ...await importOriginal(), apiFe
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner' } }) }));
 vi.mock('../../rentApi', async importOriginal => ({
   ...await importOriginal(),
-  useMyListingsQuery: () => ({ data: [{ id: 'idle', bikeTitle: 'Himalayan' }] }),
+  useMyListingsQuery: () => ({ data: fleetRows }),
   useOwnerCalendarQuery: () => ({ data: [] }),
 }));
 
@@ -21,7 +21,7 @@ const active = {
   startTime: '2099-12-10T08:00:00Z', endTime: '2099-12-10T12:00:00Z',
 };
 const empty = { items: [], hasMore: false };
-let activeRows, historyRows, mutation, monthRows, historyHasMore, monthHasMore;
+let fleetRows, activeRows, historyRows, mutation, monthRows, historyHasMore, monthHasMore;
 
 function open() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -35,6 +35,7 @@ async function selectBike() {
 const mutations = () => apiFetch.mock.calls.filter(([, options]) => options.method);
 
 beforeEach(() => {
+  fleetRows = [{ id: 'idle', bikeTitle: 'Himalayan' }];
   activeRows = [];
   historyRows = [];
   monthRows = [];
@@ -122,6 +123,19 @@ describe('owner availability blocks', () => {
     expect(await screen.findByRole('heading', { name: 'Edit availability block' })).toBeTruthy();
     expect(screen.getByLabelText('Private owner note')).toHaveValue('Inspect brakes');
     await waitFor(() => expect(screen.getByLabelText('Filter by bike')).toHaveValue('idle'));
+  });
+
+  it('keeps unrelated legacy listings with unknown motorcycle IDs separate', async () => {
+    const motorcycleId = '00000000-0000-0000-0000-000000000000';
+    fleetRows = [{ id: 'idle', bikeTitle: 'Himalayan', motorcycleId }, { id: 'other', bikeTitle: 'Other bike', motorcycleId }];
+    const today = new Date();
+    const start = new Date(today.getFullYear(), today.getMonth(), 8, 12);
+    monthRows = [{ ...active, listingId: 'other', bikeTitle: 'Other bike',
+      startTime: start.toISOString(), endTime: new Date(start.getTime() + 60000).toISOString() }];
+    open();
+    expect(await screen.findByRole('button', { name: 'Edit Maintenance block for Other bike' })).toBeTruthy();
+    await userEvent.selectOptions(screen.getByLabelText('Filter by bike'), 'idle');
+    expect(screen.queryByRole('button', { name: 'Edit Maintenance block for Other bike' })).toBeNull();
   });
 
   it('discloses partial calendars and supports paging through history', async () => {

@@ -118,7 +118,8 @@ function FleetCalendar({ ownerId }) {
   const relatedListings = useMemo(() => {
     const listings = fleet.data || [];
     const unit = listings.find(bike => bike.id === selectedBike)?.motorcycleId;
-    return new Set([selectedBike, ...listings.filter(bike => unit && bike.motorcycleId === unit).map(bike => bike.id)]);
+    if (!unit || unit === '00000000-0000-0000-0000-000000000000') return new Set([selectedBike]);
+    return new Set([selectedBike, ...listings.filter(bike => bike.motorcycleId === unit).map(bike => bike.id)]);
   }, [fleet.data, selectedBike]);
   const filteredEvents = useMemo(() => {
     const blockEvents = blocks.data?.pages.flatMap(page => page.items.map(block => ({ ...block, status: 'BLOCKED' }))) || [];
