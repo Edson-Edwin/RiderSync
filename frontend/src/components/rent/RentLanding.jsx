@@ -179,7 +179,7 @@ export default function RentLanding() {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.25 }}
             >
-              <BikesNearMe />
+              <BikesNearMe key={user?.id} userId={user?.id} />
             </motion.div>
           )}
           {activeTab === 'agencies' && (

@@ -146,4 +146,20 @@ public class Booking {
 
     public ZonedDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(ZonedDateTime updatedAt) { this.updatedAt = updatedAt; }
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "included_mileage", insertable = false, updatable = false)
+    private String includedMileage;
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "fuel_policy", insertable = false, updatable = false)
+    private String fuelPolicy;
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "pickup_hours", insertable = false, updatable = false)
+    private String pickupHours;
+
+    public String getIncludedMileage() { return includedMileage; }
+    public String getFuelPolicy() { return fuelPolicy; }
+    public String getPickupHours() { return pickupHours; }
 }

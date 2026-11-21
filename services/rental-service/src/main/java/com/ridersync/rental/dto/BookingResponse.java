@@ -82,4 +82,17 @@ public class BookingResponse {
     public void setUnitPrice(BigDecimal unitPrice) { this.unitPrice = unitPrice; }
     public BigDecimal getTotalAmount() { return totalAmount; }
     public void setTotalAmount(BigDecimal totalAmount) { this.totalAmount = totalAmount; }
+
+    private String includedMileage;
+
+    private String fuelPolicy;
+
+    private String pickupHours;
+
+    public String getIncludedMileage() { return includedMileage; }
+    public void setIncludedMileage(String value) { this.includedMileage = value; }
+    public String getFuelPolicy() { return fuelPolicy; }
+    public void setFuelPolicy(String value) { this.fuelPolicy = value; }
+    public String getPickupHours() { return pickupHours; }
+    public void setPickupHours(String value) { this.pickupHours = value; }
 }

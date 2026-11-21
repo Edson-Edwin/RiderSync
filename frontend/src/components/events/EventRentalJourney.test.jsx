@@ -38,7 +38,12 @@ it('reaches the same hourly booking review in 4 event actions versus 12 manual a
   const submitBooking=vi.fn();useCreateBookingMutation.mockReturnValue({mutateAsync:submitBooking,reset:vi.fn()});
   const found={data:{data:[bike],total:1,pageCount:1},isSuccess:true};
   const empty={data:{data:[],total:0,pageCount:0},isSuccess:true};
-  useNearbyBikesPageQuery.mockImplementation(({lat,lon})=>lat===12 && lon===77?found:empty);
+  useNearbyBikesPageQuery.mockImplementation(({lat,lon,startTime,endTime})=>{
+    if(lat!==12 || lon!==77) return empty;
+    if(!startTime) return found;
+    const units=Math.ceil((Date.parse(endTime)-Date.parse(startTime))/3600000);
+    return {...found,data:{...found.data,data:[{...bike,tripQuote:{currency:'INR',pricingUnit:'HOURLY',unitPrice:100,billableUnits:units,totalAmount:units*100}}]}};
+  });
   vi.stubGlobal('fetch',vi.fn(async url=>({json:async()=>String(url).includes('/search?')?[{lat:'12',lon:'77'}]:{}})));
   for(const mode of ['event','manual']) {
       const actions=[];

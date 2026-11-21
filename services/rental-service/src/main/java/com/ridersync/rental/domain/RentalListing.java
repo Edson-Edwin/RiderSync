@@ -196,4 +196,20 @@ public class RentalListing {
 
     public boolean isHasPuc() { return Boolean.TRUE.equals(hasPuc); }
     public void setHasPuc(boolean hasPuc) { this.hasPuc = hasPuc; }
+
+    @Column(name = "included_mileage", length = 500)
+    private String includedMileage;
+
+    @Column(name = "fuel_policy", length = 500)
+    private String fuelPolicy;
+
+    @Column(name = "pickup_hours", length = 500)
+    private String pickupHours;
+
+    public String getIncludedMileage() { return includedMileage; }
+    public void setIncludedMileage(String value) { this.includedMileage = value; }
+    public String getFuelPolicy() { return fuelPolicy; }
+    public void setFuelPolicy(String value) { this.fuelPolicy = value; }
+    public String getPickupHours() { return pickupHours; }
+    public void setPickupHours(String value) { this.pickupHours = value; }
 }

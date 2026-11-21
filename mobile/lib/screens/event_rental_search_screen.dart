@@ -66,7 +66,9 @@ class _EventRentalSearchScreenState extends State<EventRentalSearchScreen> {
   void _search() {
     final problem = _place == null
         ? 'Choose a pickup area.'
-        : RentalService.periodError(_start, _end, DateTime.now());
+        : _start == null || _end == null
+            ? 'Choose pickup and return times for your event trip.'
+            : RentalService.periodError(_start, _end, DateTime.now());
     if (problem != null) {
       setState(() => _error = problem);
       return;
@@ -111,7 +113,7 @@ class _EventRentalSearchScreenState extends State<EventRentalSearchScreen> {
               style: TextStyle(color: Theme.of(context).colorScheme.error)),
         const SizedBox(height: 12),
         const Text(
-            'Search uses your selected area. Open a bike to check availability for your pickup and return times.'),
+            'Search checks available motorcycles in the selected area for your pickup and return times.'),
         FilledButton(
             onPressed: _search, child: const Text('Search nearby motorcycles')),
       ]));

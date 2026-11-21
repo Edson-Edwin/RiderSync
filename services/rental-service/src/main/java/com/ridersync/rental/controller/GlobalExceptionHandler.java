@@ -45,6 +45,15 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(Map.of("field", ex.getField(), "message", ex.getMessage()));
     }
 
+    @ExceptionHandler(com.ridersync.rental.service.BookingQuoteChangedException.class)
+    public ResponseEntity<Map<String,Object>> handleChangedQuote(com.ridersync.rental.service.BookingQuoteChangedException ex) {
+        Map<String,Object> response = new HashMap<>();
+        response.put("field",ex.getField());
+        response.put("message",ex.getMessage());
+        response.put("currentQuote",ex.getCurrentQuote());
+        return ResponseEntity.status(ex.getStatus()).body(response);
+    }
+
     @ExceptionHandler(com.ridersync.rental.service.BookingFieldException.class)
     public ResponseEntity<Map<String, String>> handleBookingField(com.ridersync.rental.service.BookingFieldException ex) {
         return ResponseEntity.status(ex.getStatus()).body(Map.of("field", ex.getField(), "message", ex.getMessage()));

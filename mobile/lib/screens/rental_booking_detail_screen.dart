@@ -99,6 +99,13 @@ class _RentalBookingDetailScreenState extends State<RentalBookingDetailScreen> {
                           booking['pricingUnit'] is String)
                         Text(
                             'Booked rate: ${recordedRentalMoney(booking['unitPrice'], booking['currency'])} · ${booking['pricingUnit']}'),
+                      for (final entry in [
+                        ('includedMileage', 'Included mileage'),
+                        ('fuelPolicy', 'Fuel policy'),
+                        ('pickupHours', 'Pickup and return hours')
+                      ])
+                        Text(
+                            '${entry.$2}: ${booking[entry.$1] ?? 'Not recorded for this booking.'}'),
                       SelectableText(booking['rentalTerms'] ??
                           'Rental terms not recorded.'),
                       const Text(

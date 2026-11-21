@@ -17,7 +17,12 @@ import AppPagination from '../core/AppPagination';
  */
 
 import React, { useEffect, useState, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { useRefreshAt } from '../../hooks/useRefreshAt';
+import { RENTAL_LEAD_TIME_MS } from '../../lib/rentalBookingTime';
+import { checkedTripQuote, calculation, tripDetailState, tripPeriod } from '../../lib/rentalTrip';
+import TripResults, { AlternativeSearch } from './TripResults';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useNearbyBikesPageQuery } from '../../rentApi';
 import BikeCard from './BikeCard';
@@ -164,19 +169,39 @@ function FilterChips({ priceTier, setPriceTier }) {
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
-export default function BikesNearMe() {
+export default function BikesNearMe({ userId }) {
+  const client = useQueryClient();
   const navigate = useNavigate();
+  const locationKey = useLocation().key;
+  const browseKey = ['rental-browse-input', userId, locationKey];
+  const [stored] = useState(() => client.getQueryData(browseKey));
+  const [tripFields, setTripFields] = useState(stored?.tripFields || {pickup:'', dropoff:''});
+  const [applied, setApplied] = useState(stored?.applied || null);
+  const [editing, setEditing] = useState(stored?.editing || false);
+  const [tripError, setTripError] = useState('');
+  const interval = applied ? tripPeriod(applied) : {};
+  useRefreshAt(Date.parse(applied?.pickup) - RENTAL_LEAD_TIME_MS + 1);
+  function searchTrip(fields) {
+    const dates = tripPeriod(fields);
+    if (dates.error) { setTripError(dates.error); return; }
+    setTripFields({pickup: fields.pickup, dropoff: fields.dropoff});
+    setApplied(dates.startTime ? {pickup: fields.pickup, dropoff: fields.dropoff} : null);
+    if (fields.pricing) setPriceTier(fields.pricing);
+    if (fields.radius) setRadius(fields.radius);
+    setTripError(''); setEditing(false); setPage(0);
+    if (!editing && applied?.pickup === fields.pickup && applied?.dropoff === fields.dropoff && (!fields.pricing || fields.pricing === priceTier) && (!fields.radius || fields.radius === radius)) void listingsQuery.refetch();
+  }
   const { location, placeName, status: geoStatus, error: geoError, retry } = useGeolocation();
 
   // Manual location override state
   const [manualQuery, setManualQuery] = useState('');
-  const [manualLocation, setManualLocation] = useState(null);
+  const [manualLocation, setManualLocation] = useState(stored?.manualLocation || null);
   const [isSearchingLocation, setIsSearchingLocation] = useState(false);
 
   // Filters
-  const [priceTier, setPriceTier] = useState('ALL');
-  const [radius, setRadius] = useState(null); // null = all
-  const [sortBy, setSortBy] = useState('distance');
+  const [priceTier, setPriceTier] = useState(stored?.priceTier || 'ALL');
+  const [radius, setRadius] = useState(stored?.radius ?? null); // null = all
+  const [sortBy, setSortBy] = useState(stored?.sortBy || 'distance');
   const pageSize = 24;
 
   // UI state
@@ -194,7 +219,11 @@ export default function BikesNearMe() {
   const stableLat = activeLocation ? parseFloat(activeLocation.latitude.toFixed(4)) : null;
   const stableLon = activeLocation ? parseFloat(activeLocation.longitude.toFixed(4)) : null;
 
-  const [page, setPage] = usePageSelection(JSON.stringify([stableLat, stableLon, radius, priceTier, sortBy]));
+  const criteria = JSON.stringify([stableLat, stableLon, radius, priceTier, applied]);
+  const [page, setPage] = usePageSelection(JSON.stringify([criteria, sortBy]), stored?.page || 0);
+  useEffect(() => {
+    client.setQueryData(browseKey, {tripFields, editing, applied, manualLocation, radius, priceTier, sortBy, page});
+  }, [client, userId, locationKey, tripFields, editing, applied, manualLocation, radius, priceTier, sortBy, page]);
 
   // Haversine distance in metres between two lat/lon points
   const haversineMeters = useCallback((lat1, lon1, lat2, lon2) => {
@@ -210,12 +239,12 @@ export default function BikesNearMe() {
 
   // Filter and page in the database; retain only the current page in the UI.
   const listingsQuery = useNearbyBikesPageQuery(
-    { lat: stableLat, lon: stableLon, radius: radius ?? 0, page, limit: pageSize, pricing: priceTier, sort: sortBy },
-    { enabled: stableLat != null && stableLon != null }
+    { lat: stableLat, lon: stableLon, radius: radius ?? 0, page, limit: pageSize, pricing: priceTier, sort: sortBy, ...interval },
+    { enabled: stableLat != null && stableLon != null && !editing && !interval.error, staleTime: applied ? 0 : 30000 }
   );
 
   const { isError, error, refetch } = listingsQuery;
-  const isLoading = listingsQuery.isPending || listingsQuery.isPlaceholderData;
+  const isLoading = Boolean(activeLocation) && (listingsQuery.isPending || listingsQuery.isPlaceholderData);
   const rawListings = listingsQuery.data?.data ?? [];
   const pageCount = listingsQuery.data?.pageCount ?? 0;
   useEffect(() => {
@@ -244,7 +273,7 @@ export default function BikesNearMe() {
       );
       const data = await res.json();
       if (data.length > 0) {
-        setManualLocation({ latitude: parseFloat(data[0].lat), longitude: parseFloat(data[0].lon) });
+        setManualLocation({ name: data[0].display_name || manualQuery.trim(), latitude: parseFloat(data[0].lat), longitude: parseFloat(data[0].lon) });
       }
     } catch {
       // Network failure — just show current empty state
@@ -418,6 +447,15 @@ export default function BikesNearMe() {
         </div>
       </div>
 
+      <form className="rental-trip-inputs" onSubmit={e => { e.preventDefault(); searchTrip(tripFields); }}>
+        {['pickup','dropoff'].map((key, i) => <label key={key}>{i ? 'Return date and time' : 'Pickup date and time'}
+          <input type="datetime-local" value={tripFields[key]} onChange={e => {
+            setTripFields({...tripFields,[key]:e.target.value}); setEditing(true); setTripError('');
+          }} /></label>)}
+        <button type="submit">Search these times</button>
+        {(applied || editing) && <button type="button" onClick={() => searchTrip({pickup:'',dropoff:''})}>Browse without dates</button>}
+      </form>
+      {(tripError || interval.error) && <p role="alert">{tripError || interval.error}</p>}
       {/* Filter chips */}
       <FilterChips
         priceTier={priceTier}
@@ -425,7 +463,7 @@ export default function BikesNearMe() {
       />
 
       {/* Main content: List + Map */}
-      <div className="responsive-split"
+      {!editing && !interval.error && <div className="responsive-split"
         style={{
           display: 'grid',
           gridTemplateColumns: showMap ? '1fr minmax(340px, 42%)' : '1fr',
@@ -503,6 +541,7 @@ export default function BikesNearMe() {
 
           {/* Results grid */}
           {!isLoading && !isError && activeLocation && filteredListings.length === 0 && (
+            applied ? <AlternativeSearch fields={{...applied, pricing:priceTier,radius}} onSearch={change => searchTrip({...applied,...change})} /> :
             <EmptyState isFiltered={isFiltered} />
           )}
 
@@ -511,6 +550,8 @@ export default function BikesNearMe() {
               <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '12px' }}>
                 {totalListings} bike{totalListings !== 1 ? 's' : ''} found
               </p>
+              {applied ? <TripResults userId={userId} listings={filteredListings} criteria={criteria}
+                fields={{...applied,pricing:priceTier}} interval={interval} onRetry={refetch} viewMode={viewMode} selectedId={selectedId} onSelect={setSelectedId} /> :
               <div
                 style={{
                   display: 'grid',
@@ -530,7 +571,7 @@ export default function BikesNearMe() {
                     distanceMeters={listing.distanceMeters}
                   />
                 ))}
-              </div>
+              </div>}
             </>
           )}
         </div>
@@ -541,14 +582,20 @@ export default function BikesNearMe() {
             <Suspense fallback={<MapSkeleton />}>
               {activeLocation ? (
                 <RentalMap
-                  bikes={filteredListings}
+                  bikes={isLoading || isError ? [] : applied ? filteredListings.filter(bike => checkedTripQuote(bike.tripQuote, interval)) : filteredListings}
+                  tripPrice={applied ? bike => {
+                    const q = checkedTripQuote(bike.tripQuote, interval);
+                    return q ? `₹${q.totalAmount} rental total · ${calculation(q)}` : 'Trip quote unavailable';
+                  } : null}
                   agencies={[]}
                   userLocation={activeLocation}
                   selectedId={selectedId}
                   onBikeClick={(id) => {
                     setSelectedId(id);
-                    // Scroll the card into view
-                    document.getElementById(`bike-card-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    const bike = filteredListings.find(row => row.id === id);
+                    if (bike) navigate(`/rent/bikes/${encodeURIComponent(id)}`, applied ? {
+                      state:tripDetailState(client,userId,bike,{...applied,pricing:priceTier},interval),
+                    } : undefined);
                   }}
                 />
               ) : (
@@ -573,14 +620,14 @@ export default function BikesNearMe() {
             </Suspense>
           </div>
         )}
-      </div>
+      </div>}
 
-      {activeLocation && !isError && (
+      {!editing && !interval.error && activeLocation && !isError && (
         <AppPagination resultsId="rental-results" label="Rental bike pages" page={page + 1} pageCount={pageCount} onPageChange={next => setPage(next - 1)} busy={listingsQuery.isFetching} />
       )}
 
       {/* Map legend */}
-      {showMap && activeLocation && (
+      {!editing && !interval.error && showMap && activeLocation && (
         <div
           style={{
             marginTop: '12px',

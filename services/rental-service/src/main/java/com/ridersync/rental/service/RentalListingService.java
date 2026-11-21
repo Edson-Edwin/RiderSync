@@ -108,10 +108,20 @@ public class RentalListingService {
 
     @Transactional(readOnly = true)
     public List<RentalListingDto> findActivePage(double lon, double lat, double radius, int page, int limit, String pricing, String sort) {
+        validateSearch(lon,lat,radius,page,limit,pricing,sort);
+        return toListDtos(rentalListingRepository.findActivePage(lon,lat,radius,pricing,sort,limit,page*limit), null);
+    }
+
+    static void validateSearch(double lon,double lat,double radius,int page,int limit,String pricing,String sort) {
         if (!Double.isFinite(lon) || !Double.isFinite(lat) || Math.abs(lon)>180 || Math.abs(lat)>90 || !Double.isFinite(radius) || radius<0 || radius>500000 || page<0 || page>100000 || limit<1 || limit>100 || !List.of("ALL","HOURLY","DAILY","MONTHLY").contains(pricing) || !List.of("distance","price_asc","price_desc","type_agency").contains(sort)) {
             throw new IllegalArgumentException("Invalid location, pagination or filters");
         }
-        return toListDtos(rentalListingRepository.findActivePage(lon,lat,radius,pricing,sort,limit,page*limit), null);
+    }
+
+    java.util.Map<UUID,RentalListingDto> publicListings(List<UUID> ids) {
+        if (ids.isEmpty()) return java.util.Map.of();
+        return toListDtos(rentalListingRepository.findAllById(ids),null).stream()
+                .collect(Collectors.toMap(RentalListingDto::getId,dto->dto));
     }
 
     @Transactional(readOnly = true)
@@ -321,6 +331,9 @@ public class RentalListingService {
         if (dto.supplied("pickupAddress")) bike.setPickupAddress(optionalText("pickupAddress", dto.getPickupAddress(), 1000));
         if (dto.supplied("pickupContact")) bike.setPickupContact(optionalText("pickupContact", dto.getPickupContact(), 1000));
         if (dto.supplied("pickupInstructions")) bike.setPickupInstructions(optionalText("pickupInstructions", dto.getPickupInstructions(), 2000));
+        if (dto.supplied("includedMileage")) bike.setIncludedMileage(optionalText("includedMileage", dto.getIncludedMileage(), 500));
+        if (dto.supplied("fuelPolicy")) bike.setFuelPolicy(optionalText("fuelPolicy", dto.getFuelPolicy(), 500));
+        if (dto.supplied("pickupHours")) bike.setPickupHours(optionalText("pickupHours", dto.getPickupHours(), 500));
         if (dto.supplied("rentalTerms")) bike.setRentalTerms(optionalText("rentalTerms", dto.getRentalTerms(), 4000));
         if (dto.supplied("make")) bike.setMake(dto.getMake());
         if (dto.supplied("model")) bike.setModel(dto.getModel());
@@ -429,6 +442,9 @@ public class RentalListingService {
         dto.setPrimaryImageUrl(listing.getPrimaryImageUrl());
         dto.setDescription(listing.getDescription());
         dto.setRentalTerms(listing.getRentalTerms());
+        dto.setIncludedMileage(listing.getIncludedMileage());
+        dto.setFuelPolicy(listing.getFuelPolicy());
+        dto.setPickupHours(listing.getPickupHours());
 
         // Attach photos
         dto.setPhotos(photos);

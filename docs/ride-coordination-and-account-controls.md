@@ -171,3 +171,11 @@ Open the confirmed booking to record the fuel percentage, odometer reading, incl
 If the parties disagree at return, either can open a dispute against the specific revision, add their account and escalate it to RiderSync. One support reviewer claims responsibility. During escalation, that reviewer can inspect the disputed revision and, for a return dispute, the jointly acknowledged pickup baseline. Other staff can see an unassigned queue entry without access to the private photos. After the reviewer resolves the case, either party can open a separate case against a different checklist revision. Both parties keep the earlier case history until expiry. The reviewer’s decision does not debit a deposit or issue a payment.
 
 Photos are private to the booking participants and the assigned reviewer within that review scope. An unattached upload expires after 24 hours. Attached evidence is retained for 30 days after return or dispute resolution, whichever is later. An unresolved dispute suspends expiry. A cancellation or expiry ends the evidence window for a rental that did not go ahead. Open a dispute before the evidence expires.
+
+## Compare rentals for an exact trip
+
+Choose a pickup and return time to see which bikes are available for the entire interval. The trip total uses the cheapest eligible single billing rate for each bike. For example, a 25-hour trip at ₹100 an hour or ₹900 a day costs ₹1,800 at the daily rate because it needs two 24-hour billing units. An explicit billing-unit filter limits the comparison to that rate. A monthly unit covers 30 days.
+
+Each result keeps the winning listing’s location, terms and booking reference. When an owner has imported the same garage motorcycle twice, that physical bike appears once in the dated results. Changing the interval or expanding the area runs a fresh search.
+
+Owners can publish the mileage allowance, fuel policy and pickup hours alongside their rental terms. Pickup hours are the agency’s stated hours. Availability checks use inventory blocks and bookings. The rental-rate total excludes any deposit, taxes or extra charges whose amounts have not been agreed. The booking request rechecks the quote, availability and reviewed trip terms before reserving inventory. The receipt preserves the terms accepted at that time.

@@ -374,6 +374,96 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+      'dated search compares identical intervals and carries the cheapest unit and disclosed terms into review',
+      (tester) async {
+    final pickup = DateTime.now().toUtc().add(const Duration(days: 30));
+    final dropoff = pickup.add(const Duration(days: 2));
+    final rows = [
+      for (final id in ['Classic', 'Hunter'])
+        {
+          ...listing,
+          'id': id,
+          'bikeTitle': id,
+          'includedMileage': '200 km',
+          'fuelPolicy': 'Full to full',
+          'pickupHours': '08:00–18:00',
+          'termsKey': 'terms-1',
+          'tripQuote': {
+            'currency': 'INR',
+            'pricingUnit': 'DAILY',
+            'unitPrice': 600,
+            'billableUnits': 2,
+            'totalAmount': 1200
+          }
+        }
+    ];
+    Map? bookingRequest;
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('/nearby')) {
+        expect(
+            request.url.queryParameters['startTime'], pickup.toIso8601String());
+        expect(
+            request.url.queryParameters['endTime'], dropoff.toIso8601String());
+        return ok({'data': rows, 'total': 2, 'total_pages': 1});
+      }
+      if (request.method == 'POST') {
+        bookingRequest = jsonDecode(request.body);
+        return ok(booking);
+      }
+      return ok(rows
+          .singleWhere((row) => row['id'] == request.url.pathSegments.last));
+    });
+    await host(
+        tester,
+        RentalsScreen(
+            initialPlace: GeocodingResult(
+                id: 'p',
+                title: 'Kochi',
+                subtitle: '',
+                location: const LatLng(10, 76)),
+            pickupName: 'Asha',
+            suggestedPickup: pickup,
+            suggestedReturn: dropoff));
+    // The records contain both hourly and daily rates. The search selects daily.
+    for (final title in ['Classic', 'Hunter']) {
+      final card =
+          find.ancestor(of: find.text(title), matching: find.byType(Card));
+      await reveal(tester, find.text(title));
+      final choice =
+          find.descendant(of: card, matching: find.byType(CheckboxListTile));
+      await reveal(tester, choice);
+      await tester.tap(choice);
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Compare 2 rentals'));
+    await tester.pumpAndSettle();
+    expect(find.text('Compare rentals'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Fuel policy: Full to full')),
+        findsNWidgets(2));
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    // The second bike is in the current scroll window.
+    await tester.ensureVisible(find.text('Hunter'));
+    await tester.tap(find.text('Hunter'));
+    await tester.pumpAndSettle();
+    await reveal(tester, find.text('Review booking'));
+    await tester.tap(find.text('Review booking'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rental rate (INR): 600.00 per DAILY'), findsOneWidget);
+    expect(find.text('Estimated total (INR): 1200.00'), findsOneWidget);
+    await tester.tap(find.text('Send request'));
+    await tester.pumpAndSettle();
+    expect(bookingRequest?['pricingUnit'], 'DAILY');
+    expect(bookingRequest?['startTime'], pickup.toIso8601String());
+    expect(bookingRequest?['endTime'], dropoff.toIso8601String());
+    expect(bookingRequest?['reviewedQuote']['pricingSelection'], 'ALL');
+    expect(bookingRequest?['reviewedTermsKey'], 'terms-1');
+  });
+
   testWidgets('booking form fits enlarged text and requires dates',
       (tester) async {
     ApiClient.client = MockClient((request) async => ok(listing));

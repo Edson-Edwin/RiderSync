@@ -52,7 +52,7 @@ public class FleetAvailabilityService {
         }
     }
 
-    private record Window(Timestamp start, Timestamp end) {
+    record Window(Timestamp start, Timestamp end) {
         static Window of(Instant from, Instant to) {
             if (from == null || to == null || from.isBefore(Instant.parse("0001-01-01T00:00:00Z"))
                     || to.isAfter(Instant.parse("9999-12-31T23:59:59.999999Z"))) {

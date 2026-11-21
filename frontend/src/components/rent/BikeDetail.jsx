@@ -1,3 +1,5 @@
+import { currentTripQuote, tripSelectionKey } from '../../lib/rentalTrip';
+import { TripPolicies } from './TripResults';
 import {recordedMoney,reviewedRentalQuote} from '../../lib/bookingMoney';
 import { isPublicRentalOffer, isRentalRate } from '../../lib/rentalListing';
 import { rentalPeriodError, RENTAL_LEAD_TIME_MS } from '../../lib/rentalBookingTime';
@@ -48,6 +50,8 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
   const draft = user && guestDraft.current?.listingId === listing.id ? guestDraft.current : null;
   const suggestedRate = availableUnits.find(unit => unit.value === suggestion?.pricing)?.value;
   const [pricingUnit, setPricingUnit] = useState(restored?.bookingData.pricingUnit ?? draft?.pricingUnit ?? suggestedRate ?? availableUnits[0]?.value ?? 'DAILY');
+  const [automatic, setAutomatic] = useState(!suggestion || suggestion.searchPricing === 'ALL' || suggestion.pricing === 'ALL');
+  const [verifying, setVerifying] = useState(false);
   const [startDate, setStartDate] = useState(restoredStart ? formatLocalDate(restoredStart) : draft?.startDate ?? suggestion?.pickup?.slice(0,10) ?? '');
   const [startTimeStr, setStartTimeStr] = useState(restoredStart ? restoredStart.toTimeString().slice(0, 5) : draft?.startTimeStr ?? (suggestion?.pickup?.slice(11) || '10:00'));
   const [endDate, setEndDate] = useState(restoredEnd ? formatLocalDate(restoredEnd) : draft?.endDate ?? suggestion?.dropoff?.slice(0,10) ?? '');
@@ -57,10 +61,8 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
   const [requestError, setRequestError] = useState('');
   const [bookingResult, setBookingResult] = useState(null);
 
-  const startTime = localDateTimeToISO(startDate, pricingUnit === 'HOURLY' ? startTimeStr : '10:00') || '';
-  const endTime = localDateTimeToISO(endDate, pricingUnit === 'HOURLY' ? endTimeStr : '10:00') || '';
-  const startObj = startTime ? new Date(startTime) : null;
-  const endObj = endTime ? new Date(endTime) : null;
+  const startTime = localDateTimeToISO(startDate, startTimeStr) || '';
+  const endTime = localDateTimeToISO(endDate, endTimeStr) || '';
   useRefreshAt(Date.parse(startTime) - RENTAL_LEAD_TIME_MS + 1);
   const periodError = rentalPeriodError(startTime, endTime);
   const validPeriod = !periodError;
@@ -89,36 +91,18 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
   React.useEffect(() => setRequestError(''), [startTime, endTime, pricingUnit]);
 
   React.useEffect(() => {
-    if (!suggestion && !unconfirmed && startObj && endObj && startObj < endObj) {
-      const ms = endObj - startObj;
-      const hours = ms / (1000 * 60 * 60);
-      let best = pricingUnit;
-      let minCost = Infinity;
-
-      if (isRentalRate(listing?.hourlyPrice)) {
-        const cost = Math.ceil(hours) * listing.hourlyPrice;
-        if (cost < minCost) { minCost = cost; best = 'HOURLY'; }
-      }
-      if (isRentalRate(listing?.dailyPrice) && startDate < endDate) {
-        const cost = Math.ceil(hours / 24) * listing.dailyPrice;
-        if (cost < minCost) { minCost = cost; best = 'DAILY'; }
-      }
-      if (isRentalRate(listing?.monthlyPrice) && startDate < endDate) {
-        const cost = Math.ceil(hours / (24 * 30)) * listing.monthlyPrice;
-        if (cost < minCost) { minCost = cost; best = 'MONTHLY'; }
-      }
-
-      if (best !== pricingUnit) {
-        setPricingUnit(best);
-      }
+    if (automatic && !unconfirmed && step === 1) {
+      const best = currentTripQuote(listing, 'ALL', startTime, endTime);
+      if (best) setPricingUnit(best.pricingUnit);
     }
-  }, [startTime, endTime, listing]);
+  }, [startTime, endTime, listing, automatic, unconfirmed, step]);
 
   const createBooking = useCreateBookingMutation();
 
   const selectedUnitConfig = PRICING_UNITS.find((u) => u.value === pricingUnit);
   const unitPrice = selectedUnitConfig ? listing[selectedUnitConfig.field] : null;
   const [reviewed,setReviewed]=useState(null);
+  const [reviewTerms,setReviewTerms] = useState(null);
 
   const quote=reviewedRentalQuote(unitPrice,pricingUnit,startTime,endTime,listing.currency);
   const handleNext = () => {
@@ -134,14 +118,16 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
     }
     setRequestError('');
     if(!quote){setRequestError('A valid INR quote up to ₹9,99,99,999.99 is required. Check the rate or shorten the rental.');return;}
-    setReviewed(quote);
+    setReviewed(suggestion?.startTime ? { ...quote, pricingSelection: automatic ? 'ALL' : pricingUnit } : quote);
+    setReviewTerms({ termsKey:listing.termsKey, includedMileage:listing.includedMileage, fuelPolicy:listing.fuelPolicy,
+      pickupHours:listing.pickupHours, rentalTerms:listing.rentalTerms });
     setStep(2);
   };
 
   const handleConfirm = async () => {
     if (submitting.current || !user?.id) return;
     if (!unconfirmed && !validPickupName) return;
-    const bookingData = unconfirmed?.bookingData ?? { listingId: listing.id, startTime, endTime, pricingUnit, renterName: pickupName, reviewedQuote:reviewed };
+    const bookingData = unconfirmed?.bookingData ?? { listingId: listing.id, startTime, endTime, pricingUnit, renterName: pickupName, reviewedQuote:reviewed, ...(reviewTerms?.termsKey && {reviewedTermsKey:reviewTerms.termsKey}) };
     const error = rentalPeriodError(bookingData.startTime, bookingData.endTime);
     if (!unconfirmed && error) {
       setRequestError(error);
@@ -154,9 +140,30 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
       ? previous : { idempotencyKey: uuidv4(), bookingData };
     const controller = new AbortController();
     submitting.current = controller;
-    previousAttempt.current = attempt;
-    saveBookingAttempt(scope, attempt);
+    let submitted = false;
     try {
+      if (!unconfirmed && suggestion?.startTime) {
+        setVerifying(true);
+        const [fresh, available] = await Promise.all([
+          refreshQuote?.({ throwOnError:true }),
+          RentalListingsAPI.availability(listing.id, startTime, endTime, controller.signal),
+        ]);
+        if (controller.signal.aborted) return;
+        if (!fresh?.data || fresh.isError) throw new Error('Could not refresh the listing.');
+        const latest = currentTripQuote(fresh.data, reviewed.pricingSelection, startTime, endTime);
+        if (!available || !isPublicRentalOffer(fresh.data) || !latest || latest.pricingUnit !== pricingUnit ||
+            latest.unitPrice !== reviewed.unitPrice || latest.totalAmount !== reviewed.totalAmount ||
+            fresh.data.termsKey !== reviewTerms?.termsKey) {
+          setStep(1);
+          const revised = latest ? `Current rental rate total: ${recordedMoney(latest.totalAmount, latest.currency)} (${latest.pricingUnit.toLowerCase()}).` : 'A current rate is unavailable.';
+          setRequestError(!available || !isPublicRentalOffer(fresh.data) ? 'This bike is no longer available for those times. Change your dates or search another bike.' :
+            `The rate or provider terms changed since review. Reviewed rental total: ${recordedMoney(reviewed.totalAmount,'INR')}. ${revised} Review the updated terms before submitting.`);
+          return;
+        }
+      }
+      previousAttempt.current = attempt;
+      saveBookingAttempt(scope, attempt);
+      submitted = true;
       const result = await createBooking.mutateAsync({ ...attempt, signal: controller.signal });
       if (controller.signal.aborted) return;
       if (!result?.id) throw new Error('Missing booking confirmation');
@@ -167,6 +174,10 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
       if (onSuccess) onSuccess(result);
     } catch (err) {
       if (controller.signal.aborted) return;
+      if (!submitted) {
+        setRequestError('Could not recheck current pricing and availability. Retry when connected.');
+        setStep(1); return;
+      }
       if (!err.status || err.status === 408 || err.status === 429 || err.status >= 500) {
         setUnconfirmed(attempt);
         return;
@@ -178,9 +189,9 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
       if (err.field === 'idempotencyKey') {
         previousAttempt.current = null;
         userMsg = <>This request key was already used for different booking details. Check <Link to="/rent/bookings">My Rentals</Link> before sending a new request.</>;
-      } else if (err.field === 'reviewedQuote') {
+      } else if (err.field === 'reviewedQuote' || err.field === 'reviewedTermsKey') {
         previousAttempt.current=null;
-        userMsg='The rental price changed. Review the current rate and total before requesting.';
+        userMsg=err.field === 'reviewedTermsKey' ? 'The provider terms changed. Review the updated terms before requesting.' : 'The rental price changed. Review the current rate and total before requesting.';
         void refreshQuote?.();
       } else if (err.status === 409 || msg.toLowerCase().includes('overlap')) {
         userMsg = 'Bike is no longer available for this time. Please choose a different slot.';
@@ -192,6 +203,7 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
       setRequestError(userMsg);
     } finally {
       submitting.current = null;
+      if (!controller.signal.aborted) setVerifying(false);
     }
   };
 
@@ -201,8 +213,8 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
       <h4>Booking confirmation unavailable</h4>
       <p role="status">The owner may already have your request. Retry to check its status.</p>
       <p>{new Date(pickup).toLocaleString()} – {new Date(dropoff).toLocaleString()} ({rate.toLowerCase()})</p>
-      <button className="btn-epic-pill" type="button" disabled={createBooking.isPending} onClick={handleConfirm}>Retry original request</button>
-      <button className="btn-epic-outline" type="button" disabled={createBooking.isPending} onClick={() => {
+      <button className="btn-epic-pill" type="button" disabled={createBooking.isPending || verifying} onClick={handleConfirm}>Retry original request</button>
+      <button className="btn-epic-outline" type="button" disabled={createBooking.isPending || verifying} onClick={() => {
         setUnconfirmed(null);
         setStep(1);
         setRequestError(<>Check <Link to="/rent/bookings">My Rentals</Link> before requesting a different booking. Your previous request may have succeeded.</>);
@@ -282,9 +294,11 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
           </div>
         </div>
         
+        <TripPolicies listing={reviewTerms || {}} />
+        <p>Provider terms · {reviewTerms?.rentalTerms || 'Not specified'}. Confirm deposit and cancellation terms with the provider.</p>
         <label className="input-label-faang">Name for pickup
           <input className="input-faang" autoComplete="name" value={renterName} required
-            onChange={event => setRenterName(event.target.value)} disabled={createBooking.isPending}
+            onChange={event => setRenterName(event.target.value)} disabled={createBooking.isPending || verifying}
             aria-describedby="pickup-name-help" />
         </label>
         <p id="pickup-name-help" className="text-sm" style={{ margin: '6px 0 14px' }}>
@@ -293,7 +307,7 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
         {periodError && !createBooking.isPending && <p role="alert">{periodError} Go back to edit your rental dates.</p>}
         <div style={{ display: 'flex', gap: '10px' }}>
           <button
-            disabled={createBooking.isPending}
+            disabled={createBooking.isPending || verifying}
             onClick={() => setStep(1)}
             style={{ flex: 1, padding: '12px', background: 'transparent', border: '1px solid var(--border-color)', borderRadius: '10px', fontWeight: 600, color: 'var(--text-sub)', cursor: 'pointer' }}
           >
@@ -301,10 +315,10 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
           </button>
           <button
             onClick={handleConfirm}
-            disabled={createBooking.isPending || !validPeriod || !validPickupName}
+            disabled={verifying || createBooking.isPending || !validPeriod || !validPickupName}
             style={{ flex: 2, padding: '12px', background: validPeriod ? 'var(--text-main)' : 'var(--bg-card-subtle)', color: validPeriod ? '#fff' : 'var(--text-muted)', border: 'none', borderRadius: '10px', fontWeight: 700, cursor: createBooking.isPending ? 'wait' : !validPeriod ? 'not-allowed' : 'pointer' }}
           >
-            {createBooking.isPending ? 'Sending request…' : 'Send booking request'}
+            {verifying ? 'Checking your trip…' : createBooking.isPending ? 'Sending request…' : 'Send booking request'}
           </button>
         </div>
       </div>
@@ -313,7 +327,7 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
 
   return (
     <div>
-      {suggestion && <p>Review your event rental dates and pickup terms. {pricingUnit !== 'HOURLY' && 'This rate uses 10:00 AM local pickup and return on separate days.'}</p>}
+      {suggestion && <p>Review the pickup and return times and the provider’s terms for this trip.</p>}
       {/* Pricing unit selector */}
       <div style={{ marginBottom: '16px' }}>
         <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '8px' }}>
@@ -323,7 +337,7 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
           {availableUnits.map((u) => (
             <button
               key={u.value}
-              onClick={() => setPricingUnit(u.value)}
+              onClick={() => { setAutomatic(false); setPricingUnit(u.value); }}
               style={{
                 flex: 1,
                 padding: '10px',
@@ -353,10 +367,8 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '16px' }}>
         <DateRangeField label="Rental dates" startName="rental_start_date" endName="rental_end_date" start={startDate} end={endDate}
           onChange={({ start, end }) => { setStartDate(start); setEndDate(end); }} min={formatLocalDate(new Date())}
-          minimumDaysBetween={pricingUnit === 'HOURLY' ? 0 : 1} required
-          description={pricingUnit === 'HOURLY' ? 'Choose pickup and return dates. Book at least 15 minutes before pickup.' : 'Pickup and return are at 10:00 AM local time on separate days. Book at least 15 minutes before pickup.'} />
-        {pricingUnit === 'HOURLY' && <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-          {pricingUnit === 'HOURLY' && (
+          minimumDaysBetween={0} required description="Choose pickup and return times in your local time zone, at least 15 minutes before pickup." />
+        <div className="responsive-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
             <div>
               <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '6px' }}>
                 Start Time
@@ -369,8 +381,6 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
                 aria-label="Start time"
               />
             </div>
-          )}
-          {pricingUnit === 'HOURLY' && (
             <div>
               <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '6px' }}>
                 End Time
@@ -383,10 +393,12 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
                 aria-label="End time"
               />
             </div>
-          )}
-        </div>}
+        </div>
       </div>
 
+      {suggestion?.quote && suggestion.startTime === startTime && suggestion.endTime === endTime &&
+        (suggestion.quote.unitPrice !== quote?.unitPrice || suggestion.quote.pricingUnit !== pricingUnit || suggestion.termsKey !== listing.termsKey) &&
+        <p role="status">The selected rate or provider terms differ from the search result. Review the current details below.</p>}
       {/* Estimated total (UX only — backend is authoritative) */}
       {quote && (
         <div style={{ background: 'var(--bg-card-subtle)', borderRadius: '10px', padding: '14px 16px', marginBottom: '16px' }}>
@@ -447,12 +459,16 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
 // ─── Main page ────────────────────────────────────────────────────────────────
 export default function BikeDetail() {
   const { user } = useAuth();
-  const rentalContext = validRentalContext(useLocation().state,user?.id);
-  return rentalContext ? <EventBikeDetail context={rentalContext} /> : <ListingDetail />;
+  const state = useLocation().state;
+  const rentalContext = validRentalContext(state,user?.id);
+  const selection = user?.id && state?.rentalTrip?.userId === user.id && typeof state.rentalTrip.key === 'string' ? state.rentalTrip : null;
+  return selection || rentalContext ? <EventBikeDetail context={rentalContext} selection={selection} /> : <ListingDetail />;
 }
-function EventBikeDetail({context}) {
+function EventBikeDetail({context,selection}) {
   const client = useQueryClient();
-  return <ListingDetail suggestion={client.getQueryData(rentalReviewKey(context))?.applied} />;
+  const { id } = useParams();
+  const trip = selection ? client.getQueryData(tripSelectionKey(selection.userId,id,selection.key)) : null;
+  return <ListingDetail suggestion={trip || (context && client.getQueryData(rentalReviewKey(context))?.applied)} />;
 }
 function ListingDetail({suggestion}) {
   const {user} = useAuth();
@@ -616,6 +632,8 @@ function ListingDetail({suggestion}) {
               </div>
             )}
 
+            <section aria-label="Trip policies"><h2>Trip policies</h2><TripPolicies listing={listing} />
+              <p>Confirm deposit and cancellation terms with the provider.</p></section>
             {listing.rentalTerms && <section className="mb-5" aria-label="Rental terms">
               <h2 className="font-semibold">Rental terms</h2>
               <p className="whitespace-pre-wrap break-words">{listing.rentalTerms}</p>

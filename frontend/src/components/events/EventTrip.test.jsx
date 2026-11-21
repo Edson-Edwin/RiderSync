@@ -40,7 +40,11 @@ beforeEach(()=>{
   eventsApi.getEvent.mockResolvedValue(event);eventTripApi.get.mockResolvedValue(base);
   eventTripApi.groups.mockResolvedValue(initialFeed);
   RidesAPI.listPage.mockResolvedValue({data:[],pageCount:0});RentalBookingsAPI.mine.mockResolvedValue([]);
-  useNearbyBikesPageQuery.mockReturnValue({data:{data:[bike],pageCount:1}});
+  useNearbyBikesPageQuery.mockImplementation(({startTime,endTime})=>{
+    const units=Math.ceil((Date.parse(endTime)-Date.parse(startTime))/3600000);
+    const listing=startTime ? {...bike,tripQuote:{currency:'INR',pricingUnit:'HOURLY',unitPrice:100,billableUnits:units,totalAmount:units*100}} : bike;
+    return {data:{data:[listing],pageCount:1}};
+  });
   useCreateBookingMutation.mockReturnValue({mutateAsync:vi.fn(),reset:vi.fn()});
   vi.stubGlobal('fetch',vi.fn().mockResolvedValue({json:async()=>({})}));
 });
@@ -159,7 +163,8 @@ it('reviews a changed source without requiring different link IDs or acknowledgi
 
 it('requests zero-based rental pages while displaying the next numbered results page',async()=>{
   useNearbyBikesPageQuery.mockImplementation(()=>({data:{data:[bike],pageCount:3}}));
-  fromEvent();await screen.findByRole('button',{name:'Search bikes in this area'});click('Search bikes in this area');
+  fromEvent();await screen.findByRole('button',{name:'Search bikes in this area'});
+  fireEvent.change(screen.getByLabelText('Suggested pickup'),{target:{value:''}});click('Search bikes in this area');
   expect(useNearbyBikesPageQuery.mock.lastCall[0].page).toBe(0);
   click('Next page');expect(useNearbyBikesPageQuery.mock.lastCall[0].page).toBe(1);
   click('Next page');expect(useNearbyBikesPageQuery.mock.lastCall[0].page).toBe(2);

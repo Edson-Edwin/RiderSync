@@ -33,9 +33,9 @@ export const rentalQueryKeys = {
 // ─── Raw APIs ─────────────────────────────────────────────────────────────────
 
 export const RentalListingsAPI = {
-  nearby: async ({ lat, lon, radius, page, limit, pricing, sort, paginate }, options = {}) => {
+  nearby: async ({ lat, lon, radius, page, limit, pricing, sort, paginate, startTime, endTime }, options = {}) => {
     const query = new URLSearchParams({ lat, lon });
-    for (const [key, value] of Object.entries({ radius, page, limit, pricing, sort, paginate })) {
+    for (const [key, value] of Object.entries({ radius, page, limit, pricing, sort, paginate, startTime, endTime })) {
       if (value != null) query.set(key, String(value));
     }
     return await apiFetch(`/rent/bikes/nearby?${query.toString()}`, options);

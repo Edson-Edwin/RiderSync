@@ -58,9 +58,9 @@ describe('BikeCard', () => {
     expect(screen.getByText(/Agency/i)).toBeTruthy();
   });
 
-  it('shows Available status', () => {
+  it('prompts for dates on location-only results', () => {
     renderCard();
-    expect(screen.getByText(/Available/i)).toBeTruthy();
+    expect(screen.getByText('Check dates')).toBeTruthy();
   });
 
   it('hides an inactive listing from renters', () => {

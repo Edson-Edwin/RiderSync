@@ -86,6 +86,7 @@ function makeUserMarkerSVG() {
  * @param {Function} props.onAgencyClick  — (id) => void
  */
 export default function RentalMap({
+  tripPrice,
   bikes = [],
   agencies = [],
   userLocation = null,
@@ -167,7 +168,7 @@ export default function RentalMap({
       const hasHourly = isRentalRate(bike.hourlyPrice);
       const hasDaily = isRentalRate(bike.dailyPrice);
       const hasMonthly = isRentalRate(bike.monthlyPrice);
-      const priceHtml = [
+      const priceHtml = tripPrice ? escapeHtml(tripPrice(bike)) : [
         hasHourly ? `₹${escapeHtml(bike.hourlyPrice)}/hr` : null,
         hasDaily ? `₹${escapeHtml(bike.dailyPrice)}/day` : null,
         hasMonthly ? `₹${escapeHtml(bike.monthlyPrice)}/mo` : null,
@@ -205,7 +206,7 @@ export default function RentalMap({
       bikeMarkersRef.current.push(marker);
     });
 
-  }, [bikes, selectedId, onBikeClick]);
+  }, [bikes, selectedId, onBikeClick, tripPrice]);
 
   // Update agency markers
   useEffect(() => {

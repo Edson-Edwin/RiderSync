@@ -80,6 +80,9 @@ public class BookingService {
             throw new BookingFieldException(HttpStatus.BAD_REQUEST, "reviewedQuote",
                     "Review a complete INR quote with positive amounts of up to two decimal places.");
         }
+        String selection = reviewed==null || reviewed.pricingSelection()==null ? request.getPricingUnit().name() : reviewed.pricingSelection();
+        if (!"ALL".equals(selection) && !request.getPricingUnit().name().equals(selection))
+            throw new BookingFieldException(HttpStatus.BAD_REQUEST,"reviewedQuote","The pricing selection must match the reviewed billing unit.");
         if (idempotencyKey != null) {
             if (idempotencyKey.isBlank() || idempotencyKey.codePointCount(0, idempotencyKey.length()) > 255) {
                 throw new BookingFieldException(HttpStatus.BAD_REQUEST, "idempotencyKey",
@@ -99,6 +102,8 @@ public class BookingService {
                             "This retry key was used for different booking details. Check My Rentals before making a new request.");
                 }
                 verifyReviewedQuote(reviewed, booking);
+                TripTerms.verify(request.getReviewedTermsKey(), booking.getRentalTerms(),
+                        booking.getIncludedMileage(), booking.getFuelPolicy(), booking.getPickupHours());
                 return toResponse(booking);
             }
         }
@@ -115,6 +120,8 @@ public class BookingService {
             throw new IllegalStateException("Listing is not active");
         }
 
+        TripTerms.verify(request.getReviewedTermsKey(), listing.getRentalTerms(),
+                listing.getIncludedMileage(), listing.getFuelPolicy(), listing.getPickupHours());
         Booking booking = new Booking();
         booking.setListing(listing);
         booking.setRenterUserId(renterUserId);
@@ -124,36 +131,19 @@ public class BookingService {
         booking.setPaymentStatus(PaymentStatus.UNPAID);
         booking.setPricingUnit(request.getPricingUnit());
         
-        BigDecimal unitPrice = switch (request.getPricingUnit()) {
-            case HOURLY -> listing.getHourlyPrice();
-            case DAILY -> listing.getDailyPrice();
-            case MONTHLY -> listing.getMonthlyPrice();
-        };
-        
-        if (unitPrice == null || unitPrice.signum() <= 0) {
-            throw new IllegalArgumentException("Pricing unit not supported for this listing");
-        }
-        
-        booking.setUnitPrice(unitPrice);
-        
-        // A billing day is 24 hours; a billing month is 30 days, matching the quote.
-        Duration period = Duration.between(pickup, dropoff);
-        BigDecimal seconds = BigDecimal.valueOf(period.getSeconds()).add(BigDecimal.valueOf(period.getNano(), 9));
-        long secondsPerUnit = switch (request.getPricingUnit()) {
-            case HOURLY -> 3600L;
-            case DAILY -> 86400L;
-            case MONTHLY -> 30L * 86400L;
-        };
-        long duration = seconds.divide(BigDecimal.valueOf(secondsPerUnit), 0, java.math.RoundingMode.CEILING).longValueExact();
-        
-        var totalAmount = unitPrice.multiply(BigDecimal.valueOf(Math.max(1, duration)));
-        if (!ListingPublication.fitsRupeeAmount(totalAmount)) {
-            throw new BookingFieldException(HttpStatus.BAD_REQUEST, "endTime",
+        var current = TripPricing.best(listing,selection,pickup,dropoff);
+        if (reviewed!=null && (current==null || current.pricingUnit()!=request.getPricingUnit()
+                || current.unitPrice().compareTo(reviewed.unitPrice())!=0 || current.totalAmount().compareTo(reviewed.totalAmount())!=0))
+            throw new BookingQuoteChangedException(current);
+        if (current==null) {
+            if (!ListingPublication.fitsRupeeAmount(TripPricing.rate(listing,request.getPricingUnit())))
+                throw new IllegalArgumentException("Pricing unit not supported for this listing");
+            throw new BookingFieldException(HttpStatus.BAD_REQUEST,"endTime",
                     "This rental period exceeds the maximum booking amount. Choose a shorter period.");
         }
-        booking.setCurrency("INR");
-        booking.setTotalAmount(totalAmount);
-        verifyReviewedQuote(reviewed, booking);
+        booking.setUnitPrice(current.unitPrice());
+        booking.setCurrency(current.currency());
+        booking.setTotalAmount(current.totalAmount());
         booking.setIdempotencyKey(idempotencyKey);
 
         booking = bookingRepository.saveAndFlush(booking);
@@ -192,6 +182,9 @@ public class BookingService {
         res.setPickupInstructions(booking.getPickupInstructions());
         res.setPickupContact(booking.getPickupContact());
         res.setRentalTerms(booking.getRentalTerms());
+        res.setIncludedMileage(booking.getIncludedMileage());
+        res.setFuelPolicy(booking.getFuelPolicy());
+        res.setPickupHours(booking.getPickupHours());
         res.setHistoricalDetailsAvailable(booking.isHistoricalDetailsAvailable());
         res.setRenterName(booking.getRenterName());
         return res;

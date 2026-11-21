@@ -123,6 +123,16 @@ public class PlatformAccountDeletion {
                     pickup_instructions=NULL, rental_terms=NULL WHERE owner_user_id=?
                     """, id);
         }
+        if (Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS(SELECT FROM information_schema.columns WHERE table_schema='rental_schema'
+                              AND table_name='rental_listings' AND column_name='included_mileage')
+                """, Boolean.class))) {
+            db.update("UPDATE rental_schema.rental_listings SET included_mileage=NULL, fuel_policy=NULL, pickup_hours=NULL WHERE owner_user_id=?", id);
+            db.update("""
+                    UPDATE rental_schema.bookings b SET included_mileage=NULL, fuel_policy=NULL, pickup_hours=NULL
+                    FROM rental_schema.rental_listings l WHERE l.id=b.listing_id AND l.owner_user_id=?
+                    """, id);
+        }
         if (installed("rental_schema.booking_status_history")) {
             db.update("UPDATE rental_schema.bookings SET renter_name=NULL WHERE renter_user_id=?", id);
             db.update("""

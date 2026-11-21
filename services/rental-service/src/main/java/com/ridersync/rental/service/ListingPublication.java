@@ -8,7 +8,7 @@ import java.time.ZoneOffset;
 import java.util.regex.Pattern;
 
 final class ListingPublication {
-    private static final BigDecimal MAX_PRICE = new BigDecimal("99999999.99");
+    static final BigDecimal MAX_PRICE = new BigDecimal("99999999.99");
     private static final Pattern EDGE_SPACE = Pattern.compile("(?U)^\\s+|\\s+$");
 
     private ListingPublication() {}

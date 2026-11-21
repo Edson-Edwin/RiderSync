@@ -66,6 +66,20 @@ public class ReviewedRentalQuoteTest {
         verifyNoInteractions(outbox);
     }
 
+    @Test public void changedPickupHoursRequireNewReviewBeforeBooking() {
+        var reviewed = new com.ridersync.rental.dto.RentalListingDto();
+        reviewed.setPickupHours("Saturday 7–9 am IST");
+        request.setReviewedTermsKey(reviewed.getTermsKey());
+        listing.setPickupHours("Saturday 4–6 pm IST");
+        var problem = assertThrows(BookingFieldException.class, () -> service.createBooking(request, renter, null));
+        assertEquals("reviewedTermsKey", problem.getField());
+        assertEquals(HttpStatus.CONFLICT, problem.getStatus());
+        verify(bookings, never()).saveAndFlush(any());
+        reviewed.setPickupHours(listing.getPickupHours());
+        request.setReviewedTermsKey(reviewed.getTermsKey());
+        assertNotNull(service.createBooking(request, renter, null).getId());
+    }
+
     @Test public void rejectsSubPaiseAndOutOfRangeBookingTotals() {
         request.setReviewedQuote(new BookingRequest.ReviewedQuote("INR",new BigDecimal("0.001"),new BigDecimal("0.30")));
         assertEquals(HttpStatus.BAD_REQUEST,assertThrows(BookingFieldException.class,()->service.createBooking(request,renter,null)).getStatus());

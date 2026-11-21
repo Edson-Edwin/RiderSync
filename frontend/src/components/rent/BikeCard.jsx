@@ -1,3 +1,5 @@
+import { calculation } from '../../lib/rentalTrip';
+import { recordedMoney } from '../../lib/bookingMoney';
 import { isPublicRentalOffer, isRentalRate } from '../../lib/rentalListing';
 /**
  * BikeCard.jsx — Rental listing card component
@@ -87,6 +89,7 @@ export default function BikeCard({
   onSelect,
   compact = false,
   detailState,
+  dated = false,
 }) {
   const navigate = useNavigate();
   const [imgError, setImgError] = useState(false);
@@ -99,7 +102,9 @@ export default function BikeCard({
 
   const handleClick = () => {
     if (onSelect) onSelect(listing.id);
-    navigate(`/rent/bikes/${listing.id}`, detailState ? {state:detailState} : undefined);
+    const state = typeof detailState === 'function' ? detailState() : detailState;
+    if (state) navigate(`/rent/bikes/${listing.id}`, { state });
+    else navigate(`/rent/bikes/${listing.id}`);
   };
 
   return (
@@ -109,7 +114,7 @@ export default function BikeCard({
       role="button"
       tabIndex={0}
       onKeyDown={(e) => e.key === 'Enter' && handleClick()}
-      aria-label={`View bike listing ${title}${primary ? ` from ${primary.price}${primary.unit}` : ''}`}
+      aria-label={`View bike listing ${title}${!dated && primary ? ` from ${primary.price}${primary.unit}` : ''}`}
       style={{
         cursor: 'pointer',
         outline: selected ? '2px solid var(--accent-teal)' : 'none',
@@ -188,7 +193,7 @@ export default function BikeCard({
             zIndex: 2,
           }}
         >
-          ● Available
+          {dated && listing.tripQuote ? 'Available at search time' : 'Check dates'}
         </div>
       </div>
 
@@ -220,7 +225,9 @@ export default function BikeCard({
         </h3>
 
         {/* Main price */}
-        {primary && (
+        {dated && (listing.tripQuote ? <div><strong>{recordedMoney(listing.tripQuote.totalAmount, 'INR')} rental total</strong>
+          <p>{calculation(listing.tripQuote)}</p></div> : <p>Trip quote unavailable</p>)}
+        {!dated && primary && (
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '2px', marginBottom: '4px' }}>
             <span
               style={{
@@ -239,7 +246,7 @@ export default function BikeCard({
         )}
 
         {/* All pricing tiers */}
-        {!compact && <PricingPills listing={listing} />}
+        {!dated && !compact && <PricingPills listing={listing} />}
 
         {/* Location hint */}
         {Number.isFinite(listing.latitude) && Number.isFinite(listing.longitude) && !compact && (

@@ -80,6 +80,8 @@ export default function RentalBookingDetail({ owner = false }) {
     <section aria-label="Rental terms">
       <h2>Rental terms</h2>
       <p>{booking.rentalTerms || 'No provider terms on file.'}</p>
+      <dl>{[['includedMileage', 'Included mileage'], ['fuelPolicy', 'Fuel policy'], ['pickupHours', 'Pickup and return hours']].map(([field, label]) =>
+        <React.Fragment key={field}><dt>{label}</dt><dd>{booking[field] || 'Not recorded for this booking.'}</dd></React.Fragment>)}</dl>
       <p>Confirm any proposed deposit, taxes or extra charges separately with the agency before agreeing to them.</p>
       <Link to="/cancellations">Cancellation and refund information</Link>
       <CancelBookingButton booking={booking} />

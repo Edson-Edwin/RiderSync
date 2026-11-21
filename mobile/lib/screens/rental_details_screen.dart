@@ -10,7 +10,8 @@ import 'rentals_screen.dart';
 
 class RentalDetailsScreen extends StatefulWidget {
   final String id;
-  final String? pickupName;
+  final String? pickupName, searchSelection, searchTermsKey;
+  final RentalTripQuote? searchQuote;
   final DateTime? suggestedPickup, suggestedReturn;
   final DateTime Function() now;
   const RentalDetailsScreen(
@@ -19,6 +20,9 @@ class RentalDetailsScreen extends StatefulWidget {
       this.pickupName,
       this.suggestedPickup,
       this.suggestedReturn,
+      this.searchSelection,
+      this.searchQuote,
+      this.searchTermsKey,
       this.now = DateTime.now});
   @override
   State<RentalDetailsScreen> createState() => _RentalDetailsScreenState();
@@ -31,6 +35,13 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
   String? _error, _bookingError;
   bool _loading = true, _busy = false;
   String? _unit;
+  late String? _selection = widget.searchSelection;
+  RentalTripQuote? get _currentSearchQuote => _listing == null ||
+          _start == null ||
+          _end == null ||
+          _selection == null
+      ? null
+      : RentalTripQuote.cheapest(_listing!.rates, _selection!, _start!, _end!);
   DateTime? _start, _end;
   int _availabilityRevision = 0;
   _Availability? _availability;
@@ -92,17 +103,36 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
           if (pending?.renterName != null) {
             _pickupName.text = pending!.renterName!;
           }
-          _unit = listing.rates.containsKey(pending?.pricingUnit)
-              ? pending!.pricingUnit
-              : preserveDates && listing.rates.containsKey(_unit)
-                  ? _unit
-                  : listing.rates.keys.firstOrNull;
           _start = (pending?.start ??
                   (preserveDates ? _start : widget.suggestedPickup))
               ?.toLocal();
           _end =
               (pending?.end ?? (preserveDates ? _end : widget.suggestedReturn))
                   ?.toLocal();
+          if (pending != null)
+            _selection = pending.reviewedQuote?['pricingSelection'] ??
+                pending.pricingUnit;
+          final fresh = _currentSearchQuote;
+          final previous = widget.searchQuote;
+          _unit =
+              pending != null && listing.rates.containsKey(pending.pricingUnit)
+                  ? pending.pricingUnit
+                  : _selection != null
+                      ? fresh?.unit
+                      : preserveDates && listing.rates.containsKey(_unit)
+                          ? _unit
+                          : listing.rates.keys.firstOrNull;
+          if (!preserveDates &&
+              pending == null &&
+              previous != null &&
+              (fresh?.unit != previous.unit ||
+                  fresh?.amounts['totalAmount'] !=
+                      previous.amounts['totalAmount'] ||
+                  (widget.searchTermsKey != null &&
+                      widget.searchTermsKey != listing.data['termsKey']))) {
+            _bookingError =
+                'The trip price or listing terms changed since your search. Review the current details.';
+          }
         });
       }
     } catch (e) {
@@ -126,6 +156,8 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
       } else {
         _end = selected;
       }
+      if (_selection != null && _start != null && _end != null)
+        _unit = _currentSearchQuote?.unit;
       _bookingError = RentalService.periodError(_start, _end, widget.now());
     });
   }
@@ -157,7 +189,10 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
     }
     late final Map<String, String> quote;
     try {
-      quote = reviewedRentalQuote(_listing!.rates[_unit]!, _units!);
+      quote = {
+        ...reviewedRentalQuote(_listing!.rates[_unit]!, _units!),
+        if (_selection != null) 'pricingSelection': _selection!
+      };
     } on FormatException catch (error) {
       setState(() => _bookingError = error.message);
       return;
@@ -182,6 +217,11 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                     const SizedBox(height: 12),
                     Text('Rental rate (INR): ${quote['unitPrice']} per $_unit'),
                     Text('Estimated total (INR): ${quote['totalAmount']}'),
+                    for (final term in _listing!.terms.entries)
+                      Text('${term.key}: ${term.value}'),
+                    if (_listing!.data['rentalTerms'] case final String terms
+                        when terms.trim().isNotEmpty)
+                      Text('Rental terms: $terms'),
                     const Text(
                         'Deposit, taxes and extra charges have no agreed amounts on this request. Review any proposed charges with the agency before confirming them.'),
                     const SizedBox(height: 12),
@@ -199,13 +239,16 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
             ));
     if (confirmed != true || !mounted) return;
     await _submit(_start!, _end!, _unit!,
-        renterName: renterName, reviewedQuote: quote);
+        renterName: renterName,
+        reviewedQuote: quote,
+        reviewedTermsKey: _listing!.data['termsKey'] as String?);
   }
 
   Future<void> _submit(DateTime start, DateTime end, String unit,
       {String? renterName,
       String? retryKey,
-      Map<String, String>? reviewedQuote}) async {
+      Map<String, String>? reviewedQuote,
+      String? reviewedTermsKey}) async {
     if (_busy) return;
     setState(() {
       _busy = true;
@@ -219,15 +262,25 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
           pricingUnit: unit,
           renterName: renterName,
           retryKey: retryKey,
-          reviewedQuote: reviewedQuote);
+          reviewedQuote: reviewedQuote,
+          reviewedTermsKey: reviewedTermsKey);
       if (mounted) setState(() => _booking = booking);
     } catch (e) {
-      if (e is ServerException && e.field == 'reviewedQuote' && mounted) {
+      if (e is ServerException &&
+          const {'reviewedQuote', 'reviewedTermsKey'}.contains(e.field) &&
+          mounted) {
         await _load(preserveDates: true);
         if (mounted)
-          setState(() => _bookingError =
-              'The price changed. Review the current rate and total before requesting.');
-      } else if (mounted) setState(() => _bookingError = friendlyError(e));
+          setState(() => _bookingError = e.field == 'reviewedTermsKey'
+              ? 'The provider updated the listing terms. Review them before requesting.'
+              : 'The price changed. Review the current rate and total before requesting.');
+      } else if (mounted) {
+        setState(() => _bookingError = friendlyError(e));
+        if (e is ServerException && e.statusCode == 409 && e.field == null) {
+          setState(_resetAvailability);
+          await _checkAvailability();
+        }
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -330,6 +383,9 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                       Text(terms),
                                       const SizedBox(height: 16),
                                     ],
+                                    for (final term in _listing!.terms.entries)
+                                      Text('${term.key}: ${term.value}'),
+                                    const SizedBox(height: 12),
                                     Text('Plan your rental',
                                         style: Theme.of(context)
                                             .textTheme
@@ -358,6 +414,7 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                               ? null
                                               : (_) => setState(() {
                                                     _unit = rate.key;
+                                                    _selection = rate.key;
                                                     _bookingError =
                                                         RentalService
                                                             .periodError(
@@ -422,6 +479,16 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                               _ =>
                                                 'Could not check availability. Retry when connected.',
                                             })),
+                                      if (widget.searchQuote != null &&
+                                          (_availability ==
+                                                  _Availability.blocked ||
+                                              _availability ==
+                                                  _Availability.removed))
+                                        TextButton(
+                                            onPressed: () =>
+                                                Navigator.pop(context, true),
+                                            child: const Text(
+                                                'Search again for other bikes')),
                                     ],
                                     if (_units != null) ...[
                                       const SizedBox(height: 16),
