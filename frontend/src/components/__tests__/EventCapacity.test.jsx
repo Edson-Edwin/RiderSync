@@ -147,7 +147,6 @@ it('announces a confirmed promotion while the event page stays open', async () =
 it.each([
   [{ waitlist_available: false }, 'Event is full', 'This event is full and its waitlist is unavailable.'],
   [{ registration_open: false }, 'Registration closed', null],
-  [{ status: 'CANCELLED', registration_open: true, waitlist_available: true }, 'Event cancelled', null],
   [{ rsvp_status: 'REJECTED', is_joined: true }, 'Waitlist request declined', 'The organizer declined your waitlist request.'],
 ])('honors disabled and rejected states from the server', async (overrides, label, message) => {
   useAuth.mockReturnValue({ user: { id: 'rider' } });

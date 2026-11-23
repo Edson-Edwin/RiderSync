@@ -158,6 +158,8 @@ void main() {
 
     await refresh({'rsvp_status': 'WAITLISTED', 'status': 'CANCELLED'});
     expect(find.text('This event is cancelled.'), findsOneWidget);
+    expect(
+        find.text('You were on the waitlist for this event.'), findsOneWidget);
     expect(find.textContaining('You’re on the waitlist.'), findsNothing);
     expect(find.text('Leave waitlist'), findsNothing);
   });
@@ -166,8 +168,10 @@ void main() {
       (tester) async {
     var data = {
       ...event(),
-      'start_at':
-          DateTime.now().subtract(const Duration(days: 1)).toIso8601String()
+      'start_at': DateTime.now()
+          .subtract(const Duration(days: 1))
+          .toUtc()
+          .toIso8601String()
     };
     ApiClient.client = MockClient((_) async => response(data));
     await host(tester, const EventDetailsScreen(id: 'past'));

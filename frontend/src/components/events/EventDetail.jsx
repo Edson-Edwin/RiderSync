@@ -2,11 +2,13 @@ import {eventAmount} from '../../lib/bookingMoney';
 import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useRefreshAt } from '../../hooks/useRefreshAt';
 import { canPlanEventRental, eventRentalState } from '../../lib/eventRentalSearch';
 import EventRideGroups from './EventRideGroups';
 import { eventVisibility } from './eventVisibility';
 import { hostedEventsPath, isHostedEventsOffset } from './hostedEventNavigation';
 import { venueScheduleLabel } from './venueClock';
+import { eventLifecycle, eventRegistrationHistory } from './eventLifecycle';
 import { eventsApi } from '../../api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -47,6 +49,13 @@ function formatCount(n) {
   if (n >= 1000) return `${(n / 1000).toFixed(1)}K`;
   return String(n);
 }
+
+const lifecycleMessages = {
+  cancelled: ['Event cancelled', 'This event will no longer take place.'],
+  ended: ['Event has ended', 'Registration is closed.'],
+  started: ['Event has started', 'New registrations are closed.'],
+  unavailable: ['Registration unavailable', 'Check with the organizer for the event status.'],
+};
 
 function EventScheduleDisplay({ event }) {
   const start = event.start_at ?? event.start_date;
@@ -108,7 +117,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
     refetchInterval: query => user?.id && query.state.data?.rsvp_status === 'WAITLISTED' &&
-      query.state.data.status === 'PUBLISHED' ? 15000 : false,
+      eventLifecycle(query.state.data).state === 'upcoming' ? 15000 : false,
     gcTime: 0,
     retry: false,
   });
@@ -123,12 +132,17 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
   const joined = rsvpStatus === 'GOING';
   const rejected = rsvpStatus === 'REJECTED';
   const registered = joined || waitlisted;
-  const closed = ['CANCELLED', 'COMPLETED', 'DELETED'].includes(event?.status);
+  const { state: lifecycle, nextBoundaryAt } = eventLifecycle(event);
+  const refreshClock = useRefreshAt(nextBoundaryAt);
+  const headline = lifecycleMessages[lifecycle];
+  const closed = lifecycle === 'cancelled' || lifecycle === 'ended';
+  const registrationHistory = closed && user?.id ? eventRegistrationHistory(rsvpStatus) : null;
+  const travelActive = lifecycle === 'upcoming' || lifecycle === 'started';
   const isFull = event?.capacity != null && event.attendee_count >= event.capacity;
-  const signupOpen = (event?.registration_open ?? (event?.status === 'PUBLISHED' &&
-    Date.parse(event?.start_at ?? event?.start_date) > Date.now() && (event.visibility !== 'PRIVATE' || event.creator_id === user?.id))) && !closed;
+  const signupOpen = lifecycle === 'upcoming' && (event.registration_open ??
+    (event.visibility !== 'PRIVATE' || event.creator_id === user?.id));
   const canWaitlist = signupOpen && (event?.waitlist_available ?? true) && !event?.is_paid;
-  const canRespond = !event?.is_paid && !rejected && !closed && (registered || (signupOpen && (!isFull || canWaitlist)));
+  const canRespond = !event?.is_paid && !rejected && travelActive && (registered || (signupOpen && (!isFull || canWaitlist)));
 
   useEffect(() => {
     if (rsvpStatus === 'GOING' && previousRsvp.current === 'WAITLISTED') setPromoted(true);
@@ -138,6 +152,11 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
 
   const handleRsvp = async () => {
     if (!canRespond || updatingRsvp.current) return;
+    const currentState = eventLifecycle(event).state;
+    if (currentState !== 'upcoming' && !(registered && currentState === 'started')) {
+      refreshClock();
+      return;
+    }
     if (!user) {
       onSignIn();
       return;
@@ -286,6 +305,19 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
           {backLabel}
         </Link>
 
+        <h1 style={{ fontSize: 'clamp(22px, 3vw, 30px)', fontWeight: 800, color: '#09090b', fontFamily: 'var(--font-display)', lineHeight: 1.15, marginBottom: '12px' }}>
+          {event.title}
+        </h1>
+        {headline && (
+          <section aria-label="Event status" style={{ border: '1px solid #fcd34d', borderRadius: '12px', background: '#fffbeb', color: '#713f12', padding: '12px 16px', marginBottom: '16px' }}>
+            <div role="status">
+              <h2 style={{ fontSize: '16px', fontWeight: 700 }}>{headline[0]}</h2>
+              <p>{headline[1]}</p>
+              {registrationHistory && <p>{registrationHistory}</p>}
+            </div>
+          </section>
+        )}
+
         {/* Hero Image */}
         <div style={{
           width: '100%', height: '320px', borderRadius: '20px', overflow: 'hidden',
@@ -323,20 +355,11 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
 
           {/* Left Column */}
           <div>
-            {/* Title */}
-            <h1 style={{
-              fontSize: 'clamp(22px, 3vw, 30px)', fontWeight: '800',
-              color: '#09090b', fontFamily: 'var(--font-display)',
-              lineHeight: 1.15, letterSpacing: '-0.02em', marginBottom: '12px',
-            }}>
-              {event.title}
-            </h1>
-
             <EventScheduleDisplay event={event} />
             <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginBottom: '20px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#52525b' }}>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#a855f7" strokeWidth="2.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                <span>{formatCount(event.attendee_count)} attending</span>
+                <span>{formatCount(event.attendee_count)} {closed ? 'registered before closing' : 'attending'}</span>
                 {event.capacity && <span style={{ color: '#a1a1aa' }}>/ {event.capacity} capacity</span>}
               </div>
             </div>
@@ -364,7 +387,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
                 Location
               </h2>
-              {event.venue_changed_at && (
+              {travelActive && event.venue_changed_at && (
                 <p role="status"><strong>Venue changed.</strong> Check the updated address and map pin before travelling.</p>
               )}
               {event.location?.location_name && (
@@ -382,7 +405,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                 {event.location?.state && `, ${event.location.state}`}
                 {event.location?.country && `, ${event.location.country}`}
               </div>
-              {event.location?.latitude != null && event.location?.longitude != null && (
+              {travelActive && event.location?.latitude != null && event.location?.longitude != null && (
                 <a
                   href={`https://www.google.com/maps?q=${event.location.latitude},${event.location.longitude}`}
                   target="_blank"
@@ -399,14 +422,14 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
             </div>
 
             {user?.id && <section className="event-trip">
-              <Link to={'/events/'+encodeURIComponent(id)+'/trip'}>My private event itinerary</Link>
+              <Link to={'/events/'+encodeURIComponent(id)+'/trip'}>{travelActive ? 'My private event itinerary' : 'View my saved itinerary'}</Link>
               {event.is_paid===false && <div className="trip-actions">
                 <Link to={'/events/'+encodeURIComponent(id)+'/ops'}>Event operations</Link>
-                {(event.rsvp_status==='GOING' || (!event.rsvp_status && event.is_joined)) && <Link to={'/events/'+encodeURIComponent(id)+'/pass'}>My free entry pass</Link>}
+                {travelActive && joined && <Link to={'/events/'+encodeURIComponent(id)+'/pass'}>My free entry pass</Link>}
               </div>}
-              {['PUBLISHED','ONGOING'].includes(event.status) && <div><button type="button" aria-expanded={showGroups} onClick={()=>setShowGroups(!showGroups)}>
+              {travelActive && <div><button type="button" aria-expanded={showGroups} onClick={()=>setShowGroups(!showGroups)}>
                 {showGroups?'Close event riding groups':'View event riding groups'}</button></div>}
-              {showGroups && ['PUBLISHED','ONGOING'].includes(event.status) && <EventRideGroups key={JSON.stringify([id,event.rsvp_status,Boolean(event.is_joined),event.creator_id])} eventId={id} userId={user.id} />}
+              {showGroups && travelActive && <EventRideGroups key={JSON.stringify([id,event.rsvp_status,Boolean(event.is_joined),event.creator_id])} eventId={id} userId={user.id} />}
             </section>}
             {/* Organizer controls */}
             {isOrganizer && (
@@ -445,8 +468,8 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                   {formatCount(event.attendee_count)}
                 </div>
                 <div style={{ fontSize: '12px', color: '#71717a' }}>
-                  attending
-                  {event.capacity != null && ` · ${Math.max(0, event.capacity - event.attendee_count)} spots left`}
+                  {closed ? 'recorded registrations' : 'attending'}
+                  {signupOpen && event.capacity != null && ` · ${Math.max(0, event.capacity - event.attendee_count)} spots left`}
                 </div>
 
                 {/* Capacity bar */}
@@ -473,10 +496,10 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                   rejected ? 'The organizer declined your waitlist request. Contact them with questions.' :
                   rsvpStatus === 'CANCELLED' ? 'Your registration was cancelled.' : null}
               </p>}
-              {rsvpError && <p role="alert">{rsvpError}</p>}
+              {rsvpError && !closed && <p role="alert">{rsvpError}</p>}
               {!registered && !rejected && !event.is_paid && signupOpen && isFull && !canWaitlist &&
                 <p>This event is full and its waitlist is unavailable. Check back for a confirmed place.</p>}
-              <button
+              {(lifecycle === 'upcoming' || (lifecycle === 'started' && registered && !event.is_paid)) && <button
                 type="button"
                 onClick={handleRsvp}
                 disabled={!canRespond || rsvpLoading}
@@ -489,9 +512,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                   fontSize: '14px', fontWeight: '700', fontFamily: 'var(--font-display)',
                 }}
               >
-                {event.status === 'CANCELLED' ? 'Event cancelled' :
-                  closed ? 'Registration closed' :
-                  event.is_paid ? 'Paid checkout and refunds unavailable' :
+                {event.is_paid ? 'Paid checkout and refunds unavailable' :
                   rsvpLoading ? 'Updating registration…' :
                   waitlisted ? 'Leave waitlist' :
                   joined ? '✓ Joined · Leave' :
@@ -499,10 +520,10 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                   !signupOpen ? 'Registration closed' :
                   isFull ? (canWaitlist ? (user ? 'Join waitlist' : 'Sign in to join waitlist') : 'Event is full') :
                   user ? 'Join Event (Free)' : 'Sign in to join'}
-              </button>
+              </button>}
 
               {/* Bookmark button */}
-              {user?.id && canPlanEventRental(event) && <button type="button" className="btn-epic-outline"
+              {user?.id && travelActive && canPlanEventRental(event) && <button type="button" className="btn-epic-outline"
                 onClick={() => navigate('/rent/bikes',{state:eventRentalState(user.id,id)})}>Find a rental for this event</button>}
               <button
                 onClick={handleBookmark}
