@@ -5,6 +5,7 @@ import { BriefingEditor, BriefingSummary, StopPlanFields } from './RideBriefing'
 import { prepareBriefing, stopPlanError, stopPlanPayload, stopSummary } from '../../lib/rideBriefing';
 import RideDepartureFields from './RideDepartureFields';
 import RideVisibilityField, { rideVisibility } from './RideVisibilityField';
+import RideWaypointPlaceField, { confirmedRidePlace, ridePlaceCoordinates } from './RideWaypointPlaceField';
 import { rideDeparture } from './rideDeparture';
 import { v4 as uuidv4 } from 'uuid';
 import { moveCheckpoint } from '../../lib/navigation';
@@ -13,7 +14,7 @@ import { uploadImage } from '../../lib/uploadImage';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapPin, Compass, ArrowUp, ArrowDown, Trash2, Shield, Plus, Check, Calendar, Clock, Navigation, CheckCircle2, Upload, ImageIcon } from 'lucide-react';
-import { RidesAPI, RoutingAPI } from '../../api';
+import { RidesAPI } from '../../api';
 
 import { draftCoverUrl, draftDeparture, formPatch, newRideDraft } from '../../lib/accountRideDraft';
 import { DraftBoundary, DraftControls, useAccountRideDraft } from './AccountRideDraft';
@@ -21,6 +22,12 @@ import { DraftBoundary, DraftControls, useAccountRideDraft } from './AccountRide
 export default function CreateRideForm(props) {
   const editor = useAccountRideDraft();
   return editor ? <DraftBoundary editor={editor}>{state => <CreateRideEditor key={state.epoch} {...props} editor={editor} draftState={state} />}</DraftBoundary> : <CreateRideEditor {...props} />;
+}
+
+function waypointLabel(index, count) {
+  if (index === 0) return 'Starting point';
+  if (index === count - 1) return 'Destination';
+  return `Stopover ${index}`;
 }
 
 function CreateRideEditor({
@@ -63,6 +70,7 @@ function CreateRideEditor({
   useEffect(() => () => { uploadVersion.current++; }, []);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewError, setReviewError] = useState('');
+  const [routeReviewAttempted, setRouteReviewAttempted] = useState(false);
   const publishing = useRef(false);
   const reviewFocus = useRef(null);
   const schedule = rideDeparture(departure);
@@ -93,23 +101,31 @@ function CreateRideEditor({
 
   const [uploadingImage, setUploadingImage] = useState(false);
   const [creating, setCreating] = useState(false);
-  const unnamedStop = waypoints.findIndex(point => !point.name.trim());
-  const waypointError = unnamedStop < 0 ? stopPlanError(waypoints) : `Enter a place for route stop ${unnamedStop + 1}.`;
+  const confirmedPlaces = waypoints.map(confirmedRidePlace);
+  const unconfirmedStop = confirmedPlaces.findIndex(place => !place);
+  const waypointError = unconfirmedStop < 0 ? stopPlanError(waypoints) :
+    `${waypointLabel(unconfirmedStop, waypoints.length)}: enter a place and confirm its map point before reviewing.`;
+
+  const changeReview = next => {
+    if (creating) return;
+    if (next) {
+      if (!validateStep1()) return;
+      if (waypointError) {
+        setRouteReviewAttempted(true);
+        setCreateStep(2);
+        return;
+      }
+      setRouteReviewAttempted(false);
+    }
+    setReviewOpen(next);
+  };
 
   const handleAddWaypoint = () => {
     const stop = { id: uuidv4(), name: '', latitude: null, longitude: null };
     setWaypoints(points => [...points.slice(0, -1), stop, points.at(-1)]);
   };
 
-  const handleUpdateWaypoint = (index, field, value) => {
-    const updated = [...waypoints];
-    updated[index] = { ...updated[index], [field]: value };
-    if (field === 'name' && value !== waypoints[index].name) {
-      updated[index].latitude = null;
-      updated[index].longitude = null;
-    }
-    setWaypoints(updated);
-  };
+  const updateWaypoint = (id, update) => setWaypoints(points => points.map(point => point.id === id ? update(point) : point));
 
   const handleCreateRide = async (e) => {
     if (e) e.preventDefault();
@@ -118,32 +134,6 @@ function CreateRideEditor({
     setCreating(true);
 
     try {
-      const processedWaypoints = await Promise.all(waypoints.map(async (wp, index) => {
-        let lat = wp.latitude;
-        let lon = wp.longitude;
-        if (lat == null || lon == null) {
-          try {
-            const res = await RoutingAPI.geocode(wp.name);
-            const match = (res.results ?? res.hits)?.[0];
-            lat = match?.latitude ?? match?.lat;
-            lon = match?.longitude ?? match?.lon;
-            if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error('No matching coordinates');
-          } catch {
-            setCreateStep(2);
-            throw new Error(`Geocoding failed for: ${wp.name}. Please try a more specific location.`);
-          }
-        }
-        return {
-          sequence_order: index,
-          location_name: wp.name,
-          latitude: lat,
-          longitude: lon,
-          ...stopPlanPayload(wp.stop_plan),
-          is_stopover: index > 0 && index < waypoints.length - 1
-        };
-      }));
-
-      // Resolving waypoint coordinates may take the ride past its departure.
       const { departure_mode, scheduled_at, error } = rideDeparture(departure);
       if (error) throw new Error(error);
 
@@ -158,7 +148,16 @@ function CreateRideEditor({
         departure_mode,
         scheduled_at,
         ...(Object.keys(latestBriefing.data).length ? { briefing: latestBriefing.data } : {}),
-        waypoints: processedWaypoints
+        start_location_name: confirmedPlaces[0].name,
+        end_location_name: confirmedPlaces.at(-1).name,
+        waypoints: confirmedPlaces.map(({ name, latitude, longitude }, index) => ({
+          sequence_order: index,
+          location_name: name,
+          latitude,
+          longitude,
+          ...stopPlanPayload(waypoints[index].stop_plan),
+          is_stopover: index > 0 && index < confirmedPlaces.length - 1,
+        })),
       };
 
       const created = editor ? await editor.publish(payload) : await RidesAPI.create(payload);
@@ -177,7 +176,7 @@ function CreateRideEditor({
   };
 
   return (
-    <Dialog open={reviewOpen} onOpenChange={next => { if (!creating && (!next || validateStep1())) setReviewOpen(next); }}>
+    <Dialog open={reviewOpen} onOpenChange={changeReview}>
     <div style={{ padding: '24px 28px', background: '#ffffff', borderRadius: '16px' }}>
 
       {editor && <DraftControls editor={editor} state={draftState} />}
@@ -520,13 +519,13 @@ function CreateRideEditor({
                 <button
                   type="button"
                   disabled={waypoints.length >= 25}
-                  disabled={waypoints.length >= 25}
                   onClick={handleAddWaypoint}
                   style={{ fontSize: '12px', fontWeight: 700, color: '#111827', background: '#f3f4f6', border: 'none', padding: '5px 10px', borderRadius: '7px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                 >
                   <Plus size={13} /> Add Stopover
                 </button>
               </div>
+              {routeReviewAttempted && waypointError && <p role="alert" className="decision-error">{waypointError}</p>}
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {waypoints.map((wp, idx) => {
@@ -539,13 +538,13 @@ function CreateRideEditor({
                       <span style={{ fontSize: '10px', fontWeight: 800, letterSpacing: '0.06em', background: '#111827', color: '#ffffff', padding: '3px 7px', borderRadius: '5px' }}>
                         {label}
                       </span>
-                      <input
-                        type="text"
-                        maxLength={512}
-                        value={wp.name}
-                        onChange={(e) => handleUpdateWaypoint(idx, 'name', e.target.value)}
+                      <RideWaypointPlaceField
+                        title={waypointLabel(idx, waypoints.length)} waypoint={wp}
+                        onEdit={name => updateWaypoint(wp.id, point => point.name === name ? point :
+                          ({ ...point, name, latitude: null, longitude: null }))}
+                        onSelect={(expectedName, place) => updateWaypoint(wp.id, point =>
+                          point.name === expectedName && !confirmedRidePlace(point) ? { ...point, ...place } : point)}
                         placeholder={isStart ? 'Search starting point...' : isEnd ? 'Search destination...' : `Stopover ${idx}`}
-                        style={{ flex: 1, minWidth: 0, background: 'transparent', border: 'none', fontSize: '13px', fontWeight: 600, color: '#111827', outline: 'none' }}
                       />
                       {!isStart && !isEnd && (
                         <>
@@ -555,7 +554,7 @@ function CreateRideEditor({
                             onClick={() => setWaypoints(points => moveCheckpoint(points, idx, 1))}><ArrowDown size={15} /></button>
                           <button type="button" aria-label={`Remove checkpoint ${idx}`}
                             onClick={() => setWaypoints(points => points.filter(point => point.id !== wp.id))}><Trash2 size={15} /></button>
-                          <StopPlanFields index={idx} value={wp.stop_plan} onChange={value => handleUpdateWaypoint(idx, 'stop_plan', value)} />
+                          <StopPlanFields index={idx} value={wp.stop_plan} onChange={stop_plan => updateWaypoint(wp.id, point => ({ ...point, stop_plan }))} />
                         </>
                       )}
                     </div>
@@ -629,7 +628,17 @@ function CreateRideEditor({
           <div><dt>Departure · your local time</dt><dd>{departure.departure_mode === 'IMMEDIATE' ? 'Leave now' : new Date(schedule.scheduled_at).toLocaleString()}</dd></div>
           <div><dt>Vehicle & visibility</dt><dd>{vehicleProfile} · {privacy === 'PRIVATE' ? 'Private · invitation or join code' : privacy === 'PUBLIC' ? 'Public · open to community' : 'Choose visibility'}</dd></div>
           {description && <div><dt>Description</dt><dd>{description}</dd></div>}
-          <div><dt>Route · {waypoints.length} stops</dt><dd><ol className="decision-route">{waypoints.map(waypoint => <li key={waypoint.id}>{waypoint.name || 'Unnamed stop'}{stopSummary(waypoint.stop_plan) && ' · ' + stopSummary(waypoint.stop_plan)}</li>)}</ol></dd></div>
+          <div><dt>Route · {waypoints.length} stops</dt><dd><ol className="decision-route">{waypoints.map((waypoint, index) => {
+            const place = confirmedPlaces[index];
+            const stops = stopSummary(waypoint.stop_plan);
+            return (
+              <li key={waypoint.id}>
+                <strong>{place?.name || waypoint.name || 'Unnamed stop'}</strong>
+                {place && <> · {ridePlaceCoordinates(place)}</>}
+                {stops && <> · {stops}</>}
+              </li>
+            );
+          })}</ol></dd></div>
         </dl>
         <BriefingSummary value={prepared.data} />
         <p>After publishing, choose Invite friends to invite RiderSync accounts individually.</p>

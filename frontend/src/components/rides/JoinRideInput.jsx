@@ -181,9 +181,7 @@ export default function JoinRideInput({
                   mapStyle="streets"
                   is3D={false}
                   waypoints={mapWaypoints}
-                  setWaypoints={() => {}}
                   updateWaypointMarkers={() => {}}
-                  handleCalculateRoute={() => {}}
                   onMapInit={() => {}}
                   readOnly={true}
                 />

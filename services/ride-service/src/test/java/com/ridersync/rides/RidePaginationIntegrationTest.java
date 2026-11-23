@@ -2,6 +2,7 @@ package com.ridersync.rides;
 
 import com.ridersync.rides.domain.Ride;
 import com.ridersync.rides.domain.Waypoint;
+import com.ridersync.rides.dto.RideDto;
 import com.ridersync.rides.repository.RideRepository;
 import com.ridersync.rides.service.RideService;
 import com.ridersync.rides.client.AuthServiceClient;
@@ -20,15 +21,19 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.HashSet;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.when;
 
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.jpa.properties.hibernate.generate_statistics=true"})
@@ -110,6 +115,42 @@ class RidePaginationIntegrationTest {
         assertEquals(1L, stats.get("completed"));
         assertEquals("PLANNED", rides.findById(due.getId()).orElseThrow().getStatus());
         assertEquals("ACTIVE", rides.findById(active.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void publishedWaypointsReloadWithSelectedNamesAndCoordinates() {
+        UUID owner = UUID.randomUUID();
+        var selected = List.of(
+                new RideDto.WaypointRequest(0, "Kollam, Kerala, India", 8.8932, 76.5864, false),
+                new RideDto.WaypointRequest(1, "Breakfast checkpoint", 9.9561234, 76.3407891, true),
+                new RideDto.WaypointRequest(2, "Cochin International Airport, Nedumbassery", 10.1522, 76.4019, false));
+        var request = new RideDto.CreateRideRequest("Ride to Kochi International Airport", "",
+                "PRIVATE", selected.getFirst().getLocationName(), selected.getLast().getLocationName(),
+                "motorcycle", null, null, selected);
+        request.setDepartureMode("IMMEDIATE");
+        when(graphHopper.calculateRoute(anyList())).thenReturn(new GraphHopperClient.RouteCalculationResult(190, 240));
+
+        var published = service.createRide(owner, request);
+        try {
+            // Creation committed independently. The detail lookup opens a fresh transaction.
+            var reloaded = service.getRideById(published.getId(), owner);
+            assertEquals(published.getId(), reloaded.getId());
+            assertEquals(selected.getFirst().getLocationName(), reloaded.getStartLocationName());
+            assertEquals(selected.getLast().getLocationName(), reloaded.getEndLocationName());
+            assertEquals(selected.size(), reloaded.getWaypoints().size());
+            for (int index = 0; index < selected.size(); index++) {
+                var input = selected.get(index);
+                var saved = reloaded.getWaypoints().get(index);
+                assertEquals(input.getSequenceOrder(), saved.getSequenceOrder());
+                assertEquals(input.getLocationName(), saved.getLocationName());
+                assertEquals(input.getLatitude(), saved.getLatitude());
+                assertEquals(input.getLongitude(), saved.getLongitude());
+                assertEquals(input.getIsStopover(), saved.getIsStopover());
+            }
+        } finally {
+            rides.deleteById(published.getId());
+        }
     }
 
     private Ride plan(UUID owner, String name, String status, String time, boolean immediate) {

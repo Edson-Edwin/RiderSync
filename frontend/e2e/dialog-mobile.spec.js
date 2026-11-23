@@ -2,6 +2,22 @@ import { test, expect } from './fixtures/test';
 import { chooseDate } from './fixtures/datePicker';
 import { installMobileFixtures, mobileRide, mobileUser } from './fixtures/mobile';
 
+async function seedRouteDraft(page, departure = { departure_mode: 'IMMEDIATE' }) {
+  let saved = { revision: 1, draft: {
+    title: '', privacy: 'PUBLIC', step: 1, ...departure,
+    waypoints: [
+      { id: 'start', name: 'Kollam, Kerala, India', latitude: 8.8932, longitude: 76.5864 },
+      { id: 'finish', name: 'Vagamon Heights, Kerala, India', latitude: 9.6865, longitude: 76.906 },
+    ],
+  } };
+  await page.route('**/api/v1/rides/me/draft', route => {
+    if (route.request().method() === 'PUT') {
+      saved = { revision: saved.revision + 1, draft: route.request().postDataJSON().draft };
+    }
+    return route.fulfill({ json: saved });
+  });
+}
+
 test.beforeEach(({ page }) => {
   page.on('pageerror', error => console.log(`Browser exception: ${error.stack}`));
   page.on('console', message => { if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) console.log(`Browser error: ${message.text()}`); });
@@ -12,6 +28,7 @@ for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: width === 320 ? 480 : 900 });
     await page.emulateMedia({ reducedMotion: width === 320 ? 'reduce' : 'no-preference' });
     await installMobileFixtures(page);
+    await seedRouteDraft(page);
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     let calls = 0, complete; const payloads = [];
     await page.route('**/api/v1/rides', async route => {
@@ -55,7 +72,11 @@ test.describe('India ride planning', () => {
 
   test('Back to editing from an expired review preserves the title and route', async ({ page }) => {
     await installMobileFixtures(page);
+    await seedRouteDraft(page, { departure_mode: 'SCHEDULED', departure_date: '2027-01-16', departure_time: '08:30' });
     await page.clock.setFixedTime(new Date('2027-01-15T23:58:00+05:30'));
+    await page.route('**/api/v1/geocoding/search?**', route => route.fulfill({ json: { results: [
+      { name: 'Kochi International Airport', latitude: 10.1522, longitude: 76.4019 },
+    ] } }));
     const requests = [];
     await page.route('**/api/v1/rides', async route => {
       if (route.request().method() !== 'POST') return route.fallback();
@@ -67,6 +88,9 @@ test.describe('India ride planning', () => {
     await page.getByLabel('Ride Title').fill('Kochi club departure');
     await page.getByRole('button', { name: 'Next: Route Details' }).click();
     await page.getByPlaceholder('Search destination...').fill('Kochi International Airport');
+    const destination = page.getByRole('group', { name: 'Destination' });
+    await destination.getByRole('button', { name: 'Find places' }).click();
+    await destination.getByRole('button', { name: /^Kochi International Airport/ }).click();
     await page.getByRole('button', { name: 'Next: Review Ride' }).click();
     const review = page.getByRole('dialog', { name: 'Review your ride' });
     await expect(review).toContainText('Kochi International Airport');

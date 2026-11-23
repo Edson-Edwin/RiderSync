@@ -123,6 +123,11 @@ export function hasStopCoordinates(stop) {
     Number.isFinite(stop?.lon) && Math.abs(stop.lon) <= 180;
 }
 
+export function rideWaypointName(value) {
+  const name = typeof value === 'string' ? value.trim() : '';
+  return Array.from(name).length <= 255 ? name : '';
+}
+
 export function normalizeWaypoints(ride, { keepUnplaced = false } = {}) {
   return [...(ride?.waypoints || [])]
     .sort(
