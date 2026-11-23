@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { eventsApi, useCreateEventMutation, useUpdateEventMutation } from '../../api';
@@ -8,7 +8,7 @@ import CreateEventForm from '../events/CreateEventForm';
 import EventDetail from '../events/EventDetail';
 
 vi.mock('../../api', () => ({
-  eventsApi: { getEvent: vi.fn(), rsvp: vi.fn() },
+  eventsApi: { getEvent: vi.fn(), rsvp: vi.fn(), cancelRsvp: vi.fn() },
   useCreateEventMutation: vi.fn(),
   useUpdateEventMutation: vi.fn(),
 }));
@@ -25,12 +25,13 @@ const save = vi.fn();
 
 function open(path = '/events/meetup/edit') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}>
+  const view = render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}>
     <Routes>
       <Route path="/events/:id/edit" element={<CreateEventForm />} />
       <Route path="/events/:id" element={<EventDetail />} />
     </Routes>
   </MemoryRouter></QueryClientProvider>);
+  return { ...view, client };
 }
 
 beforeEach(() => {
@@ -106,4 +107,85 @@ it('a waitlisted rider reopens the event and sees their confirmed place and the 
   expect(await screen.findByText('Unlimited')).toBeVisible();
   expect(screen.getByRole('button', { name: /Joined.*Leave/ })).toBeEnabled();
   expect(screen.queryByText(/waitlist|spots left/i)).toBeNull();
+});
+
+it('joins a full free event waitlist, restores it on refresh and lets the rider leave', async () => {
+  let status = '';
+  useAuth.mockReturnValue({ user: { id: 'rider' } });
+  eventsApi.getEvent.mockImplementation(async () => ({
+    ...meetup, registration_open: true, waitlist_available: true, rsvp_status: status, is_joined: false,
+  }));
+  eventsApi.rsvp.mockImplementation(async () => ({ status: (status = 'WAITLISTED') }));
+  eventsApi.cancelRsvp.mockImplementation(async () => { status = 'CANCELLED'; return {}; });
+
+  const first = open('/events/meetup');
+  fireEvent.click(await screen.findByRole('button', { name: 'Join waitlist' }));
+  expect(await screen.findByRole('button', { name: 'Leave waitlist' })).toBeEnabled();
+  expect(screen.getByRole('status')).toHaveTextContent('You are on the waitlist.');
+  expect(eventsApi.rsvp).toHaveBeenCalledOnce();
+  expect(screen.queryByText('Your place is confirmed.')).toBeNull();
+  first.unmount();
+
+  open('/events/meetup');
+  fireEvent.click(await screen.findByRole('button', { name: 'Leave waitlist' }));
+  expect(await screen.findByText('Your registration was cancelled.')).toBeVisible();
+  expect(eventsApi.cancelRsvp).toHaveBeenCalledWith('meetup');
+});
+
+it('announces a confirmed promotion while the event page stays open', async () => {
+  useAuth.mockReturnValue({ user: { id: 'rider' } });
+  eventsApi.getEvent.mockResolvedValue({ ...meetup, rsvp_status: 'WAITLISTED', is_joined: false });
+  const view = open('/events/meetup');
+  expect(await screen.findByRole('button', { name: 'Leave waitlist' })).toBeEnabled();
+  eventsApi.getEvent.mockResolvedValue({ ...meetup, rsvp_status: 'GOING', is_joined: true });
+  await act(async () => view.client.refetchQueries({ queryKey: ['events', 'detail', 'meetup', 'rider'] }));
+  expect(await screen.findByText('A place opened. Your registration is confirmed.')).toBeVisible();
+  expect(screen.getByRole('button', { name: /Joined.*Leave/ })).toBeEnabled();
+  expect(eventsApi.rsvp).not.toHaveBeenCalled();
+});
+
+it.each([
+  [{ waitlist_available: false }, 'Event is full', 'This event is full and its waitlist is unavailable.'],
+  [{ registration_open: false }, 'Registration closed', null],
+  [{ status: 'CANCELLED', registration_open: true, waitlist_available: true }, 'Event cancelled', null],
+  [{ rsvp_status: 'REJECTED', is_joined: true }, 'Waitlist request declined', 'The organizer declined your waitlist request.'],
+])('honors disabled and rejected states from the server', async (overrides, label, message) => {
+  useAuth.mockReturnValue({ user: { id: 'rider' } });
+  eventsApi.getEvent.mockResolvedValue({ ...meetup, registration_open: true, waitlist_available: true, ...overrides });
+  open('/events/meetup');
+  expect(await screen.findByRole('button', { name: label })).toBeDisabled();
+  if (message) expect(screen.getByText(message, { exact: false })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Join waitlist' })).toBeNull();
+  expect(eventsApi.rsvp).not.toHaveBeenCalled();
+  expect(eventsApi.cancelRsvp).not.toHaveBeenCalled();
+});
+
+it('requires sign-in before sending a waitlist request and never confirms an ambiguous response', async () => {
+  const openSignIn = vi.fn();
+  useAuth.mockReturnValue({ user: null, setShowAuthModal: openSignIn });
+  const guest = open('/events/meetup');
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in to join waitlist' }));
+  expect(openSignIn).toHaveBeenCalledWith(true);
+  expect(eventsApi.rsvp).not.toHaveBeenCalled();
+  guest.unmount();
+
+  useAuth.mockReturnValue({ user: { id: 'rider' } });
+  eventsApi.rsvp.mockResolvedValue({});
+  open('/events/meetup');
+  fireEvent.click(await screen.findByRole('button', { name: 'Join waitlist' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('RSVP status could not be confirmed');
+  expect(screen.queryByText('Your place is confirmed.')).toBeNull();
+});
+
+
+it('confirms leaving a private waitlist even after the venue is no longer visible', async () => {
+  useAuth.mockReturnValue({ user: { id: 'rider' } });
+  eventsApi.getEvent.mockResolvedValueOnce({ ...meetup, visibility: 'PRIVATE', rsvp_status: 'WAITLISTED' })
+    .mockRejectedValue(Object.assign(new Error('Unavailable'), { status: 404 }));
+  eventsApi.cancelRsvp.mockResolvedValue({ status: 'CANCELLED' });
+  open('/events/meetup');
+  fireEvent.click(await screen.findByRole('button', { name: 'Leave waitlist' }));
+  expect(await screen.findByText('Event unavailable')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Your registration was cancelled.');
+  expect(screen.queryByText('Club cafe')).toBeNull();
 });

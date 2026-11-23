@@ -47,16 +47,16 @@ func TestEventOpsStaffAndGuestsPostgres(t *testing.T) {
 		require.NoError(t, err)
 	}
 	exec(`CREATE TABLE events(id uuid PRIMARY KEY,creator_id uuid NOT NULL,title text NOT NULL,status text NOT NULL,is_paid boolean NOT NULL,
-       visibility text NOT NULL DEFAULT 'PUBLIC',start_at timestamptz NOT NULL DEFAULT now(),end_at timestamptz,capacity int,attendee_count int NOT NULL DEFAULT 0,updated_at timestamptz DEFAULT now());
+       visibility text NOT NULL DEFAULT 'PUBLIC',start_at timestamptz NOT NULL DEFAULT now(),end_at timestamptz,capacity int,attendee_count int NOT NULL DEFAULT 0,updated_at timestamptz DEFAULT now(),venue_changed_at timestamptz);
        CREATE TABLE event_attendees(event_id uuid REFERENCES events(id),user_id uuid NOT NULL,status text NOT NULL,created_at timestamptz,updated_at timestamptz,PRIMARY KEY(event_id,user_id));
        CREATE TABLE event_outbox(aggregate_type text,aggregate_id uuid,event_type text,payload jsonb);`)
-	for _, name := range []string{"008_event_staff.up.sql", "009_event_admissions.up.sql"} {
+	for _, name := range []string{"008_event_staff.up.sql", "009_event_admissions.up.sql", "010_operational_notices.up.sql", "012_waitlist_rejection_notice.up.sql"} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "migrations", name))
 		require.NoError(t, err)
 		exec(string(data))
 	}
 	event, paid, owner, staff, confirmed, first, last := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	exec("INSERT INTO events(id,creator_id,title,status,is_paid,capacity,attendee_count) VALUES($1,$3,'Private day','PUBLISHED',false,1,1),($2,$3,'Paid day','PUBLISHED',true,1,0)", event, paid, owner)
+	exec("INSERT INTO events(id,creator_id,title,status,is_paid,capacity,attendee_count,start_at) VALUES($1,$3,'Private day','PUBLISHED',false,1,1,now()+interval '1 day'),($2,$3,'Paid day','PUBLISHED',true,1,0,now()+interval '1 day')", event, paid, owner)
 	exec(`INSERT INTO event_attendees(event_id,user_id,status,created_at) VALUES ($1,$2,'GOING',now()-interval '3 hours'),
     ($1,$3,'WAITLISTED',now()-interval '2 hours'),($1,$4,'WAITLISTED',now()-interval '1 hour')`, event, confirmed, first, last)
 	secret := "local-only-signed-test-JWT-longer-than-32-bytes"
@@ -65,6 +65,7 @@ func TestEventOpsStaffAndGuestsPostgres(t *testing.T) {
 	group := router.Group("/events", middleware.AuthRequired())
 	EventOpsRoutes(group, db)
 	rsvp := NewRSVPHandler(attendee.NewRSVPService(postgres.NewAttendeeRepository(db)))
+	group.POST("/:id/rsvp", rsvp.RSVP)
 	group.DELETE("/:id/rsvp", rsvp.CancelRSVP)
 	path := "/events/" + event.String() + "/ops/"
 	call := func(method, endpoint string, actor uuid.UUID, form any, want int) map[string]any {
@@ -128,6 +129,33 @@ func TestEventOpsStaffAndGuestsPostgres(t *testing.T) {
 	require.Equal(t, 1, count)
 	require.NoError(t, db.QueryRow(ctx, "SELECT count(*) FROM event_outbox WHERE event_type='WAITLIST_PROMOTED'").Scan(&promoted))
 	require.Equal(t, 1, promoted)
+	rsvpPath := "/events/" + event.String() + "/rsvp"
+	require.Equal(t, "GOING", call("POST", rsvpPath, first, nil, 200)["status"])
+	require.Equal(t, "WAITLISTED", call("POST", rsvpPath, last, nil, 200)["status"])
+	selfCancel := uuid.New()
+	require.Equal(t, "WAITLISTED", call("POST", rsvpPath, selfCancel, nil, 200)["status"])
+	require.Equal(t, "WAITLISTED", call("POST", rsvpPath, selfCancel, nil, 200)["status"])
+	require.Equal(t, "CANCELLED", call("DELETE", rsvpPath, selfCancel, nil, 200)["status"])
+	require.Equal(t, "CANCELLED", call("DELETE", rsvpPath, selfCancel, nil, 200)["status"])
+	var cancelNotices int
+	require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM operational_outbox
+		WHERE recipient_id=$1 AND payload->>'kind'='EVENT_REGISTRATION_ENDED'`, selfCancel).Scan(&cancelNotices))
+	require.Equal(t, 1, cancelNotices)
+
+	call("POST", path+"guests/"+last.String()+"/cancel", staff, nil, 204)
+	call("POST", path+"guests/"+last.String()+"/cancel", staff, nil, 204)
+	require.Equal(t, "REJECTED", call("POST", rsvpPath, last, nil, 409)["status"])
+	call("DELETE", rsvpPath, last, nil, 409)
+	var kept string
+	require.NoError(t, db.QueryRow(ctx, "SELECT status FROM event_attendees WHERE event_id=$1 AND user_id=$2", event, last).Scan(&kept))
+	require.Equal(t, "REJECTED", kept)
+	var rejectionNotices int
+	require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM operational_outbox
+		WHERE recipient_id=$1 AND payload->>'kind'='EVENT_REGISTRATION_ENDED'`, last).Scan(&rejectionNotices))
+	require.Equal(t, 1, rejectionNotices)
+	require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM operational_outbox
+		WHERE recipient_id=$1 AND payload->>'kind'='EVENT_PROMOTED'`, first).Scan(&promoted))
+	require.Equal(t, 1, promoted)
 	exec("UPDATE event_attendees SET admitted_at=now(),admitted_by=$2,admission_attempt=$3 WHERE event_id=$1 AND user_id=$4", event, owner, uuid.New(), first)
 	require.Equal(t, "A checked-in RSVP cannot be cancelled.", call("DELETE", "/events/"+event.String()+"/rsvp", first, nil, 409)["error"])
 	call("POST", path+"guests/"+first.String()+"/cancel", staff, nil, 409)
@@ -139,4 +167,31 @@ func TestEventOpsStaffAndGuestsPostgres(t *testing.T) {
 	require.Empty(t, call("GET", "/events/me/staff", staff, nil, 200)["events"])
 	call("GET", "/events/"+paid.String()+"/ops/export", owner, nil, 404)
 	require.Equal(t, "NONE", call("GET", "/events/"+paid.String()+"/ops/me", owner, nil, 200)["role"])
+	// Real concurrent attempts at one free seat must produce one confirmed
+	// booking and one waiting registration. The same repository handles RSVP.
+	oneSeat := uuid.New()
+	exec("INSERT INTO events(id,creator_id,title,status,is_paid,capacity,start_at) VALUES($1,$2,'One seat','PUBLISHED',false,1,now()+interval '1 day')", oneSeat, owner)
+	repository := postgres.NewAttendeeRepository(db)
+	type result struct {
+		status string
+		err    error
+	}
+	begin := make(chan struct{})
+	results := make(chan result, 2)
+	for range 2 {
+		go func() {
+			<-begin
+			status, err := repository.RSVPTx(ctx, oneSeat, uuid.New())
+			results <- result{string(status), err}
+		}()
+	}
+	close(begin)
+	counted := map[string]int{}
+	for range 2 {
+		got := <-results
+		require.NoError(t, got.err)
+		counted[got.status]++
+	}
+	require.Equal(t, map[string]int{"GOING": 1, "WAITLISTED": 1}, counted)
+
 }

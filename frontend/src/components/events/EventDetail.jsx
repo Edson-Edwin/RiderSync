@@ -1,5 +1,5 @@
 import {eventAmount} from '../../lib/bookingMoney';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { canPlanEventRental, eventRentalState } from '../../lib/eventRentalSearch';
@@ -68,16 +68,26 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [rsvpLoading, setRsvpLoading] = useState(false);
+  const [rsvpError, setRsvpError] = useState('');
+  const [cancelConfirmed, setCancelConfirmed] = useState(false);
+  const [promoted, setPromoted] = useState(false);
+  const previousRsvp = useRef('');
+  const updatingRsvp = useRef(false);
   const [bookmarkLoading, setBookmarkLoading] = useState(false);
   const [notification, setNotification] = useState(null);
   const [showGroups,setShowGroups] = useState(false);
   const [manualShareLink, setManualShareLink] = useState('');
 
-  // Fetch event detail
+  const detailKey = ['events', 'detail', id, user?.id ?? null];
+  // Waitlisted riders can see a promotion without leaving this page.
   const { data: event, isFetchedAfterMount, error, refetch } = useQuery({
-    queryKey: ['events', 'detail', id, user?.id ?? null],
+    queryKey: detailKey,
     queryFn: ({ signal }) => eventsApi.getEvent(id, { signal }),
     refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+    refetchInterval: query => user?.id && query.state.data?.rsvp_status === 'WAITLISTED' &&
+      query.state.data.status === 'PUBLISHED' ? 15000 : false,
     gcTime: 0,
     retry: false,
   });
@@ -87,32 +97,55 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
     setTimeout(() => setNotification(null), 3000);
   };
 
-  const waitlisted = event?.rsvp_status === 'WAITLISTED';
-  const registered = event?.is_joined || waitlisted;
+  const rsvpStatus = event?.rsvp_status || (event?.is_joined ? 'GOING' : '');
+  const waitlisted = rsvpStatus === 'WAITLISTED';
+  const joined = rsvpStatus === 'GOING';
+  const rejected = rsvpStatus === 'REJECTED';
+  const registered = joined || waitlisted;
+  const closed = ['CANCELLED', 'COMPLETED', 'DELETED'].includes(event?.status);
+  const isFull = event?.capacity != null && event.attendee_count >= event.capacity;
+  const signupOpen = (event?.registration_open ?? (event?.status === 'PUBLISHED' &&
+    Date.parse(event?.start_at ?? event?.start_date) > Date.now() && (event.visibility !== 'PRIVATE' || event.creator_id === user?.id))) && !closed;
+  const canWaitlist = signupOpen && (event?.waitlist_available ?? true) && !event?.is_paid;
+  const canRespond = !event?.is_paid && !rejected && !closed && (registered || (signupOpen && (!isFull || canWaitlist)));
+
+  useEffect(() => {
+    if (rsvpStatus === 'GOING' && previousRsvp.current === 'WAITLISTED') setPromoted(true);
+    else if (rsvpStatus !== 'GOING') setPromoted(false);
+    previousRsvp.current = rsvpStatus;
+  }, [rsvpStatus]);
 
   const handleRsvp = async () => {
+    if (!canRespond || updatingRsvp.current) return;
     if (!user) {
       onSignIn();
       return;
     }
+    updatingRsvp.current = true;
     setRsvpLoading(true);
+    setRsvpError('');
+    setCancelConfirmed(false);
     try {
-      if (event.is_paid) {
-        showNotification('Paid checkout is not available yet. No payment has been taken.', 'error');
-      } else if (registered) {
+      // An in-flight detail response must not overwrite a newer confirmed RSVP.
+      await queryClient.cancelQueries({ queryKey: detailKey, exact: true });
+      let status;
+      if (registered) {
         await eventsApi.cancelRsvp(id);
-        showNotification(waitlisted ? 'You have left the waitlist.' : 'You have left this event.');
+        setCancelConfirmed(true);
+        status = 'CANCELLED';
       } else {
-        const registration = await eventsApi.rsvp(id);
-        showNotification(registration?.status === 'WAITLISTED' ? 'You are on the waitlist.' : 'You have joined this event.');
+        const response = await eventsApi.rsvp(id);
+        status = response?.status;
+        if (!['GOING', 'WAITLISTED', 'REJECTED', 'CANCELLED'].includes(status)) {
+          throw new Error('The new RSVP status could not be confirmed. Check the refreshed registration before retrying.');
+        }
       }
-      queryClient.invalidateQueries({ queryKey: ['events'] });
+      queryClient.setQueryData(detailKey, latest => latest && ({ ...latest, rsvp_status: status, is_joined: status === 'GOING' }));
     } catch (err) {
-      const msg = err.message?.includes('expired') ? 'Session expired. Please sign in again.' :
-        err.message?.includes('full') ? 'This event has reached its capacity.' :
-        err.message || 'Failed to update registration. Please try again.';
-      showNotification(msg, 'error');
+      setRsvpError(err.message || 'Failed to update registration. Please try again.');
     } finally {
+      await queryClient.invalidateQueries({ queryKey: ['events'] });
+      updatingRsvp.current = false;
       setRsvpLoading(false);
     }
   };
@@ -164,8 +197,6 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
 
   const isOrganizer = event && user && event.creator_id === user.id;
   const catColor = event ? (CATEGORY_COLORS[event.event_type] || '#10b981') : '#10b981';
-  const isFull = event?.capacity != null && event.attendee_count >= event.capacity;
-
   // Loading state
   if (!isFetchedAfterMount && !error) {
     return (
@@ -187,6 +218,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
           <div style={{ fontSize: '48px', marginBottom: '16px' }}>😕</div>
           <h2 style={{ fontSize: '20px', fontWeight: '700', color: '#09090b', marginBottom: '8px' }}>{inaccessible ? 'Event unavailable' : 'Could not load event'}</h2>
           <p style={{ color: '#71717a', marginBottom: '24px' }}>{inaccessible ? 'Check your link and the account you used to register.' : 'Check your connection and try again.'}</p>
+          {cancelConfirmed && <p role="status">Your registration was cancelled.</p>}
           {!user && inaccessible && <button onClick={onSignIn}>Sign in</button>}
           {!inaccessible && <button onClick={() => refetch()}>Try again</button>}
           <Link to="/events" style={{ padding: '10px 24px', background: '#09090b', color: '#fff', borderRadius: '10px', textDecoration: 'none', fontSize: '14px', fontWeight: '600' }}>
@@ -422,40 +454,38 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                 )}
               </div>
 
-              {waitlisted && <p>You are on the waitlist.</p>}
-              {/* Join button */}
+              {!closed && <p role="status">
+                {waitlisted ? <><span>You are on the waitlist.</span><br />A place is confirmed only after you move off the waitlist.</> :
+                  joined ? (promoted ? 'A place opened. Your registration is confirmed.' : 'Your place is confirmed.') :
+                  rejected ? 'The organizer declined your waitlist request. Contact them with questions.' :
+                  rsvpStatus === 'CANCELLED' ? 'Your registration was cancelled.' : null}
+              </p>}
+              {rsvpError && <p role="alert">{rsvpError}</p>}
+              {!registered && !rejected && !event.is_paid && signupOpen && isFull && !canWaitlist &&
+                <p>This event is full and its waitlist is unavailable. Check back for a confirmed place.</p>}
               <button
+                type="button"
                 onClick={handleRsvp}
-                disabled={event.is_paid || rsvpLoading || (isFull && !registered)}
+                disabled={!canRespond || rsvpLoading}
                 style={{
                   width: '100%', padding: '12px',
-                  background: registered ? '#f0fdf4' : (isFull ? '#f4f5f8' : '#09090b'),
-                  color: registered ? '#16a34a' : (isFull ? '#a1a1aa' : '#fff'),
+                  background: canRespond ? (registered ? '#f0fdf4' : '#09090b') : '#f4f5f8',
+                  color: canRespond ? (registered ? '#166534' : '#fff') : '#52525b',
                   border: registered ? '1.5px solid #bbf7d0' : '1.5px solid transparent',
-                  borderRadius: '12px', cursor: (rsvpLoading || (isFull && !registered)) ? 'not-allowed' : 'pointer',
-                  fontSize: '14px', fontWeight: '700',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-                  fontFamily: 'var(--font-display)',
-                  transition: 'all 0.15s',
+                  borderRadius: '12px', cursor: (!canRespond || rsvpLoading) ? 'not-allowed' : 'pointer',
+                  fontSize: '14px', fontWeight: '700', fontFamily: 'var(--font-display)',
                 }}
               >
-                {event.is_paid ? (
-                  'Paid checkout and refunds unavailable'
-                ) : rsvpLoading ? (
-                  <>
-                    <div style={{ width: '14px', height: '14px', border: '2px solid currentColor', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
-                    Processing...
-                  </>
-                ) : waitlisted ? (
-                  'Leave waitlist'
-                ) : event.is_joined ? (
-                  '✓ Joined · Leave'
-                ) : isFull ? (
-                  'Event is Full'
-
-                ) : (
-                  user ? 'Join Event (Free)' : 'Sign in to join'
-                )}
+                {event.status === 'CANCELLED' ? 'Event cancelled' :
+                  closed ? 'Registration closed' :
+                  event.is_paid ? 'Paid checkout and refunds unavailable' :
+                  rsvpLoading ? 'Updating registration…' :
+                  waitlisted ? 'Leave waitlist' :
+                  joined ? '✓ Joined · Leave' :
+                  rejected ? 'Waitlist request declined' :
+                  !signupOpen ? 'Registration closed' :
+                  isFull ? (canWaitlist ? (user ? 'Join waitlist' : 'Sign in to join waitlist') : 'Event is full') :
+                  user ? 'Join Event (Free)' : 'Sign in to join'}
               </button>
 
               {/* Bookmark button */}

@@ -110,6 +110,58 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+      'event refresh separates unavailable, rejected, promoted and closed waitlists',
+      (tester) async {
+    var fields = <String, dynamic>{
+      ...event(),
+      'registration_open': true,
+      'waitlist_available': false,
+    };
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('/users/me')) {
+        return response({'id': 'me', 'email': 'rider@example.com'});
+      }
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/v1/events/event');
+      return response(fields);
+    });
+    await host(tester, const EventDetailsScreen(id: 'event'));
+    expect(find.textContaining('full and has no waitlist'), findsOneWidget);
+    expect(find.text('Join waitlist'), findsNothing);
+
+    Future<void> refresh(Map<String, dynamic> next) async {
+      fields = {...fields, ...next};
+      await tester.tap(find.byTooltip('Refresh event'));
+      await tester.pumpAndSettle();
+    }
+
+    await refresh({
+      'rsvp_status': 'REJECTED',
+      'is_joined': true,
+      'waitlist_available': true,
+    });
+    expect(
+        find.textContaining('Your registration was declined.'), findsOneWidget);
+    expect(find.text('Join waitlist'), findsNothing);
+    expect(find.text('Your place is confirmed.'), findsNothing);
+
+    await refresh({'rsvp_status': 'WAITLISTED', 'is_joined': false});
+    expect(find.text('Leave waitlist'), findsOneWidget);
+    expect(find.text('My guest reference'), findsOneWidget);
+    expect(find.text('My entry pass'), findsNothing);
+
+    await refresh({'rsvp_status': 'GOING', 'is_joined': true});
+    expect(find.text('Your place is confirmed.'), findsOneWidget);
+    expect(find.text('My entry pass'), findsOneWidget);
+    expect(find.text('Leave waitlist'), findsNothing);
+
+    await refresh({'rsvp_status': 'WAITLISTED', 'status': 'CANCELLED'});
+    expect(find.text('This event is cancelled.'), findsOneWidget);
+    expect(find.textContaining('You’re on the waitlist.'), findsNothing);
+    expect(find.text('Leave waitlist'), findsNothing);
+  });
+
   testWidgets('past and paid events do not offer an invalid registration',
       (tester) async {
     var data = {

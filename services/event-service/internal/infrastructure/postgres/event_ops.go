@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ridersync/event-service/internal/domain/attendee"
 )
 
 const OpsPageSize = 50
@@ -233,7 +234,7 @@ func (r *EventOps) Moderate(ctx context.Context, event, actor, guest uuid.UUID, 
 		if err != nil {
 			return err
 		}
-		if (approve && status == "GOING") || (!approve && status == "CANCELLED") {
+		if (approve && status == "GOING") || (!approve && (status == "CANCELLED" || status == "REJECTED")) {
 			return nil
 		}
 		if admitted || a.ended || (a.status != "PUBLISHED" && a.status != "ONGOING") {
@@ -247,7 +248,11 @@ func (r *EventOps) Moderate(ctx context.Context, event, actor, guest uuid.UUID, 
 			if status != "GOING" && status != "WAITLISTED" {
 				return ErrOpsConflict
 			}
-			_, err = tx.Exec(ctx, "UPDATE event_attendees SET status='CANCELLED',updated_at=statement_timestamp() WHERE event_id=$1 AND user_id=$2", event, guest)
+			next := attendee.StatusCancelled
+			if status == string(attendee.StatusWaitlisted) {
+				next = attendee.StatusRejected
+			}
+			_, err = tx.Exec(ctx, "UPDATE event_attendees SET status=$3,updated_at=statement_timestamp() WHERE event_id=$1 AND user_id=$2", event, guest, next)
 			if err != nil {
 				return err
 			}

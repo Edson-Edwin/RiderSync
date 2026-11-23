@@ -8,11 +8,13 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 	"github.com/google/uuid"
 	application "github.com/ridersync/event-service/internal/application/event"
+	"github.com/ridersync/event-service/internal/domain/attendee"
 	domain "github.com/ridersync/event-service/internal/domain/event"
 	"github.com/ridersync/event-service/internal/interfaces/http/middleware"
 )
@@ -218,6 +220,7 @@ func (req CreateEventRequest) event() (*domain.Event, error) {
 // GetEvent godoc
 // GET /api/v1/events/:id
 func (h *EventHandler) GetEvent(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
 	idStr := c.Param("id")
 	id, err := uuid.Parse(idStr)
 	if err != nil {
@@ -232,7 +235,14 @@ func (h *EventHandler) GetEvent(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, e)
+	registrationOpen := !e.IsPaid && e.Status == domain.StatusPublished && e.StartAt.After(time.Now()) &&
+		(e.Visibility != domain.VisibilityPrivate || (userID != uuid.Nil && e.CreatorID == userID)) &&
+		e.RSVPStatus != string(attendee.StatusRejected)
+	c.JSON(http.StatusOK, struct {
+		*domain.Event
+		RegistrationOpen  bool `json:"registration_open"`
+		WaitlistAvailable bool `json:"waitlist_available"`
+	}{e, registrationOpen, registrationOpen && e.Capacity != nil})
 }
 
 // UpdateEvent godoc
