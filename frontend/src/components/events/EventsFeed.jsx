@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { eventsApi, useEventsQuery, useEventStatsQuery, usePopularLocationsQuery } from '../../api';
 import LocationSearchAutocomplete from '../LocationSearchAutocomplete';
+import { HOSTED_EVENTS_PATH } from './hostedEventNavigation';
 
 // Lazy load the map to avoid bundle bloat
 const EventMap = lazy(() => import('./EventMap'));
@@ -509,7 +510,11 @@ export default function EventsFeed() {
             }}>
               Discover Events
             </h1>
-            {user?.id && <div className="trip-actions"><Link to="/my-event-trips">My event trips</Link><Link to="/my-event-staff">My staff invitations</Link></div>}
+            {!authLoading && user?.id && <div className="trip-actions">
+              <Link to={HOSTED_EVENTS_PATH}>My hosted events</Link>
+              <Link to="/my-event-trips">My event trips</Link>
+              <Link to="/my-event-staff">My staff invitations</Link>
+            </div>}
             <p style={{ fontSize: '14px', color: '#52525b', lineHeight: 1.6, maxWidth: '420px', marginBottom: '0' }}>
               Find and join amazing events near you.<br />
               Festivals, meetups, hackathons, charity events and more.

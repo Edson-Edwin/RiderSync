@@ -1,5 +1,6 @@
 import { eventSchedule, localScheduleFields, startIsLocked } from './eventSchedule';
 import { eventVisibility } from './eventVisibility';
+import { isHostedEventsOffset } from './hostedEventNavigation';
 import { useAuth } from '../../context/AuthContext';
 import DateField from '../core/DateField';
 import DateRangeField from '../core/DateRangeField';
@@ -257,6 +258,9 @@ export default function CreateEventForm() {
 
 function EventForm({ id, organizerId, entry }) {
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const hostedOffset = state?.hostedEventsOffset;
+  const hostedOrigin = isHostedEventsOffset(hostedOffset) ? { state: { hostedEventsOffset: hostedOffset } } : undefined;
   const isEditMode = Boolean(id);
   const createEvent = useCreateEventMutation();
   const updateEvent = useUpdateEventMutation();
@@ -497,7 +501,7 @@ function EventForm({ id, organizerId, entry }) {
           eventData: payload
         });
         if (!active.current) return;
-        navigate(`/events/${id}`);
+        navigate(`/events/${id}`, hostedOrigin);
       } else {
         publicationKey.current ??= uuidv4();
         rememberPublication({ idempotencyKey: publicationKey.current, payload, formData, hasEndDate });
@@ -939,7 +943,11 @@ function EventForm({ id, organizerId, entry }) {
             <button
               type="button"
               disabled={isSubmitting}
-              onClick={() => { rememberPublication(null); navigate('/events'); }}
+              onClick={() => {
+                rememberPublication(null);
+                if (isEditMode && hostedOrigin) navigate(`/events/${id}`, hostedOrigin);
+                else navigate('/events');
+              }}
               style={{
                 padding: '14px 24px',
                 background: '#fff',

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/network/api_client.dart';
+import '../features/auth/domain/auth_provider.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
@@ -8,14 +10,15 @@ import 'event_details_screen.dart';
 import 'event_operations_screen.dart';
 import 'saved_event_trips_screen.dart';
 import 'create_event_screen.dart';
+import 'hosted_events_screen.dart';
 
-class EventsScreen extends StatefulWidget {
+class EventsScreen extends ConsumerStatefulWidget {
   const EventsScreen({super.key});
   @override
-  State<EventsScreen> createState() => _EventsScreenState();
+  ConsumerState<EventsScreen> createState() => _EventsScreenState();
 }
 
-class _EventsScreenState extends State<EventsScreen> {
+class _EventsScreenState extends ConsumerState<EventsScreen> {
   List<dynamic> _items = [];
   late Future<dynamic> _venueChanges;
   final _search = TextEditingController();
@@ -142,6 +145,15 @@ class _EventsScreenState extends State<EventsScreen> {
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (ref.watch(authStateProvider))
+                            OutlinedButton.icon(
+                                onPressed: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                        builder: (_) =>
+                                            const HostedEventsScreen())),
+                                icon: const Icon(Icons.event_available),
+                                label: const Text('My hosted events')),
                           OutlinedButton.icon(
                               onPressed: () => Navigator.push(
                                   context,

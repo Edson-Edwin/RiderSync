@@ -1,10 +1,11 @@
 import {eventAmount} from '../../lib/bookingMoney';
 import React, { useEffect, useRef, useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { canPlanEventRental, eventRentalState } from '../../lib/eventRentalSearch';
 import EventRideGroups from './EventRideGroups';
 import { eventVisibility } from './eventVisibility';
+import { hostedEventsPath, isHostedEventsOffset } from './hostedEventNavigation';
 import { eventsApi } from '../../api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -66,6 +67,11 @@ export default function EventDetail() {
 
 function EventDetailsForViewer({ id, user, onSignIn }) {
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const hostedOffset = state?.hostedEventsOffset;
+  const fromHosted = Boolean(user?.id) && isHostedEventsOffset(hostedOffset);
+  const backPath = fromHosted ? hostedEventsPath(hostedOffset) : '/events';
+  const backLabel = fromHosted ? 'Back to my hosted events' : 'Back to Events';
   const queryClient = useQueryClient();
   const [rsvpLoading, setRsvpLoading] = useState(false);
   const [rsvpError, setRsvpError] = useState('');
@@ -178,7 +184,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
       await eventsApi.deleteEvent(id);
       queryClient.invalidateQueries({ queryKey: ['events'], refetchType: 'none' });
       showNotification('Event deleted.');
-      setTimeout(() => navigate('/events'), 1000);
+      setTimeout(() => navigate(backPath), 1000);
     } catch (err) {
       showNotification('Failed to delete event.', 'error');
     }
@@ -221,8 +227,8 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
           {cancelConfirmed && <p role="status">Your registration was cancelled.</p>}
           {!user && inaccessible && <button onClick={onSignIn}>Sign in</button>}
           {!inaccessible && <button onClick={() => refetch()}>Try again</button>}
-          <Link to="/events" style={{ padding: '10px 24px', background: '#09090b', color: '#fff', borderRadius: '10px', textDecoration: 'none', fontSize: '14px', fontWeight: '600' }}>
-            Back to Events
+          <Link to={backPath} style={{ padding: '10px 24px', background: '#09090b', color: '#fff', borderRadius: '10px', textDecoration: 'none', fontSize: '14px', fontWeight: '600' }}>
+            {backLabel}
           </Link>
         </div>
       </div>
@@ -249,7 +255,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
       <div style={{ maxWidth: '900px', margin: '0 auto', padding: '24px' }}>
         {/* Back Navigation */}
         <Link
-          to="/events"
+          to={backPath}
           style={{
             display: 'inline-flex', alignItems: 'center', gap: '6px',
             fontSize: '13px', color: '#52525b', textDecoration: 'none',
@@ -262,7 +268,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
             <polyline points="15 18 9 12 15 6" />
           </svg>
-          Back to Events
+          {backLabel}
         </Link>
 
         {/* Hero Image */}
@@ -406,7 +412,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                   <p style={{ fontSize: '13px', color: '#92400e', fontWeight: '600', margin: '0 0 8px 0' }}>You are the organizer</p>
                   <div style={{ display: 'flex', gap: '8px' }}>
                     <button
-                      onClick={() => navigate(`/events/${id}/edit`)}
+                      onClick={() => navigate(`/events/${id}/edit`, fromHosted ? { state: { hostedEventsOffset: hostedOffset } } : undefined)}
                       style={{ padding: '6px 16px', background: '#fff', border: '1px solid #d97706', color: '#d97706', borderRadius: '8px', cursor: 'pointer', fontSize: '12px', fontWeight: '600' }}
                     >
                       Edit Event

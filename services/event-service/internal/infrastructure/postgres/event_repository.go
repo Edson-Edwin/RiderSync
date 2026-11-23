@@ -26,8 +26,37 @@ type eventRepository struct {
 	db *pgxpool.Pool
 }
 
-func NewEventRepository(db *pgxpool.Pool) event.PublicationRepository {
+func NewEventRepository(db *pgxpool.Pool) *eventRepository {
 	return &eventRepository{db: db}
+}
+
+func (r *eventRepository) HostedEvents(ctx context.Context, organizer uuid.UUID, offset int) (event.HostedPage, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT id, title, visibility, status, start_at, COALESCE(location_name, ''), COALESCE(city, '')
+		FROM events WHERE creator_id = $1 AND status <> 'DELETED'
+		ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
+		organizer, event.HostedPageSize+1, offset)
+	if err != nil {
+		return event.HostedPage{}, err
+	}
+	defer rows.Close()
+
+	page := event.HostedPage{Events: make([]event.HostedEvent, 0, event.HostedPageSize+1)}
+	for rows.Next() {
+		var e event.HostedEvent
+		if err := rows.Scan(&e.ID, &e.Title, &e.Visibility, &e.Status, &e.StartAt, &e.Location.LocationName, &e.Location.City); err != nil {
+			return event.HostedPage{}, err
+		}
+		page.Events = append(page.Events, e)
+	}
+	if err := rows.Err(); err != nil {
+		return event.HostedPage{}, err
+	}
+	if len(page.Events) > event.HostedPageSize {
+		page.Events = page.Events[:event.HostedPageSize]
+		page.HasMore = true
+	}
+	return page, nil
 }
 
 func (r *eventRepository) Create(ctx context.Context, e *event.Event) error {

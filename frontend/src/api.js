@@ -751,6 +751,7 @@ export const RoutingAPI = {
 // EVENTS API (Production-ready)
 // ============================================================================
 export const eventsApi = {
+  listHosted: (offset, options = {}) => apiFetch(`/events/hosted?offset=${offset}`, { ...options, accountSession: authSession }),
   getVenueChanges: (options = {}) => apiFetch('/events/venue-changes', options),
   /**
    * Discover events near a location with search, filter, sort, date, and pagination.

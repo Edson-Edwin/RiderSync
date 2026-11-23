@@ -42,6 +42,7 @@ const ProfileStepper = lazy(() => import('./components/ProfileStepper'));
 
 // Events — lazy loaded
 const EventsFeed = lazy(() => import('./components/events/EventsFeed'));
+const MyHostedEvents = lazy(() => import('./components/events/MyHostedEvents'));
 const EventOps = lazy(() => import('./components/events/ops/EventOps'));
 const MyStaffEvents = lazy(() => import('./components/events/ops/EventOps').then(module=>({default:module.MyStaffEvents})));
 const MyEventPass = lazy(() => import('./components/events/ops/EventOps').then(module=>({default:module.MyEventPass})));
@@ -189,6 +190,7 @@ function InnerApp() {
   const tripList = useMatch('/my-event-trips');
   const operations = useMatch('/events/:id/ops');
   const staffEvents = useMatch('/my-event-staff');
+  const hostedEvents = useMatch('/my-hosted-events');
   const entryPass = useMatch('/events/:id/pass');
   const privateTrip = tripDetail || tripList;
   const clubRoute = useMatch('/clubs/*');
@@ -274,6 +276,9 @@ function InnerApp() {
           {/* Events Routes — EventsFeed handles its own geolocation */}
           <Route path="/clubs/:clubId?" element={<ClubWorkspace key={user?.id || 'public'} userId={user?.id} onSignIn={() => setShowAuthModal(true)} />} />
           <Route path="/events" element={<EventsFeed />} />
+          <Route path="/my-hosted-events" element={
+            <ProtectedRoute entrySignIn="My hosted events"><MyHostedEvents userId={user?.id} /></ProtectedRoute>
+          } />
           <Route path="/events/create" element={
             <ProtectedRoute entrySignIn={entryTitle}>
               <CreateEventForm />
@@ -421,7 +426,7 @@ function InnerApp() {
             navigate('/setup-profile', { state: sharedReturn
               ? { sharedReturn: sharedReturn.path }
               : entryTitle ? { landingEntry: currentPath } : null });
-          } else if (!sharedReturn && !entryTitle && !garageRecord && !notificationInbox && !operations && !staffEvents && !entryPass && !privateTrip && !clubRoute && !rideUpdateLink && !sharedInbox && !privateSharing && !renterBooking && !ownerBooking && (!sharedEvent || sharedEvent.params.id === 'create')) {
+          } else if (!sharedReturn && !entryTitle && !garageRecord && !notificationInbox && !operations && !staffEvents && !hostedEvents && !entryPass && !privateTrip && !clubRoute && !rideUpdateLink && !sharedInbox && !privateSharing && !renterBooking && !ownerBooking && (!sharedEvent || sharedEvent.params.id === 'create')) {
             navigate('/rides');
           }
         }}

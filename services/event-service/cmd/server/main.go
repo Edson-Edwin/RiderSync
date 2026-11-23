@@ -164,6 +164,7 @@ func main() {
 	handlers.AdmissionRoutes(protected, pool)
 	{
 		protected.GET("/venue-changes", handlers.VenueChanges(attendeeRepo.VenueChanges))
+		protected.GET("/hosted", handlers.HostedEvents(eventRepo.HostedEvents))
 
 		// Event CRUD
 		protected.POST("", eventHandler.CreateEvent)
