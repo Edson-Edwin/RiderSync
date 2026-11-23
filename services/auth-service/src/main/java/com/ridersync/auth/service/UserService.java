@@ -71,7 +71,7 @@ public class UserService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
 
-        if (request.getFullName() != null && request.getFullName().isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Full name is required");
+        String fullName = PersonName.changed(request.getFullName(), user.getFullName());
         if (request.getAvatarUrl() != null && !request.getAvatarUrl().isBlank()) {
             try {
                 var uri = java.net.URI.create(request.getAvatarUrl());
@@ -79,7 +79,7 @@ public class UserService {
             } catch (IllegalArgumentException invalid) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Avatar must be an HTTP or HTTPS URL"); }
         }
         user.updateProfile(
-                request.getFullName(), 
+                fullName,
                 null,
                 request.getAvatarUrl(),
                 request.getNationality(),
@@ -212,7 +212,7 @@ public class UserService {
         User user = User.builder()
                 .email(request.getEmail())
                 .hashedPassword(passwordEncoder.encode(request.getPassword()))
-                .fullName(request.getFullName())
+                .fullName(PersonName.optional(request.getFullName()))
                 .role(request.getRole() != null ? request.getRole() : "ROLE_USER")
                 .isActive(true)
                 .isVerified(true) // Admins can create pre-verified users
@@ -227,7 +227,8 @@ public class UserService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
 
-        user.updateProfile(request.getFullName(), null, null, null, null, null, null, null);
+        user.updateProfile(PersonName.changed(request.getFullName(), user.getFullName()),
+                null, null, null, null, null, null, null);
         if (request.isPhoneNumberSupplied()) user.setPhoneNumber(PhoneNumbers.optional(request.getPhoneNumber()));
         
         if (request.getIsActive() != null) {

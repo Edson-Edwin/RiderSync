@@ -1,6 +1,7 @@
 import 'dart:io';
 import '../../../models/contact_phone.dart';
 import '../../../models/motorcycle_validation.dart';
+import '../../../models/person_name.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../repositories/profile_setup_repository.dart';
 
@@ -175,8 +176,9 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
     state = state.copyWith(isLoading: true, errorMessage: null);
 
     try {
-      final error =
-          modelYearError(state.vehicleYear) ?? engineSizeError(state.engineCc);
+      final error = personNameError(state.fullName) ??
+          modelYearError(state.vehicleYear) ??
+          engineSizeError(state.engineCc);
       if (error != null) throw FormatException(error);
       final phone = normalizedPhone(state.phone);
       final emergencyPhone = normalizedPhone(state.emergencyPhone);
@@ -190,7 +192,7 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
 
       // 1. Submit Personal Info
       await _repository.updatePersonalInfo({
-        'full_name': state.fullName,
+        'full_name': normalizePersonName(state.fullName),
         'email': state.email,
         'phone_number': phone,
         'nationality': state.nationality,

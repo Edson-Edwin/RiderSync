@@ -9,6 +9,7 @@ import '../services/live_tracking_controller.dart';
 import '../core/network/api_client.dart';
 import '../models/user_model.dart';
 import '../models/contact_phone.dart';
+import '../models/person_name.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/entity_form.dart';
@@ -40,7 +41,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             title: 'Make it yours',
             includeEmptyOptionalFields: true,
             fields: [
-              FormFieldSpec('full_name', 'Full name', value: u.fullName),
+              FormFieldSpec('full_name', 'Full name',
+                  value: u.fullName,
+                  maxLength: null,
+                  normalize: normalizePersonName,
+                  validator: (value) =>
+                      value == normalizePersonName(u.fullName ?? '')
+                          ? null
+                          : personNameError(value)),
               FormFieldSpec('phone_number', 'Phone number',
                   value: u.phoneNumber,
                   optional: true,
@@ -56,6 +64,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   value: u.address, optional: true)
             ],
             onSave: (data) async {
+              if (data['full_name'] == normalizePersonName(u.fullName ?? '')) {
+                data.remove('full_name');
+              }
               final phone = data['phone_number'] as String;
               if (phone == (u.phoneNumber ?? '').trim()) {
                 data.remove('phone_number');

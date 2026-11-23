@@ -762,13 +762,13 @@ void main() {
     await tester.tap(find.text('Edit profile'));
     await tester.pumpAndSettle();
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Full name'), 'Avery Coast');
+        find.widgetWithText(TextFormField, 'Full name'), ' 李 ');
     await tester.scrollUntilVisible(find.text('Save'), 200,
         scrollable: find.byType(Scrollable).last);
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    expect(name, 'Avery Coast');
-    expect(find.text('Avery Coast'), findsOneWidget);
+    expect(name, '李');
+    expect(find.text('李'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

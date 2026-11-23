@@ -224,7 +224,6 @@ public class AuthDto {
     }
 
     public static class UpdateUserRequest {
-        @jakarta.validation.constraints.Size(max = 255)
         private String fullName;
         private String phoneNumber;
         @com.fasterxml.jackson.annotation.JsonIgnore

@@ -59,6 +59,7 @@ public class AuthService {
     @Transactional
     public AuthDto.MessageResponse register(AuthDto.RegisterRequest request, String ipAddress, String userAgent) {
         PasswordPolicy.validate(request.getPassword());
+        request.setFullName(PersonName.required(request.getFullName()));
         request.setPhoneNumber(PhoneNumbers.optional(request.getPhoneNumber()));
         otpTokenRepository.lockEmail(request.getEmail());
         if (userRepository.existsByEmail(request.getEmail())) {

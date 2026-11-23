@@ -1,5 +1,6 @@
 import NewPasswordField from './core/NewPasswordField';
 import { passwordPolicyError } from '../lib/passwordPolicy';
+import { personName } from '../lib/personName';
 import useReducedMotion from '../hooks/useReducedMotion';
 import useMediaQuery from '../hooks/useMediaQuery';
 import React, { useState } from 'react';
@@ -83,13 +84,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
   const [nameError, setNameError] = useState('');
 
   const handleNameChange = (e) => {
-    const val = e.target.value;
-    setFullName(val);
-    if (val && /[^a-zA-Z\s]/.test(val)) {
-      setNameError('Name must not contain symbols or numbers');
-    } else {
-      setNameError('');
-    }
+    setFullName(e.target.value);
+    if (nameError) setNameError(personName(e.target.value).error);
   };
 
   const handleSubmit = async (e) => {
@@ -99,22 +95,20 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
     setError(null);
     setLoading(true);
     try {
-      if (mode === 'register' && nameError) {
-        setError('Please fix the errors before submitting.');
-        setLoading(false);
-        return;
-      }
       if (mode === 'login') {
         const res = await AuthAPI.login(email, password, authenticatorCode);
         onAuthSuccess(res.user);
         onClose();
       } else if (mode === 'register') {
+        const checked = personName(fullName);
+        setNameError(checked.error);
+        if (checked.error) return;
         const policyError = passwordPolicyError(password);
         if (policyError) throw new Error(policyError);
         const res = await AuthAPI.register({
           email,
           password,
-          full_name: fullName,
+          full_name: checked.name,
           phone_number: phoneNumber,
         });
         setMode('otp');
@@ -481,11 +475,15 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
                     <>
                       {mode === 'register' && (
                         <div>
-                          <label style={{ display: 'block', fontSize: '0.85rem', color: '#52525b', marginBottom: '0.4rem' }}>
+                          <label htmlFor="registration-name" style={{ display: 'block', fontSize: '0.85rem', color: '#52525b', marginBottom: '0.4rem' }}>
                             Full Name
                           </label>
                           <input
                             type="text"
+                            id="registration-name"
+                            autoComplete="name"
+                            aria-invalid={Boolean(nameError)}
+                            aria-describedby={nameError ? 'registration-name-error' : undefined}
                             placeholder="Enter your full name"
                             value={fullName}
                             onChange={handleNameChange}
@@ -502,7 +500,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, notice }) {
                             }}
                           />
                           {nameError && (
-                            <div style={{ color: '#ef4444', fontSize: '0.75rem', marginTop: '0.25rem', paddingLeft: '0.5rem' }}>
+                            <div id="registration-name-error" role="alert" style={{ color: '#ef4444', fontSize: '0.75rem', marginTop: '0.25rem', paddingLeft: '0.5rem' }}>
                               {nameError}
                             </div>
                           )}
