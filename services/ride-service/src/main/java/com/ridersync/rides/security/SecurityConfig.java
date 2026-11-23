@@ -28,6 +28,8 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.POST,"/api/v1/rides/shared-recap").permitAll()
+                        .requestMatchers("/api/v1/rides/*/recap","/api/v1/rides/*/recap/**").authenticated()
                         .requestMatchers("/api/v1/rides/*/bike-choice","/api/v1/rides/*/shared-bikes").authenticated()
                         .requestMatchers("/api/v1/rides/event-groups/**","/api/v1/rides/*/event-listings").authenticated()
                         .requestMatchers("/api/v1/rides/admin/**").hasRole("ADMIN")

@@ -65,6 +65,9 @@ public class PlatformAccountDeletion {
             db.update("DELETE FROM rides_schema.family_share_sessions WHERE source_id=?", id);
             db.update("DELETE FROM rides_schema.family_share_viewers WHERE viewer_id=?", id);
         }
+        if (installed("rides_schema.ride_recap_voters"))
+            db.update("DELETE FROM rides_schema.ride_recaps WHERE ride_id IN (SELECT ride_id FROM rides_schema.ride_recap_voters WHERE user_id=?)",id);
+        if (installed("rides_schema.ride_arrivals")) db.update("DELETE FROM rides_schema.ride_arrivals WHERE user_id=?",id);
         if (installed("rides_schema.ride_bike_choices")) db.update("DELETE FROM rides_schema.ride_bike_choices WHERE user_id=?",id);
         if (installed("rides_schema.ride_drafts")) db.update("DELETE FROM rides_schema.ride_drafts WHERE owner_id=?", id);
         if (installed("rides_schema.ride_push_devices")) db.update("DELETE FROM rides_schema.ride_push_devices WHERE user_id=?", id);
@@ -199,6 +202,8 @@ public class PlatformAccountDeletion {
             });
         }
         List<String> sources=new ArrayList<>();
+        if (installed("rides_schema.ride_recap_voters")) sources.add("SELECT user_id FROM rides_schema.ride_recap_voters");
+        if (installed("rides_schema.ride_arrivals")) sources.add("SELECT user_id FROM rides_schema.ride_arrivals");
         if (installed("rides_schema.ride_bike_choices")) sources.add("SELECT user_id FROM rides_schema.ride_bike_choices");
         if (installed("rides_schema.ride_drafts")) sources.add("SELECT owner_id AS user_id FROM rides_schema.ride_drafts");
         if (installed("rental_schema.agencies")) sources.add("SELECT owner_user_id AS user_id FROM rental_schema.agencies WHERE deleted_at IS NULL");

@@ -28,6 +28,7 @@ const HeroSection = lazy(() => import('./components/HeroSection'));
 const MapLoader = lazy(() => import('./components/maps/MapLoader'));
 const GarageView = lazy(() => import('./components/GarageView'));
 const SosSender = lazy(() => import('./components/SosSender'));
+const PublicRideRecap = lazy(() => import('./components/rides/recap/PublicRideRecap'));
 const SosResponse = lazy(() => import('./components/SosResponse'));
 const EmergencyContactsView = lazy(() => import('./components/EmergencyContactsView'));
 const ProfileView = lazy(() => import('./components/ProfileView'));
@@ -441,6 +442,9 @@ function AccountApp() {
 }
 
 export default function App() {
+  if (/^\/recap\/?$/.test(window.location.pathname)) {
+    return <Suspense fallback={<GlobalLoader />}><PublicRideRecap /></Suspense>;
+  }
   if (/^\/sos\/respond\/?$/.test(window.location.pathname)) {
     return <Suspense fallback={<GlobalLoader />}><SosResponse /></Suspense>;
   }

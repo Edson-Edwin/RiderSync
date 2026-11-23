@@ -22,6 +22,7 @@ import { BriefingSummary } from './rides/RideBriefing';
 import { pendingAdmission, admissionMessage, joinLabel } from '../lib/rideBriefing';
 import RideRejoinPanel from './rides/RideRejoinPanel';
 import RideRollCallPanel from './rides/RideRollCallPanel';
+import RideRecap from './rides/recap/RideRecap';
 import RideLeadershipPanel from './rides/RideLeadershipPanel';
 import { savedDistanceLabel } from '../lib/routeGuidance';
 import RideDetailsPane from './rides/RideDetailsPane';
@@ -344,20 +345,22 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     setDeleteRideId(rideId);
   };
 
-  const prepareDuplicate = async (ride, trigger) => {
+  const prepareDuplicate = async (ride, trigger, template, signal) => {
     duplicateFocus.current = trigger;
     try {
       await draftEditor.load();
+      if (signal?.aborted) return;
       await draftEditor.flush();
+      if (signal?.aborted) return;
       const snapshot = draftEditor.snapshot();
-      setDuplicate({ source: ride, revision: snapshot.revision, replacing: Boolean(snapshot.draft), error: '' });
-    } catch (err) { setError(err.message || 'Review your account draft before duplicating this ride.'); }
+      setDuplicate({ source: ride, template, revision: snapshot.revision, replacing: Boolean(snapshot.draft), error: '' });
+    } catch (err) { if (!signal?.aborted) setError(err.message || 'Review your account draft before duplicating this ride.'); }
   };
   const confirmDuplicate = async () => {
     if (!duplicate || duplicating) return;
     setDuplicating(true);
     try {
-      await draftEditor.replace(duplicateRideDraft(duplicate.source), duplicate.revision);
+      await draftEditor.replace(duplicate.template || duplicateRideDraft(duplicate.source), duplicate.revision);
       ++detailsRequest.current;
       setDuplicate(null); setSelectedRide(null); setActiveTab('create'); setError('');
       navigate('/rides?draft=1', { replace: true });
@@ -816,13 +819,15 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
           rejoinPanel={selectedRide.status === 'ACTIVE' && viewerRole && <RideRejoinPanel ride={selectedRide} userId={user.id} />}
           rollCallPanel={<RideRollCallPanel ride={selectedRide} userId={user.id} query={rollCall} />}
           selectedRide={selectedRide} user={user} liveLocations={liveLocations} offRouteAlert={offRouteAlert}
-          onDuplicateRide={draftEditor ? prepareDuplicate : undefined} onDeleteRide={handleDeleteRide} onOpenMapWithRide={onOpenMapWithRide}
+          onDuplicateRide={draftEditor && selectedRide.status !== 'COMPLETED' ? prepareDuplicate : undefined} onDeleteRide={handleDeleteRide} onOpenMapWithRide={onOpenMapWithRide}
           onShowInviteModal={(next, trigger) => { if (next) inviteFocus.current = trigger || document.activeElement; inviteMutation.reset(); setShowInviteModal(next); }}
           onClearOffRouteAlert={() => setOffRouteAlert(null)} onSuccessMsg={setSuccessMsg}
           onJoinRide={() => { if (!joinMutation.isPending) { setError(''); setJoinReview(selectedRide); } }}
           onLeaveRide={rideId => { if (!leaveMutation.isPending) { setError(''); leaveMutation.mutate(rideId); } }}
           joining={joinMutation.isPending} leaving={leaveMutation.isPending} actionError={error}
           membershipKnown={roster.isPending && myRideIds.has(selectedRide.id)}>
+          {selectedRide.status === 'COMPLETED' && viewerRole && <RideRecap key={user.id + ':' + selectedRide.id}
+            ride={selectedRide} userId={user.id} onReuse={draftEditor ? (template, trigger, signal) => prepareDuplicate(selectedRide, trigger, template, signal) : undefined} />}
           <RidePlanUpdates key={user.id + selectedRide.id} ride={selectedRide} userId={user.id} canLead={canLeadRide(viewerRole)} />
           <RideLeadershipPanel ride={selectedRide} userId={user.id} leadership={leadership} rollCall={rollCall.data} />
         </RideDetailsPane>}

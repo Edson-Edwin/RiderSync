@@ -84,7 +84,7 @@ public class ClubSeriesService {
             return rows(club,prior.series(),null).get(0);
         }
         requireFuture(first);
-        var template=template(input.sourceRideId(),actor);
+        var template=template(db,json,input.sourceRideId(),actor);
         UUID id=db.queryForObject("""
                 INSERT INTO rides_schema.club_ride_series(club_id,created_by,request_id,source_ride_id,first_departure,weeks,template)
                 VALUES(?,?,?,?,?,?,?::jsonb) RETURNING id
@@ -99,7 +99,7 @@ public class ClubSeriesService {
         return rows(club,id,null).get(0);
     }
 
-    private ObjectNode template(UUID source,UUID actor) {
+    static ObjectNode template(JdbcTemplate db, ObjectMapper json, UUID source,UUID actor) {
         // Only reusable fields are copied. The route is an explicit organizer-owned snapshot.
         var templates=db.query("""
                 SELECT jsonb_build_object('title',r.title,'privacy','PRIVATE','send_invites',false,'departure_mode','SCHEDULED',
@@ -112,7 +112,7 @@ public class ClubSeriesService {
                     ELSE jsonb_strip_nulls(jsonb_build_object('kind',w.stop_kind,'dwell_minutes',w.dwell_minutes)) END)
                     ORDER BY w.sequence_order,w.id) FROM rides_schema.waypoints w WHERE w.ride_id=r.id),'[]'::jsonb))::text
                 FROM rides_schema.rides r WHERE r.id=? AND r.creator_id=? FOR SHARE OF r
-                """,(rs,n)->readObject(rs.getString(1)),source,actor);
+                """,(rs,n)->readObject(json,rs.getString(1)),source,actor);
         if (templates.isEmpty()) throw new ResponseStatusException(NOT_FOUND,"Choose a ride that you own.");
         return templates.get(0);
     }
@@ -139,7 +139,7 @@ public class ClubSeriesService {
         if (!"PLANNED".equals(day.status()) || !day.scheduledAt().isAfter(clock.instant()))
             throw new ResponseStatusException(CONFLICT,"Choose a future occurrence that is still planned.");
         ObjectNode draft=db.queryForObject("SELECT template::text FROM rides_schema.club_ride_series WHERE id=? AND club_id=?",
-                (rs,n)->readObject(rs.getString(1)),series,club);
+                (rs,n)->readObject(json,rs.getString(1)),series,club);
         var local=day.scheduledAt().atZone(CLUB_ZONE);
         draft.put("departure_date",local.toLocalDate().toString());
         draft.put("departure_time",local.format(DateTimeFormatter.ofPattern("HH:mm")));
@@ -160,7 +160,7 @@ public class ClubSeriesService {
         return selected;
     }
 
-    private ObjectNode readObject(String value) {
+    private static ObjectNode readObject(ObjectMapper json,String value) {
         try { return (ObjectNode)json.readTree(value); }
         catch(JsonProcessingException invalid) {throw new IllegalStateException("Invalid club ride template",invalid);}
     }

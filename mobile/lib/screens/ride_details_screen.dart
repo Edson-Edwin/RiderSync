@@ -18,6 +18,7 @@ import 'ride_details_tabs/discussion_tab.dart';
 import 'live_tracking_screen.dart';
 import 'family_sharing_screen.dart';
 import 'create_ride_screen.dart';
+import 'ride_recap_screen.dart';
 import 'saved_event_trips_screen.dart';
 import 'ride_updates_screen.dart';
 
@@ -291,7 +292,7 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                   tooltip: 'Refresh ride',
                   onPressed: _busy ? null : _refresh,
                   icon: const Icon(Icons.refresh)),
-              if (owner)
+              if (owner && _ride.status != 'COMPLETED')
                 IconButton(
                     tooltip: 'Duplicate as private draft',
                     icon: const Icon(Icons.copy_outlined),
@@ -491,6 +492,22 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                                             openReviewedLiveMap(context, _ride),
                                     icon: const Icon(Icons.sensors),
                                     label: const Text('Live ride map'))
+                              else if (member && _ride.status == 'COMPLETED')
+                                FilledButton.icon(
+                                    icon:
+                                        const Icon(Icons.photo_album_outlined),
+                                    label:
+                                        const Text('Ride recap and arrivals'),
+                                    onPressed: _busy
+                                        ? null
+                                        : () => Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                                builder: (_) => RideRecapScreen(
+                                                    rideId: _ride.id,
+                                                    userId:
+                                                        _membership!['user_id']
+                                                            as String))))
                               else if (_awaitingAdmission) ...[
                                 Text(_admissionStatus,
                                     textAlign: TextAlign.center),
