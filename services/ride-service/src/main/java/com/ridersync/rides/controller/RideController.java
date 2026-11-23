@@ -148,7 +148,8 @@ public class RideController {
         if (userId == null) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Authentication required");
         }
-        return ResponseEntity.ok(rideService.getMyInvitations(userId));
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore().cachePrivate())
+                .body(rideService.getMyInvitations(userId));
     }
 
     @PostMapping("/{id}/leave")

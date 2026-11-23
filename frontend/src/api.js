@@ -379,7 +379,7 @@ export const RidesAPI = {
   },
 
   invite: (rideId, inviteData) => apiFetch(`/rides/${rideId}/invite`, { method: 'POST', body: JSON.stringify(inviteData) }),
-  listMyInvitations: () => apiFetch('/rides/invitations/me'),
+  listMyInvitations: options => apiFetch('/rides/invitations/me', options),
   respondToInvitation: async ({ rideId, userId }, status) => apiFetch(
     `/rides/${rideId}/participants/${userId}/${status === 'accepted' ? 'accept' : 'reject'}`, { method: 'POST' }),
 

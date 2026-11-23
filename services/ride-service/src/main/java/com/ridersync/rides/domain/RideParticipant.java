@@ -26,6 +26,12 @@ public class RideParticipant {
 
     private String status = "ACCEPTED";
 
+    @Column(name = "invited_by")
+    private UUID invitedBy;
+
+    @Column(name = "invited_at")
+    private ZonedDateTime invitedAt;
+
     @Column(name = "last_seen_at")
     private ZonedDateTime lastSeenAt;
 
@@ -64,6 +70,14 @@ public class RideParticipant {
 
     public ZonedDateTime getJoinedAt() { return joinedAt; }
     public void setJoinedAt(ZonedDateTime joinedAt) { this.joinedAt = joinedAt; }
+
+    public UUID getInvitedBy() { return invitedBy; }
+    public ZonedDateTime getInvitedAt() { return invitedAt; }
+
+    public void recordInvitation(UUID inviter, ZonedDateTime sentAt) {
+        this.invitedBy = inviter;
+        this.invitedAt = sentAt;
+    }
 
     public ZonedDateTime getLastSeenAt() { return lastSeenAt; }
     public void setLastSeenAt(ZonedDateTime lastSeenAt) { this.lastSeenAt = lastSeenAt; }

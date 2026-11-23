@@ -592,31 +592,7 @@ public class RideDto {
         }
     }
 
-    public static class InvitationResponse {
-        private Long queuePosition;
-        public Long getQueuePosition() { return queuePosition; }
-        public void setQueuePosition(Long value) { queuePosition=value; }
-        private UUID id;
-        private UUID rideId;
-        private String rideTitle;
-        private String inviterName;
-        private String status;
-        private ZonedDateTime invitedAt;
-
-        public InvitationResponse(UUID id, UUID rideId, String rideTitle, String inviterName, String status, ZonedDateTime invitedAt) {
-            this.id = id;
-            this.rideId = rideId;
-            this.rideTitle = rideTitle;
-            this.inviterName = inviterName;
-            this.status = status;
-            this.invitedAt = invitedAt;
-        }
-
-        public UUID getId() { return id; }
-        public UUID getRideId() { return rideId; }
-        public String getRideTitle() { return rideTitle; }
-        public String getInviterName() { return inviterName; }
-        public String getStatus() { return status; }
-        public ZonedDateTime getInvitedAt() { return invitedAt; }
-    }
+    public record InvitationResponse(UUID id, UUID rideId, String rideTitle, String inviterName,
+                                     String status, ZonedDateTime invitedAt, Long queuePosition,
+                                     ZonedDateTime scheduledAt, String departureMode, String meetingSummary) {}
 }

@@ -68,6 +68,13 @@ public class PlatformAccountDeletion {
         if (installed("rides_schema.ride_recap_voters"))
             db.update("DELETE FROM rides_schema.ride_recaps WHERE ride_id IN (SELECT ride_id FROM rides_schema.ride_recap_voters WHERE user_id=?)",id);
         if (installed("rides_schema.ride_arrivals")) db.update("DELETE FROM rides_schema.ride_arrivals WHERE user_id=?",id);
+        // Rides can migrate before auth exists, leaving no cross-schema foreign key.
+        if (Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS(SELECT FROM information_schema.columns WHERE table_schema='rides_schema'
+                              AND table_name='ride_participants' AND column_name='invited_by')
+                """, Boolean.class))) {
+            db.update("UPDATE rides_schema.ride_participants SET invited_by=NULL WHERE invited_by=?", id);
+        }
         if (installed("rides_schema.ride_moderation_removals"))
             db.update("DELETE FROM rides_schema.ride_moderation_removals WHERE user_id=?",id);
         if (installed("rides_schema.ride_location_grants")) db.update("DELETE FROM rides_schema.ride_location_grants WHERE user_id=?",id);

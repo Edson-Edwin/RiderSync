@@ -291,6 +291,11 @@ void main() {
             'ride_id': 'ride-1',
             'ride_title': 'Private coastal ride',
             'inviter_name': 'Jamie',
+            'departure_mode': 'SCHEDULED',
+            'scheduled_at': '2029-05-12T09:00:00+05:30',
+            'meeting_summary':
+                'Meeting details are shared with confirmed riders.',
+            'start_location_name': 'Private street address',
             'status': accepted ? 'ACCEPTED' : 'INVITED'
           }
         ]);
@@ -315,6 +320,11 @@ void main() {
       return defaults(req);
     });
     await host(tester, const InvitationsScreen());
+    expect(find.text('Invited by Jamie'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Departure .+2029')), findsOneWidget);
+    expect(find.text('Meeting details are shared with confirmed riders.'),
+        findsOneWidget);
+    expect(find.text('Private street address'), findsNothing);
     await tester.tap(find.text('Accept'));
     await tester.pumpAndSettle();
     expect(accepted, isTrue);

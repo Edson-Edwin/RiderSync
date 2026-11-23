@@ -9,7 +9,7 @@ import { useLiveTracking } from '../../../context/LiveTrackingContext';
 vi.mock('../../../api', () => ({ TrackingAPI: { createWebSocket: vi.fn() } }));
 vi.mock('../../../context/LiveTrackingContext', () => ({ useLiveTracking: vi.fn() }));
 const user = { id: 'rider-one', full_name: 'Test Rider', role: 'ROLE_USER' };
-const ride = { id: 'ride-one', creator_id: user.id, title: 'Test ride', privacy: 'PRIVATE', join_code: 'RIDE123', scheduled_at: '2027-01-15T09:00:00Z', total_distance_km: 80, estimated_duration_min: 120, waypoints: [{ sequence_order: 1, location_name: 'End' }, { sequence_order: 0, location_name: 'Start' }], participants: [{ user_id: user.id, full_name: user.full_name, status: 'ACCEPTED' }, { user_id: 'other', full_name: 'Other Rider', status: 'ACCEPTED' }, { user_id: 'other', full_name: 'Other Rider', status: 'ACCEPTED' }] };
+const ride = { id: 'ride-one', creator_id: user.id, title: 'Test ride', status: 'PUBLISHED', privacy: 'PRIVATE', join_code: 'RIDE123', scheduled_at: '2027-01-15T09:00:00Z', total_distance_km: 80, estimated_duration_min: 120, waypoints: [{ sequence_order: 1, location_name: 'End' }, { sequence_order: 0, location_name: 'Start' }], participants: [{ user_id: user.id, full_name: user.full_name, status: 'ACCEPTED' }, { user_id: 'other', full_name: 'Other Rider', status: 'ACCEPTED' }, { user_id: 'other', full_name: 'Other Rider', status: 'ACCEPTED' }] };
 let tracking, stream;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -136,6 +136,11 @@ it('ages a quiet rider and ignores delayed updates after a stop', () => {
     act(() => stream.onmessage({ data: JSON.stringify({ user_id: 'other', timestamp: stamp, age_seconds: 0 }) }));
     expect(screen.getByRole('img', { name: 'Stopped sharing' })).toBeVisible();
   } finally { view.unmount(); vi.useRealTimers(); }
+});
+
+it('only offers the leader an invite while the ride is accepting new invitations', () => {
+  load({ selectedRide: { ...ride, status: 'ACTIVE' }, onShowInviteModal: vi.fn() });
+  expect(screen.queryByRole('button', { name: 'Invite', exact: true })).toBeNull();
 });
 
 it('opens an active ride with sharing off and only publishes after the rider chooses an audience', () => {

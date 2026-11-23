@@ -129,7 +129,7 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
       {isMember && <Link to="/support" state={{ supportReference: { type: 'RIDE', id: selectedRide.id, category: 'MODERATION' } }}>Report a ride issue</Link>}
       {user?.id && publicRide && !isCreator && !isMember && !pendingSeat && !finished && selectedRide.status !== 'ACTIVE' && onJoinRide && <button type="button" disabled={joining} onClick={() => onJoinRide(selectedRide.id)}>{joining ? 'Joining…' : joinLabel(selectedRide, 'Join Ride')}</button>}
       {!isCreator && isMember && onLeaveRide && <button type="button" disabled={leaving} onClick={() => onLeaveRide(selectedRide.id)}>{leaving ? 'Leaving…' : 'Exit Ride'}</button>}
-      {isLeader && !finished && onShowInviteModal && <button type="button" onClick={event => onShowInviteModal(true, event.currentTarget)}><UserPlus size={16} />Invite</button>}
+      {isLeader && ['PLANNED', 'PUBLISHED'].includes(selectedRide.status) && onShowInviteModal && <button type="button" onClick={event => onShowInviteModal(true, event.currentTarget)}><UserPlus size={16} />Invite</button>}
       {isCreator && onDuplicateRide && <button type="button" onClick={event => onDuplicateRide(selectedRide, event.currentTarget)}>Duplicate as private draft</button>}
       {isCreator && onDeleteRide && <button type="button" onClick={event => onDeleteRide(selectedRide.id, event)}><Trash2 size={16} />Delete Ride</button>}
     </div>

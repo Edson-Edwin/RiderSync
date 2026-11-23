@@ -87,6 +87,56 @@ class RideServiceTest {
         verify(participantRepository).clearRemoval(rideId,member);
     }
 
+    @Test void invitationsKeepTheActualSenderAndRedactMeetingDetails() {
+        UUID owner=UUID.randomUUID(), coLeader=UUID.randomUUID(), rider=UUID.randomUUID();
+        UUID future=UUID.randomUUID(), old=UUID.randomUUID(), cancelled=UUID.randomUUID();
+        var date=java.time.ZonedDateTime.parse("2026-12-13T07:00:00+05:30");
+        var scheduled=Ride.builder().id(future).creatorId(owner).title("Sunday ride")
+                .status("PLANNED").privacy("PRIVATE").scheduledAt(date)
+                .startLocationName("Private exact address").joinCode("never-send-this").build();
+        var legacy=Ride.builder().id(old).creatorId(owner).title("Another ride").status("PLANNED").privacy("PUBLIC").build();
+        var closed=Ride.builder().id(cancelled).creatorId(owner).title("Cancelled ride").status("CANCELLED").build();
+        when(rideRepository.findById(future)).thenReturn(Optional.of(scheduled));
+        when(participantRepository.findByRideIdAndUserId(future,coLeader)).thenReturn(Optional.of(
+                RideParticipant.builder().userId(coLeader).status("ACCEPTED").role("CO_LEADER").build()));
+        when(authServiceClient.getUserByEmail("friend@example.test")).thenReturn(java.util.Map.of("id",rider.toString()));
+        var saved=org.mockito.ArgumentCaptor.forClass(RideParticipant.class);
+        when(participantRepository.save(saved.capture())).thenAnswer(invocation->invocation.getArgument(0));
+        assertEquals("INVITED",rideService.inviteUser(future,coLeader," friend@example.test ").getStatus());
+        RideParticipant sent=saved.getValue();
+        sent.setId(UUID.randomUUID());
+        assertEquals(coLeader,sent.getInvitedBy());
+        assertNotNull(sent.getInvitedAt());
+
+        var waitlisted=RideParticipant.builder().id(UUID.randomUUID()).rideId(old).userId(rider)
+                .status("WAITLISTED").joinedAt(sent.getInvitedAt().minusDays(1)).build();
+        var withdrawn=RideParticipant.builder().id(UUID.randomUUID()).rideId(cancelled).userId(rider).status("INVITED").build();
+        var states=List.of("INVITED","REQUESTED","WAITLISTED");
+        when(participantRepository.findByUserIdAndStatusIn(rider,states)).thenReturn(List.of(waitlisted,withdrawn,sent));
+        when(rideRepository.findAllById(List.of(old,cancelled,future))).thenReturn(List.of(scheduled,legacy,closed));
+        when(authServiceClient.getUsersBatch(List.of(coLeader))).thenReturn(List.of(
+                java.util.Map.of("id",coLeader.toString(),"full_name","Asha Rider","email","hidden@example.test")));
+        when(participantRepository.waitingPositions(rider)).thenReturn(java.util.Collections.singletonList(new Object[]{old,2L}));
+        var items=rideService.getMyInvitations(rider);
+        assertEquals(2,items.size());
+        assertEquals("Asha Rider",items.getFirst().inviterName());
+        assertEquals(date,items.getFirst().scheduledAt());
+        assertEquals("SCHEDULED",items.getFirst().departureMode());
+        assertEquals(sent.getInvitedAt(),items.getFirst().invitedAt());
+        assertEquals("Meeting details are shared with confirmed riders.",items.getFirst().meetingSummary());
+        assertFalse(items.getFirst().toString().contains("Private exact address"));
+        assertFalse(items.getFirst().toString().contains("never-send-this"));
+        assertFalse(items.getFirst().toString().contains("hidden@example.test"));
+        assertNull(items.getLast().inviterName());
+        assertEquals(2L,items.getLast().queuePosition());
+
+        when(participantRepository.findByRideIdAndUserId(future,rider)).thenReturn(Optional.of(sent));
+        assertEquals(409,assertThrows(ResponseStatusException.class,
+                ()->rideService.inviteUser(future,owner,"friend@example.test")).getStatusCode().value());
+        assertEquals(coLeader,sent.getInvitedBy(),"a duplicate must not change the recorded sender");
+        verify(participantRepository,times(1)).save(any(RideParticipant.class));
+    }
+
     @Mock
     private RideRepository rideRepository;
 

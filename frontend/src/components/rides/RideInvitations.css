@@ -1,0 +1,30 @@
+.ride-invites-view {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  min-height: auto;
+  padding: clamp(0.875rem, 3vw, 1.5rem);
+  margin-bottom: 1.5rem;
+}
+
+.ride-invites-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.ride-invites-heading h2 {
+  color: var(--ride-ink);
+  font-size: clamp(1.15rem, 2.2vw, 1.5rem);
+  font-weight: 750;
+}
+
+.ride-invites-view [tabindex="-1"] { scroll-margin-top: 5rem; }
+.ride-invites-view button { min-height: 2.75rem; }
+.ride-invites-view > button { justify-self: start; }
+.ride-invites-view .ride-invite-list { list-style: none; margin: 0; padding: 0; }
+.ride-invites-view .ride-invite-description { min-width: 0; overflow-wrap: anywhere; }
+.ride-invites-view .ride-invite-actions { flex-wrap: wrap; }
+.ride-invites-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; }

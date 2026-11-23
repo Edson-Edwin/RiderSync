@@ -6,7 +6,7 @@ import { usePageSelection } from '../hooks/usePageSelection';
 import AppPagination from './core/AppPagination';
 import { pendingPage } from '../lib/pagination';
 import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Plus, Send, AlertTriangle, CheckCircle2, XCircle,
   Clock, MapPin, Mountain, Navigation, Search, SlidersHorizontal, Shield, Wrench
@@ -15,6 +15,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { RidesAPI, TrackingAPI } from '../api';
 
 import JoinRideInput from './rides/JoinRideInput';
+import { RideInvitationsButton, RideInvitationsPanel } from './rides/RideInvitations';
 import { useRideLeadership } from '../hooks/useRideLeadership';
 import { applyLeadership, canLeadRide, rideRole } from '../lib/rideRoles';
 import { rideVisibility } from './rides/RideVisibilityField';
@@ -123,8 +124,21 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const deleteFocus = React.useRef(null);
   const detailsFocus = React.useRef(null);
   const inviteFocus = React.useRef(null);
-  const [noticeRide,setNoticeRide] = useState(() => new URLSearchParams(window.location.search).get('invitation'));
-  const [activeTab, setActiveTab] = useState(() => noticeRide ? 'invitations' : new URLSearchParams(window.location.search).has('draft') ? 'create' : 'browse'); // 'browse' or 'create' or 'invitations'
+  const invitationsButton = React.useRef(null);
+  const [invitationOutcome, setInvitationOutcome] = useState(null);
+  const { search: routeSearch } = useLocation();
+  const [noticeRide, setNoticeRide] = useState(() => new URLSearchParams(routeSearch).get('invitation'));
+  const [activeTab, setActiveTab] = useState(() => noticeRide ? 'invitations' : new URLSearchParams(routeSearch).has('draft') ? 'create' : 'browse');
+  useEffect(() => {
+    const invitation = new URLSearchParams(routeSearch).get('invitation');
+    setNoticeRide(invitation);
+    if (invitation) {
+      ++detailsRequest.current;
+      setSelectedRide(null);
+      setInvitationOutcome(null);
+      setActiveTab('invitations');
+    }
+  }, [routeSearch]);
   const [listTab, setListTab] = useState('upcoming'); // 'upcoming', 'mine', 'history'
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -175,9 +189,11 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     enabled: Boolean(viewerRole), refetchInterval: 5000, refetchOnWindowFocus: 'always', refetchOnReconnect: 'always', retry: false,
   });
   useEffect(() => {
-    if (showInviteModal && !canLeadRide(viewerRole)) setShowInviteModal(false);
+    if (showInviteModal && (!canLeadRide(viewerRole) || !['PLANNED', 'PUBLISHED'].includes(selectedRide?.status))) {
+      setShowInviteModal(false);
+    }
     if (deleteRideId === openRideId && viewerRole !== 'OWNER') setDeleteRideId(null);
-  }, [viewerRole, showInviteModal, openRideId, deleteRideId]);
+  }, [viewerRole, showInviteModal, selectedRide?.status, openRideId, deleteRideId]);
 
   // Fetch real user rides
   const browseQuery = useQuery({
@@ -186,7 +202,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     placeholderData: pendingPage,
     gcTime: 60000,
     staleTime: 30000,
-    enabled: !!user && listTab === 'upcoming'
+    enabled: Boolean(user) && activeTab !== 'invitations' && listTab === 'upcoming'
   });
 
   const mineQuery = useQuery({
@@ -198,7 +214,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     placeholderData: pendingPage,
     gcTime: 60000,
     staleTime: 30000,
-    enabled: !!user
+    enabled: Boolean(user) && activeTab !== 'invitations'
   });
 
   const rides = browseQuery.data?.data ?? [];
@@ -211,17 +227,26 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     if (listQuery.isSuccess && !listQuery.isPlaceholderData && ridePage >= Math.max(1, ridePageCount)) setRidePage(Math.max(0, ridePageCount - 1));
   }, [ridePage, ridePageCount, listQuery.isSuccess, listQuery.isPlaceholderData]);
 
-  const { data: myStats } = useQuery({ queryKey: ['rides', 'stats', user?.id], queryFn: RidesAPI.stats, enabled: !!user, staleTime: 30000 });
+  const { data: myStats } = useQuery({ queryKey: ['rides', 'stats', user?.id], queryFn: RidesAPI.stats, enabled: Boolean(user) && activeTab !== 'invitations', staleTime: 30000 });
 
-  const { data: invitations = [] } = useQuery({
-    queryKey: ['invitations', user?.id],
-    queryFn: RidesAPI.listMyInvitations,
-    staleTime: 5000, refetchInterval: activeTab === 'invitations' ? 5000 : 15000,
-    enabled: !!user
+  const invitationKey = ['invitations', user?.id];
+  const invitationQuery = useQuery({
+    queryKey: invitationKey,
+    queryFn: async ({ signal }) => {
+      const items = await RidesAPI.listMyInvitations({ signal });
+      if (!Array.isArray(items)) throw new Error('Could not check invitations.');
+      return items.filter(item => item?.status === 'INVITED' || pendingAdmission(item?.status));
+    },
+    staleTime: 5000,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+    refetchInterval: activeTab === 'invitations' ? 5000 : 15000,
+    enabled: Boolean(user?.id),
   });
+  const invitations = invitationQuery.data || [];
 
   const shownInvitations = noticeRide ? invitations.filter(item => item.ride_id === noticeRide) : invitations;
-  const invitationPages = useCollectionPage(shownInvitations, 12);
+  const invitationPages = useCollectionPage(shownInvitations, 12, JSON.stringify([activeTab, noticeRide]));
   const ownRequests = useMemo(() => new Map(invitations.filter(entry => pendingAdmission(entry.status)).map(entry => [entry.ride_id, entry])), [invitations]);
 
   // Load ride from URL param on mount/change
@@ -270,23 +295,51 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   });
 
   const respondInvitationMutation = useMutation({
-    mutationFn: ({ invitationId, status }) => {
-      const invitation = invitations.find(item => item.id === invitationId);
-      if (status === 'cancelled') return RidesAPI.leave(invitation.ride_id);
-      return RidesAPI.respondToInvitation({ rideId: invitation.ride_id, userId: user.id }, status);
-    },
-    onSuccess: (response, variables) => {
-      setSuccessMsg(admissionMessage(response?.status) || (variables.status === 'cancelled' ? 'Your join request was cancelled.' : `Invitation ${variables.status}!`));
-      if (variables.status === 'accepted' && !pendingAdmission(response?.status)) {
-        const invitation = invitations.find(item => item.id === variables.invitationId);
-        if (invitation) { setActiveTab('browse'); handleSelectRide(invitation.ride_id); }
+    mutationFn: ({ item, action }) => action === 'cancelled' ? RidesAPI.leave(item.ride_id) :
+      RidesAPI.respondToInvitation({ rideId: item.ride_id, userId: user.id }, action),
+    onMutate: () => { setInvitationOutcome(null); return queryClient.cancelQueries({ queryKey: invitationKey }); },
+    onSuccess: (response, { item, action }) => {
+      const confirmed = action === 'accepted' && response?.status === 'ACCEPTED';
+      const waiting = action === 'accepted' && pendingAdmission(response?.status);
+      if (confirmed || waiting || action !== 'accepted') {
+        queryClient.setQueryData(invitationKey, previous => (previous || []).flatMap(row => row.id !== item.id ? [row] :
+          waiting ? [{ ...row, status: response.status, queue_position: response.queue_position }] : []));
       }
-      queryClient.invalidateQueries({ queryKey: ['invitations'] });
+      setInvitationOutcome({
+        message: action === 'declined' ? 'Ride invitation declined.' : action === 'cancelled' ? 'Join request cancelled.' :
+          confirmed ? 'Ride invitation accepted.' : admissionMessage(response?.status) || 'Invitation response sent. Check the updated list.',
+        rideId: confirmed ? item.ride_id : null,
+      });
+      queryClient.invalidateQueries({ queryKey: invitationKey });
       queryClient.invalidateQueries({ queryKey: ['rides'] });
       queryClient.invalidateQueries({ queryKey: ['my_rides'] });
     },
-    onError: (err) => setError(err.message || 'Failed to respond to invitation'),
   });
+
+  const clearInvitationFilter = () => {
+    if (noticeRide) navigate('/rides', { replace: true });
+    setNoticeRide(null);
+  };
+
+  const openInvitations = () => {
+    if (activeTab === 'invitations') {
+      document.getElementById('ride-invitations-heading')?.focus();
+      return;
+    }
+    clearInvitationFilter();
+    setInvitationOutcome(null);
+    respondInvitationMutation.reset();
+    setActiveTab('invitations');
+    ++detailsRequest.current;
+    setSelectedRide(null);
+    if (rideIdFromUrl) navigate('/rides', { replace: true });
+  };
+
+  const closeInvitations = () => {
+    clearInvitationFilter();
+    setActiveTab('browse');
+    invitationsButton.current?.focus();
+  };
 
   const joinMutation = useMutation({
     mutationFn: (rideId) => RidesAPI.join(rideId),
@@ -466,17 +519,19 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
               Plan, organize, and follow your team or solo rides across map routes with real-time telemetry.
             </p>
             <div className="ride-hero-links">
-              <button type="button" onClick={() => setActiveTab(activeTab === 'create' ? 'browse' : 'create')}>
+              <button type="button" onClick={() => { clearInvitationFilter(); setActiveTab(activeTab === 'create' ? 'browse' : 'create'); }}>
                 <Plus size={15} /> {activeTab === 'create' ? 'View rides list' : 'Plan a ride'}
               </button>
-              <button type="button" onClick={() => setActiveTab('invitations')}>
-                <Send size={14} /> Invites & requests ({invitations.length})
-              </button>
+              <RideInvitationsButton query={invitationQuery} onOpen={openInvitations} buttonRef={invitationsButton} expanded={activeTab === 'invitations'} />
             </div>
           </div>
           <img className="ride-hero-image" src={HERO_MAP_IMAGE} alt="Panoramic map route" />
         </div>
 
+        {activeTab === 'invitations' ? <RideInvitationsPanel query={invitationQuery} page={invitationPages} noticeRide={noticeRide}
+          onShowAll={clearInvitationFilter} onBack={closeInvitations} mutation={respondInvitationMutation} outcome={invitationOutcome}
+          onRespond={(item, action) => respondInvitationMutation.mutate({ item, action })}
+          onViewRide={rideId => { closeInvitations(); handleSelectRide(rideId); }} /> : <>
         {/* 4 Stat Cards Row displaying REAL USER DATA strictly */}
         <div className="ride-stats-grid">
           <div className="ride-stat-card">
@@ -723,7 +778,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                 <button
                   type="button"
                   className="ride-action-btn"
-                  onClick={() => setActiveTab('invitations')}
+                  onClick={openInvitations}
                 >
                   <span className="ride-action-btn-icon"><Send size={18} /></span>
                   <div className="ride-action-btn-text">
@@ -759,6 +814,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
             </div>
           </aside>
         </div>
+        </>}
       </div>
 
       <BottomSheet open={Boolean(selectedRide)} onOpenChange={open => {
@@ -819,61 +875,6 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
           </form>
         </DialogContent>
       </Dialog>
-
-      {/* Pending Invitations Panel */}
-      {activeTab === 'invitations' && (
-        <div className="modal-overlay" style={{ alignItems: 'flex-start', overflowY: 'auto' }}>
-          <div className="ride-dashboard-card ride-invites-panel" style={{ maxWidth: 720, width: '100%', margin: '48px auto', padding: 28 }}>
-            <div className="ride-panel-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-              <h2 style={{ fontSize: 20, fontWeight: 800, margin: 0, color: '#111827' }}>Invitations and join requests</h2>
-              <button type="button" className="ride-secondary-button" onClick={() => setActiveTab('browse')}>
-                Back to Dashboard
-              </button>
-            </div>
-            {noticeRide && <button type="button" onClick={() => setNoticeRide(null)}>Show all invitations and requests</button>}
-            {shownInvitations.length === 0 ? (
-              <div className="ride-empty-state" style={{ textAlign: 'center', padding: 40 }}>
-                <Send size={40} style={{ color: '#9ca3af', marginBottom: 12 }} />
-                <h3 style={{ fontSize: 16, fontWeight: 700, color: '#111827' }}>You're all caught up!</h3>
-                <p style={{ fontSize: 14, color: '#6b7280' }}>You have no pending invitations or join requests.</p>
-              </div>
-            ) : (
-              <div className="ride-invite-list" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {invitationPages.items.map((inv) => (
-                  <div key={inv.id} className="ride-invite-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 16, border: '1px solid #e5e7eb', borderRadius: 12 }}>
-                    <div>
-                      <h3 style={{ fontSize: 15, fontWeight: 700, margin: 0, color: '#111827' }}>{inv.ride_title || 'Group Ride'}</h3>
-                      <p style={{ fontSize: 13, color: '#6b7280', margin: '2px 0 0' }}>{pendingAdmission(inv.status) ? admissionMessage(inv.status) + (inv.queue_position ? ' Your position is ' + inv.queue_position + '.' : '') : 'Invited by ' + (inv.inviter_name || 'Ride Leader')}</p>
-                    </div>
-                    <div className="ride-invite-actions" style={{ display: 'flex', gap: 8 }}>
-                      {pendingAdmission(inv.status) ? <button type="button" className="ride-secondary-button"
-                        disabled={respondInvitationMutation.isPending} onClick={() => respondInvitationMutation.mutate({ invitationId: inv.id, status: 'cancelled' })}>Cancel join request</button> : <>
-                      <button
-                        type="button"
-                        className="ride-primary-button"
-                        onClick={() => respondInvitationMutation.mutate({ invitationId: inv.id, status: 'accepted' })}
-                        disabled={respondInvitationMutation.isPending}
-                      >
-                        Accept
-                      </button>
-                      <button
-                        type="button"
-                        className="ride-secondary-button"
-                        onClick={() => respondInvitationMutation.mutate({ invitationId: inv.id, status: 'declined' })}
-                        disabled={respondInvitationMutation.isPending}
-                      >
-                        Decline
-                      </button>
-                      </>}
-                    </div>
-                  </div>
-                ))}
-                <AppPagination {...invitationPages} label="Ride invitation pages" />
-              </div>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

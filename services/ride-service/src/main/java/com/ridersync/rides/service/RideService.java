@@ -21,7 +21,9 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Clock;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
 import java.util.ArrayList;
 import java.util.TreeMap;
@@ -574,11 +576,20 @@ public class RideService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
         ensureLeaderAccess(ride, inviterId);
 
-        Map<String, Object> user = authServiceClient.getUserByEmail(email);
+        if (!acceptsInvitations(ride)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This ride is no longer accepting invitations");
+        }
+        if (email == null || email.isBlank() || email.strip().length() > 254) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter the rider's account email");
+        }
+        Map<String, Object> user = authServiceClient.getUserByEmail(email.strip());
         if (user == null || user.get("id") == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found with email: " + email);
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No RiderSync account matches that email");
         }
         UUID inviteeId = UUID.fromString(user.get("id").toString());
+        if (inviteeId.equals(inviterId) || isCreator(ride, inviteeId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "That rider already leads this ride");
+        }
 
         Optional<RideParticipant> existing = participantRepository.findByRideIdAndUserId(rideId, inviteeId);
         if (existing.isPresent()) {
@@ -596,31 +607,67 @@ public class RideService {
                 .role("RIDER")
                 .status("INVITED")
                 .build();
+        participant.recordInvitation(inviterId, ZonedDateTime.now(clock));
         participant = participantRepository.save(participant);
         return mapToParticipantResponse(participant);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<RideDto.InvitationResponse> getMyInvitations(UUID userId) {
-        List<RideParticipant> invitations = participantRepository.findByUserId(userId).stream()
-                .filter(p -> List.of("INVITED","REQUESTED","WAITLISTED").contains(p.getStatus()))
-                .collect(Collectors.toList());
+        List<RideParticipant> candidates = participantRepository.findByUserIdAndStatusIn(userId,
+                List.of("INVITED", "REQUESTED", "WAITLISTED"));
+        if (candidates.isEmpty()) return List.of();
 
-        if (invitations.isEmpty()) return Collections.emptyList();
+        Map<UUID, Ride> rides = rideRepository.findAllById(candidates.stream().map(RideParticipant::getRideId).toList())
+                .stream()
+                .filter(RideService::acceptsInvitations)
+                .collect(Collectors.toMap(Ride::getId, ride -> ride));
+        List<RideParticipant> pending = candidates.stream()
+                .filter(participant -> rides.containsKey(participant.getRideId()))
+                .sorted(Comparator.comparing(RideService::invitationTime, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(RideParticipant::getId))
+                .toList();
+        if (pending.isEmpty()) return List.of();
 
-        List<UUID> rideIds = invitations.stream().map(RideParticipant::getRideId).collect(Collectors.toList());
-        Map<UUID, Ride> rides = rideRepository.findAllById(rideIds).stream()
-                .collect(Collectors.toMap(Ride::getId, r -> r));
+        List<UUID> senders = pending.stream().map(RideParticipant::getInvitedBy)
+                .filter(Objects::nonNull).distinct().toList();
+        Map<String, String> names = new java.util.HashMap<>();
+        if (!senders.isEmpty()) {
+            var profiles = Optional.ofNullable(authServiceClient.getUsersBatch(senders)).orElseGet(List::of);
+            for (Map<String, Object> profile : profiles) {
+                Object id = profile.get("id");
+                Object name = profile.getOrDefault("full_name", profile.get("fullName"));
+                if (id != null && name instanceof String displayName && !displayName.isBlank()) {
+                    names.put(id.toString(), displayName);
+                }
+            }
+        }
 
-        Map<UUID,Long> positions = participantRepository.waitingPositions(userId).stream()
-                .collect(Collectors.toMap(row -> (UUID) row[0],row -> ((Number) row[1]).longValue()));
-        return invitations.stream().map(p -> {
-            Ride ride = rides.get(p.getRideId());
-            String rideTitle = ride != null ? ride.getTitle() : "Unknown Ride";
-            var item = new RideDto.InvitationResponse(p.getId(), p.getRideId(), rideTitle, "Ride Leader", p.getStatus(), p.getJoinedAt());
-            item.setQueuePosition(positions.get(p.getRideId()));
-            return item;
-        }).collect(Collectors.toList());
+        Map<UUID, Long> positions = pending.stream().anyMatch(p -> "WAITLISTED".equals(p.getStatus()))
+                ? participantRepository.waitingPositions(userId).stream()
+                .collect(Collectors.toMap(row -> (UUID) row[0], row -> ((Number) row[1]).longValue()))
+                : Map.of();
+        return pending.stream().map(participant -> {
+            Ride ride = rides.get(participant.getRideId());
+            return new RideDto.InvitationResponse(participant.getId(), ride.getId(), ride.getTitle(),
+                    names.get(Objects.toString(participant.getInvitedBy(), "")), participant.getStatus(), invitationTime(participant),
+                    positions.get(ride.getId()), ride.getScheduledAt(), ride.getDepartureMode(), meetingSummary(ride));
+        }).toList();
+    }
+
+    private static boolean acceptsInvitations(Ride ride) {
+        return "PLANNED".equals(ride.getStatus()) || "PUBLISHED".equals(ride.getStatus());
+    }
+
+    private static ZonedDateTime invitationTime(RideParticipant participant) {
+        return participant.getInvitedAt() == null ? participant.getJoinedAt() : participant.getInvitedAt();
+    }
+
+    private static String meetingSummary(Ride ride) {
+        // Only a disclosure hint. Stop names can contain private addresses even on older rides.
+        if ("PRIVATE".equals(ride.getPrivacy())) return "Meeting details are shared with confirmed riders.";
+        if ("PUBLIC".equals(ride.getPrivacy())) return "Open the public ride to review its meeting point.";
+        return "Ask the organizer about the meeting point.";
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

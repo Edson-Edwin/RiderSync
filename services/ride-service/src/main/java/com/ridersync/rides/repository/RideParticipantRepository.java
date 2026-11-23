@@ -30,7 +30,7 @@ public interface RideParticipantRepository extends JpaRepository<RideParticipant
         """,nativeQuery=true)
     List<Object[]> waitingPositions(@org.springframework.data.repository.query.Param("userId") UUID userId);
 
-    List<RideParticipant> findByUserId(UUID userId);
+    List<RideParticipant> findByUserIdAndStatusIn(UUID userId, List<String> statuses);
     Optional<RideParticipant> findByRideIdAndUserId(UUID rideId, UUID userId);
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @org.springframework.data.jpa.repository.Query("SELECT p FROM RideParticipant p WHERE p.rideId = :rideId AND p.userId = :userId")
