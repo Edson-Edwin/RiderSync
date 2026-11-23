@@ -14,8 +14,11 @@ public class BookingOwnerDto {
     private String bikeTitle;
     private String primaryImageUrl;
     private UUID renterUserId;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = BookingTimeSerializer.class)
     private ZonedDateTime startTime;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = BookingTimeSerializer.class)
     private ZonedDateTime endTime;
+    private String pickupTimeZone;
     private BookingStatus status;
     private PaymentStatus paymentStatus;
     private PricingUnit pricingUnit;
@@ -73,4 +76,7 @@ public class BookingOwnerDto {
 
     public ZonedDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(ZonedDateTime createdAt) { this.createdAt = createdAt; }
+
+    public String getPickupTimeZone() { return pickupTimeZone; }
+    public void setPickupTimeZone(String value) { pickupTimeZone = value; }
 }

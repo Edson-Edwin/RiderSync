@@ -1,4 +1,5 @@
 import { currentTripQuote, tripSelectionKey } from '../../lib/rentalTrip';
+import { formatHandoverInstant, handoverHoursError, handoverInstant, handoverWallTime } from '../../lib/rentalHandoverTime';
 import { TripPolicies } from './TripResults';
 import {recordedMoney,reviewedRentalQuote} from '../../lib/bookingMoney';
 import { isPublicRentalOffer, isRentalRate } from '../../lib/rentalListing';
@@ -45,31 +46,44 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
   const validPickupName = pickupName.length > 0 && [...pickupName].length <= 120 && !/\p{Cc}/u.test(pickupName);
   const submitting = useRef(null);
   React.useEffect(() => () => submitting.current?.abort(), []);
+  const schedule = listing.pickupSchedule;
+  const timezone = schedule?.timeZone;
+  const scheduleVersion = JSON.stringify(schedule ?? null);
   const restoredStart = restored && new Date(restored.bookingData.startTime);
   const restoredEnd = restored && new Date(restored.bookingData.endTime);
+  const suggestedStart = handoverWallTime(suggestion?.startTime, timezone);
+  const scheduledStart = handoverWallTime(restoredStart, timezone);
+  const suggestedEnd = handoverWallTime(suggestion?.endTime, timezone);
+  const scheduledEnd = handoverWallTime(restoredEnd, timezone);
   const draft = user && guestDraft.current?.listingId === listing.id ? guestDraft.current : null;
   const suggestedRate = availableUnits.find(unit => unit.value === suggestion?.pricing)?.value;
   const [pricingUnit, setPricingUnit] = useState(restored?.bookingData.pricingUnit ?? draft?.pricingUnit ?? suggestedRate ?? availableUnits[0]?.value ?? 'DAILY');
   const [automatic, setAutomatic] = useState(!suggestion || suggestion.searchPricing === 'ALL' || suggestion.pricing === 'ALL');
   const [verifying, setVerifying] = useState(false);
-  const [startDate, setStartDate] = useState(restoredStart ? formatLocalDate(restoredStart) : draft?.startDate ?? suggestion?.pickup?.slice(0,10) ?? '');
-  const [startTimeStr, setStartTimeStr] = useState(restoredStart ? restoredStart.toTimeString().slice(0, 5) : draft?.startTimeStr ?? (suggestion?.pickup?.slice(11) || '10:00'));
-  const [endDate, setEndDate] = useState(restoredEnd ? formatLocalDate(restoredEnd) : draft?.endDate ?? suggestion?.dropoff?.slice(0,10) ?? '');
-  const [endTimeStr, setEndTimeStr] = useState(restoredEnd ? restoredEnd.toTimeString().slice(0, 5) : draft?.endTimeStr ?? (suggestion?.dropoff?.slice(11) || '10:00'));
+  const [startDate, setStartDate] = useState(restoredStart ? scheduledStart?.date ?? formatLocalDate(restoredStart) : draft?.startDate ?? suggestedStart?.date ?? suggestion?.pickup?.slice(0,10) ?? '');
+  const [startTimeStr, setStartTimeStr] = useState(restoredStart ? scheduledStart?.time ?? restoredStart.toTimeString().slice(0, 5) : draft?.startTimeStr ?? suggestedStart?.time ?? (suggestion?.pickup?.slice(11) || '10:00'));
+  const [endDate, setEndDate] = useState(restoredEnd ? scheduledEnd?.date ?? formatLocalDate(restoredEnd) : draft?.endDate ?? suggestedEnd?.date ?? suggestion?.dropoff?.slice(0,10) ?? '');
+  const [endTimeStr, setEndTimeStr] = useState(restoredEnd ? scheduledEnd?.time ?? restoredEnd.toTimeString().slice(0, 5) : draft?.endTimeStr ?? suggestedEnd?.time ?? (suggestion?.dropoff?.slice(11) || '10:00'));
   React.useEffect(() => { if (user) guestDraft.current = null; }, [guestDraft, user]);
   const [step, setStep] = useState(1); // 1=select, 2=confirm, 3=done
   const [requestError, setRequestError] = useState('');
   const [bookingResult, setBookingResult] = useState(null);
 
-  const startTime = localDateTimeToISO(startDate, startTimeStr) || '';
-  const endTime = localDateTimeToISO(endDate, endTimeStr) || '';
+  const startTime = React.useMemo(() => timezone ? handoverInstant(startDate, startTimeStr, timezone) :
+    localDateTimeToISO(startDate, startTimeStr) || '', [startDate, startTimeStr, timezone]);
+  const endTime = React.useMemo(() => timezone ? handoverInstant(endDate, endTimeStr, timezone) :
+    localDateTimeToISO(endDate, endTimeStr) || '', [endDate, endTimeStr, timezone]);
+  const hoursError = handoverHoursError(schedule, startDate, startTimeStr, 'pickup') ||
+    handoverHoursError(schedule, endDate, endTimeStr, 'return') ||
+    (timezone && startDate && endDate && (!startTime || !endTime) ? 'Choose an unambiguous time in this motorcycle’s local time zone.' : '');
   useRefreshAt(Date.parse(startTime) - RENTAL_LEAD_TIME_MS + 1);
-  const periodError = rentalPeriodError(startTime, endTime);
+  const periodError = hoursError || rentalPeriodError(startTime, endTime);
   const validPeriod = !periodError;
   const intervalKey = JSON.stringify([listing.id, startTime, endTime]);
   const [intervalCheck, setIntervalCheck] = useState(null);
   const checking = useRef(null);
-  const availability = intervalCheck?.key === intervalKey ? intervalCheck.status : null;
+  const currentCheck = intervalCheck?.key === intervalKey ? intervalCheck : null;
+  const availability = currentCheck?.status;
   React.useEffect(() => {
     setIntervalCheck(null);
     return () => { checking.current?.abort(); checking.current = null; };
@@ -83,7 +97,11 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
       const available = await RentalListingsAPI.availability(listing.id, startTime, endTime, controller.signal);
       if (!controller.signal.aborted) setIntervalCheck({ key: intervalKey, status: available ? 'free' : 'blocked' });
     } catch (error) {
-      if (!controller.signal.aborted) setIntervalCheck({ key: intervalKey, status: error.status === 404 ? 'removed' : 'unknown' });
+      if (!controller.signal.aborted) {
+        const hoursChanged = error.status === 400 && ['startTime', 'endTime'].includes(error.field);
+        setIntervalCheck({ key: intervalKey, status: hoursChanged ? 'hours' : error.status === 404 ? 'removed' : 'unknown',
+          message: hoursChanged ? error.message : null });
+      }
     } finally {
       if (checking.current === controller) checking.current = null;
     }
@@ -111,7 +129,7 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
       setShowAuthModal(true);
       return;
     }
-    const error = rentalPeriodError(startTime, endTime);
+    const error = hoursError || rentalPeriodError(startTime, endTime);
     if (error) {
       setRequestError(error);
       return;
@@ -120,15 +138,20 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
     if(!quote){setRequestError('A valid INR quote up to ₹9,99,99,999.99 is required. Check the rate or shorten the rental.');return;}
     setReviewed(suggestion?.startTime ? { ...quote, pricingSelection: automatic ? 'ALL' : pricingUnit } : quote);
     setReviewTerms({ termsKey:listing.termsKey, includedMileage:listing.includedMileage, fuelPolicy:listing.fuelPolicy,
-      pickupHours:listing.pickupHours, rentalTerms:listing.rentalTerms });
+      pickupHours:listing.pickupHours, rentalTerms:listing.rentalTerms, scheduleVersion });
     setStep(2);
   };
 
   const handleConfirm = async () => {
     if (submitting.current || !user?.id) return;
     if (!unconfirmed && !validPickupName) return;
+    if (!unconfirmed && reviewTerms?.scheduleVersion !== scheduleVersion) {
+      setStep(1);
+      setRequestError('This motorcycle’s hours changed. Review your pickup and return times again.');
+      return;
+    }
     const bookingData = unconfirmed?.bookingData ?? { listingId: listing.id, startTime, endTime, pricingUnit, renterName: pickupName, reviewedQuote:reviewed, ...(reviewTerms?.termsKey && {reviewedTermsKey:reviewTerms.termsKey}) };
-    const error = rentalPeriodError(bookingData.startTime, bookingData.endTime);
+    const error = hoursError || rentalPeriodError(bookingData.startTime, bookingData.endTime);
     if (!unconfirmed && error) {
       setRequestError(error);
       setStep(1);
@@ -153,7 +176,7 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
         const latest = currentTripQuote(fresh.data, reviewed.pricingSelection, startTime, endTime);
         if (!available || !isPublicRentalOffer(fresh.data) || !latest || latest.pricingUnit !== pricingUnit ||
             latest.unitPrice !== reviewed.unitPrice || latest.totalAmount !== reviewed.totalAmount ||
-            fresh.data.termsKey !== reviewTerms?.termsKey) {
+            fresh.data.termsKey !== reviewTerms?.termsKey || JSON.stringify(fresh.data.pickupSchedule ?? null) !== reviewTerms?.scheduleVersion) {
           setStep(1);
           const revised = latest ? `Current rental rate total: ${recordedMoney(latest.totalAmount, latest.currency)} (${latest.pricingUnit.toLowerCase()}).` : 'A current rate is unavailable.';
           setRequestError(!available || !isPublicRentalOffer(fresh.data) ? 'This bike is no longer available for those times. Change your dates or search another bike.' :
@@ -272,11 +295,11 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
         <div style={{ background: 'var(--bg-card-subtle)', borderRadius: '10px', padding: '16px', marginBottom: '20px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
             <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Start</span>
-            <span style={{ fontSize: '13px', fontWeight: 600 }}>{new Date(startTime).toLocaleString()}</span>
+            <span style={{ fontSize: '13px', fontWeight: 600 }}>{formatHandoverInstant(startTime, timezone)}</span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
             <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>End</span>
-            <span style={{ fontSize: '13px', fontWeight: 600 }}>{new Date(endTime).toLocaleString()}</span>
+            <span style={{ fontSize: '13px', fontWeight: 600 }}>{formatHandoverInstant(endTime, timezone)}</span>
           </div>
           <hr style={{ border: 'none', borderTop: '1px solid var(--border-color)', margin: '12px 0' }} />
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
@@ -397,6 +420,11 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
         </div>
       </div>
 
+      {schedule ? <section aria-label="Motorcycle pickup and return hours">
+        <p>Enter times in {timezone}. Pickup and return must be before closing time.</p>
+        <ul>{schedule.windows?.map((window) => <li key={window.day + window.open}>{window.day.charAt(0) + window.day.slice(1).toLowerCase()} {window.open}–{window.close}</li>)}</ul>
+      </section> : <p>Times use your device time zone. The owner confirms pickup and return arrangements.</p>}
+      {pricingUnit === 'DAILY' && <p>Daily rates cover each 24-hour block. Partial blocks round up. Confirm any late-return grace period with the provider.</p>}
       {suggestion?.quote && suggestion.startTime === startTime && suggestion.endTime === endTime &&
         (suggestion.quote.unitPrice !== quote?.unitPrice || suggestion.quote.pricingUnit !== pricingUnit || suggestion.termsKey !== listing.termsKey) &&
         <p role="status">The selected rate or provider terms differ from the search result. Review the current details below.</p>}
@@ -424,13 +452,14 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
           {free:'Available for these times at the last check. Requesting a booking will check again.',
             blocked:'Unavailable for these times. Change pickup or return, or recheck.',
             removed:'This listing is no longer available. Choose another bike or recheck.',
+            hours: currentCheck.message || 'Review the published pickup and return hours.',
             unknown:'Could not check availability. Retry when connected.'}[availability]
         }</p>}
       </div>}
       {/* CTA */}
       <button
         onClick={handleNext}
-        disabled={!validPeriod || !unitPrice || createBooking.isPending || ['checking','blocked','removed'].includes(availability)}
+        disabled={!validPeriod || !unitPrice || createBooking.isPending || ['checking','blocked','removed','hours'].includes(availability)}
         style={{
           width: '100%',
           padding: '13px',

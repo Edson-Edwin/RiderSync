@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../core/errors/exceptions.dart';
 import '../core/network/api_client.dart';
 import '../core/storage/secure_storage.dart';
+import '../models/rental_pickup_schedule.dart';
 
 String rentalMoney(num amount) =>
     '₹${amount.toStringAsFixed(amount % 1 == 0 ? 0 : 2)}';
@@ -199,10 +200,26 @@ class RentalPage {
   RentalPage(this.listings, this.totalPages);
 }
 
+typedef RentalAvailability = ({
+  bool available,
+  String? venueZone,
+  String? pickupLocalTime,
+  String? returnLocalTime,
+});
+
 class RentalService {
   static const pickupLeadTime = Duration(minutes: 15);
 
+  static Future<RentalPickupSchedule?> pickupSchedule(String listingId) async =>
+      RentalPickupSchedule.fromResponse(await ApiClient.get(
+          '/rent/bikes/${Uri.encodeComponent(listingId)}/pickup-schedule',
+          requiresAuth: false));
+
   static Future<bool> availableFor(
+          String listingId, DateTime pickup, DateTime dropoff) async =>
+      (await checkAvailability(listingId, pickup, dropoff)).available;
+
+  static Future<RentalAvailability> checkAvailability(
       String listingId, DateTime pickup, DateTime dropoff) async {
     final query = Uri(queryParameters: {
       'startTime': pickup.toUtc().toIso8601String(),
@@ -214,7 +231,18 @@ class RentalService {
     if (result is! Map || result['available'] is! bool) {
       throw const FormatException('Availability response was incomplete.');
     }
-    return result['available'] as bool;
+    return (
+      available: result['available'] as bool,
+      venueZone: result['pickupTimeZone'] is String
+          ? result['pickupTimeZone'] as String
+          : null,
+      pickupLocalTime: result['pickupLocalTime'] is String
+          ? result['pickupLocalTime'] as String
+          : null,
+      returnLocalTime: result['returnLocalTime'] is String
+          ? result['returnLocalTime'] as String
+          : null,
+    );
   }
 
   static String? periodError(DateTime? start, DateTime? end, DateTime now) {

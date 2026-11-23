@@ -1,14 +1,49 @@
 import 'package:flutter/material.dart';
 import '../services/rental_service.dart';
+import '../models/rental_pickup_schedule.dart';
 import 'app_ui.dart';
 
 String bookingDateTime(BuildContext context, String? timestamp) {
   final date = DateTime.tryParse(timestamp ?? '')?.toLocal();
   if (date == null) return 'Time not recorded';
+  return _displayDateTime(context, date);
+}
+
+String _displayDateTime(BuildContext context, DateTime date) {
   final locale = MaterialLocalizations.of(context);
   final time = locale.formatTimeOfDay(TimeOfDay.fromDateTime(date),
       alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context));
   return '${locale.formatFullDate(date)} · $time';
+}
+
+String rentalBookingTime(
+    BuildContext context, String? timestamp, String? venueZone) {
+  final local = DateTime.tryParse(timestamp ?? '')?.toLocal();
+  if (venueZone != null && venueZone.isNotEmpty) {
+    final venue = rentalVenueTime(timestamp);
+    if (venue != null) {
+      return '${_displayDateTime(context, venue.wallTime)} · $venueZone (${venue.utcOffset})';
+    }
+  }
+  if (local == null) return 'Time not recorded';
+  return '${_displayDateTime(context, local)} · Device time (${local.timeZoneName})';
+}
+
+class RentalBookingTimes extends StatelessWidget {
+  final Map<String, dynamic> booking;
+  const RentalBookingTimes(this.booking, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final zone = booking['pickupTimeZone'] as String?;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Pickup: ${rentalBookingTime(context, booking['startTime'], zone)}'),
+      Text('Return: ${rentalBookingTime(context, booking['endTime'], zone)}'),
+      if (zone == null || zone.isEmpty)
+        const Text(
+            'Venue time zone was not recorded. Confirm times with the owner.'),
+    ]);
+  }
 }
 
 class RentalBookingSummary extends StatelessWidget {
@@ -25,8 +60,7 @@ class RentalBookingSummary extends StatelessWidget {
         StatusPill(booking['status'] ?? 'Status unavailable'),
         const SizedBox(height: 8),
         SelectableText('Booking reference: ${booking['id']}'),
-        Text('Pickup: ${bookingDateTime(context, booking['startTime'])}'),
-        Text('Return: ${bookingDateTime(context, booking['endTime'])}'),
+        RentalBookingTimes(booking),
         if (booking['pickupAddress'] case final String address
             when address.isNotEmpty)
           Text(address),

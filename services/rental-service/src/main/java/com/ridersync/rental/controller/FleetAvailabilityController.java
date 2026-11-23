@@ -1,6 +1,7 @@
 package com.ridersync.rental.controller;
 
 import com.ridersync.rental.service.FleetAvailabilityService;
+import com.ridersync.rental.service.FleetAvailabilityService.Availability;
 import com.ridersync.rental.service.FleetAvailabilityService.BlockInput;
 import com.ridersync.rental.service.FleetAvailabilityService.Page;
 import com.ridersync.rental.service.FleetAvailabilityService.ScheduleConflict;
@@ -19,8 +20,8 @@ public class FleetAvailabilityController {
     public FleetAvailabilityController(FleetAvailabilityService fleet) {this.fleet = fleet;}
 
     @GetMapping("/bikes/{unit}/availability")
-    public ResponseEntity<Map<String,Boolean>> available(@PathVariable UUID unit, @RequestParam Instant startTime, @RequestParam Instant endTime) {
-        return fresh(Map.of("available",fleet.available(unit,startTime,endTime)));
+    public ResponseEntity<Availability> available(@PathVariable UUID unit, @RequestParam Instant startTime, @RequestParam Instant endTime) {
+        return fresh(fleet.check(unit,startTime,endTime));
     }
 
     @GetMapping("/owner/bikes/{unit}/blocks")

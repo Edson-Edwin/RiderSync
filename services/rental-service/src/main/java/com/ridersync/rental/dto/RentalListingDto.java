@@ -174,4 +174,11 @@ public class RentalListingDto {
     public String getPickupHours() { return pickupHours; }
     public void setPickupHours(String value) { supplied.add("pickupHours"); this.pickupHours = value; }
     public String getTermsKey() { return com.ridersync.rental.service.TripTerms.key(rentalTerms,includedMileage,fuelPolicy,pickupHours); }
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    private com.ridersync.rental.service.PickupScheduleService.Schedule pickupSchedule;
+
+    public com.ridersync.rental.service.PickupScheduleService.Schedule getPickupSchedule() { return pickupSchedule; }
+    public void setPickupSchedule(com.ridersync.rental.service.PickupScheduleService.Schedule value) { pickupSchedule = value; }
 }

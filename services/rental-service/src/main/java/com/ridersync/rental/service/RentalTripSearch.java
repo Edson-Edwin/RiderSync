@@ -48,7 +48,8 @@ public class RentalTripSearch {
                 ORDER BY owner_user_id,unit_key,total,distance,id
             ), eligible AS MATERIALIZED (
                 SELECT c.* FROM choices c CROSS JOIN trip
-                WHERE NOT EXISTS(SELECT 1 FROM rental_schema.fleet_conflicts(c.id,trip.period,NULL))
+                WHERE rental_schema.pickup_schedule_problem(c.id,lower(trip.period),upper(trip.period)) IS NULL
+                  AND NOT EXISTS(SELECT 1 FROM rental_schema.fleet_conflicts(c.id,trip.period,NULL))
             )
             """;
 

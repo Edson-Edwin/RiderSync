@@ -14,8 +14,11 @@ public class BookingResponse {
     private UUID id;
     private UUID listingId;
     private UUID renterUserId;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = BookingTimeSerializer.class)
     private ZonedDateTime startTime;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = BookingTimeSerializer.class)
     private ZonedDateTime endTime;
+    private String pickupTimeZone;
     private BookingStatus status;
     private PaymentStatus paymentStatus;
     private PricingUnit pricingUnit;
@@ -95,4 +98,7 @@ public class BookingResponse {
     public void setFuelPolicy(String value) { this.fuelPolicy = value; }
     public String getPickupHours() { return pickupHours; }
     public void setPickupHours(String value) { this.pickupHours = value; }
+
+    public String getPickupTimeZone() { return pickupTimeZone; }
+    public void setPickupTimeZone(String value) { pickupTimeZone = value; }
 }

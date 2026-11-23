@@ -162,4 +162,25 @@ public class Booking {
     public String getIncludedMileage() { return includedMileage; }
     public String getFuelPolicy() { return fuelPolicy; }
     public String getPickupHours() { return pickupHours; }
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "pickup_time_zone", insertable = false, updatable = false)
+    private String pickupTimeZone;
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "pickup_offset_seconds", insertable = false, updatable = false)
+    private Integer pickupOffsetSeconds;
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "return_offset_seconds", insertable = false, updatable = false)
+    private Integer returnOffsetSeconds;
+
+    public String getPickupTimeZone() { return pickupTimeZone; }
+    public ZonedDateTime pickupAtVenue() { return atOffset(rentalPeriod.lower(), pickupOffsetSeconds); }
+    public ZonedDateTime returnAtVenue() { return atOffset(rentalPeriod.upper(), returnOffsetSeconds); }
+
+    private static ZonedDateTime atOffset(ZonedDateTime instant, Integer offsetSeconds) {
+        return instant == null || offsetSeconds == null ? instant
+                : instant.withZoneSameInstant(java.time.ZoneOffset.ofTotalSeconds(offsetSeconds));
+    }
 }

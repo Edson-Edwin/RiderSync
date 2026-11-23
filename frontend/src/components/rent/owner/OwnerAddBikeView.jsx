@@ -1,3 +1,4 @@
+import OwnerPickupSchedule from './OwnerPickupSchedule';
 import ListingPickupFields, { listingPickupValues } from '../ListingPickupFields';
 import ListingErrors, { fieldAttributes } from '../ListingErrors';
 import { rentalListingErrors, trimListingText } from '../../../lib/rentalListing';
@@ -364,6 +365,8 @@ function FleetBikeForm({ listing: currentListing }) {
           </div>
         </div>
       )}
+
+      {listing && <OwnerPickupSchedule listingId={listing.id} />}
 
       {/* ── Main Form ── */}
       <form noValidate onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>

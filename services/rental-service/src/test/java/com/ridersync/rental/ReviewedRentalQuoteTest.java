@@ -99,10 +99,23 @@ public class ReviewedRentalQuoteTest {
         existing.setCurrency("INR");
         request.setReviewedQuote(new BookingRequest.ReviewedQuote("INR",new BigDecimal("0.1"),new BigDecimal("0.3")));
         listing.setHourlyPrice(new BigDecimal("500"));
-        assertEquals(existing.getId(),service.createBooking(request,renter,"retry").getId());
+        org.springframework.test.util.ReflectionTestUtils.setField(existing,"pickupTimeZone","Asia/Kolkata");
+        org.springframework.test.util.ReflectionTestUtils.setField(existing,"pickupOffsetSeconds",19800);
+        org.springframework.test.util.ReflectionTestUtils.setField(existing,"returnOffsetSeconds",19800);
+        var replay=service.createBooking(request,renter,"retry");
+        assertEquals(existing.getId(),replay.getId());
+        assertEquals("Asia/Kolkata",replay.getPickupTimeZone());
+        assertEquals(request.getStartTime().toInstant(),replay.getStartTime().toInstant());
+        assertEquals(request.getEndTime().toInstant(),replay.getEndTime().toInstant());
+        assertEquals(ZoneOffset.ofHoursMinutes(5,30),replay.getStartTime().getOffset());
+        var json = new ObjectMapper().registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+                .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+                .setTimeZone(java.util.TimeZone.getTimeZone("UTC")).valueToTree(replay);
+        assertEquals("2026-07-03T15:30:00+05:30",json.path("startTime").asText());
         request.setReviewedQuote(new BookingRequest.ReviewedQuote("INR",new BigDecimal("500"),new BigDecimal("1500")));
         assertEquals(HttpStatus.CONFLICT,assertThrows(BookingFieldException.class,()->service.createBooking(request,renter,"retry")).getStatus());
         verify(listings,never()).findForUpdate(any());
+        verify(listings,never()).pickupScheduleProblem(any(),any(),any());
         verify(bookings,never()).saveAndFlush(any());
     }
 }

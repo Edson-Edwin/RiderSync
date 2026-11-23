@@ -25,6 +25,7 @@ vi.mock('../../rentApi', async importOriginal => ({
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
+  delete listing.pickupSchedule;
   sessionStorage.clear();
   auth.user = { id: 'rider', full_name: 'Meera Nair' };
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ json: async () => ({}) }));
@@ -270,4 +271,24 @@ it('checks only the selected interval, ignores stale replies, and distinguishes 
     expect(screen.getByRole('button',{name:'Book Now'})).toBeEnabled();
     expect(create).not.toHaveBeenCalled();
   } finally { check.mockRestore(); }
+});
+
+
+it('requires both appointments to fit the motorcycle schedule and submits the venue-local instants', async () => {
+  listing.pickupSchedule = { timeZone: 'Asia/Kolkata', windows: [
+    { day: 'WEDNESDAY', open: '09:00', close: '11:00' },
+  ] };
+  selectHourlyRental();
+  vi.setSystemTime(new Date('2027-01-20T03:00:00Z'));
+  expect(screen.getByRole('region', { name: 'Motorcycle pickup and return hours' })).toHaveTextContent('Asia/Kolkata');
+  expect(screen.getByRole('button', { name: 'Book Now' })).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent(/choose a return time within this motorcycle/i);
+  fireEvent.change(screen.getByLabelText('End time'), { target: { value: '10:45' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Book Now' }));
+  expect(screen.getAllByText(/Asia\/Kolkata/)).toHaveLength(2);
+  create.mockResolvedValueOnce({ status: 'PENDING', paymentStatus: 'UNPAID' });
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send booking request' })));
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ bookingData: expect.objectContaining({
+    startTime: '2027-01-20T04:30:00.000Z', endTime: '2027-01-20T05:15:00.000Z',
+  }) }));
 });

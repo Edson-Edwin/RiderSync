@@ -1,12 +1,19 @@
 package com.ridersync.rental;
 
 import com.ridersync.rental.service.FleetAvailabilityService;
+import com.ridersync.rental.service.BookingFieldException;
+import com.ridersync.rental.service.ListingFieldException;
+import com.ridersync.rental.service.PickupScheduleService;
+import com.ridersync.rental.service.PickupScheduleService.Schedule;
+import com.ridersync.rental.service.PickupScheduleService.Update;
+import com.ridersync.rental.service.PickupScheduleService.Window;
 import com.ridersync.rental.service.FleetAvailabilityService.BlockInput;
 import com.ridersync.rental.service.FleetAvailabilityService.ScheduleConflict;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
@@ -53,13 +60,16 @@ class FleetAvailabilityPostgresTest {
                         rental_period tstzrange NOT NULL,status text NOT NULL,
                         EXCLUDE USING gist(listing_id WITH =,rental_period WITH &&) WHERE (status IN ('PENDING','CONFIRMED','ACTIVE')));
                     """);
-            try (var sql=getClass().getResourceAsStream("/db/migration/V17__fleet_availability.sql")) {
-                assertNotNull(sql);
-                db.execute(new String(sql.readAllBytes(),StandardCharsets.UTF_8));
+            for (String migration : List.of("V17__fleet_availability.sql", "V21__fleet_pickup_schedules.sql")) {
+                try (var sql=getClass().getResourceAsStream("/db/migration/"+migration)) {
+                    assertNotNull(sql);
+                    db.execute(new String(sql.readAllBytes(),StandardCharsets.UTF_8));
+                }
             }
             db.update("INSERT INTO rental_schema.agencies VALUES(?,NULL)",agency);
             listing(bike,owner,garageBike);listing(alias,owner,garageBike);
             listing(otherBike,owner,UUID.randomUUID());listing(otherAgencyBike,otherOwner,garageBike);
+            verifyPickupSchedules();
             UUID block=UUID.randomUUID();
             save(bike,block,"MAINTENANCE","Private workshop",start,end,0);
             save(alias,block,"MAINTENANCE","Private workshop",start,end,0);
@@ -117,6 +127,59 @@ class FleetAvailabilityPostgresTest {
         }
     }
 
+    private void verifyPickupSchedules() {
+        var schedules = new PickupScheduleService(db, new com.fasterxml.jackson.databind.ObjectMapper());
+        assertEquals(new PickupScheduleService.Snapshot(null, 0), schedules.publicSchedule(bike));
+        var day = start.atZone(ZoneId.of("Asia/Kolkata")).getDayOfWeek();
+        var hours = new Schedule("Asia/Kolkata", List.of(new Window(day, "08:30", "09:30")));
+        var overlap = new Schedule("Asia/Kolkata", List.of(
+                new Window(day, "08:00", "10:00"), new Window(day, "09:00", "11:00")));
+        assertThrows(ListingFieldException.class, () -> tx.execute(t -> schedules.save(bike, owner, new Update(overlap, 0L))));
+        assertThrows(ListingFieldException.class, () -> tx.execute(t ->
+                schedules.save(bike, owner, new Update(new Schedule("+05:30", hours.windows()), 0L))));
+        var first = tx.execute(t -> schedules.save(bike, owner, new Update(hours, 0L)));
+        assertEquals(1,first.revision());
+        assertEquals(first,schedules.publicSchedule(alias));
+        assertEquals(first,tx.execute(t -> schedules.save(alias, owner, new Update(hours, 0L))));
+        assertNull(schedules.publicSchedule(otherBike).schedule());
+        assertNull(schedules.publicSchedule(otherAgencyBike).schedule());
+        assertThrows(ResponseStatusException.class,()->schedules.ownerSchedule(alias,otherOwner));
+        assertThrows(ResponseStatusException.class,()->tx.execute(t -> schedules.save(alias,otherOwner,new Update(hours,1L))));
+
+        assertEquals("startTime",assertThrows(BookingFieldException.class,
+                () -> fleet.check(alias,start.minusSeconds(1),end.minusSeconds(1))).getField());
+        assertEquals("endTime",assertThrows(BookingFieldException.class,
+                () -> fleet.check(alias,start,end)).getField());
+        var predicted = fleet.check(alias,start,end.minusSeconds(1));
+        assertTrue(predicted.available());
+        assertEquals("Asia/Kolkata",predicted.pickupTimeZone());
+        assertTrue(predicted.pickupLocalTime().contains("08:30+05:30"));
+        assertTrue(fleet.check(otherBike,start,end).available());
+
+        assertThrows(DataIntegrityViolationException.class,()->book(alias,start,end,"PENDING"));
+        UUID grandfathered = book(alias,start,end.minusSeconds(1),"PENDING");
+        var proposed = new Schedule("Europe/London",List.of(new Window(day,"11:00","18:00")));
+        var moved = tx.execute(t -> schedules.save(alias,owner,new Update(proposed,1L)));
+        assertEquals(moved,schedules.publicSchedule(bike));
+        assertThrows(ResponseStatusException.class,()->tx.execute(t -> schedules.save(bike,owner,new Update(hours,1L))));
+        db.update("UPDATE rental_schema.bookings SET status='CONFIRMED' WHERE id=?",grandfathered);
+        db.query("SELECT pickup_time_zone,pickup_offset_seconds,return_offset_seconds,lower(rental_period),upper(rental_period) FROM rental_schema.bookings WHERE id=?",
+                rs -> {
+                    assertTrue(rs.next());
+                    assertEquals("Asia/Kolkata",rs.getString(1));
+                    assertEquals(19800,rs.getInt(2));
+                    assertEquals(19800,rs.getInt(3));
+                    assertEquals(start,rs.getTimestamp(4).toInstant());
+                    assertEquals(end.minusSeconds(1),rs.getTimestamp(5).toInstant());
+                    return null;
+                },grandfathered);
+        db.update("DELETE FROM rental_schema.bookings WHERE id=?",grandfathered);
+        var removed = tx.execute(t -> schedules.save(bike,owner,new Update(null,2L)));
+        assertEquals(new PickupScheduleService.Snapshot(null,3),removed);
+        assertEquals(removed,schedules.publicSchedule(alias));
+        assertThrows(ResponseStatusException.class,()->tx.execute(t -> schedules.save(alias,owner,new Update(hours,0L))));
+    }
+
     private void listing(UUID id, UUID who,UUID motorcycle) {
         db.update("INSERT INTO rental_schema.rental_listings VALUES(?,?,?,?,'Classic','Brand','250','ACTIVE')",id,who,motorcycle,agency);
     }
@@ -127,7 +190,7 @@ class FleetAvailabilityPostgresTest {
 
     private UUID book(UUID unit,Instant from,Instant to,String state) {
         UUID id=UUID.randomUUID();
-        db.update("INSERT INTO rental_schema.bookings VALUES(?,?,tstzrange(?,?,'[)'),?)",id,unit,Timestamp.from(from),Timestamp.from(to),state);
+        db.update("INSERT INTO rental_schema.bookings(id,listing_id,rental_period,status) VALUES(?,?,tstzrange(?,?,'[)'),?)",id,unit,Timestamp.from(from),Timestamp.from(to),state);
         return id;
     }
 

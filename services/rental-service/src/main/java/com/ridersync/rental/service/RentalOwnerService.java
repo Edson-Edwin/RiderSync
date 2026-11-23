@@ -261,8 +261,9 @@ public class RentalOwnerService {
         dto.setPrimaryImageUrl(b.getListing().getPrimaryImageUrl());
         dto.setRenterUserId(b.getRenterUserId());
         if (b.getRentalPeriod() != null) {
-            dto.setStartTime(b.getRentalPeriod().lower());
-            dto.setEndTime(b.getRentalPeriod().upper());
+            dto.setStartTime(b.pickupAtVenue());
+            dto.setEndTime(b.returnAtVenue());
+            dto.setPickupTimeZone(b.getPickupTimeZone());
         }
         dto.setStatus(b.getStatus());
         dto.setPaymentStatus(b.getPaymentStatus());

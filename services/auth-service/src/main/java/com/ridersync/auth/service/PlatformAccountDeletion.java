@@ -122,6 +122,8 @@ public class PlatformAccountDeletion {
         // needed for history. Neither the agency nor its bikes remain bookable.
         db.update("UPDATE rental_schema.rental_listings SET status='INACTIVE',description=NULL,primary_image_url=NULL,updated_at=now() WHERE owner_user_id=?", id);
         // A walk-in or workshop note can identify a customer. Remove every revision.
+        if (installed("rental_schema.fleet_pickup_schedules"))
+            db.update("DELETE FROM rental_schema.fleet_pickup_schedules WHERE owner_user_id=?", id);
         if (installed("rental_schema.fleet_blocks")) {
             db.update("DELETE FROM rental_schema.fleet_blocks WHERE owner_user_id=?", id);
             db.update("DELETE FROM rental_schema.fleet_block_history WHERE owner_user_id=?", id);
@@ -220,6 +222,8 @@ public class PlatformAccountDeletion {
         if (installed("rides_schema.ride_bike_choices")) sources.add("SELECT user_id FROM rides_schema.ride_bike_choices");
         if (installed("rides_schema.ride_drafts")) sources.add("SELECT owner_id AS user_id FROM rides_schema.ride_drafts");
         if (installed("rental_schema.agencies")) sources.add("SELECT owner_user_id AS user_id FROM rental_schema.agencies WHERE deleted_at IS NULL");
+        if (installed("rental_schema.fleet_pickup_schedules"))
+            sources.add("SELECT owner_user_id AS user_id FROM rental_schema.fleet_pickup_schedules");
         if (installed("rental_schema.rental_listings")) sources.add("SELECT owner_user_id AS user_id FROM rental_schema.rental_listings WHERE status='ACTIVE'");
         if (installed("rental_schema.bookings")) sources.add("SELECT renter_user_id AS user_id FROM rental_schema.bookings WHERE status IN ('PENDING','CONFIRMED','ACTIVE')");
         if (installed("rental_schema.rental_owners")) sources.add("SELECT user_id FROM rental_schema.rental_owners");

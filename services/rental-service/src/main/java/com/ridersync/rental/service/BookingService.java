@@ -114,11 +114,17 @@ public class BookingService {
         // Serialize new reservations for one bike before their ranges reach the exclusion index.
         RentalListing listing = rentalListingRepository.findForUpdate(request.getListingId())
                 .orElseThrow(() -> new IllegalArgumentException("Listing not found"));
-        requirePickupLead(pickup, clock);
 
-        if (listing.getStatus() != ListingStatus.ACTIVE) {
+        if (listing.getStatus() != ListingStatus.ACTIVE
+                || (listing.getAgency() != null && listing.getAgency().getDeletedAt() != null)) {
             throw new IllegalStateException("Listing is not active");
         }
+        rentalListingRepository.lockFleetUnit(listing.getId());
+        requirePickupLead(pickup, clock);
+        var pickupUtc = pickup.atZone(ZoneOffset.UTC);
+        var returnUtc = dropoff.atZone(ZoneOffset.UTC);
+        PickupScheduleService.requireAllowed(rentalListingRepository
+                .pickupScheduleProblem(listing.getId(), pickupUtc, returnUtc).orElse(null));
 
         TripTerms.verify(request.getReviewedTermsKey(), listing.getRentalTerms(),
                 listing.getIncludedMileage(), listing.getFuelPolicy(), listing.getPickupHours());
@@ -126,7 +132,7 @@ public class BookingService {
         booking.setListing(listing);
         booking.setRenterUserId(renterUserId);
         booking.setRenterName(renterName);
-        booking.setRentalPeriod(Range.closedOpen(pickup.atZone(ZoneOffset.UTC), dropoff.atZone(ZoneOffset.UTC)));
+        booking.setRentalPeriod(Range.closedOpen(pickupUtc, returnUtc));
         booking.setStatus(BookingStatus.PENDING);
         booking.setPaymentStatus(PaymentStatus.UNPAID);
         booking.setPricingUnit(request.getPricingUnit());
@@ -168,8 +174,9 @@ public class BookingService {
         res.setId(booking.getId());
         res.setListingId(booking.getListing().getId());
         res.setRenterUserId(booking.getRenterUserId());
-        res.setStartTime(booking.getRentalPeriod().lower());
-        res.setEndTime(booking.getRentalPeriod().upper());
+        res.setStartTime(booking.pickupAtVenue());
+        res.setEndTime(booking.returnAtVenue());
+        res.setPickupTimeZone(booking.getPickupTimeZone());
         res.setStatus(booking.getStatus());
         res.setPaymentStatus(booking.getPaymentStatus());
         res.setPricingUnit(booking.getPricingUnit());

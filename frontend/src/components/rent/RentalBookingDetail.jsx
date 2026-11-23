@@ -1,3 +1,4 @@
+import { formatRecordedHandover } from '../../lib/rentalHandoverTime';
 import {recordedMoney} from '../../lib/bookingMoney';
 import React, { useState } from 'react';
 import BookingHandover from './handover/BookingHandover';
@@ -62,8 +63,8 @@ export default function RentalBookingDetail({ owner = false }) {
       <dl>
         <div><dt>Status</dt><dd>{booking.status}</dd></div>
         <div><dt>Recorded payment status</dt><dd>{booking.paymentStatus || 'Unavailable'}</dd></div>
-        <div><dt>Pickup</dt><dd>{dateTime(booking.startTime)}</dd></div>
-        <div><dt>Return</dt><dd>{dateTime(booking.endTime)}</dd></div>
+        <div><dt>Pickup</dt><dd>{booking.pickupTimeZone ? formatRecordedHandover(booking.startTime, booking.pickupTimeZone) : dateTime(booking.startTime)}</dd></div>
+        <div><dt>Return</dt><dd>{booking.pickupTimeZone ? formatRecordedHandover(booking.endTime, booking.pickupTimeZone) : dateTime(booking.endTime)}</dd></div>
         <div><dt>Rate</dt><dd>{booking.unitPrice != null ? `${recordedMoney(booking.unitPrice,booking.currency)}${pricingUnitLabel(booking.pricingUnit)}` : 'Unavailable'}</dd></div>
         <div><dt>Reservation total</dt><dd>{recordedMoney(booking.totalAmount,booking.currency) || 'Unavailable'}</dd></div>
         <div><dt>Name for pickup</dt><dd>{booking.renterName || 'Pickup name unavailable'}</dd></div>

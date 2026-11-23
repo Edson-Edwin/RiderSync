@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,6 +17,13 @@ public interface RentalListingRepository extends JpaRepository<RentalListing, UU
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from RentalListing r where r.id = :id")
     Optional<RentalListing> findForUpdate(@Param("id") UUID id);
+
+    @Query(value = "SELECT 1 FROM rental_schema.lock_fleet_unit(:id)", nativeQuery = true)
+    Integer lockFleetUnit(@Param("id") UUID id);
+
+    @Query(value = "SELECT rental_schema.pickup_schedule_problem(:id,:pickup,:dropoff)", nativeQuery = true)
+    Optional<String> pickupScheduleProblem(@Param("id") UUID id, @Param("pickup") ZonedDateTime pickup,
+                                           @Param("dropoff") ZonedDateTime dropoff);
 
     List<RentalListing> findByOwnerUserId(UUID ownerUserId);
 

@@ -8,6 +8,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
@@ -74,17 +75,35 @@ public class FleetAvailabilityService {
         return time == null ? null : time.toInstant();
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Availability(boolean available, String pickupTimeZone, String pickupLocalTime, String returnLocalTime) {}
+    private record AvailabilityRow(boolean available, String problem, String zone, int pickupOffset, int returnOffset) {}
+
     public boolean available(UUID unit, Instant start, Instant end) {
+        return check(unit, start, end).available();
+    }
+
+    public Availability check(UUID unit, Instant start, Instant end) {
         var window = Window.of(start,end);
-        BookingService.requirePickupLead(window.start().toInstant(), clock);
-        // One statement projects only a yes/no answer for a currently public unit.
-        var answer = db.queryForList("""
-                SELECT NOT EXISTS(SELECT 1 FROM rental_schema.fleet_conflicts(l.id,tstzrange(?,?,'[)'),NULL))
+        Instant pickup=window.start().toInstant(), dropoff=window.end().toInstant();
+        BookingService.requirePickupLead(pickup, clock);
+        var row = db.query("""
+                WITH request AS (SELECT ?::timestamptz AS pickup, ?::timestamptz AS dropoff)
+                SELECT NOT EXISTS(SELECT 1 FROM rental_schema.fleet_conflicts(l.id,tstzrange(request.pickup,request.dropoff,'[)'),NULL)),
+                       rental_schema.pickup_schedule_problem(l.id,request.pickup,request.dropoff), s.time_zone,
+                       rental_schema.pickup_zone_offset(request.pickup,s.time_zone),
+                       rental_schema.pickup_zone_offset(request.dropoff,s.time_zone)
                 FROM rental_schema.rental_listings l LEFT JOIN rental_schema.agencies a ON a.id=l.agency_id
-                WHERE l.id=? AND l.status='ACTIVE' AND a.deleted_at IS NULL
-                """, Boolean.class, window.start(),window.end(),unit);
-        if (answer.isEmpty()) throw unavailable();
-        return answer.get(0);
+                LEFT JOIN rental_schema.fleet_pickup_schedules s ON s.owner_user_id=l.owner_user_id
+                    AND s.unit_key=rental_schema.fleet_unit_key(l.id,l.motorcycle_id)
+                CROSS JOIN request WHERE l.id=? AND l.status='ACTIVE' AND a.deleted_at IS NULL
+                """, (rs,n) -> new AvailabilityRow(rs.getBoolean(1),rs.getString(2),rs.getString(3),rs.getInt(4),rs.getInt(5)),
+                window.start(),window.end(),unit).stream().findFirst()
+                .orElseThrow(FleetAvailabilityService::unavailable);
+        PickupScheduleService.requireAllowed(row.problem());
+        if (row.zone() == null) return new Availability(row.available(), null, null, null);
+        return new Availability(row.available(), row.zone(), pickup.atOffset(ZoneOffset.ofTotalSeconds(row.pickupOffset())).toString(),
+                dropoff.atOffset(ZoneOffset.ofTotalSeconds(row.returnOffset())).toString());
     }
 
     private void requireOwner(UUID owner, UUID unit, boolean lock) {

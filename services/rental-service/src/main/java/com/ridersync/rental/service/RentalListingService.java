@@ -22,17 +22,19 @@ public class RentalListingService {
     private final AgencyRepository agencyRepository;
     private final RentalListingPhotoRepository rentalListingPhotoRepository;
     private final OutboxEventRepository outboxEventRepository;
+    private final PickupScheduleService pickupSchedules;
     private final GeometryFactory geometryFactory = new GeometryFactory();
 
     public RentalListingService(
             RentalListingRepository rentalListingRepository,
             AgencyRepository agencyRepository,
             RentalListingPhotoRepository rentalListingPhotoRepository,
-            OutboxEventRepository outboxEventRepository) {
+            OutboxEventRepository outboxEventRepository, PickupScheduleService pickupSchedules) {
         this.rentalListingRepository = rentalListingRepository;
         this.agencyRepository = agencyRepository;
         this.rentalListingPhotoRepository = rentalListingPhotoRepository;
         this.outboxEventRepository = outboxEventRepository;
+        this.pickupSchedules = pickupSchedules;
     }
 
     @Transactional
@@ -84,9 +86,12 @@ public class RentalListingService {
         return toDto(listing, ownerUserId);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public RentalListingDto getListingById(UUID id, UUID viewer) {
-        return toDto(readableListing(id, viewer), viewer);
+        var listing = readableListing(id, viewer);
+        var response = toDto(listing, viewer);
+        response.setPickupSchedule(pickupSchedules.forListing(id, listing.getOwnerUserId()));
+        return response;
     }
 
     private RentalListing readableListing(UUID id, UUID viewer) {

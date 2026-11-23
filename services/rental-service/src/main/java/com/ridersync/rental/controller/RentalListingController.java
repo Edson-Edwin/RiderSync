@@ -66,7 +66,7 @@ public class RentalListingController {
 
     @GetMapping("/bikes/{id}")
     public ResponseEntity<RentalListingDto> getListingById(@PathVariable UUID id, Authentication authentication) {
-        return ResponseEntity.ok(rentalListingService.getListingById(id, viewerId(authentication)));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(rentalListingService.getListingById(id, viewerId(authentication)));
     }
 
     @GetMapping({"/my/listings", "/bikes/my/listings"})

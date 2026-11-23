@@ -48,7 +48,7 @@ class TripSearchPostgresTest {
         try {
             installSchema();
             var listingService = new RentalListingService(listings,mock(AgencyRepository.class),
-                    mock(RentalListingPhotoRepository.class),mock(OutboxEventRepository.class));
+                    mock(RentalListingPhotoRepository.class),mock(OutboxEventRepository.class),mock(PickupScheduleService.class));
             search = new RentalTripSearch(db,listingService,clock);
             when(listings.findAllById(any())).thenAnswer(call -> {
                 List<UUID> ids=call.getArgument(0);
@@ -118,6 +118,22 @@ class TripSearchPostgresTest {
             block(expensiveAlias);
             assertThrows(DataIntegrityViolationException.class,()->checkout.createBooking(request,UUID.randomUUID(),null));
             assertFalse(ids(page("ALL","price_asc",0,10)).contains(cheapAlias));
+            db.update("""
+                    INSERT INTO rental_schema.fleet_pickup_schedules(owner_user_id,unit_key,time_zone,windows,revision)
+                    SELECT owner_user_id,rental_schema.fleet_unit_key(id,motorcycle_id),'Asia/Kolkata',?::jsonb,1
+                    FROM rental_schema.rental_listings WHERE id=?
+                    """, """
+                    [{"day":"%s","open":"19:00","close":"20:00"}]
+                    """.formatted(start.atZone(ZoneOffset.UTC).getDayOfWeek()), cheapUnit);
+            var afterHours = page("ALL","price_asc",0,10);
+            assertEquals(3,afterHours.total(),"out-of-hours bikes must be filtered before paging and count");
+            assertFalse(ids(afterHours).contains(cheapUnit));
+            when(listings.pickupScheduleProblem(eq(cheapUnit),any(),any())).thenAnswer(invocation ->
+                    Optional.ofNullable(db.queryForObject("SELECT rental_schema.pickup_schedule_problem(?,?,?)",String.class,
+                            cheapUnit,Timestamp.from(start),Timestamp.from(end))));
+            request.setListingId(cheapUnit);
+            assertEquals("startTime",assertThrows(BookingFieldException.class,
+                    ()->checkout.createBooking(request,UUID.randomUUID(),null)).getField());
         } finally {
             db.execute("DROP SCHEMA rental_schema CASCADE");
         }
@@ -158,7 +174,7 @@ class TripSearchPostgresTest {
     }
     private UUID occupy(UUID listing,Instant from,Instant to,String state) {
         UUID id=UUID.randomUUID();
-        db.update("INSERT INTO rental_schema.bookings VALUES(?,?,tstzrange(?,?,'[)'),?)",
+        db.update("INSERT INTO rental_schema.bookings(id,listing_id,rental_period,status) VALUES(?,?,tstzrange(?,?,'[)'),?)",
                 id,listing,Timestamp.from(from),Timestamp.from(to),state);
         return id;
     }
@@ -182,9 +198,11 @@ class TripSearchPostgresTest {
                     status text,listing_type text,location geography,hourly_price numeric(10,2),daily_price numeric(10,2),monthly_price numeric(10,2));
                 CREATE TABLE rental_schema.bookings(id uuid PRIMARY KEY,listing_id uuid,rental_period tstzrange,status text);
                 """);
-        try(var sql=getClass().getResourceAsStream("/db/migration/V17__fleet_availability.sql")) {
-            assertNotNull(sql);
-            db.execute(new String(sql.readAllBytes(),StandardCharsets.UTF_8));
+        for (String migration : List.of("V17__fleet_availability.sql", "V21__fleet_pickup_schedules.sql")) {
+            try (var sql=getClass().getResourceAsStream("/db/migration/"+migration)) {
+                assertNotNull(sql);
+                db.execute(new String(sql.readAllBytes(),StandardCharsets.UTF_8));
+            }
         }
     }
 }
