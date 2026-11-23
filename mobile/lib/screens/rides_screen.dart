@@ -22,11 +22,40 @@ class RidesScreen extends ConsumerStatefulWidget {
   ConsumerState<RidesScreen> createState() => _RidesScreenState();
 }
 
-class _RidesScreenState extends ConsumerState<RidesScreen> {
+class _RidesScreenState extends ConsumerState<RidesScreen>
+    with WidgetsBindingObserver {
   final _search = TextEditingController();
   Timer? _debounce;
+  bool? _visible;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.of(context);
+    if (visible && _visible == false) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _visible == true) unawaited(_refresh());
+      });
+    }
+    _visible = visible;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _visible == true) {
+      unawaited(_refresh());
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _search.dispose();
     _debounce?.cancel();
     super.dispose();
@@ -154,34 +183,55 @@ class _RidesScreenState extends ConsumerState<RidesScreen> {
                                 'Mountain landscape from RiderSync rides dashboard')),
                     const SizedBox(height: 16),
                     stats.when(
-                      data: (s) =>
-                          LayoutBuilder(builder: (context, constraints) {
-                        final width = (constraints.maxWidth - 12) / 2;
-                        final minutes = s.totalDurationSeconds ~/ 60;
-                        final duration = minutes >= 60
-                            ? '${minutes ~/ 60}h ${minutes % 60}m'
-                            : '${minutes}m';
-                        return Wrap(spacing: 12, runSpacing: 12, children: [
-                          SizedBox(
-                              width: width,
-                              child: _Metric('${s.totalRides}', 'TOTAL RIDES',
-                                  Icons.place_outlined)),
-                          SizedBox(
-                              width: width,
-                              child: _Metric('${s.upcomingRides}',
-                                  'UPCOMING RIDES', Icons.navigation_outlined)),
-                          SizedBox(
-                              width: width,
-                              child: _Metric(duration, 'TOTAL DURATION',
-                                  Icons.schedule_outlined)),
-                          SizedBox(
-                              width: width,
-                              child: _Metric(
-                                  '${(s.totalDistanceMeters / 1000).round()} km',
-                                  'TOTAL DISTANCE',
-                                  Icons.landscape_outlined)),
-                        ]);
-                      }),
+                      data: (s) => Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            LayoutBuilder(builder: (context, constraints) {
+                              final width = (constraints.maxWidth - 12) / 2;
+                              final minutes = s.totalDurationSeconds ~/ 60;
+                              final duration = minutes >= 60
+                                  ? '${minutes ~/ 60}h ${minutes % 60}m'
+                                  : '${minutes}m';
+                              return Wrap(
+                                  spacing: 12,
+                                  runSpacing: 12,
+                                  children: [
+                                    SizedBox(
+                                        width: width,
+                                        child: _Metric(
+                                            '${s.totalRides}',
+                                            'TOTAL RIDES',
+                                            Icons.place_outlined)),
+                                    SizedBox(
+                                        width: width,
+                                        child: _Metric(
+                                            '${s.upcomingRides}',
+                                            'UPCOMING RIDES',
+                                            Icons.navigation_outlined)),
+                                    SizedBox(
+                                        width: width,
+                                        child: _Metric(
+                                            duration,
+                                            'TOTAL DURATION',
+                                            Icons.schedule_outlined)),
+                                    SizedBox(
+                                        width: width,
+                                        child: _Metric(
+                                            '${(s.totalDistanceMeters / 1000).round()} km',
+                                            'TOTAL DISTANCE',
+                                            Icons.landscape_outlined)),
+                                  ]);
+                            }),
+                            if (s.activeRides > 0 || s.overdueRides > 0)
+                              Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Text([
+                                    if (s.activeRides > 0)
+                                      '${s.activeRides} active',
+                                    if (s.overdueRides > 0)
+                                      '${s.overdueRides} overdue and unstarted',
+                                  ].join(' · '))),
+                          ]),
                       loading: () =>
                           const LinearProgressIndicator(minHeight: 2),
                       error: (_, __) => TextButton.icon(
@@ -206,6 +256,8 @@ class _RidesScreenState extends ConsumerState<RidesScreen> {
                             for (final entry in {
                               'upcoming': 'Upcoming Rides',
                               'mine': 'My Rides',
+                              'active': 'Active Rides',
+                              'overdue': 'Overdue Rides',
                               'history': 'Past History',
                               'all': 'All rides'
                             }.entries)
@@ -267,9 +319,16 @@ class _RidesScreenState extends ConsumerState<RidesScreen> {
                           data: (items) => items.isEmpty
                               ? StatePanel(
                                   title: 'No rides found',
-                                  message: _search.text.isEmpty
-                                      ? 'Plan a new ride to populate your dashboard.'
-                                      : 'Try matching a different title or location.',
+                                  message: _search.text.isNotEmpty
+                                      ? 'Try matching a different title or location.'
+                                      : switch (view) {
+                                          'active' =>
+                                            'Live rides appear here once the organizer starts them.',
+                                          'overdue' =>
+                                            'Past departures appear here while they are still waiting to start.',
+                                          _ =>
+                                            'Plan a new ride to populate your dashboard.',
+                                        },
                                   actionLabel: 'Plan a new ride',
                                   onAction: _create)
                               : Column(children: [

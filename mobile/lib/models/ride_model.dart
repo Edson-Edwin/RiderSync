@@ -44,12 +44,24 @@ class WaypointModel {
   }
 }
 
+enum RideScheduleState {
+  upcoming,
+  immediate,
+  overdue,
+  unscheduled,
+  active,
+  completed,
+  cancelled,
+  unknown,
+}
+
 class RideModel {
   final String id;
   final String title;
   final String? description;
   final String vehicleProfile;
   final String status;
+  final String? _serverScheduleState;
   final String creatorId;
   final List<WaypointModel> waypoints;
   final double distanceMeters;
@@ -74,6 +86,7 @@ class RideModel {
     this.description,
     this.vehicleProfile = 'motorcycle',
     this.status = 'PLANNED',
+    String? serverScheduleState,
     required this.creatorId,
     this.waypoints = const [],
     this.distanceMeters = 0.0,
@@ -89,7 +102,35 @@ class RideModel {
     this.riderCount = 1,
     this.organizerName = 'Organizer',
     this.organizerAvatar,
-  });
+  }) : _serverScheduleState = serverScheduleState;
+
+  RideScheduleState get scheduleState => scheduleStateAt(DateTime.now());
+
+  RideScheduleState scheduleStateAt(DateTime now) {
+    switch (status.toUpperCase()) {
+      case 'ACTIVE':
+        return RideScheduleState.active;
+      case 'COMPLETED':
+        return RideScheduleState.completed;
+      case 'CANCELLED':
+        return RideScheduleState.cancelled;
+      case 'PLANNED':
+      case 'PUBLISHED':
+        final departure = date;
+        return switch (_serverScheduleState) {
+          'UPCOMING' => RideScheduleState.upcoming,
+          'IMMEDIATE' => RideScheduleState.immediate,
+          'OVERDUE' => RideScheduleState.overdue,
+          'UNSCHEDULED' => RideScheduleState.unscheduled,
+          _ when departureMode == 'IMMEDIATE' => RideScheduleState.immediate,
+          _ when departure == null => RideScheduleState.unscheduled,
+          _ when departure!.isAfter(now) => RideScheduleState.upcoming,
+          _ => RideScheduleState.overdue,
+        };
+      default:
+        return RideScheduleState.unknown;
+    }
+  }
 
   factory RideModel.fromJson(Map<String, dynamic> json) {
     var rawWps = json['waypoints'] as List? ?? [];
@@ -104,6 +145,7 @@ class RideModel {
       description: json['description'],
       vehicleProfile: json['vehicle_profile'] ?? 'motorcycle',
       status: json['status'] ?? 'PLANNED',
+      serverScheduleState: json['schedule_state'] as String?,
       creatorId: json['creator_id']?.toString() ?? '',
       waypoints: wps,
       routing: json['routing'] is Map

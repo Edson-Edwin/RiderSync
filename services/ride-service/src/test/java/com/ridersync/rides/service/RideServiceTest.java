@@ -137,6 +137,33 @@ class RideServiceTest {
         verify(participantRepository,times(1)).save(any(RideParticipant.class));
     }
 
+    @Test void reschedulesOnlyAnUnstartedRideAndPublishesItsDepartureWithoutRouting() {
+        UUID owner=UUID.randomUUID(), someoneElse=UUID.randomUUID(), id=UUID.randomUUID();
+        var now=java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC);
+        var revision=now.minusMinutes(2);
+        var ride=Ride.builder().id(id).creatorId(owner).status("PLANNED").title("Morning club ride")
+                .scheduledAt(now.minusHours(1)).updatedAt(revision).build();
+        when(rideRepository.findForUpdate(id)).thenReturn(Optional.of(ride));
+        assertEquals(403, assertThrows(ResponseStatusException.class, () ->
+                rideService.updateDeparture(id,someoneElse,revision,now.plusDays(1))).getStatusCode().value());
+        assertEquals(409, assertThrows(ResponseStatusException.class, () ->
+                rideService.updateDeparture(id,owner,revision.minusSeconds(1),now.plusDays(1))).getStatusCode().value());
+        assertThrows(RideFieldException.class, () -> rideService.updateDeparture(id,owner,revision,now.minusDays(1)));
+
+        var tomorrow=now.plusDays(1).withZoneSameInstant(java.time.ZoneId.of("Asia/Kolkata"));
+        var result=rideService.updateDeparture(id,owner,revision,tomorrow);
+        assertEquals(tomorrow.truncatedTo(java.time.temporal.ChronoUnit.MICROS),result.getScheduledAt());
+        assertEquals("PLANNED",result.getStatus());
+        assertEquals("UPCOMING",result.getScheduleState());
+        verify(rideRepository,times(1)).saveAndFlush(ride);
+        verify(eventPublisher,times(1)).publishPlanChanged(eq(id),eq(owner),anyList());
+        verifyNoInteractions(graphHopperClient,waypointRepository);
+
+        ride.setStatus("ACTIVE");
+        assertEquals(409, assertThrows(ResponseStatusException.class, () ->
+                rideService.updateDeparture(id,owner,revision,now.plusDays(2))).getStatusCode().value());
+    }
+
     @Mock
     private RideRepository rideRepository;
 
@@ -452,14 +479,14 @@ class RideServiceTest {
         UUID userId=UUID.randomUUID();
         Ride publicRide = Ride.builder().id(UUID.randomUUID()).privacy("PUBLIC").build();
 
-        when(rideRepository.findVisibleRideIds(eq(null),eq(false),eq(userId),eq(""),eq("all"),any())).thenReturn(List.of(publicRide.getId()));
+        when(rideRepository.findVisibleRideIds(eq(null),eq(false),eq(userId),eq(""),eq("all"),any(java.time.ZonedDateTime.class),any())).thenReturn(List.of(publicRide.getId()));
         when(rideRepository.findAllWithWaypoints(List.of(publicRide.getId()))).thenReturn(List.of(publicRide));
 
         List<RideDto.RideResponse> responses = rideService.getAllRides(null, false, userId);
 
         assertEquals(1, responses.size());
         assertEquals("PUBLIC", responses.get(0).getPrivacy());
-        verify(rideRepository).findVisibleRideIds(eq(null),eq(false),eq(userId),eq(""),eq("all"),any());
+        verify(rideRepository).findVisibleRideIds(eq(null),eq(false),eq(userId),eq(""),eq("all"),any(java.time.ZonedDateTime.class),any());
     }
     @Test
     void privateRideCannotBeJoinedByIdWithoutInvitationOrCode() {
@@ -486,7 +513,7 @@ class RideServiceTest {
     @Test
     void ridePageFetchesAssociationsInBatchesAndPreservesPageOrder() {
         UUID first=UUID.randomUUID(), second=UUID.randomUUID(),user=UUID.randomUUID();
-        when(rideRepository.findVisibleRideIds(eq(null),eq(false),eq(user),eq(""),eq("all"),any())).thenReturn(List.of(first,second));
+        when(rideRepository.findVisibleRideIds(eq(null),eq(false),eq(user),eq(""),eq("all"),any(java.time.ZonedDateTime.class),any())).thenReturn(List.of(first,second));
         Ride a=Ride.builder().id(first).creatorId(user).title("first").privacy("PUBLIC").build();
         Ride b=Ride.builder().id(second).creatorId(user).title("second").privacy("PUBLIC").build();
         when(rideRepository.findAllWithWaypoints(List.of(first,second))).thenReturn(List.of(b,a));

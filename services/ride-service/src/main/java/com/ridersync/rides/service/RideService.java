@@ -216,6 +216,10 @@ public class RideService {
         }
         // A route-only edit may retain its original departure, including on older rides.
         if (!planned || departure == null || (previous != null && departure.isEqual(previous))) return;
+        requireFutureDeparture(departure);
+    }
+
+    private void requireFutureDeparture(ZonedDateTime departure) {
         if (!departure.toInstant().truncatedTo(ChronoUnit.MICROS).isAfter(clock.instant())) {
             throw new RideFieldException("scheduled_at", "Choose a future departure date and time, or choose an immediate ride.");
         }
@@ -229,22 +233,32 @@ public class RideService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<RideDto.RideResponse> getAllRides(String status, Boolean mineOnly, UUID userId, int page, int limit, String search, String view) {
+        return getVisibleRides(status, mineOnly, userId, page, limit, search, view, scheduleClock());
+    }
+
+    private List<RideDto.RideResponse> getVisibleRides(String status, Boolean mineOnly, UUID userId, int page,
+            int limit, String search, String view, ZonedDateTime asOf) {
         boolean mine = Boolean.TRUE.equals(mineOnly);
         if (mine && userId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
-        if (page < 0 || page > 100000 || limit < 1 || limit > 100 || search.length() > 200 || !List.of("all", "upcoming", "history").contains(view)) {
+        if (page < 0 || page > 100000 || limit < 1 || limit > 100 || search.length() > 200
+                || !List.of("all", "upcoming", "overdue", "active", "history").contains(view)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid pagination or filters");
         }
-        List<UUID> ids = rideRepository.findVisibleRideIds(status == null || status.isBlank() ? null : status, mine, userId, search.toLowerCase(java.util.Locale.ROOT), view, org.springframework.data.domain.PageRequest.of(page,limit));
+        List<UUID> ids = rideRepository.findVisibleRideIds(status == null || status.isBlank() ? null : status,
+                mine, userId, search.toLowerCase(java.util.Locale.ROOT), view, asOf, org.springframework.data.domain.PageRequest.of(page,limit));
         if (ids.isEmpty()) return List.of();
         Map<UUID,Ride> rides = rideRepository.findAllWithWaypoints(ids).stream().collect(Collectors.toMap(Ride::getId, r -> r));
         Map<UUID,Long> counts = rideRepository.countParticipantsByRideIds(ids).stream().collect(Collectors.toMap(row -> (UUID)row[0], row -> ((Number)row[1]).longValue()));
-        return ids.stream().filter(rides::containsKey).map(id -> mapToRideResponse(rides.get(id), userId, counts.getOrDefault(id,0L))).collect(Collectors.toList());
+        return ids.stream().filter(rides::containsKey)
+                .map(id -> mapToRideResponse(rides.get(id), userId, counts.getOrDefault(id,0L), asOf)).toList();
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Map<String,Object> getRidePage(String status, Boolean mineOnly, UUID userId, int page, int limit, String search, String view) {
-        var data = getAllRides(status, mineOnly, userId, page, limit, search, view);
-        long total = rideRepository.countVisibleRides(status == null || status.isBlank() ? null : status, Boolean.TRUE.equals(mineOnly), userId, search.toLowerCase(java.util.Locale.ROOT), view);
+        ZonedDateTime asOf = scheduleClock();
+        var data = getVisibleRides(status, mineOnly, userId, page, limit, search, view, asOf);
+        long total = rideRepository.countVisibleRides(status == null || status.isBlank() ? null : status,
+                Boolean.TRUE.equals(mineOnly), userId, search.toLowerCase(java.util.Locale.ROOT), view, asOf);
         var ids = data.stream().map(RideDto.RideResponse::getId).toList();
         var joined = userId == null || ids.isEmpty() ? List.<UUID>of() : participantRepository.findAcceptedRideIds(userId, ids);
         return Map.of("data", data, "total", total, "total_pages", (total + limit - 1) / limit, "joined_ids", joined);
@@ -253,15 +267,14 @@ public class RideService {
     @Transactional(readOnly = true)
     public Map<String,Object> getMyStats(UUID userId) {
         if (userId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
-        long total=0, completed=0, cancelled=0;
-        double distance=0, duration=0;
-        for (Object[] row : rideRepository.aggregateUserRides(userId)) {
-            long count=((Number)row[1]).longValue(); total+=count;
-            if ("COMPLETED".equals(row[0])) completed+=count;
-            if ("CANCELLED".equals(row[0])) cancelled+=count;
-            distance+=((Number)row[2]).doubleValue(); duration+=((Number)row[3]).doubleValue();
-        }
-        return Map.of("total",total,"completed",completed,"upcoming",total-completed-cancelled,"total_distance_km",distance,"total_duration_min",duration);
+        var stats = rideRepository.aggregateUserRides(userId, scheduleClock());
+        return Map.of("total", stats.getTotal(), "completed", stats.getCompleted(), "upcoming", stats.getUpcoming(),
+                "overdue", stats.getOverdue(), "active", stats.getActive(),
+                "total_distance_km", stats.getDistanceKm(), "total_duration_min", stats.getDurationMin());
+    }
+
+    private ZonedDateTime scheduleClock() {
+        return ZonedDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
     }
 
     @Transactional(readOnly = true)
@@ -375,6 +388,29 @@ public class RideService {
         rideRepository.saveAndFlush(ride);
         announceChanges(ride,user,previousPlan);
         return mapToRideResponse(ride,user);
+    }
+
+    @Transactional
+    public RideDto.RideResponse updateDeparture(UUID rideId, UUID user, ZonedDateTime expected, ZonedDateTime departure) {
+        Ride ride = rideRepository.findForUpdate(rideId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+        ensureOwner(ride, user);
+        if (!isUnstarted(ride)) throw new ResponseStatusException(HttpStatus.CONFLICT, "The ride has already started or ended.");
+        if (ride.getUpdatedAt() == null || !ride.getUpdatedAt().isEqual(expected)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The ride changed. Refresh before rescheduling.");
+        }
+        var scheduled = departure.truncatedTo(ChronoUnit.MICROS);
+        requireFutureDeparture(scheduled);
+        ride.getBriefing().validateDeparture(scheduled);
+        if (ride.getScheduledAt() != null && scheduled.isEqual(ride.getScheduledAt())) return mapToRideResponse(ride, user);
+
+        var previousPlan = RidePlanSnapshot.capture(ride);
+        ride.setScheduledAt(scheduled);
+        ride.setImmediateDeparture(false);
+        rideRepository.saveAndFlush(ride);
+        requireFutureDeparture(scheduled);
+        announceChanges(ride, user, previousPlan);
+        return mapToRideResponse(ride, user);
     }
 
     @Transactional
@@ -576,7 +612,7 @@ public class RideService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
         ensureLeaderAccess(ride, inviterId);
 
-        if (!acceptsInvitations(ride)) {
+        if (!isUnstarted(ride)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This ride is no longer accepting invitations");
         }
         if (email == null || email.isBlank() || email.strip().length() > 254) {
@@ -620,7 +656,7 @@ public class RideService {
 
         Map<UUID, Ride> rides = rideRepository.findAllById(candidates.stream().map(RideParticipant::getRideId).toList())
                 .stream()
-                .filter(RideService::acceptsInvitations)
+                .filter(RideService::isUnstarted)
                 .collect(Collectors.toMap(Ride::getId, ride -> ride));
         List<RideParticipant> pending = candidates.stream()
                 .filter(participant -> rides.containsKey(participant.getRideId()))
@@ -655,7 +691,7 @@ public class RideService {
         }).toList();
     }
 
-    private static boolean acceptsInvitations(Ride ride) {
+    private static boolean isUnstarted(Ride ride) {
         return "PLANNED".equals(ride.getStatus()) || "PUBLISHED".equals(ride.getStatus());
     }
 
@@ -949,6 +985,10 @@ public class RideService {
     }
 
     private RideDto.RideResponse mapToRideResponse(Ride ride, UUID requesterId, long participantCount) {
+        return mapToRideResponse(ride, requesterId, participantCount, scheduleClock());
+    }
+
+    private RideDto.RideResponse mapToRideResponse(Ride ride, UUID requesterId, long participantCount, ZonedDateTime asOf) {
         List<RideDto.WaypointResponse> waypointResponses = ride.getWaypoints().stream()
                 .map(wp -> RideDto.WaypointResponse.builder()
                         .id(wp.getId())
@@ -989,7 +1029,16 @@ public class RideService {
         response.setRouting(com.ridersync.rides.dto.RoutingDetails.saved(ride.getVehicleProfile(),ride.getRouteProvider()));
         response.setBriefing(ride.getBriefing());
         response.setDepartureMode(ride.getDepartureMode());
+        response.setScheduleState(scheduleState(ride, asOf));
         return response;
+    }
+
+    private static String scheduleState(Ride ride, ZonedDateTime asOf) {
+        String status = ride.getStatus();
+        if ("ACTIVE".equals(status) || "CANCELLED".equals(status) || "COMPLETED".equals(status)) return status;
+        if (!isUnstarted(ride)) return "UNKNOWN";
+        if (ride.getScheduledAt() != null) return ride.getScheduledAt().isAfter(asOf) ? "UPCOMING" : "OVERDUE";
+        return "IMMEDIATE".equals(ride.getDepartureMode()) ? "IMMEDIATE" : "UNSCHEDULED";
     }
 
     private String generateJoinCode() {
@@ -1035,6 +1084,7 @@ public class RideService {
         preview.setStatus(ride.getStatus());
         preview.setScheduledAt(ride.getScheduledAt());
         preview.setDepartureMode(ride.getDepartureMode());
+        preview.setScheduleState(scheduleState(ride, scheduleClock()));
         preview.setBriefing(ride.getBriefing());
         preview.setParticipantCount((int) participantRepository.countByRideId(ride.getId()));
         return preview;

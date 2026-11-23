@@ -102,7 +102,20 @@ class RideUpdates {
       Map<String, dynamic>? meeting,
       DateTime? date}) async {
     final ride = RideModel.fromJson(viewed);
-    if (ride.updatedAt == null || ride.waypoints.length < 2)
+    if (ride.updatedAt == null)
+      throw const FormatException('Refresh the itinerary before editing it.');
+    if (date != null && meeting == null) {
+      if (!owner) {
+        throw const FormatException(
+            'Only the ride owner can change departure.');
+      }
+      await ApiClient.patch('$path/departure', body: {
+        'expected_updated_at': ride.updatedAt,
+        'scheduled_at': date.toUtc().toIso8601String()
+      });
+      return;
+    }
+    if (ride.waypoints.length < 2)
       throw const FormatException('Refresh the itinerary before editing it.');
     final waypoints = [
       for (final p in ride.waypoints)

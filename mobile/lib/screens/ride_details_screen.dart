@@ -284,6 +284,7 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                 ]));
     }
     final planned = ['PLANNED', 'PUBLISHED'].contains(_ride.status);
+    final overdue = _ride.scheduleState == RideScheduleState.overdue;
     return DefaultTabController(
         length: 4,
         child: Scaffold(
@@ -360,7 +361,7 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                                         CrossAxisAlignment.start,
                                     children: [
                                       Wrap(spacing: 8, children: [
-                                        StatusPill(_ride.status.toLowerCase(),
+                                        StatusPill(rideStatusLabel(_ride),
                                             active: _ride.status == 'ACTIVE'),
                                         StatusPill(switch (_ride.isPrivate) {
                                           true => 'Private ride',
@@ -379,11 +380,22 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                                       Text(rideDepartureLabel(_ride),
                                           style: const TextStyle(
                                               color: AppTheme.muted)),
+                                      if (overdue)
+                                        Text(owner
+                                            ? 'The scheduled departure has passed. Start the ride when ready, or use Ride plan updates to reschedule or cancel.'
+                                            : operator
+                                                ? 'The scheduled departure has passed. Start the ride when ready, or ask the owner to reschedule.'
+                                                : 'The scheduled departure has passed. Check the plan with the organizer.'),
                                       if (member)
                                         RideUpdatesEntry(
                                             rideId: _ride.id,
                                             refresh: _crewVersion,
-                                            onChanged: _refresh),
+                                            onChanged: () {
+                                              ref.invalidate(ridesProvider);
+                                              ref.invalidate(
+                                                  dashboardStatsProvider);
+                                              _refresh();
+                                            }),
                                       if (_ride.isPrivate == true &&
                                           _ride.secretCode != null &&
                                           member)

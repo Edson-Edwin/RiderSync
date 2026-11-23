@@ -302,6 +302,7 @@ public class RideDto {
         private String imageUrl;
         private ZonedDateTime scheduledAt;
         private String departureMode;
+        private String scheduleState;
         private Integer participantCount;
         private List<WaypointResponse> waypoints;
         private ZonedDateTime createdAt;
@@ -370,6 +371,9 @@ public class RideDto {
 
         public String getImageUrl() { return imageUrl; }
         public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
+
+        public String getScheduleState() { return scheduleState; }
+        public void setScheduleState(String value) { this.scheduleState = value; }
 
         public String getDepartureMode() { return departureMode; }
         public void setDepartureMode(String value) { this.departureMode = value; }
@@ -440,8 +444,11 @@ public class RideDto {
         public void setRouting(RoutingDetails value) { routing=value; }
         private ZonedDateTime scheduledAt;
         private String departureMode, status;
+        private String scheduleState;
         public ZonedDateTime getScheduledAt() { return scheduledAt; }
         public void setScheduledAt(ZonedDateTime value) { scheduledAt=value; }
+        public String getScheduleState() { return scheduleState; }
+        public void setScheduleState(String value) { this.scheduleState = value; }
         public String getDepartureMode() { return departureMode; }
         public void setDepartureMode(String value) { departureMode=value; }
         public String getStatus() { return status; }

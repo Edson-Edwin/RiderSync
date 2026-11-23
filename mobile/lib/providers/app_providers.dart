@@ -18,11 +18,14 @@ class UserProfileNotifier extends AsyncNotifier<UserModel?> {
 }
 
 class DashboardStats {
-  final int totalRides, upcomingRides, totalDurationSeconds;
+  final int totalRides, upcomingRides, activeRides, overdueRides;
+  final int totalDurationSeconds;
   final double totalDistanceMeters;
   DashboardStats(
       {required this.totalRides,
       required this.upcomingRides,
+      required this.activeRides,
+      required this.overdueRides,
       required this.totalDurationSeconds,
       required this.totalDistanceMeters});
 }
@@ -32,6 +35,8 @@ final dashboardStatsProvider = FutureProvider<DashboardStats>((ref) async {
   return DashboardStats(
       totalRides: (d['total'] as num? ?? 0).toInt(),
       upcomingRides: (d['upcoming'] as num? ?? 0).toInt(),
+      activeRides: (d['active'] as num? ?? 0).toInt(),
+      overdueRides: (d['overdue'] as num? ?? 0).toInt(),
       totalDurationSeconds:
           ((d['total_duration_min'] as num? ?? 0) * 60).round(),
       totalDistanceMeters:

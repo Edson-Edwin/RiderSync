@@ -26,6 +26,7 @@ import RideRollCallPanel from './rides/RideRollCallPanel';
 import RideRecap from './rides/recap/RideRecap';
 import RideLeadershipPanel from './rides/RideLeadershipPanel';
 import { savedDistanceLabel } from '../lib/routeGuidance';
+import { nextScheduledDeparture, rideScheduleLabel, rideScheduleState } from '../lib/rideTiming';
 import RideDetailsPane from './rides/RideDetailsPane';
 import RiderAvatars from './rides/RiderAvatars';
 import SkeletonReveal from './core/SkeletonReveal';
@@ -83,19 +84,6 @@ function isCompletedStatus(status) {
   return String(status || '').toUpperCase() === 'COMPLETED';
 }
 
-function getRelativeTimeStatus(scheduledAt) {
-  if (!scheduledAt) return 'Scheduled';
-  const now = new Date();
-  const target = new Date(scheduledAt);
-  const diffMs = target - now;
-  if (diffMs <= 0) return 'In Progress';
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-  const diffHrs = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-  if (diffDays > 0) return `In ${diffDays}d ${diffHrs}h`;
-  if (diffHrs > 0) return `In ${diffHrs}h`;
-  return 'Starting soon';
-}
-
 function RideMeta({ ride }) {
   const distance = savedDistanceLabel(ride);
   const elevation = ride.elevation_gain_m ? `${Number(ride.elevation_gain_m).toLocaleString()} m` : '—';
@@ -141,7 +129,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
       setActiveTab('invitations');
     }
   }, [routeSearch]);
-  const [listTab, setListTab] = useState('upcoming'); // 'upcoming', 'mine', 'history'
+  const [listTab, setListTab] = useState('upcoming');
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [ridePage, setRidePage] = usePageSelection(JSON.stringify([user?.id, listTab, debouncedSearch]));
@@ -204,18 +192,22 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     placeholderData: pendingPage,
     gcTime: 60000,
     staleTime: 30000,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
     enabled: Boolean(user) && activeTab !== 'invitations' && listTab === 'upcoming'
   });
 
   const mineQuery = useQuery({
     queryKey: ['my_rides', user?.id, ridePage, debouncedSearch, listTab],
     queryFn: async ({ signal }) => {
-      const params = { mineOnly: true, page: ridePage, limit: ridePageSize, search: debouncedSearch, view: listTab === 'history' ? 'history' : 'all' };
+      const params = { mineOnly: true, page: ridePage, limit: ridePageSize, search: debouncedSearch, view: listTab === 'history' || listTab === 'overdue' ? listTab : 'all' };
       return listTab === 'upcoming' ? { data: await RidesAPI.list(params, { signal }) } : RidesAPI.listPage(params, { signal });
     },
     placeholderData: pendingPage,
     gcTime: 60000,
     staleTime: 30000,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
     enabled: Boolean(user) && activeTab !== 'invitations'
   });
 
@@ -229,7 +221,26 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     if (listQuery.isSuccess && !listQuery.isPlaceholderData && ridePage >= Math.max(1, ridePageCount)) setRidePage(Math.max(0, ridePageCount - 1));
   }, [ridePage, ridePageCount, listQuery.isSuccess, listQuery.isPlaceholderData]);
 
-  const { data: myStats } = useQuery({ queryKey: ['rides', 'stats', user?.id], queryFn: RidesAPI.stats, enabled: Boolean(user) && activeTab !== 'invitations', staleTime: 30000 });
+  const { data: myStats } = useQuery({
+    queryKey: ['rides', 'stats', user?.id], queryFn: RidesAPI.stats,
+    enabled: Boolean(user) && activeTab !== 'invitations', staleTime: 30000,
+    refetchOnWindowFocus: 'always', refetchOnReconnect: 'always',
+  });
+  const nextDeparture = nextScheduledDeparture(selectedRide ? [...rides, ...myRides, selectedRide] : [...rides, ...myRides]);
+  useEffect(() => {
+    if (!Number.isFinite(nextDeparture)) return;
+    let timer;
+    function refreshAtDeparture() {
+      const remaining = nextDeparture - Date.now();
+      if (remaining > 0) timer = setTimeout(refreshAtDeparture, Math.min(remaining, 2147483647));
+      else {
+        void queryClient.invalidateQueries({ queryKey: ['rides'] });
+        void queryClient.invalidateQueries({ queryKey: ['my_rides', user?.id] });
+      }
+    }
+    refreshAtDeparture();
+    return () => clearTimeout(timer);
+  }, [nextDeparture, queryClient, user?.id]);
 
   const invitationKey = ['invitations', user?.id];
   const invitationQuery = useQuery({
@@ -446,8 +457,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   // Real aggregate stats calculated strictly from user's actual rides (NO mock data!)
   const topStats = useMemo(() => {
     const total = myStats?.total ?? myRides.length;
-    const completed = myStats?.completed ?? myRides.filter((r) => isCompletedStatus(r.status)).length;
-    const upcoming = total - completed;
+    const upcoming = myStats?.upcoming ?? '—';
 
     const totalDurationMinutes = Math.round(myStats?.total_duration_min ?? myRides.reduce((acc, r) => acc + (Number(r.estimated_duration_min) || 0), 0));
     const hrs = Math.floor(totalDurationMinutes / 60);
@@ -637,6 +647,13 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                     </button>
                     <button
                       type="button"
+                      className={listTab === 'overdue' ? 'is-active' : ''}
+                      onClick={() => setListTab('overdue')}
+                    >
+                      Overdue
+                    </button>
+                    <button
+                      type="button"
                       className={listTab === 'history' ? 'is-active' : ''}
                       onClick={() => setListTab('history')}
                     >
@@ -689,11 +706,12 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                 <div id="ride-results" className="ride-rows pagination-results" aria-busy={isLoadingRides}>
                   {(isLoadingRides ? [null, null, null] : filteredRides).map((ride, index) => {
                     if (!ride) return <SkeletonReveal key={index} loading skeleton={<RideRowSkeleton />} />;
-                    const completed = isCompletedStatus(ride.status);
+                    const phase = rideScheduleState(ride);
+                    const terminal = ['COMPLETED', 'CANCELLED'].includes(phase);
+                    const viewOnly = terminal || phase === 'ACTIVE' || phase === 'OVERDUE';
                     const alreadyJoined = myRideIds.has(ride.id) || ride.creator_id === user?.id;
                     const application = ownRequests.get(ride.id);
                     const joiningThis = joinMutation.isPending && joinMutation.variables === ride.id;
-                    const timeStatusText = completed ? 'Completed' : getRelativeTimeStatus(ride.scheduled_at);
 
                     return (
                       <SkeletonReveal key={index} skeleton={<RideRowSkeleton />}>
@@ -714,7 +732,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                         <div className="ride-row-content">
                           <h3>{ride.title}</h3>
                           <p><MapPin size={13} style={{ flexShrink: 0 }} /> {rideLocation(ride)}</p>
-                          <p style={{ fontSize: 12, color: '#9ca3af', marginBottom: 4 }}>{ride.departure_mode === 'IMMEDIATE' ? 'Immediate departure' : formatRideDate(ride.scheduled_at)}</p>
+                          <p style={{ fontSize: 12, marginBottom: 4 }}>{ride.departure_mode === 'IMMEDIATE' ? 'Immediate departure' : formatRideDate(ride.scheduled_at)}</p>
+                          <p><strong>{rideScheduleLabel(phase)}</strong></p>
                           <BriefingSummary compact value={ride.briefing} />
                           {application && <p>{admissionMessage(application.status)}{application.queue_position ? ' Your position is ' + application.queue_position + '.' : ''}</p>}
                           <RideMeta ride={ride} />
@@ -728,14 +747,14 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
                             disabled={joiningThis}
                             onClick={(e) => {
                               e.stopPropagation();
-                              if (alreadyJoined || completed || application || ride.status === 'ACTIVE') {
+                              if (alreadyJoined || viewOnly || application) {
                                 handleSelectRide(ride.id, e.currentTarget);
                               } else {
                                 setJoinReview(ride);
                               }
                             }}
                           >
-                            {joiningThis ? '...' : (application ? 'VIEW REQUEST' : alreadyJoined || completed || ride.status === 'ACTIVE' ? 'VIEW' : joinLabel(ride, 'Join').toUpperCase())}
+                            {joiningThis ? '...' : (application ? 'VIEW REQUEST' : alreadyJoined || viewOnly ? 'VIEW' : joinLabel(ride, 'Join').toUpperCase())}
                           </button>
                         </div>
                       </div>

@@ -12,6 +12,7 @@ import RideBikeChoice from './RideBikeChoice';
 import OwnerEventListings from './OwnerEventListings';
 import OfflineRidePack from './OfflineRidePack';
 import UserAvatar from '../core/UserAvatar';
+import { rideScheduleLabel, rideScheduleState } from '../../lib/rideTiming';
 import './RideDetailsPane.css';
 
 const EMPTY = [];
@@ -150,6 +151,7 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
     {notice && <p className="ride-details-notice" role="status">{notice}</p>}
     {selectedRide.description && <p className="ride-details-description">{selectedRide.description}</p>}
     <dl className="ride-details-facts">
+      <div><dt>Ride status</dt><dd>{rideScheduleLabel(rideScheduleState(selectedRide))}</dd></div>
       <div><dt>Departure · local time</dt><dd>{selectedRide.departure_mode === 'IMMEDIATE' ? 'Immediate departure' : dateLabel(selectedRide.scheduled_at || selectedRide.scheduledAt)}</dd></div>
       <div><dt>Distance</dt><dd>{savedDistanceLabel(selectedRide)}</dd></div>
       <div><dt>Estimated duration</dt><dd>{durationLabel(selectedRide.routing?.route_kind === 'unavailable' ? null : selectedRide.estimated_duration_min)}</dd></div>

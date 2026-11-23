@@ -1,4 +1,5 @@
 import { routeProfileLabel } from '../../lib/routeGuidance';
+import { rideScheduleState } from '../../lib/rideTiming';
 import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { v4 as uuid } from 'uuid';
@@ -21,6 +22,7 @@ export function CurrentRideBriefing({ ride }) {
   return <section aria-label="Current ride briefing" className="ride-current-plan">
     <h3>Current ride briefing</h3>
     <p><strong>{ride.title}</strong></p>
+    {rideScheduleState(ride) === 'OVERDUE' && <p>The scheduled departure passed and the group has not started.</p>}
     <p>Departure · {ride.departure_mode === 'IMMEDIATE' ? 'Immediate departure' : date(ride.scheduled_at || ride.scheduledAt) || 'Time not provided'}</p>
     {meeting && <p>Meet at {meeting}</p>}
     <p>{routeProfileLabel(ride)}. Motorcycle access and live closures are unverified.</p>

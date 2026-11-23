@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -44,22 +45,47 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
     List<Ride> findByPrivacy(String privacy);
     List<Ride> findByStatusAndPrivacy(String status, String privacy);
 
+    String UPCOMING = "(r.status IN ('PLANNED','PUBLISHED') AND (r.immediateDeparture = true OR r.scheduledAt > :asOf))";
+    String OVERDUE = "(r.status IN ('PLANNED','PUBLISHED') AND r.scheduledAt <= :asOf)";
+    String ACTIVE = "(r.status = 'ACTIVE')";
+    String MEMBER = "(r.creatorId = :userId OR EXISTS (SELECT p.id FROM RideParticipant p " +
+            "WHERE p.rideId = r.id AND p.userId = :userId AND p.status = 'ACCEPTED'))";
     String VISIBLE_FILTER = "FROM Ride r WHERE (:status IS NULL OR r.status = :status) " +
-           "AND ((:mine = true AND (r.creatorId = :userId OR r.id IN (SELECT p.rideId FROM RideParticipant p WHERE p.userId = :userId AND p.status = 'ACCEPTED'))) OR (:mine = false AND r.privacy = 'PUBLIC')) " +
-           "AND (:view = 'all' OR (:view = 'upcoming' AND r.status NOT IN ('COMPLETED','CANCELLED')) OR (:view = 'history' AND r.status IN ('COMPLETED','CANCELLED'))) " +
-           "AND (:search = '' OR LOWER(r.title) LIKE CONCAT('%', :search, '%') OR LOWER(r.description) LIKE CONCAT('%', :search, '%') OR LOWER(r.startLocationName) LIKE CONCAT('%', :search, '%') OR LOWER(r.endLocationName) LIKE CONCAT('%', :search, '%')) " ;
+            "AND ((:mine = true AND " + MEMBER + ") OR (:mine = false AND r.privacy = 'PUBLIC')) " +
+            "AND (:view = 'all' OR (:view = 'upcoming' AND " + UPCOMING + ") OR (:view = 'overdue' AND " + OVERDUE +
+            ") OR (:view = 'active' AND " + ACTIVE + ") OR (:view = 'history' AND r.status IN ('COMPLETED','CANCELLED'))) " +
+            "AND (:search = '' OR LOWER(r.title) LIKE CONCAT('%', :search, '%') OR LOWER(r.description) LIKE CONCAT('%', :search, '%') " +
+            "OR LOWER(r.startLocationName) LIKE CONCAT('%', :search, '%') OR LOWER(r.endLocationName) LIKE CONCAT('%', :search, '%'))";
 
     @Query("SELECT r.id " + VISIBLE_FILTER + " ORDER BY r.createdAt DESC, r.id DESC")
-    List<UUID> findVisibleRideIds(@Param("status") String status, @Param("mine") boolean mine, @Param("userId") UUID userId, @Param("search") String search, @Param("view") String view, org.springframework.data.domain.Pageable pageable);
+    List<UUID> findVisibleRideIds(@Param("status") String status, @Param("mine") boolean mine,
+            @Param("userId") UUID userId, @Param("search") String search, @Param("view") String view,
+            @Param("asOf") ZonedDateTime asOf, org.springframework.data.domain.Pageable pageable);
 
     @Query("SELECT COUNT(r) " + VISIBLE_FILTER)
-    long countVisibleRides(@Param("status") String status, @Param("mine") boolean mine, @Param("userId") UUID userId, @Param("search") String search, @Param("view") String view);
+    long countVisibleRides(@Param("status") String status, @Param("mine") boolean mine, @Param("userId") UUID userId,
+            @Param("search") String search, @Param("view") String view, @Param("asOf") ZonedDateTime asOf);
 
     @Query("SELECT DISTINCT r FROM Ride r LEFT JOIN FETCH r.waypoints WHERE r.id IN :ids")
     List<Ride> findAllWithWaypoints(@Param("ids") List<UUID> ids);
 
-    @Query("SELECT r.status, COUNT(r), COALESCE(SUM(r.totalDistanceKm), 0), COALESCE(SUM(r.estimatedDurationMin), 0) FROM Ride r WHERE r.creatorId = :userId OR r.id IN (SELECT p.rideId FROM RideParticipant p WHERE p.userId = :userId AND p.status = 'ACCEPTED') GROUP BY r.status")
-    List<Object[]> aggregateUserRides(@Param("userId") UUID userId);
+    interface RideStats {
+        long getTotal();
+        long getCompleted();
+        long getUpcoming();
+        long getOverdue();
+        long getActive();
+        double getDistanceKm();
+        double getDurationMin();
+    }
+
+    @Query("SELECT COUNT(r) AS total, COALESCE(SUM(CASE WHEN r.status = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed, " +
+            "COALESCE(SUM(CASE WHEN " + UPCOMING + " THEN 1 ELSE 0 END), 0) AS upcoming, " +
+            "COALESCE(SUM(CASE WHEN " + OVERDUE + " THEN 1 ELSE 0 END), 0) AS overdue, " +
+            "COALESCE(SUM(CASE WHEN " + ACTIVE + " THEN 1 ELSE 0 END), 0) AS active, " +
+            "COALESCE(SUM(r.totalDistanceKm), 0) AS distanceKm, COALESCE(SUM(r.estimatedDurationMin), 0) AS durationMin " +
+            "FROM Ride r WHERE " + MEMBER)
+    RideStats aggregateUserRides(@Param("userId") UUID userId, @Param("asOf") ZonedDateTime asOf);
 
     /** Single-ride fetch that eagerly loads waypoints via JOIN FETCH (avoids LazyInitializationException). */
     @Query("SELECT r FROM Ride r LEFT JOIN FETCH r.waypoints WHERE r.id = :id")

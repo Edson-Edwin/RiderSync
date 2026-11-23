@@ -118,6 +118,16 @@ public class RideController {
         return ResponseEntity.ok(rideService.updateBriefing(id,userId,request.expectedUpdatedAt(),request.briefing()));
     }
 
+    public record DeparturePatch(@jakarta.validation.constraints.NotNull java.time.ZonedDateTime expectedUpdatedAt,
+                                 @jakarta.validation.constraints.NotNull java.time.ZonedDateTime scheduledAt) {}
+
+    @PatchMapping("/{id}/departure")
+    public ResponseEntity<RideDto.RideResponse> updateDeparture(@PathVariable UUID id,
+            @AuthenticationPrincipal UUID userId, @Valid @RequestBody DeparturePatch request) {
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(rideService.updateDeparture(id, userId, request.expectedUpdatedAt(), request.scheduledAt()));
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteRide(@PathVariable UUID id, @AuthenticationPrincipal UUID userId, org.springframework.security.core.Authentication authentication) {
         boolean isAdmin = authentication != null && authentication.getAuthorities().stream()
