@@ -2,6 +2,7 @@ package com.ridersync.auth.controller;
 
 import com.ridersync.auth.domain.User;
 import com.ridersync.auth.service.AccountSecurityService;
+import com.ridersync.auth.service.SupportCaseService;
 import java.util.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,62 +16,41 @@ import org.springframework.web.server.ResponseStatusException;
 public class AdminOperationsController {
   private final JdbcTemplate db;
   private final AccountSecurityService security;
+  private final SupportCaseService support;
+  private static final String GENERAL_AUDIT = " FROM auth_schema.audit_log WHERE left(action,5)<>'CASE_'";
 
-  public AdminOperationsController(JdbcTemplate db, AccountSecurityService security) {
+  public AdminOperationsController(JdbcTemplate db, AccountSecurityService security, SupportCaseService support) {
     this.db = db;
     this.security = security;
+    this.support = support;
   }
 
   @GetMapping("/cases")
   public Object cases(
+      @AuthenticationPrincipal User user,
       @RequestParam(defaultValue = "OPEN") String status,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "false") boolean paginate) {
-    if (!Set.of("OPEN", "IN_REVIEW", "RESOLVED", "REJECTED").contains(status)
-        || page < 0
-        || page > 100000) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-    var items =
-        db.queryForList(
-            "SELECT"
-                + " id,user_id,category,subject,reference,description,status,resolution,created_at,updated_at"
-                + " FROM auth_schema.support_cases WHERE status=? ORDER BY created_at DESC,id DESC"
-                + " LIMIT 25 OFFSET ?",
-            status,
-            page * 25);
-    return paginate
-        ? Map.of(
-            "items",
-            items,
-            "page_count",
-            (db.queryForObject(
-                        "SELECT count(*) FROM auth_schema.support_cases WHERE status=?",
-                        Long.class,
-                        status)
-                    + 24)
-                / 25)
-        : items;
+    return support.queue(user.getId(), status, page, paginate);
   }
+
+  @PostMapping("/cases/{id}/claim")
+  @Transactional
+  public Map<String, String> claim(@AuthenticationPrincipal User user, @PathVariable UUID id) {
+    if (support.claim(user.getId(), id)) security.audit(user.getId(), "CASE_CLAIMED", id.toString(), "");
+    return Map.of("status", "IN_REVIEW");
+  }
+
+  public record Review(String status, String resolution, Long revision) {}
 
   @PatchMapping("/cases/{id}")
   @Transactional
   public Map<String, String> update(
-      @AuthenticationPrincipal User user,
-      @PathVariable UUID id,
-      @RequestBody Map<String, String> body) {
-    String status = body.getOrDefault("status", ""),
-        note = AccountControlController.bounded(body.get("resolution"), 2000, true);
-    if (!Set.of("OPEN", "IN_REVIEW", "RESOLVED", "REJECTED").contains(status))
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-    int count =
-        db.update(
-            "UPDATE auth_schema.support_cases SET status=?,resolution=?,updated_at=now() WHERE"
-                + " id=?",
-            status,
-            note,
-            id);
-    if (count == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-    security.audit(user.getId(), "CASE_" + status, id.toString(), note);
-    return Map.of("status", status);
+      @AuthenticationPrincipal User user, @PathVariable UUID id, @RequestBody Review body) {
+    String note = AccountControlController.bounded(body.resolution(), 2000, true);
+    support.update(user.getId(), id, body.status(), note, body.revision());
+    security.audit(user.getId(), "CASE_" + body.status(), id.toString(), "");
+    return Map.of("status", body.status());
   }
 
   @GetMapping("/audit")
@@ -80,7 +60,7 @@ public class AdminOperationsController {
     if (page < 0 || page > 100000) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     var items =
         db.queryForList(
-            "SELECT id,actor_id,action,target_id,detail,created_at FROM auth_schema.audit_log ORDER"
+            "SELECT id,actor_id,action,target_id,detail,created_at" + GENERAL_AUDIT + " ORDER"
                 + " BY created_at DESC,id DESC LIMIT 25 OFFSET ?",
             page * 25);
     return paginate
@@ -88,7 +68,7 @@ public class AdminOperationsController {
             "items",
             items,
             "page_count",
-            (db.queryForObject("SELECT count(*) FROM auth_schema.audit_log", Long.class) + 24) / 25)
+            (db.queryForObject("SELECT count(*)" + GENERAL_AUDIT, Long.class) + 24) / 25)
         : items;
   }
 

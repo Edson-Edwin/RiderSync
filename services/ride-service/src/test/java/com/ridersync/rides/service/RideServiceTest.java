@@ -59,6 +59,34 @@ class RideServiceTest {
         assertEquals(403,assertThrows(ResponseStatusException.class,()->rideService.getRideById(rideId,UUID.randomUUID())).getStatusCode().value());
     }
 
+    @Test void removedRiderCannotRejoinWithPublicJoinOrCodeAndOnlyOwnerCanRestore() {
+        UUID rideId=UUID.randomUUID(), owner=UUID.randomUUID(), member=UUID.randomUUID(), coLeader=UUID.randomUUID();
+        var ride=Ride.builder().id(rideId).creatorId(owner).title("Morning ride").status("PLANNED").privacy("PUBLIC").build();
+        when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
+        rideService.removeParticipant(rideId,owner,member);
+        var writes=inOrder(participantRepository,locationSnapshotRepository);
+        writes.verify(participantRepository).recordRemoval(rideId,member);
+        writes.verify(participantRepository).deleteByRideIdAndUserId(rideId,member);
+        writes.verify(locationSnapshotRepository).deleteByRideIdAndUserId(rideId,member);
+
+        when(rideRepository.findForUpdate(rideId)).thenReturn(Optional.of(ride));
+        when(participantRepository.wasRemoved(rideId,member)).thenReturn(true);
+        assertEquals(403,assertThrows(ResponseStatusException.class,()->rideService.joinRide(rideId,member)).getStatusCode().value());
+        when(rideRepository.findPrivateForJoin("old-code")).thenReturn(Optional.of(ride));
+        assertEquals(403,assertThrows(ResponseStatusException.class,()->rideService.joinRideByCode("old-code",member)).getStatusCode().value());
+
+        when(participantRepository.findByRideIdAndUserId(rideId,coLeader)).thenReturn(Optional.of(
+                RideParticipant.builder().userId(coLeader).status("ACCEPTED").role("CO_LEADER").build()));
+        when(authServiceClient.getUserByEmail("rider@example.test")).thenReturn(java.util.Map.of("id",member.toString()));
+        assertEquals(403,assertThrows(ResponseStatusException.class,
+                ()->rideService.inviteUser(rideId,coLeader,"rider@example.test")).getStatusCode().value());
+        verify(participantRepository,never()).clearRemoval(rideId,member);
+
+        when(participantRepository.save(any(RideParticipant.class))).thenAnswer(invocation->invocation.getArgument(0));
+        assertEquals("INVITED",rideService.inviteUser(rideId,owner,"rider@example.test").getStatus());
+        verify(participantRepository).clearRemoval(rideId,member);
+    }
+
     @Mock
     private RideRepository rideRepository;
 

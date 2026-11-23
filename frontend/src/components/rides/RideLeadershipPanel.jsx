@@ -130,7 +130,7 @@ export default function RideLeadershipPanel({ ride, userId, leadership, rollCall
               revision => RidesAPI.offerRole(rideId, target, role, revision), role === 'OWNER')}>{role === 'OWNER' ? 'Offer ownership' : 'Offer role'}</button>
             {['CO_LEADER', 'SWEEP'].includes(selectedRole) && <button type="button" disabled={!canAct} onClick={e => ask(e,
               'Revoke role', `${name(target)} will become a rider immediately.`, revision => RidesAPI.revokeRole(rideId, target, revision), true)}>Revoke role</button>}
-            <button type="button" disabled={!canAct} onClick={e => ask(e, 'Remove rider', `Remove ${name(target)} from this ride and withdraw their role offers?`,
+            <button type="button" disabled={!canAct} onClick={e => ask(e, 'Remove rider', `Remove ${name(target)} from this ride? They lose ride chat and location access. Only a new invitation from the owner restores admission.`,
               () => RidesAPI.removeParticipant(rideId, target), true)}>Remove rider</button>
           </div>
           {offerHint && <p>{offerHint}</p>}

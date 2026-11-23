@@ -122,6 +122,7 @@ function RideChat({ rideId, user }) {
             <div className="chat-reactions">{Object.entries(message.reactions || {}).map(([emoji,ids]) => <button key={emoji} aria-pressed={ids.includes(user.id)} disabled={actionBusy} onClick={() => action(message,'reaction',!ids.includes(user.id),emoji)}>{emoji} {ids.length}</button>)}</div>
             <div className="chat-message-actions"><button type="button" onClick={() => { setReply(message); textRef.current?.focus(); }}>Reply</button>
               <select aria-label={`React to message from ${sender}`} disabled={actionBusy} value="" onChange={e => { if(e.target.value) void action(message,'reaction',true,e.target.value); }}><option value="">React</option>{['👍','❤️','😂','😮','🙏','✅'].map(emoji => <option key={emoji}>{emoji}</option>)}</select>
+              {!mine && <Link to="/support" state={{ supportReference: { type: 'MESSAGE', id: message.id, category: 'MODERATION' } }}>Report message</Link>}
               {leader && <button disabled={actionBusy} onClick={() => action(message,'pin',!message.pinned)}>{message.pinned ? 'Unpin' : 'Pin'}</button>}
             </div>
             <footer className="chat-message-meta"><time dateTime={message.timestamp} title={new Date(message.timestamp).toLocaleString()}>{localTime(message.timestamp)}</time>{mine && <MessageTick message={message} />}</footer>

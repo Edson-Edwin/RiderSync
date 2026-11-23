@@ -114,50 +114,178 @@ const pages = {
     sections: [
       [
         "Get help",
-        "Submit a support request, report misconduct, or raise a booking dispute. Include the ride, booking, message or agency reference and explain what happened. Do not include passwords, authentication codes or full payment-card details. This queue is not monitored as an emergency dispatch service.",
+        "Submit a support request, report misconduct, or raise a booking dispute. Include the ride, booking, message or agency reference and explain what happened. Do not include passwords, authentication codes or full payment-card details. Support handles requests as staff are available. We do not promise a response time or dispatch emergency help.",
       ],
     ],
   },
 };
+const statusLabel = {
+  OPEN: "Awaiting assignment",
+  IN_REVIEW: "Assigned to a reviewer",
+  RESOLVED: "Resolved",
+  REJECTED: "Closed without action",
+};
+
+function SupportCases({ initialLink, user }) {
+  const client = useQueryClient();
+  const [category, setCategory] = useState(initialLink?.category || "SUPPORT");
+  const [subject, setSubject] = useState("");
+  const [reference, setReference] = useState("");
+  const [referenceType, setReferenceType] = useState(initialLink?.type || "");
+  const [referenceId, setReferenceId] = useState(initialLink?.id || "");
+  const [reportedUserId, setReportedUserId] = useState(initialLink?.reportedUserId || "");
+  const [description, setDescription] = useState("");
+  const [appealing, setAppealing] = useState(null);
+  const [reason, setReason] = useState("");
+  const [message, setMessage] = useState("");
+  const [failure, setFailure] = useState("");
+  const [busy, setBusy] = useState(false);
+  const queryKey = ["support-cases", user.id];
+  const cases = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => apiFetch("/users/me/support-cases", { signal }),
+    retry: 1,
+    gcTime: 0,
+  });
+  const submit = async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    setFailure("");
+    try {
+      const result = await apiFetch("/users/me/support-cases", {
+        method: "POST",
+        body: JSON.stringify({
+          category, subject, reference, description,
+          ...(referenceType && {
+            reference_type: referenceType, reference_id: referenceId,
+            ...(referenceType === "RIDE" && category === "MODERATION" && reportedUserId && { reported_user_id: reportedUserId }),
+          }),
+        }),
+      });
+      setMessage(`Request submitted. Keep this reference ${result.id}.`);
+      setSubject("");
+      setReference("");
+      setReferenceType("");
+      setReferenceId("");
+      setReportedUserId("");
+      setDescription("");
+      await client.invalidateQueries({ queryKey });
+    } catch (error) {
+      setFailure(error.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const appeal = async (event) => {
+    event.preventDefault();
+    if (busy || !reason.trim()) return;
+    setBusy(true);
+    setMessage("");
+    setFailure("");
+    try {
+      await apiFetch(`/users/me/support-cases/${encodeURIComponent(appealing)}/appeal`, {
+        method: "POST", body: JSON.stringify({ reason }),
+      });
+      setAppealing(null);
+      setReason("");
+      setMessage("Appeal submitted for a different reviewer.");
+      await client.invalidateQueries({ queryKey });
+    } catch (error) {
+      setFailure(error.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <form aria-label="Support request" onSubmit={submit}>
+        <label>Request type
+          <select value={category} onChange={(event) => setCategory(event.target.value)}>
+            <option value="SUPPORT">General support</option>
+            <option value="MODERATION">Report misconduct</option>
+            <option value="DISPUTE">Booking dispute</option>
+          </select>
+        </label>
+        <label>Subject
+          <input required maxLength={160} value={subject} onChange={(event) => setSubject(event.target.value)} />
+        </label>
+        <label>Link to a RiderSync record (optional)
+          <select value={referenceType} onChange={(event) => {
+            setReferenceType(event.target.value);
+            setReferenceId("");
+            setReportedUserId("");
+          }}>
+            <option value="">No linked record</option>
+            <option value="RIDE">Ride</option>
+            <option value="MESSAGE">Ride message</option>
+            <option value="BOOKING">Rental booking</option>
+          </select>
+        </label>
+        {referenceType && (
+          <label>{referenceType === "BOOKING" ? "Booking ID" : referenceType === "MESSAGE" ? "Message ID" : "Ride ID"}
+            <input required maxLength={200} value={referenceId} onChange={(event) => {
+              setReferenceId(event.target.value);
+              setReportedUserId("");
+            }} />
+          </label>
+        )}
+        {referenceType === "RIDE" && category === "MODERATION" && (
+          <label>Reported rider ID (optional)
+            <input maxLength={36} value={reportedUserId} onChange={(event) => setReportedUserId(event.target.value)} />
+          </label>
+        )}
+        {!referenceType && (
+          <label>Other reference (optional)
+            <input maxLength={200} value={reference} onChange={(event) => setReference(event.target.value)} />
+          </label>
+        )}
+        <label>What happened?
+          <textarea required rows={5} maxLength={4000} value={description} onChange={(event) => setDescription(event.target.value)} />
+        </label>
+        <p>Only your assigned reviewer sees the report and linked reference. RiderSync checks your access before saving a linked record.</p>
+        <button disabled={busy}>Submit request</button>
+      </form>
+      {message && <p role="status">{message}</p>}
+      {failure && <p role="alert">{failure}</p>}
+      <h2>Your requests</h2>
+      {cases.error && <p role="alert">{cases.error.message}</p>}
+      {cases.isPending && <p role="status">Loading your requests…</p>}
+      {cases.data?.map((item) => (
+        <article key={item.id}>
+          <strong>{item.subject}</strong>
+          <p>{statusLabel[item.status] || item.status} · {item.id}</p>
+          <p>{item.team?.replaceAll("_", " ").toLowerCase()} · {item.severity?.toLowerCase()} priority</p>
+          {item.resolution && <p>{item.resolution}</p>}
+          {item.appealed && <p>Appeal submitted. Previous decision {statusLabel[item.original_outcome] || item.original_outcome}.</p>}
+          {appealing === item.id ? (
+            <form aria-label="Appeal decision" onSubmit={appeal}>
+              <label>Why should we reconsider?
+                <textarea required maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} />
+              </label>
+              <button disabled={busy || !reason.trim()}>Submit appeal</button>
+              <button type="button" disabled={busy} onClick={() => { setAppealing(null); setReason(""); }}>Cancel</button>
+            </form>
+          ) : !item.appealed && ["RESOLVED", "REJECTED"].includes(item.status) && (
+            <button disabled={busy} onClick={() => { setAppealing(item.id); setReason(""); }}>Appeal decision</button>
+          )}
+        </article>
+      ))}
+    </>
+  );
+}
+
 export default function HelpCenter() {
   const { topic } = useParams(),
     location = useLocation(),
     key = topic || location.pathname.split("/")[1],
     content = pages[key] || pages.support;
-  const { user, setShowAuthModal } = useAuth(),
-    client = useQueryClient();
-  const [category, setCategory] = useState("SUPPORT"),
-    [subject, setSubject] = useState(""),
-    [reference, setReference] = useState(() => typeof location.state?.bookingReference === "string" ? location.state.bookingReference.slice(0, 200) : ""),
-    [description, setDescription] = useState(""),
-    [message, setMessage] = useState(""),
-    [busy, setBusy] = useState(false);
-  const cases = useQuery({
-    queryKey: ["support-cases", user?.id],
-    enabled: !!user,
-    queryFn: () => apiFetch("/users/me/support-cases"),
-    retry: 1,
-  });
-  const submit = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    setMessage("");
-    try {
-      const result = await apiFetch("/users/me/support-cases", {
-        method: "POST",
-        body: JSON.stringify({ category, subject, reference, description }),
-      });
-      setMessage(`Request submitted. Reference: ${result.id}`);
-      setSubject("");
-      setReference("");
-      setDescription("");
-      await client.invalidateQueries({ queryKey: ["support-cases", user.id] });
-    } catch (e) {
-      setMessage(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { user, setShowAuthModal } = useAuth();
+  const bookingReference = location.state?.bookingReference;
+  const initialLink = typeof bookingReference === "string"
+    ? { type: "BOOKING", id: bookingReference.slice(0, 200), category: "DISPUTE" }
+    : location.state?.supportReference;
   return (
     <main className="help-page">
       <nav aria-label="Help topics">
@@ -183,64 +311,7 @@ export default function HelpCenter() {
               Sign in to submit a request
             </button>
           ) : (
-            <>
-              <form aria-label="Support request" onSubmit={submit}>
-                <label>
-                  Request type
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                  >
-                    <option value="SUPPORT">General support</option>
-                    <option value="MODERATION">Report misconduct</option>
-                    <option value="DISPUTE">Booking dispute</option>
-                  </select>
-                </label>
-                <label>
-                  Subject
-                  <input
-                    required
-                    maxLength={160}
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Ride, booking, message or agency reference
-                  <input
-                    maxLength={200}
-                    value={reference}
-                    onChange={(e) => setReference(e.target.value)}
-                  />
-                </label>
-                <label>
-                  What happened?
-                  <textarea
-                    required
-                    rows={5}
-                    maxLength={4000}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                  />
-                </label>
-                <button disabled={busy}>
-                  {busy ? "Submitting…" : "Submit request"}
-                </button>
-              </form>
-              {message && <p role="status">{message}</p>}
-              <h2>Your requests</h2>
-              {cases.error && <p role="alert">{cases.error.message}</p>}
-              {Array.isArray(cases.data) &&
-                cases.data.map((c) => (
-                  <article key={c.id}>
-                    <strong>{c.subject}</strong>
-                    <p>
-                      {c.status.replaceAll("_", " ")} · Reference: {c.id}
-                    </p>
-                    <p>{c.resolution || "Awaiting review"}</p>
-                  </article>
-                ))}
-            </>
+            <SupportCases key={`${user.id}:${location.key}`} user={user} initialLink={initialLink} />
           )}
         </>
       )}

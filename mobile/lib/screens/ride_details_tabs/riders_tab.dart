@@ -135,7 +135,7 @@ class _RidersTabState extends State<RidersTab> {
     if (action == 'remove') {
       if (!await _confirm(
           'Remove this rider?',
-          '$name will lose access to the ride chat and live locations.',
+          '$name will lose access to the ride chat and live locations. Only a new invitation from the owner restores admission.',
           'Remove rider')) {
         return;
       }

@@ -470,6 +470,7 @@ public class RideService {
     }
 
     private RideDto.ParticipantResponse requestSeat(Ride ride, UUID user, Optional<RideParticipant> existing) {
+        ensureNotRemoved(ride.getId(), user);
         if (existing.isPresent()) {
             if (List.of("ACCEPTED","REQUESTED","WAITLISTED").contains(existing.get().getStatus())) {
                 return mapToParticipantResponse(existing.get());
@@ -582,6 +583,11 @@ public class RideService {
         Optional<RideParticipant> existing = participantRepository.findByRideIdAndUserId(rideId, inviteeId);
         if (existing.isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "User is already invited or a member");
+        }
+
+        if (participantRepository.wasRemoved(rideId, inviteeId)) {
+            ensureOwner(ride, inviterId);
+            participantRepository.clearRemoval(rideId, inviteeId);
         }
 
         RideParticipant participant = RideParticipant.builder()
@@ -710,6 +716,7 @@ public class RideService {
             ensureLeaderAccess(ride, requesterId);
         }
 
+        ensureNotRemoved(rideId, participantUserId);
         RideParticipant participant = participantRepository.findForUpdate(rideId, participantUserId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Participant not found in this ride"));
 
@@ -763,8 +770,15 @@ public class RideService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot remove the ride creator");
         }
 
+        participantRepository.recordRemoval(rideId, participantUserId);
         participantRepository.deleteByRideIdAndUserId(rideId, participantUserId);
         locationSnapshotRepository.deleteByRideIdAndUserId(rideId, participantUserId);
+    }
+
+    private void ensureNotRemoved(UUID rideId, UUID userId) {
+        if (participantRepository.wasRemoved(rideId, userId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot join this ride. Contact support if you need help.");
+        }
     }
 
     @Transactional
