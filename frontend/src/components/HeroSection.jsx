@@ -1,141 +1,69 @@
-import useReducedMotion from '../hooks/useReducedMotion';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { motion } from 'framer-motion';
+import React, { useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ownerListingEntry, validJoinCode } from '../lib/landingEntry';
 import ProductInstallSection from './ProductInstallSection';
-import { CrowdCanvas } from './ui/crowd-canvas';
-import { TextEffect } from './core/text-effect';
+import './HeroSection.css';
 
-export default function HeroSection({ showProducts = false, joinCode, webHref }) {
-  if (showProducts) return <ProductInstallSection joinCode={joinCode} webHref={webHref} />;
-  return <HomePage joinCode={joinCode} webHref={webHref} />;
+function RideInviteForm({ joinCode, onJoin }) {
+  const navigate = useNavigate();
+  const input = useRef(null);
+  const [code, setCode] = useState(joinCode || '');
+  const [error, setError] = useState('');
+
+  function submit(event) {
+    event.preventDefault();
+    const chosen = validJoinCode(code.trim());
+    if (!chosen) {
+      setError('Enter the 5 to 15 letters and numbers from your ride invitation.');
+      input.current?.focus();
+      return;
+    }
+    onJoin(chosen);
+    navigate('/rides');
+  }
+
+  return <form className="home-invite" onSubmit={submit} aria-label="Open a ride invitation">
+    <label htmlFor="home-ride-code">Have a ride code?</label>
+    <div className="home-code-entry">
+      <input id="home-ride-code" ref={input} value={code} maxLength={80}
+        autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="Enter code"
+        aria-invalid={Boolean(error)} aria-describedby={error ? 'home-code-error' : 'home-code-help'}
+        onChange={event => { setCode(event.target.value); setError(''); }} />
+      <button type="submit">Open invite</button>
+    </div>
+    {error ? <p id="home-code-error" className="home-code-error" role="alert">{error}</p>
+      : <p id="home-code-help">Sign in to review the plan before you join.</p>}
+  </form>;
 }
 
-function HomePage({ joinCode, webHref }) {
-  const reduced = useReducedMotion();
-  const [mounted, setMounted] = useState(false);
-  const containerRef = useRef(null);
-  const aboutRef = useRef(null);
-
-  const cols = window.innerWidth < 768 ? 12 : 20;
-  const rows = cols;
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  const tiles = useMemo(() => {
-    return Array.from({ length: cols * rows }).map(() => Math.floor(Math.random() * 360));
-  }, [cols, rows]);
-
-  return (
-    <div className="flex flex-col w-full bg-white relative">
-      {/* 100vh Hero Section */}
-      <div
-        ref={containerRef}
-        className="relative w-full h-[100vh]"
-        style={{ marginTop: '0px', backgroundColor: '#ffffff' }}
-      >
-        {/* Sticky Background Grid that stays in viewport while scrolling */}
-        <div className="absolute top-0 w-full h-[100vh] overflow-hidden pointer-events-none" style={{ clipPath: 'inset(0)' }}>
-          <style>
-            {`
-              .interactive-3d-tile {
-                width: 100%;
-                height: 100%;
-                border-right: 1px solid rgba(0, 0, 0, 0.05);
-                border-bottom: 1px solid rgba(0, 0, 0, 0.05);
-                background-color: transparent;
-                transition: background-color 5s ease-out;
-                cursor: crosshair;
-                pointer-events: auto;
-              }
-              .interactive-3d-tile:hover {
-                background-color: var(--hover-color, rgba(166, 102, 250, 0.35));
-                transition: background-color 0s;
-              }
-            `}
-          </style>
-
-          {/* 3D Perspective Plane Container */}
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              perspective: '1200px',
-              transformStyle: 'preserve-3d',
-              pointerEvents: 'none',
-            }}
-          >
-            <div
-              style={{
-                position: 'absolute',
-                left: '50%',
-                top: '40%',
-                width: '140rem',
-                height: '140rem',
-                transform: 'translate(-50%, -50%) rotateX(68deg) rotateY(0deg) rotateZ(0deg) scale(1.1)',
-                transformStyle: 'preserve-3d',
-                display: 'grid',
-                gridTemplateColumns: `repeat(${cols}, 1fr)`,
-                gridTemplateRows: `repeat(${rows}, 1fr)`,
-                pointerEvents: 'none',
-              }}
-            >
-              {mounted &&
-                tiles.map((hue, i) => (
-                  <div
-                    key={i}
-                    className="interactive-3d-tile"
-                    style={{ '--hover-color': `hsla(${hue}, 100%, 65%, 0.6)` }}
-                  />
-                ))}
-            </div>
-          </div>
-
-          {/* Smooth Edge Mask to fade out the grid cleanly into the white background */}
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              pointerEvents: 'none',
-              background: 'radial-gradient(ellipse 70% 60% at 50% 30%, transparent 20%, rgba(255, 255, 255, 0.85) 60%, #ffffff 80%)',
-            }}
-          />
-        </div>
-
-        {/* Centered Hero Text */}
-        <div className="absolute top-0 left-0 w-full h-[100vh] pointer-events-none flex flex-col items-center justify-center text-center z-20">
-          <motion.h1
-            initial={{ opacity: 0, y: reduced ? 0 : 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: "easeOut" }}
-            className="text-5xl sm:text-6xl md:text-7xl font-bold tracking-tight text-zinc-900 leading-tight"
-          >
-            Ride together. Stay connected.<br />
-            Every journey, safer.
-          </motion.h1>
-        </div>
-
-        {/* Crowd Canvas - Walking Peeps at the bottom of the intro screen */}
-        <CrowdCanvas src="https://skiper-ui.com/images/peeps/all-peeps.png" rows={15} cols={7} />
+export default function HeroSection({ showProducts = false, joinCode, webHref, onJoin }) {
+  if (showProducts) return <ProductInstallSection joinCode={joinCode} webHref={webHref} />;
+  return <>
+    <section className="ridersync-home" aria-labelledby="home-title">
+      <div className="home-entry">
+        <h1 id="home-title">Make a plan.<br />Ride together.</h1>
+        <p className="home-intro">Bring the group’s route, stops and invitations into one place.</p>
+        <RideInviteForm joinCode={joinCode} onJoin={onJoin} />
+        <nav className="home-role-links" aria-label="Start with RiderSync">
+          <Link to="/rides?draft=1">Plan a ride</Link>
+          <Link to="/events/create">Host an event</Link>
+          <Link to={ownerListingEntry}>List a rental bike</Link>
+          <Link to="/events">Browse public events</Link>
+        </nav>
       </div>
 
-
-
-      {/* About Section */}
-      <div ref={aboutRef} className="w-full h-screen relative z-10 flex flex-col items-center justify-center px-6 bg-white">
-        <TextEffect
-          per="word"
-          preset="fade"
-          as="p"
-          triggerRef={aboutRef}
-          className="text-3xl md:text-5xl lg:text-6xl font-medium tracking-tight text-zinc-900 max-w-5xl text-center leading-snug"
-        >
-          RiderSync is a connected riding platform built to make every group ride safer, smarter, and more enjoyable.
-        </TextEffect>
-      </div>
-
-      <ProductInstallSection joinCode={joinCode} webHref={webHref} />
-    </div>
-  );
+      <section className="home-ride-example" aria-labelledby="home-example">
+        <p className="home-example-label">Sample group ride</p>
+        <h2 id="home-example">Saturday breakfast ride</h2>
+        <p className="home-example-stops">Meet up <span aria-hidden="true">→ </span>Tea stop <span aria-hidden="true">→ </span>Breakfast</p>
+        <ol>
+          <li>The leader picks the stops and sends a ride invite.</li>
+          <li>Friends review the plan and choose whether to join.</li>
+          <li>Riders can share their location with the group during the ride.</li>
+        </ol>
+        <p className="home-example-limits">This example uses no live locations or participant data. Route estimates do not verify motorcycle access.</p>
+      </section>
+    </section>
+    <ProductInstallSection joinCode={joinCode} webHref={webHref} />
+  </>;
 }

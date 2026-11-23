@@ -1,9 +1,11 @@
 import React from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import { useOwnerStatusQuery } from '../../../rentApi';
+import { ownerListingEntry } from '../../../lib/landingEntry';
 
 export default function OwnerGuard({ children }) {
+  const { pathname } = useLocation();
   const { user, loading: authLoading } = useAuth();
   const { data: ownerStatus, isLoading: ownerLoading, isError, refetch } = useOwnerStatusQuery({
     enabled: Boolean(user),
@@ -40,6 +42,7 @@ export default function OwnerGuard({ children }) {
   const isOwner = Boolean(ownerStatus?.isOwner ?? ownerStatus?.owner);
 
   if (ownerStatus && !isOwner) {
+    if (pathname === ownerListingEntry) return <Navigate to="/agency/login" replace state={{ fromListing: true }} />;
     return <Navigate to="/rental-owner/auth" replace />;
   }
 

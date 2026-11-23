@@ -4,6 +4,7 @@ import { rideMapDraftKey } from './lib/rideMapDraft';
 import { AccountRideDraftProvider } from './components/rides/AccountRideDraft';
 import { importWithAssetRecovery } from './lib/importWithAssetRecovery';
 import { readBrowserStorage, writeBrowserStorage } from './lib/browserStorage';
+import { landingEntry, validJoinCode } from './lib/landingEntry';
 import React, { useCallback, useEffect, useState, Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, useLocation, useMatch } from 'react-router-dom';
 
@@ -81,11 +82,6 @@ function GlobalLoader() {
   );
 }
 
-// Preserve case for current Base58 codes and older alphanumeric invitations.
-function validJoinCode(code) {
-  return typeof code === 'string' && /^[A-Za-z0-9]{5,15}$/.test(code) ? code : null;
-}
-
 function JoinRoute({ rememberInvite }) {
   const { code } = useParams();
   const { user, loading } = useAuth();
@@ -146,7 +142,7 @@ class MapErrorBoundary extends React.Component {
 }
 
 // Protected Route Wrapper
-const ProtectedRoute = ({ children, requireAdmin = false, bookingSignIn = false, updateSignIn = false, tripSignIn = false, eventOpsSignIn = false, garageSignIn = false }) => {
+const ProtectedRoute = ({ children, requireAdmin = false, bookingSignIn = false, updateSignIn = false, tripSignIn = false, eventOpsSignIn = false, garageSignIn = false, entrySignIn = null }) => {
   const { user, loading, authError, checkAuth, setShowAuthModal } = useAuth();
 
   React.useEffect(() => {
@@ -157,6 +153,10 @@ const ProtectedRoute = ({ children, requireAdmin = false, bookingSignIn = false,
   if (authError && !user) return <div role="alert" className="page-container-responsive"><p>{authError}</p><button onClick={checkAuth}>Retry connection</button></div>;
 
   if (!user) {
+    if (entrySignIn) return <div className="page-container-responsive">
+      <h1>{entrySignIn}</h1>
+      <button type="button" onClick={() => setShowAuthModal(true)}>Sign in to continue</button>
+    </div>;
     if (eventOpsSignIn) return <div className="page-container-responsive"><h1>Event access</h1><button onClick={()=>setShowAuthModal(true)}>Sign in to continue</button></div>;
     if (tripSignIn) return <div className="page-container-responsive"><h1>Private event itinerary</h1><button onClick={() => setShowAuthModal(true)}>Sign in to view your itinerary</button></div>;
     if (garageSignIn) return <div className="page-container-responsive"><h1>Private garage</h1>
@@ -182,6 +182,7 @@ function InnerApp() {
   const { user, loading, showAuthModal, setShowAuthModal, handleLogout, handleAuthSuccess, authNotice } = useAuth();
   useChatDelivery(user?.id);
   const navigate = useNavigate();
+  const location = useLocation();
   const sharedEvent = useMatch('/events/:id');
   const tripDetail = useMatch('/events/:id/trip');
   const tripList = useMatch('/my-event-trips');
@@ -202,6 +203,10 @@ function InnerApp() {
     writeBrowserStorage('sessionStorage', 'pendingJoinCode', code);
     setPendingJoinCode(code);
   }, []);
+  const currentPath = location.pathname + location.search;
+  const entryTitle = landingEntry(currentPath, pendingJoinCode);
+  const savedEntry = location.state?.landingEntry;
+  const afterProfile = landingEntry(savedEntry, pendingJoinCode) ? savedEntry : '/rides';
   const { data: ownerStatus } = useOwnerStatusQuery({ enabled: Boolean(user) });
 
   // Determine if we should hide footer (if current route is /maps)
@@ -217,18 +222,7 @@ function InnerApp() {
         <Suspense fallback={<GlobalLoader />}>
           <Routes>
           <Route path="/" element={
-            <HeroSection
-              joinCode={pendingJoinCode}
-              onOpenMap={() => navigate('/maps')}
-              onGetStarted={() => {
-                if (user) {
-                  navigate('/garage');
-                } else {
-                  setShowAuthModal(true);
-                }
-              }}
-              onShowTelemetry={() => navigate('/maps')}
-            />
+            <HeroSection joinCode={pendingJoinCode} onJoin={rememberInvite} />
           } />
           
           {['privacy','terms','cancellations','support','location-sharing'].map(path => <Route key={path} path={`/${path}`} element={<HelpCenter />} />)}
@@ -248,17 +242,17 @@ function InnerApp() {
 
           <Route path="/setup-profile" element={
             <ProtectedRoute>
-              <ProfileStepper user={user} onComplete={() => navigate('/rides')} />
+              <ProfileStepper user={user} onComplete={() => navigate(afterProfile, { replace: true })} />
             </ProtectedRoute>
           } />
 
           <Route path="/rides/:rideId/chat" element={<ProtectedRoute><RideChatPage /></ProtectedRoute>} />
           <Route path="/messages" element={<ProtectedRoute><MessagesPage /></ProtectedRoute>} />
           <Route path="/rides/:rideId?" element={
-            <ProtectedRoute updateSignIn={rideUpdateLink}>
+            <ProtectedRoute updateSignIn={rideUpdateLink} entrySignIn={entryTitle}>
               <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
                 <RidesRouteWrapper
-                  initialJoinCode={pendingJoinCode}
+                  initialJoinCode={location.search === '?draft=1' ? null : pendingJoinCode}
                   onClearJoinCode={() => rememberInvite(null)}
                   onOpenMapWithRide={ride => navigate(`/maps/${ride.id}`)}
                   onStartMapRideDraft={() => navigate('/maps?draft=1')}
@@ -271,7 +265,7 @@ function InnerApp() {
           <Route path="/clubs/:clubId?" element={<ClubWorkspace key={user?.id || 'public'} userId={user?.id} onSignIn={() => setShowAuthModal(true)} />} />
           <Route path="/events" element={<EventsFeed />} />
           <Route path="/events/create" element={
-            <ProtectedRoute>
+            <ProtectedRoute entrySignIn={entryTitle}>
               <CreateEventForm />
             </ProtectedRoute>
           } />
@@ -335,7 +329,7 @@ function InnerApp() {
           <Route path="/rental-owner/auth" element={<Navigate to="/agency/login" replace />} />
           <Route path="/rental-owner/register" element={<Navigate to="/agency/login" replace />} />
           <Route path="/rental-owner" element={
-            <ProtectedRoute bookingSignIn={Boolean(ownerBooking)}>
+            <ProtectedRoute bookingSignIn={Boolean(ownerBooking)} entrySignIn={entryTitle}>
               <OwnerGuard>
                 <OwnerLayout />
               </OwnerGuard>
@@ -414,8 +408,8 @@ function InnerApp() {
         onAuthSuccess={(authenticatedUser, isNewRegistration = false) => {
           handleAuthSuccess(authenticatedUser);
           if (isNewRegistration) {
-            navigate('/setup-profile');
-          } else if (!garageRecord && !notificationInbox && !operations && !staffEvents && !entryPass && !privateTrip && !clubRoute && !rideUpdateLink && !sharedInbox && !privateSharing && !renterBooking && !ownerBooking && (!sharedEvent || sharedEvent.params.id === 'create')) {
+            navigate('/setup-profile', { state: entryTitle ? { landingEntry: currentPath } : null });
+          } else if (!entryTitle && !garageRecord && !notificationInbox && !operations && !staffEvents && !entryPass && !privateTrip && !clubRoute && !rideUpdateLink && !sharedInbox && !privateSharing && !renterBooking && !ownerBooking && (!sharedEvent || sharedEvent.params.id === 'create')) {
             navigate('/rides');
           }
         }}

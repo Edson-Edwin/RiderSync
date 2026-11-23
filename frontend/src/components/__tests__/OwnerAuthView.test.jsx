@@ -3,13 +3,13 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import OwnerAuthView from '../rent/owner/OwnerAuthView';
-const { auth, status, onboard, register, navigate } = vi.hoisted(() => ({ auth: {}, status: {}, onboard: vi.fn(), register: vi.fn(), navigate: vi.fn() }));
-vi.mock('react-router-dom', () => ({ useNavigate: () => navigate }));
+const { auth, status, onboard, register, navigate, route } = vi.hoisted(() => ({ auth: {}, status: {}, onboard: vi.fn(), register: vi.fn(), navigate: vi.fn(), route: {} }));
+vi.mock('react-router-dom', () => ({ useNavigate: () => navigate, useLocation: () => route }));
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('../../api', () => ({ AuthAPI: { login: vi.fn(), register: vi.fn(), verifyOtp: vi.fn() } }));
 vi.mock('../../rentApi', () => ({ useOwnerStatusQuery: () => status, useOnboardOwnerMutation: () => ({ mutateAsync: onboard }), useRegisterAgencyMutation: () => ({ mutateAsync: register }) }));
 beforeEach(() => {
-  vi.clearAllMocks(); Object.assign(auth, { user: { id: 'owner', email: 'agency@example.com' }, loading: false, handleAuthSuccess: vi.fn() });
+  vi.clearAllMocks(); route.state = null; Object.assign(auth, { user: { id: 'owner', email: 'agency@example.com' }, loading: false, handleAuthSuccess: vi.fn() });
   Object.assign(status, { data: { isOwner: false }, isLoading: false, isError: false, refetch: vi.fn() });
 });
 it('waits for ownership instead of flashing onboarding for an existing owner', () => {
@@ -37,6 +37,12 @@ it('keeps onboarding in place until agency creation succeeds', async () => {
   expect(register).toHaveBeenCalledWith(expect.objectContaining({ name: 'Apex 24 Rentals', address: 'Kochi Depot', latitude: 9.123456789, longitude: 76.123456789 }));
   finishAgency({ id: 'agency-one' });
   await waitFor(() => expect(navigate).toHaveBeenCalledWith('/rental-owner/dashboard', { replace: true }));
+});
+it('returns a registered agency to the fleet form when that was the chosen homepage task', () => {
+  route.state = { fromListing: true };
+  status.data = { isOwner: true };
+  render(<OwnerAuthView />);
+  expect(navigate).toHaveBeenCalledWith('/rental-owner/bikes/new', { replace: true });
 });
 it('shows ownership lookup failures instead of starting a second agency', () => {
   status.isError = true; status.data = undefined;

@@ -2,7 +2,8 @@ import { normalizePhoneNumber, phoneFormatError } from '../../../lib/phoneNumber
 import NewPasswordField from '../../core/NewPasswordField';
 import { passwordPolicyError } from '../../../lib/passwordPolicy';
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { ownerListingEntry } from '../../../lib/landingEntry';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AuthAPI } from '../../../api';
 import { useOnboardOwnerMutation, useOwnerStatusQuery, useRegisterAgencyMutation } from '../../../rentApi';
@@ -11,6 +12,8 @@ import { useAuth } from '../../../context/AuthContext';
 
 export default function OwnerAuthView() {
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const afterOnboarding = state?.fromListing === true ? ownerListingEntry : '/rental-owner/dashboard';
   const { handleAuthSuccess, user, loading: authLoading } = useAuth();
   const onboardMutation = useOnboardOwnerMutation();
   const registerAgencyMutation = useRegisterAgencyMutation();
@@ -24,13 +27,13 @@ export default function OwnerAuthView() {
   React.useEffect(() => {
     if (user && !authLoading && !ownerLoading && !ownerError && ownerStatus && !loading) {
       if (ownerStatus?.isOwner || ownerStatus?.owner) {
-        navigate('/rental-owner/dashboard', { replace: true });
+        navigate(afterOnboarding, { replace: true });
       } else if (step < 3) {
         setStep(3);
         setEmail(user.email || '');
       }
     }
-  }, [user, ownerStatus, authLoading, ownerLoading, ownerError, loading, navigate, step]);
+  }, [user, ownerStatus, authLoading, ownerLoading, ownerError, loading, navigate, step, afterOnboarding]);
 
   // Step 1: Account (or Login)
   const [isLogin, setIsLogin] = useState(true);
@@ -139,7 +142,7 @@ export default function OwnerAuthView() {
         latitude: Number(latitude), longitude: Number(longitude),
       });
 
-      navigate('/rental-owner/dashboard', { replace: true });
+      navigate(afterOnboarding, { replace: true });
     } catch (err) {
       setErrorMsg(err.message || 'Agency onboarding failed.');
     } finally {
