@@ -39,6 +39,7 @@ const TelemetryOverlay = React.memo(({
   lastSharedAt,
   canShareGps,
   fitAllRiders,
+  follow,
   toggleLiveGpsTracking,
   is3D,
   toggle3D,
@@ -69,8 +70,28 @@ const TelemetryOverlay = React.memo(({
             {isNavigating && <button type="button" onClick={toggleLiveGpsTracking}>Stop sharing</button>}
           </p>}
           <div id={statusId} className="map-live-details">
+          {follow?.options.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '.35rem .6rem', marginTop: '.35rem', pointerEvents: 'auto' }}>
+              <label>
+                Follow rider{' '}
+                <select value={follow.targetId} onChange={event => follow.choose(event.target.value)}
+                  style={{ maxWidth: 'min(230px, 54vw)', minHeight: '36px', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '2px 4px', color: '#0f172a', background: '#fff' }}>
+                  <option value="">Choose a confirmed rider</option>
+                  {follow.options.map(rider => <option key={rider.id} value={rider.id}>{rider.name}</option>)}
+                </select>
+              </label>
+              {follow.targetId && <button type="button" onClick={follow.stop}>Stop following</button>}
+              {follow.status && <p style={{ flexBasis: '100%', margin: 0 }}>{follow.status}</p>}
+            </div>
+          )}
           <div style={{ marginTop: 4 }}>
-            {connectionError || (connectionStatus === 'live' ? 'Receiving live rider updates' : connectionStatus === 'refreshing' ? 'Refreshing rider positions every 10 seconds' : 'Connecting to rider updates…')}
+            {connectionError || ({
+              live: 'Receiving live rider updates',
+              refreshing: 'Refreshing rider positions every 10 seconds',
+              waiting: 'Rider locations become available after the ride starts.',
+              unavailable: 'Confirmed ride membership is required to see live locations.',
+              ended: 'Live sharing is closed for this ride.',
+            }[connectionStatus] || 'Connecting to rider updates…')}
           </div>
           <div style={{ marginTop: 4, color: sharingError ? '#b45309' : '#475569' }}>
             {sharingError || (sharingStatus === 'sharing' ? 'Your location is shared with this ride' : sharingStatus === 'authorizing' ? 'Checking sharing permission…' :
@@ -226,6 +247,7 @@ const TelemetryOverlay = React.memo(({
           <button
             className="fab-circle-btn"
             onClick={fitAllRiders}
+            aria-label="Fit all riders"
             title="View All Riders"
           >
             <Users size={20} />

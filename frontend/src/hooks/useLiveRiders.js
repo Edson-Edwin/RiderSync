@@ -6,6 +6,8 @@ import { TrackingAPI } from '../api';
 import * as maplibregl from 'maplibre-gl';
 import { useAuth } from '../context/AuthContext';
 import { defaultAvatar } from '../lib/defaultAvatar';
+import { rideRole } from '../lib/rideRoles';
+import useRiderCameraFollow from './useRiderCameraFollow';
 
 function attachAvatarFallback(element, id) {
   element.addEventListener('error', event => {
@@ -27,20 +29,13 @@ const RIDER_COLORS = [
   '#06b6d4', // cyan
 ];
 
-export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
+const LIVE_FIX_MS = 30_000;
+const FOLLOW_FIX_MS = 15_000;
+
+export default function useLiveRiders(rideToLoad, mapRef, mapLoaded, { navigationOwnsCamera = false } = {}) {
   const liveRiderMarkersRef = useRef({});
   const markerMotionRef = useRef(null);
   if (!markerMotionRef.current) markerMotionRef.current = createMarkerMotion();
-  const removeRiderMarker = useCallback(id => {
-    delete detailsRef.current[id];
-    setSelectedRider(current => current?.id === id ? null : current);
-    const marker = liveRiderMarkersRef.current[id];
-    if (marker) {
-      markerMotionRef.current.remove(marker);
-      marker.remove();
-      delete liveRiderMarkersRef.current[id];
-    }
-  }, []);
   const riderColorMapRef = useRef({});
   const colorIndexRef = useRef(0);
   const lastUpdatedRef = useRef({});
@@ -54,6 +49,25 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
   const [connectionStatus, setConnectionStatus] = useState('connecting');
   const [connectionError, setConnectionError] = useState('');
   const { user } = useAuth();
+  const canViewLive = Boolean(rideToLoad?.status === 'ACTIVE' && rideRole(rideToLoad, user?.id));
+  const readFrame = useCallback(id => lastTimestampRef.current[id]?.followFrame || null, []);
+  const discardFrames = useCallback(() => {
+    for (const state of Object.values(lastTimestampRef.current)) state.followFrame = null;
+  }, []);
+  const follow = useRiderCameraFollow({ ride: rideToLoad, user, mapRef, mapLoaded, navigationOwnsCamera, readFrame, discardFrames });
+  const { stop: cancelFollow, suspend: pauseFollow, updateFrame } = follow;
+  const removeRiderMarker = useCallback(id => {
+    if (lastTimestampRef.current[id]) lastTimestampRef.current[id].followFrame = null;
+    updateFrame(id, null);
+    delete detailsRef.current[id];
+    setSelectedRider(current => current?.id === id ? null : current);
+    const marker = liveRiderMarkersRef.current[id];
+    if (marker) {
+      markerMotionRef.current.remove(marker);
+      marker.remove();
+      delete liveRiderMarkersRef.current[id];
+    }
+  }, [updateFrame]);
   const userRef = useRef(user);
   userRef.current = user;
   const updateRiderCount = useCallback(() => {
@@ -63,17 +77,21 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
 
   const markOffline = useCallback(id => {
     const marker = liveRiderMarkersRef.current[id];
-    if (!marker || !detailsRef.current[id]) return;
+    if (!marker || !detailsRef.current[id] || detailsRef.current[id].offline) return;
     markerMotionRef.current.remove(marker);
     const fix = lastTimestampRef.current[id];
-    if (fix) marker.setLngLat([fix.longitude, fix.latitude]);
+    if (fix) {
+      fix.followFrame = null;
+      marker.setLngLat([fix.longitude, fix.latitude]);
+    }
+    updateFrame(id, null);
     marker.getPopup()?.setHTML(`<strong>${escapeHtml(detailsRef.current[id].displayName)}</strong><p>Offline · last known location</p>`);
     marker.getElement().classList.add('is-offline');
     marker.getElement().setAttribute('aria-label', `Last known location: ${detailsRef.current[id].displayName}`);
     detailsRef.current[id] = { ...detailsRef.current[id], offline: true };
     setSelectedRider(current => current?.id === id ? detailsRef.current[id] : current);
     updateRiderCount();
-  }, [updateRiderCount]);
+  }, [updateFrame, updateRiderCount]);
   
   const rideToLoadRef = useRef(rideToLoad);
   useEffect(() => {
@@ -158,28 +176,49 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     const lon = Number(loc.longitude);
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
     const remaining = loc.sharing_remaining_seconds;
-    if (Number.isFinite(remaining) && remaining <= 0) return;
-    const deadline = Number.isFinite(remaining) ? performance.now() + remaining * 1000 : Infinity;
-    const state = { timestamp, deadline, latitude: lat, longitude: lon, speed: Number(loc.speed_kmh ?? loc.speedKmh ?? loc.speed) || 0, heading: Number(loc.heading) || 0 };
-    if (previous && (timestamp < previous.timestamp || (timestamp === previous.timestamp && (previous.speed === -1 || (liveRiderMarkersRef.current[userId] && state.latitude === previous.latitude && state.longitude === previous.longitude && state.speed === previous.speed && state.heading === previous.heading))))) {
-      if (loc.offline && previous.speed !== -1 && timestamp === previous.timestamp) markOffline(userId);
+    const now = performance.now();
+    const sameTime = previous?.timestamp === timestamp;
+    if (previous && (timestamp < previous.timestamp || (sameTime && previous.speed === -1))) return;
+    if (Number.isFinite(remaining) && remaining <= 0) {
+      lastTimestampRef.current[userId] = { timestamp, deadline: Infinity, freshUntil: now, speed: -1 };
+      lastReceivedRef.current[userId] = now;
+      lastUpdatedRef.current[userId] = now;
+      removeRiderMarker(userId);
+      updateRiderCount();
+      return;
+    }
+    const deadline = Number.isFinite(remaining) ? now + remaining * 1000 : Infinity;
+    const age = Number(loc.age_seconds);
+    const measuredAt = now - (Number.isFinite(age) ? Math.max(0, age) * 1000 : 0);
+    const freshUntil = Math.min(measuredAt + LIVE_FIX_MS, sameTime ? previous.freshUntil : Infinity);
+    const speed = Number(loc.speed_kmh ?? loc.speedKmh ?? loc.speed) || 0;
+    const until = Math.min(deadline, freshUntil - (LIVE_FIX_MS - FOLLOW_FIX_MS));
+    const followFrame = speed !== -1 && !loc.offline && Number.isFinite(remaining) && until > now
+      ? { timestamp, latitude: lat, longitude: lon, until } : null;
+    const state = { timestamp, deadline, freshUntil, followFrame, latitude: lat, longitude: lon, speed, heading: Number(loc.heading) || 0 };
+    if (sameTime && liveRiderMarkersRef.current[userId] && lat === previous.latitude && lon === previous.longitude &&
+        speed === previous.speed && state.heading === previous.heading) {
+      if (loc.offline) markOffline(userId);
+      else if (!detailsRef.current[userId]?.offline) {
+        previous.followFrame = followFrame;
+        updateFrame(userId, followFrame);
+      }
       return;
     }
     lastTimestampRef.current[userId] = state;
-    lastReceivedRef.current[userId] = performance.now();
+    lastReceivedRef.current[userId] = now;
     if (state.speed === -1) {
       removeRiderMarker(userId);
       lastUpdatedRef.current[userId] = performance.now();
       updateRiderCount();
       return;
     }
-    detailsRef.current[userId] = { id: userId, ...getRiderInfo(userId), accuracy: loc.accuracy, timestamp: loc.timestamp, receivedAt: performance.now() - Math.max(0, Number(loc.age_seconds) || 0) * 1000, offline: Boolean(loc.offline), speed: state.speed };
+    detailsRef.current[userId] = { id: userId, ...getRiderInfo(userId), accuracy: loc.accuracy, timestamp: loc.timestamp, receivedAt: measuredAt, offline: Boolean(loc.offline), speed: state.speed };
     setSelectedRider(current => current?.id === userId ? detailsRef.current[userId] : current);
     const heading = Number(loc.heading) || 0;
     const { displayName, isMe, profilePictureUrl } = getRiderInfo(userId);
     const appearance = JSON.stringify([displayName, safeImageUrl(profilePictureUrl)]);
     const color = getRiderColor(userId);
-    const speed = Number(loc.speed_kmh ?? loc.speedKmh ?? loc.speed) || 0;
 
     const popupHtml = `
       <div style="font-family: 'Inter', sans-serif; padding: 6px; min-width: 140px;">
@@ -232,10 +271,11 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     }
     marker.getElement().classList.toggle('is-offline', Boolean(loc.offline));
     marker.getElement().setAttribute('aria-label', `${loc.offline ? 'Last known location' : 'Rider details'}: ${displayName}`);
+    updateFrame(userId, followFrame);
     
-    lastUpdatedRef.current[userId] = performance.now() - Math.max(0, Number(loc.age_seconds) || 0) * 1000;
+    lastUpdatedRef.current[userId] = freshUntil - LIVE_FIX_MS;
     updateRiderCount();
-  }, [getRiderInfo, getRiderColor, getMarkerHtml, updateRiderCount, removeRiderMarker, markOffline]);
+  }, [getRiderInfo, getRiderColor, getMarkerHtml, updateRiderCount, removeRiderMarker, markOffline, updateFrame]);
   
   const rideId = rideToLoad?.id;
 
@@ -272,7 +312,10 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     setConnectionError('');
     let disposed = false;
 
-    if (!rideId || !mapLoaded) return;
+    if (!rideId || !mapLoaded || !canViewLive) {
+      pauseFollow();
+      return;
+    }
 
     const controller = new AbortController();
     let fetching = false;
@@ -281,12 +324,12 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     // Reconcile independently of SSE: proxies, a sleeping service or a browser
     // resuming from the background must not leave this viewer permanently blind.
     const fetchLiveLocations = async () => {
-      if (disposed || fetching || document.visibilityState === 'hidden') return;
+      if (disposed || fetching || navigator.onLine === false || document.visibilityState === 'hidden') return;
       fetching = true;
       const startedAt = performance.now();
       try {
         const locs = await TrackingAPI.getLiveLocations(rideId, { signal: controller.signal, timeout: 8000 });
-        if (!disposed && locs && Array.isArray(locs) && mapRef.current) {
+        if (!disposed && Array.isArray(locs) && mapRef.current && navigator.onLine !== false && document.visibilityState !== 'hidden') {
           denied = false;
           const present = new Set(locs.map(loc => String(loc.user_id || loc.userId)));
           locs.forEach((loc) => {
@@ -307,6 +350,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
           setConnectionStatus('reconnecting');
           if ([401, 403, 404].includes(err.status)) {
             denied = true;
+            cancelFollow();
             Object.keys(liveRiderMarkersRef.current).forEach(removeRiderMarker);
             lastUpdatedRef.current = {};
             lastReceivedRef.current = {};
@@ -315,6 +359,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
             setSelectedRider(null);
             updateRiderCount();
           }
+          if (!streamOpen) pauseFollow();
           setConnectionError(denied ? 'Accepted ride membership is required to see riders.' : 'Rider updates are delayed. Retrying automatically.');
         }
       } finally {
@@ -339,7 +384,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       eventSource.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          if (!disposed && !denied && data && mapRef.current) {
+          if (!disposed && !denied && data && mapRef.current && navigator.onLine !== false && document.visibilityState !== 'hidden') {
             renderRiderMarkerOnMap(mapRef.current, data);
             setConnectionStatus('live');
             setConnectionError('');
@@ -352,6 +397,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       eventSource.onerror = (err) => {
         if (disposed) return;
         streamOpen = false;
+        pauseFollow();
         setConnectionStatus('reconnecting');
         void fetchLiveLocations();
       };
@@ -370,7 +416,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     const staleInterval = setInterval(() => {
       const now = performance.now();
       Object.keys(lastUpdatedRef.current).forEach(userId => {
-        if (userId !== String(user?.id) && userId !== 'my-live-gps' && now - lastUpdatedRef.current[userId] > 30000) markOffline(userId);
+        if (userId !== String(user?.id) && userId !== 'my-live-gps' && now - lastUpdatedRef.current[userId] > LIVE_FIX_MS) markOffline(userId);
         if (now >= (lastTimestampRef.current[userId]?.deadline ?? Infinity) || now - lastUpdatedRef.current[userId] > 24 * 60 * 60 * 1000) {
           const marker = liveRiderMarkersRef.current[userId];
           if (marker) {
@@ -404,7 +450,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       colorIndexRef.current = 0;
       clearInterval(staleInterval);
     };
-  }, [rideId, mapRef, renderRiderMarkerOnMap, mapLoaded, user?.id, updateRiderCount, removeRiderMarker]);
+  }, [rideId, mapRef, renderRiderMarkerOnMap, mapLoaded, user?.id, canViewLive, updateRiderCount, removeRiderMarker, cancelFollow, pauseFollow]);
 
   const renderGoogleMapsTorchMarker = useCallback((map, telemetry) => {
     if (!map || !telemetry || telemetry.lat == null || telemetry.lon == null || !Number.isFinite(Number(telemetry.lat)) || !Number.isFinite(Number(telemetry.lon)) || Math.abs(Number(telemetry.lat)) > 90 || Math.abs(Number(telemetry.lon)) > 180) return;
@@ -465,7 +511,8 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
   useEffect(() => () => markerMotionRef.current.clear(), []);
 
   const fitAllRiders = useCallback(() => {
-    if (!mapRef.current) return;
+    cancelFollow();
+    if (!mapRef.current || navigationOwnsCamera) return;
     const markers = Object.values(liveRiderMarkersRef.current);
     if (markers.length === 0) return;
     
@@ -475,7 +522,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     });
     
     mapRef.current.fitBounds(bounds, { padding: mapViewportPadding(mapRef.current), maxZoom: 15 });
-  }, [mapRef]);
+  }, [mapRef, cancelFollow, navigationOwnsCamera]);
 
   return {
     selectedRider, closeRiderDetails: () => setSelectedRider(null),
@@ -483,7 +530,10 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     renderGoogleMapsTorchMarker,
     otherRiderCount,
     offlineRiderCount,
-    connectionStatus,
+    connectionStatus: canViewLive ? connectionStatus :
+      rideToLoad?.status === 'ACTIVE' ? 'unavailable' :
+        ['PLANNED', 'PUBLISHED'].includes(rideToLoad?.status) ? 'waiting' : 'ended',
     connectionError,
+    follow,
   };
 }
