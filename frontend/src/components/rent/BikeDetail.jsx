@@ -231,7 +231,7 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
           {bookingResult.status === 'PENDING' ? 'Booking Requested!' : 'Booking status'}
         </h3>
         <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '20px' }}>
-          Your booking is <strong>{bookingResult.status}</strong>. This request did not collect payment. {bookingResult.status === 'PENDING' && 'Awaiting owner confirmation.'}
+          Your booking is <strong>{bookingResult.status}</strong>. This request did not collect payment. {bookingResult.status === 'PENDING' && 'Wait for the owner to confirm before travelling. Check My Rentals for the latest status.'}
         </p>
         <div style={{ background: 'var(--bg-card-subtle)', borderRadius: '10px', padding: '16px', marginBottom: '20px', textAlign: 'left' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
@@ -268,7 +268,7 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
     return (
       <div>
         <h4 style={{ fontSize: '14px', fontWeight: 700, marginBottom: '16px' }}>Review booking request</h4>
-        <p>Rental rate and estimated total in INR. No online payment is collected. Deposit, taxes and extra charges have no agreed amounts on this request. Review any proposed charges with the agency before confirming them.</p>
+        <p>The owner must confirm availability before pickup. No payment is collected by submitting this request. Wait for a confirmed booking before travelling.</p>
         <div style={{ background: 'var(--bg-card-subtle)', borderRadius: '10px', padding: '16px', marginBottom: '20px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
             <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Start</span>
@@ -295,7 +295,8 @@ function BookingForm({ listing, guestDraft, onSuccess, suggestion, refreshQuote 
         </div>
         
         <TripPolicies listing={reviewTerms || {}} />
-        <p>Provider terms · {reviewTerms?.rentalTerms || 'Not specified'}. Confirm deposit and cancellation terms with the provider.</p>
+        <p>While the request is pending, you can cancel it in My Rentals. RiderSync collects no payment to refund. Review any deposit, taxes, extra charges and confirmed-booking cancellation terms with the provider.</p>
+        <p>Provider terms · {reviewTerms?.rentalTerms || 'Not specified'}</p>
         <label className="input-label-faang">Name for pickup
           <input className="input-faang" autoComplete="name" value={renterName} required
             onChange={event => setRenterName(event.target.value)} disabled={createBooking.isPending || verifying}

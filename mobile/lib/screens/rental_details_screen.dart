@@ -226,7 +226,10 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                         'Deposit, taxes and extra charges have no agreed amounts on this request. Review any proposed charges with the agency before confirming them.'),
                     const SizedBox(height: 12),
                     const Text(
-                        'The owner must confirm availability. No payment is collected here.'),
+                        'The owner must confirm availability before pickup. No payment is collected by submitting this request. Wait for a confirmed booking before travelling.'),
+                    const SizedBox(height: 8),
+                    const Text(
+                        'You can cancel a pending request from your bookings. Check deposits, extra charges and confirmed-booking cancellation terms with the provider.'),
                   ]),
               actions: [
                 TextButton(
@@ -520,7 +523,7 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                             : 'Review booking')),
                                     const SizedBox(height: 10),
                                     const Text(
-                                        'Your request is subject to owner confirmation. No payment is collected in the app.',
+                                        'The owner must confirm availability before pickup. No payment is collected in the app.',
                                         style: TextStyle(
                                             color: AppTheme.muted,
                                             fontSize: 12)),

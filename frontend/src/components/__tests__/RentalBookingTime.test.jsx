@@ -59,6 +59,9 @@ function reviewHourlyRental() {
   const view = selectHourlyRental();
   fireEvent.click(screen.getByRole('button', { name: 'Book Now' }));
   expect(screen.getByText('Review booking request')).toBeVisible();
+  expect(screen.getByText(/No payment is collected by submitting this request/)).toBeVisible();
+  expect(screen.getByText(/Wait for a confirmed booking before travelling/)).toBeVisible();
+  expect(screen.getByText(/While the request is pending, you can cancel it in My Rentals/)).toBeVisible();
   return view;
 }
 
