@@ -30,8 +30,17 @@ export function startIsLocked(event, now = Date.now()) {
 }
 
 export function eventSchedule(form, hasEnd, saved, now = Date.now()) {
-  const start = eventTimestamp(form.start_date, form.start_time, saved?.start_at);
-  const end = hasEnd ? eventTimestamp(form.end_date, form.end_time, saved?.end_at) : null;
+  return scheduleFromInstants(localScheduleInstants(form, hasEnd, saved), hasEnd, saved, now);
+}
+
+export function localScheduleInstants(form, hasEnd, saved) {
+  return {
+    start: eventTimestamp(form.start_date, form.start_time, saved?.start_at),
+    end: hasEnd ? eventTimestamp(form.end_date, form.end_time, saved?.end_at) : null,
+  };
+}
+
+export function scheduleFromInstants({ start, end }, hasEnd, saved, now = Date.now()) {
   const errors = {};
   const changes = {};
 

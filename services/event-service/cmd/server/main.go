@@ -165,6 +165,7 @@ func main() {
 	{
 		protected.GET("/venue-changes", handlers.VenueChanges(attendeeRepo.VenueChanges))
 		protected.GET("/hosted", handlers.HostedEvents(eventRepo.HostedEvents))
+		protected.POST("/schedule/resolve", handlers.ResolveVenueSchedule)
 
 		// Event CRUD
 		protected.POST("", eventHandler.CreateEvent)

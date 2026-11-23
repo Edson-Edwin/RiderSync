@@ -751,6 +751,9 @@ export const RoutingAPI = {
 // EVENTS API (Production-ready)
 // ============================================================================
 export const eventsApi = {
+  resolveVenueSchedule: (input, signal) => apiFetch('/events/schedule/resolve', {
+    method: 'POST', body: JSON.stringify(input), signal, accountSession: authSession,
+  }),
   listHosted: (offset, options = {}) => apiFetch(`/events/hosted?offset=${offset}`, { ...options, accountSession: authSession }),
   getVenueChanges: (options = {}) => apiFetch('/events/venue-changes', options),
   /**

@@ -34,6 +34,7 @@ type CreateEventRequest struct {
 	EventType     string              `json:"event_type" binding:"required,oneof=FESTIVAL MEETUP HACKATHON CHARITY DJ PARTY CONCERT OTHERS"`
 	StartAt       json.RawMessage     `json:"start_at"`
 	EndAt         json.RawMessage     `json:"end_at,omitempty"`
+	VenueTimeZone json.RawMessage     `json:"venue_time_zone,omitempty"`
 	Address       string              `json:"address"`
 	City          string              `json:"city"`
 	State         string              `json:"state"`
@@ -78,6 +79,8 @@ type UpdateEventRequest struct {
 	eventDetailsInput
 	StartAt            json.RawMessage     `json:"start_at,omitempty"`
 	EndAt              json.RawMessage     `json:"end_at,omitempty"`
+	VenueTimeZone      json.RawMessage     `json:"venue_time_zone,omitempty"`
+	ExpectedVersion    *int64              `json:"expected_version,omitempty"`
 	Address            patchField[string]  `json:"address,omitzero"`
 	City               patchField[string]  `json:"city,omitzero"`
 	State              patchField[string]  `json:"state,omitzero"`
@@ -162,7 +165,7 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 		}
 		return
 	}
-	c.JSON(http.StatusCreated, e)
+	c.JSON(http.StatusCreated, eventScheduleReply(e))
 }
 
 func (req CreateEventRequest) event() (*domain.Event, error) {
@@ -171,6 +174,11 @@ func (req CreateEventRequest) event() (*domain.Event, error) {
 		return nil, err
 	}
 	endAt, err := decodeEventTime(req.EndAt, "end_at")
+	if err != nil {
+		return nil, err
+	}
+
+	zone, err := decodeVenueTimeZone(req.VenueTimeZone)
 	if err != nil {
 		return nil, err
 	}
@@ -186,11 +194,12 @@ func (req CreateEventRequest) event() (*domain.Event, error) {
 	}
 
 	e := &domain.Event{
-		EventType:  req.EventType,
-		Status:     domain.StatusPublished, // Publish immediately
-		Visibility: visibility,
-		StartAt:    *startAt,
-		EndAt:      endAt,
+		EventType:     req.EventType,
+		Status:        domain.StatusPublished, // Publish immediately
+		Visibility:    visibility,
+		StartAt:       *startAt,
+		EndAt:         endAt,
+		VenueTimeZone: zone,
 		Location: domain.Location{
 			Address: req.Address,
 			City:    req.City,
@@ -239,10 +248,10 @@ func (h *EventHandler) GetEvent(c *gin.Context) {
 		(e.Visibility != domain.VisibilityPrivate || (userID != uuid.Nil && e.CreatorID == userID)) &&
 		e.RSVPStatus != string(attendee.StatusRejected)
 	c.JSON(http.StatusOK, struct {
-		*domain.Event
+		venueScheduleEvent
 		RegistrationOpen  bool `json:"registration_open"`
 		WaitlistAvailable bool `json:"waitlist_available"`
-	}{e, registrationOpen, registrationOpen && e.Capacity != nil})
+	}{eventScheduleReply(e), registrationOpen, registrationOpen && e.Capacity != nil})
 }
 
 // UpdateEvent godoc
@@ -284,6 +293,10 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "expected one event update object"})
 		return
 	}
+	if req.ExpectedVersion != nil && *req.ExpectedVersion != existing.Version {
+		c.JSON(http.StatusConflict, gin.H{"error": "Another organizer edit was saved. Reload the event and try again."})
+		return
+	}
 	previous := *existing
 	req.applyAddress(&existing.Location)
 	if err := req.apply(existing, &previous.Location); err != nil {
@@ -314,6 +327,14 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 			return
 		}
 		existing.EndAt = endAt
+	}
+	if len(req.VenueTimeZone) > 0 {
+		zone, err := decodeVenueTimeZone(req.VenueTimeZone)
+		if err != nil {
+			writeEventError(c, http.StatusBadRequest, err)
+			return
+		}
+		existing.VenueTimeZone = zone
 	}
 	if req.CoverImageURL != nil {
 		existing.CoverImageURL = req.CoverImageURL
@@ -354,7 +375,7 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, existing)
+	c.JSON(http.StatusOK, eventScheduleReply(existing))
 }
 
 func (req UpdateEventRequest) applyAddress(location *domain.Location) {

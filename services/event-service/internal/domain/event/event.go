@@ -69,6 +69,7 @@ type Event struct {
 	EventType         string     `json:"event_type"`
 	StartAt           time.Time  `json:"start_at"`
 	EndAt             *time.Time `json:"end_at,omitempty"`
+	VenueTimeZone     *string    `json:"venue_time_zone,omitempty"`
 	Location          Location   `json:"location"`
 	CoverImageID      *uuid.UUID `json:"cover_image_id,omitempty"`
 	CoverImageURL     *string    `json:"cover_image_url,omitempty"`
@@ -100,6 +101,11 @@ func (e *Event) Validate() error {
 	}
 	if e.Visibility != "" && !e.Visibility.Valid() {
 		return errors.New("invalid visibility")
+	}
+	if e.VenueTimeZone != nil {
+		if _, err := LoadVenueTimeZone(*e.VenueTimeZone); err != nil {
+			return err
+		}
 	}
 	if length := utf8.RuneCountInString(strings.TrimSpace(e.Title)); length < 3 || length > 200 {
 		return &FieldError{Field: "title", Message: "Enter an event title between 3 and 200 characters."}

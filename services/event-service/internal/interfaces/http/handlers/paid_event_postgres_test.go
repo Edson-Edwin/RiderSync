@@ -65,9 +65,11 @@ func TestPaidEventQuotesAndHistoryPostgres(t *testing.T) {
          status text,qr_code_hash text,price_paid numeric(10,2),created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());`)
 	user, legacy := uuid.New(), uuid.New()
 	exec("INSERT INTO event_tickets(id,event_id,user_id,status,qr_code_hash,price_paid) VALUES(gen_random_uuid(),$1,$2,'PAID','historical-hash',54.12)", legacy, user)
-	migration, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "migrations", "011_event_quote_currency.up.sql"))
-	require.NoError(t, err)
-	exec(string(migration))
+	for _, name := range []string{"011_event_quote_currency.up.sql", "013_event_venue_time_zone.up.sql"} {
+		migration, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "migrations", name))
+		require.NoError(t, err)
+		exec(string(migration))
+	}
 	events := postgres.NewEventRepository(db)
 	handler := NewEventHandler(eventapp.NewEventService(events))
 	tickets := NewTicketHandler(ticketapp.NewTicketService(postgres.NewTicketRepository(db), events))
@@ -102,6 +104,8 @@ func TestPaidEventQuotesAndHistoryPostgres(t *testing.T) {
 	current := obj(call("GET", path, "", 200))
 	require.Equal(t, "INR", current["currency"])
 	require.Equal(t, float64(9999999999), current["ticket_price_minor"])
+	require.NotContains(t, current, "venue_time_zone")
+	require.NotContains(t, current, "venue_start_at")
 	call("PATCH", path, `{"ticket_price":100000000}`, 400)
 	call("PATCH", path, `{"ticket_price":5.111}`, 400)
 	call("PATCH", path, `{"ticket_price":100.05}`, 200)
@@ -124,4 +128,25 @@ func TestPaidEventQuotesAndHistoryPostgres(t *testing.T) {
 	require.Nil(t, obj(call("PATCH", path, `{"title":"New ride meetup"}`, 200))["currency"])
 	call("PATCH", path, `{"ticket_price":123}`, 400)
 	require.Equal(t, float64(12300), obj(call("PATCH", path, `{"ticket_price":123,"currency":"INR"}`, 200))["ticket_price_minor"])
+
+	t.Run("venue time survives reload and keeps the scheduled instants on zone change", func(t *testing.T) {
+		form := `{"title":"Overnight club meetup","description":"Breakfast meetup for our riding club","event_type":"MEETUP",
+			"location_name":"Club gate","latitude":27.7,"longitude":85.3,"start_at":"2099-08-14T17:45:00Z",
+			"end_at":"2099-08-14T18:45:00Z","venue_time_zone":"Asia/Kathmandu"}`
+		created := obj(call("POST", "/events", form, 201))
+		path := "/events/" + created["id"].(string)
+		reloaded := obj(call("GET", path, "", 200))
+		require.Equal(t, "Asia/Kathmandu", reloaded["venue_time_zone"])
+		require.Equal(t, "2099-08-14T23:30:00+05:45", reloaded["venue_start_at"])
+		require.Equal(t, "2099-08-15T00:30:00+05:45", reloaded["venue_end_at"])
+		call("PATCH", path, `{"venue_time_zone":"+05:30"}`, 422)
+		updated := obj(call("PATCH", path, `{"venue_time_zone":"Asia/Kolkata","expected_version":1}`, 200))
+		require.Equal(t, reloaded["start_at"], updated["start_at"])
+		require.Equal(t, reloaded["end_at"], updated["end_at"])
+		require.Equal(t, "2099-08-14T23:15:00+05:30", updated["venue_start_at"])
+		call("PATCH", path, `{"venue_time_zone":"Asia/Kathmandu","expected_version":1}`, 409)
+		withoutEnd := obj(call("PATCH", path, `{"end_at":null,"expected_version":2}`, 200))
+		require.Equal(t, "Asia/Kolkata", withoutEnd["venue_time_zone"])
+		require.NotContains(t, withoutEnd, "venue_end_at")
+	})
 }

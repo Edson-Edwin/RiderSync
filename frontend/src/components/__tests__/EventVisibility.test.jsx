@@ -8,7 +8,7 @@ import CreateEventForm from '../events/CreateEventForm';
 import EventDetail from '../events/EventDetail';
 
 vi.mock('../../api', () => ({
-  eventsApi: { getEvent: vi.fn(), cancelRsvp:vi.fn(), rsvp:vi.fn() },
+  eventsApi: { getEvent: vi.fn(), resolveVenueSchedule: vi.fn(), cancelRsvp:vi.fn(), rsvp:vi.fn() },
   useCreateEventMutation: vi.fn(),
   useUpdateEventMutation: vi.fn(),
 }));
@@ -51,6 +51,9 @@ beforeEach(() => {
   useCreateEventMutation.mockReturnValue({ mutateAsync: create.mockResolvedValue({ id: event.id }) });
   useUpdateEventMutation.mockReturnValue({ mutateAsync: update.mockResolvedValue({}) });
   eventsApi.getEvent.mockResolvedValue(event);
+  eventsApi.resolveVenueSchedule.mockImplementation(async ({ start_local }) => ({
+    start: [{ instant: `${start_local}:00Z`, venue_time: `${start_local}:00Z` }],
+  }));
 });
 afterEach(() => {
   cleanup();

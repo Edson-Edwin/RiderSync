@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/network/api_client.dart';
+import '../core/storage/secure_storage.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/event_venue.dart';
@@ -57,7 +58,9 @@ class _EditEventScreenState extends State<EditEventScreen> {
       TextEditingController(text: widget.event['capacity']?.toString());
   late final _schedule = EventSchedule(widget.event);
   final _scheduleKey = GlobalKey<EventScheduleFieldsState>();
-  bool _busy = false;
+  bool _busy = false, _checkingVenueTime = false;
+  final _account = SecureStorage.sessionGeneration;
+  bool get _current => mounted && _account == SecureStorage.sessionGeneration;
   String? _error;
   ServerException? _fieldError;
   void _changed(String field) {
@@ -79,7 +82,10 @@ class _EditEventScreenState extends State<EditEventScreen> {
   }
 
   Future<void> _save() async {
-    if (_busy || !validateEventForm(_form.currentState!)) return;
+    if (_busy ||
+        _checkingVenueTime ||
+        !_current ||
+        !validateEventForm(_form.currentState!)) return;
     if (!_scheduleKey.currentState!.validate()) return;
     setState(() {
       _busy = true;
@@ -106,7 +112,7 @@ class _EditEventScreenState extends State<EditEventScreen> {
                     child: const Text('Make public')),
               ]),
         );
-        if (confirmed != true || !mounted) return;
+        if (confirmed != true || !_current) return;
       }
       final capacity = int.tryParse(_capacity.text.trim(), radix: 10);
       await ApiClient.patch(
@@ -121,9 +127,9 @@ class _EditEventScreenState extends State<EditEventScreen> {
             ..._schedule.payload,
             if (capacity != widget.event['capacity']) 'capacity': capacity,
           });
-      if (mounted) Navigator.pop(context, true);
+      if (_current) Navigator.pop(context, true);
     } catch (e) {
-      if (!mounted) return;
+      if (!_current) return;
       if (e is ServerException &&
           {'title', 'description', 'capacity', ...EventVenueField.fields}
               .contains(e.field)) {
@@ -209,7 +215,11 @@ class _EditEventScreenState extends State<EditEventScreen> {
                   'Check the new pin before saving. Attendees will see a venue change notice.'),
             const SizedBox(height: 16),
             EventScheduleFields(
-                key: _scheduleKey, schedule: _schedule, enabled: !_busy),
+                key: _scheduleKey,
+                schedule: _schedule,
+                enabled: !_busy,
+                onResolving: (checking) =>
+                    setState(() => _checkingVenueTime = checking)),
             const SizedBox(height: 16),
             EventCapacityField(
                 controller: _capacity,
@@ -227,7 +237,8 @@ class _EditEventScreenState extends State<EditEventScreen> {
                       style: TextStyle(
                           color: Theme.of(context).colorScheme.error))),
             FilledButton(
-                onPressed: _busy ? null : _save,
+                onPressed:
+                    _busy || _checkingVenueTime || !_current ? null : _save,
                 child: Text(_busy ? 'Saving…' : 'Save changes')),
           ])));
 }

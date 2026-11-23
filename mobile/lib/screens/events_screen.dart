@@ -6,6 +6,7 @@ import '../features/auth/domain/auth_provider.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/event_venue_clock.dart';
 import 'event_details_screen.dart';
 import 'event_operations_screen.dart';
 import 'saved_event_trips_screen.dart';
@@ -249,17 +250,19 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
                                                           .textTheme
                                                           .titleLarge),
                                                   const SizedBox(height: 10),
-                                                  Text(
-                                                      shortDate(
-                                                          DateTime.tryParse(
-                                                              e['start_at'] ??
-                                                                  '')),
-                                                      style: const TextStyle(
-                                                          color: AppTheme
-                                                              .primaryTeal,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                          fontSize: 13)),
+                                                  if (e['venue_start_at'] !=
+                                                      null)
+                                                    EventVenueClockView(
+                                                        event: e)
+                                                  else
+                                                    Text(
+                                                        '${shortDate(DateTime.tryParse(e['start_at'] ?? ''))} · Device time',
+                                                        style: const TextStyle(
+                                                            color: AppTheme
+                                                                .primaryTeal,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                            fontSize: 13)),
                                                   const SizedBox(height: 12),
                                                   Row(children: [
                                                     const Icon(

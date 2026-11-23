@@ -11,6 +11,7 @@ import '../core/network/api_client.dart';
 import '../core/errors/exceptions.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/event_venue.dart';
+import '../widgets/event_venue_clock.dart';
 import '../widgets/event_visibility.dart';
 import '../theme/app_theme.dart';
 
@@ -238,10 +239,7 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
               if (visibility != null)
                 Text('${visibility.label} event · ${visibility.description}'),
               const SizedBox(height: 14),
-              Text(shortDate(DateTime.tryParse(e['start_at'] ?? '')),
-                  style: const TextStyle(
-                      color: AppTheme.primaryTeal,
-                      fontWeight: FontWeight.w600)),
+              EventVenueClockView(event: e),
               const SizedBox(height: 24),
               if (e['venue_changed_at'] != null)
                 const ListTile(
