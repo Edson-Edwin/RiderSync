@@ -25,6 +25,8 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 
+from android_ui import discover_adb
+
 ROOT = Path(__file__).resolve().parents[2]
 MOBILE = ROOT / 'mobile'
 LANES = ('unit', 'backend', 'device', 'visual', 'package', 'all')
@@ -135,6 +137,15 @@ def executable(name: str, explicit: str | None, fallback: Path | None = None) ->
     if not value:
         raise RuntimeError(f'{name} not found. Add it to PATH or supply --{name}.')
     return value
+
+def android_device_target(explicit_adb: str | None, requested_serial: str | None) -> tuple[str, str]:
+    adb = str(Path(discover_adb(explicit_adb)).absolute())
+    devices = subprocess.check_output([adb, 'devices'], text=True, timeout=15)
+    online = [line.split()[0] for line in devices.splitlines()[1:] if line.strip().endswith('\tdevice')]
+    serial = requested_serial or (online[0] if len(online) == 1 else None)
+    if not serial or serial not in online:
+        raise RuntimeError('Select one authorized Android device with --device SERIAL; no device test was skipped.')
+    return adb, serial
 
 
 class Run:
@@ -253,8 +264,10 @@ def main(argv=None):
     output = args.output or MOBILE / 'build/qa' / dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     run = Run(output.resolve(), args.lane)
     try:
-        flutter = executable('flutter', args.flutter, Path.home() / 'development/flutter/bin/flutter')
         selected = set(LANES[:-1]) if args.lane == 'all' else {args.lane}
+        if 'device' in selected:
+            adb, serial = android_device_target(args.adb, args.device)
+        flutter = executable('flutter', args.flutter, Path.home() / 'development/flutter/bin/flutter')
         if selected & {'unit', 'device', 'visual', 'package'}:
             run.command('dependencies', [flutter, 'pub', 'get'], MOBILE)
         if 'unit' in selected:
@@ -286,12 +299,6 @@ def main(argv=None):
                             'status': 'success' if case['status'] == 'passed' else case['status'],
                             'seconds': case.get('duration_seconds', 0), 'errors': [case.get('error', '')]})
         if 'device' in selected:
-            adb = executable('adb', args.adb, Path.home() / 'Android/Sdk/platform-tools/adb')
-            devices = subprocess.check_output([adb, 'devices'], text=True)
-            online = [line.split()[0] for line in devices.splitlines()[1:] if line.strip().endswith('\tdevice')]
-            serial = args.device or (online[0] if len(online) == 1 else None)
-            if not serial or serial not in online:
-                raise RuntimeError('Select one authorized Android device with --device SERIAL; no device test was skipped.')
             state = json.loads((MOBILE / 'build/local-device-backend/state.json').read_text())
             run.command('usb-forward', [adb, '-s', serial, 'reverse', 'tcp:8001', f'tcp:{state["port"]}'])
             # Wake the display without dismissing a secure lock screen or
@@ -315,7 +322,7 @@ def main(argv=None):
                 run.command('android-integration', [flutter, 'drive',
                             '--driver=integration_test/driver.dart', '--target=integration_test/app_flows_test.dart',
                             '-d', serial, f'--dart-define-from-file={definitions}'],
-                            MOBILE, timeout=1200, env={'QA_ARTIFACT_DIR': str(native_output)})
+                            MOBILE, timeout=1200, env={'ADB': adb, 'QA_ARTIFACT_DIR': str(native_output)})
             finally:
                 native_report = native_output / 'report.json'
                 if native_report.exists():

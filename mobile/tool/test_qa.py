@@ -1,13 +1,16 @@
 import base64
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 import zipfile
 
-from qa import Run, apk_evidence, coverage, native_evidence, test_events
+from android_ui import UIError
+from qa import Run, android_device_target, apk_evidence, coverage, main, native_evidence, test_events
 
 
 class ReportingTests(unittest.TestCase):
@@ -94,6 +97,31 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual(apk_evidence(path, 25)['architectures'], ['arm64-v8a'])
         with self.assertRaises(ValueError):
             apk_evidence(path, .000001)
+
+
+class AndroidDeviceTargetTests(unittest.TestCase):
+    def test_discovers_the_hosted_sdk_adb_when_path_has_none(self):
+        with tempfile.TemporaryDirectory() as sdk:
+            adb = Path(sdk) / 'platform-tools' / 'adb'
+            adb.parent.mkdir()
+            adb.touch()
+            adb.chmod(0o700)
+            devices = 'List of devices attached\nemulator-5554\tdevice\nold-phone\toffline\n'
+            with patch.dict(os.environ, {'ANDROID_HOME': sdk, 'PATH': ''}, clear=True), \
+                    patch('qa.subprocess.check_output', return_value=devices) as listing:
+                self.assertEqual(android_device_target(None, None), (str(adb), 'emulator-5554'))
+            listing.assert_called_once_with([str(adb), 'devices'], text=True, timeout=15)
+
+    def test_missing_adb_fails_before_dependency_or_backend_commands(self):
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch('qa.discover_adb', side_effect=UIError('adb not found')), \
+                patch('qa.Run.command') as command:
+            output = Path(temporary) / 'report'
+            self.assertEqual(main(['device', '--output', str(output)]), 1)
+            command.assert_not_called()
+            summary = json.loads((output / 'summary.json').read_text())
+            self.assertEqual(summary['status'], 'failed')
+            self.assertEqual(summary['error'], 'adb not found')
 
 
 class NativeEvidenceTests(unittest.TestCase):

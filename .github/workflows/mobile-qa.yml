@@ -133,13 +133,18 @@ jobs:
           QA_ANDROID_API: ${{ matrix.api }}
         run: bash mobile/tool/start_ci_emulator.sh
       - name: Real backend and native UI flows
-        run: python3 mobile/tool/qa.py device --device emulator-5554 --skip-backend-build
+        run: |
+          python3 mobile/tool/qa.py device --device emulator-5554 --skip-backend-build \
+            --adb "$ANDROID_HOME/platform-tools/adb"
       - name: Capture emulator diagnostics
         if: failure()
         run: |
           mkdir -p mobile/build/qa/device-diagnostics
-          adb -s emulator-5554 exec-out screencap -p > mobile/build/qa/device-diagnostics/failure.png || true
-          adb -s emulator-5554 logcat -d -s flutter AndroidRuntime > mobile/build/qa/device-diagnostics/android.log || true
+          adb_path="${ANDROID_HOME:+$ANDROID_HOME/platform-tools/adb}"
+          if [[ -x "$adb_path" ]]; then
+            "$adb_path" -s emulator-5554 exec-out screencap -p > mobile/build/qa/device-diagnostics/failure.png || true
+            "$adb_path" -s emulator-5554 logcat -d -s flutter AndroidRuntime > mobile/build/qa/device-diagnostics/android.log || true
+          fi
       - name: Stop isolated backend
         if: always()
         run: python3 mobile/tool/local_device_backend.py down
