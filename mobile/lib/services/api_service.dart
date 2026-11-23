@@ -61,24 +61,60 @@ class ApiService {
       List<dynamic>> liveLocations(String id) async => (await ApiClient.get(
           '/ws/locations?${query({'ride_id': id, 'include_offline': 'true'})}')
       as List);
+  static String _groupSharingPath(String rideId, [String? grantId]) =>
+      '/rides/${Uri.encodeComponent(rideId)}/group-sharing${grantId == null ? '' : '/${Uri.encodeComponent(grantId)}'}';
+
+  static Future<DateTime> grantGroupSharing(
+      String rideId, String requestId, int durationMinutes,
+      {bool Function()? canSend}) async {
+    final grant = await ApiClient.request('POST', _groupSharingPath(rideId),
+        canSend: canSend,
+        body: {'request_id': requestId, 'duration_minutes': durationMinutes});
+    if (grant is! Map || grant['grant_id'] != requestId) {
+      throw const FormatException('The sharing grant could not be verified.');
+    }
+    final expiry = DateTime.tryParse(grant['expires_at']?.toString() ?? '');
+    if (expiry == null) {
+      throw const FormatException(
+          'The sharing expiration could not be verified.');
+    }
+    return expiry;
+  }
+
+  static Future<void> verifyGroupSharing(String rideId, String grantId) async {
+    await ApiClient.get(_groupSharingPath(rideId, grantId));
+  }
+
+  static Future<void> revokeGroupSharing(String rideId, String grantId) async {
+    await ApiClient.delete(_groupSharingPath(rideId, grantId));
+  }
+
   static Future<void> sendLiveLocation(
       {required String rideId,
       required double latitude,
       required double longitude,
       double speedKmh = 0,
       double heading = 0,
-      DateTime? measuredAt}) async {
-    if (speedKmh != -1 && measuredAt == null) {
-      throw const FormatException('A location measurement time is required.');
+      DateTime? measuredAt,
+      String? grantId,
+      bool Function()? canSend}) async {
+    if (speedKmh != -1 && (measuredAt == null || grantId == null)) {
+      throw const FormatException(
+          'A sharing grant and GPS measurement time are required.');
     }
-    await ApiClient.post('/ws/broadcast', body: {
-      'ride_id': rideId,
-      'latitude': latitude,
-      'longitude': longitude,
-      'speed_kmh': speedKmh,
-      'heading': heading,
-      'timestamp': (measuredAt ?? DateTime.now()).toUtc().toIso8601String()
-    });
+    await ApiClient.request('POST', '/ws/broadcast',
+        canSend: canSend,
+        headers: {
+          if (grantId != null) 'X-Ride-Sharing-Grant': grantId
+        },
+        body: {
+          'ride_id': rideId,
+          'latitude': latitude,
+          'longitude': longitude,
+          'speed_kmh': speedKmh,
+          'heading': heading,
+          'timestamp': (measuredAt ?? DateTime.now()).toUtc().toIso8601String()
+        });
   }
 
   static Future<List<MotorcycleModel>> listMotorcycles() async =>

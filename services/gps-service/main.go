@@ -373,6 +373,7 @@ func handleLocationIngest(w http.ResponseWriter, r *http.Request) {
 	// Always use the user ID from the verified token — ignores any user_id in the request body.
 	// This prevents a client from spoofing another user's GPS position.
 	update.UserID = tokenUserID
+	update.GrantID = r.Header.Get(platform.RideSharingGrantHeader)
 
 	update.Timestamp = time.Now().UTC()
 	if math.IsNaN(update.Latitude) || math.IsNaN(update.Longitude) || math.IsInf(update.Latitude, 0) || math.IsInf(update.Longitude, 0) || math.Abs(update.Latitude) > 90 || math.Abs(update.Longitude) > 180 {
@@ -434,6 +435,10 @@ func handleNearbyQuery(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Location storage unavailable", 503)
 		return
 	}
+	nearby, allowed := consentedGPSPositions(w, r, req.RideID, nearby)
+	if !allowed {
+		return
+	}
 	inRadius := nearby[:0]
 	for _, loc := range nearby {
 		if haversineKm(req.Latitude, req.Longitude, loc.Latitude, loc.Longitude) <= math.Min(req.RadiusKm, 50) {
@@ -469,6 +474,11 @@ func handleRidePositions(w http.ResponseWriter, r *http.Request) {
 	rideRiders, err := store.readRidePositions(r.Context(), rideID)
 	if err != nil {
 		http.Error(w, "Location storage unavailable", 503)
+		return
+	}
+
+	rideRiders, allowed := consentedGPSPositions(w, r, rideID, rideRiders)
+	if !allowed {
 		return
 	}
 

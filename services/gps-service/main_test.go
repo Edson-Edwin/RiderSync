@@ -120,21 +120,24 @@ func TestHandleLocationIngest_InvalidBody(t *testing.T) {
 }
 
 func TestHandleNearbyQuery(t *testing.T) {
+	gpsConsentFixture(t)
 	// Ingest rider 1 (at Bengaluru 12.9716, 77.5946)
-	loc1 := LocationUpdate{UserID: "rider-near", Latitude: 12.9716, Longitude: 77.5946}
+	loc1 := LocationUpdate{UserID: "rider-near", RideID: "consented-ride", GrantID: gpsTestGrant, Latitude: 12.9716, Longitude: 77.5946}
 	store.SaveLocation(context.Background(), loc1)
 
 	// Ingest rider 2 (at Delhi 28.6139, 77.2090 - ~1700 km away)
-	loc2 := LocationUpdate{UserID: "rider-far", Latitude: 28.6139, Longitude: 77.2090}
+	loc2 := LocationUpdate{UserID: "rider-far", RideID: "consented-ride", Latitude: 28.6139, Longitude: 77.2090}
 	store.SaveLocation(context.Background(), loc2)
 
 	query := NearbyRidersRequest{
 		Latitude:  12.9750,
 		Longitude: 77.5900,
 		RadiusKm:  10.0,
+		RideID:    "consented-ride",
 	}
 	body, _ := json.Marshal(query)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/gps/nearby", bytes.NewBuffer(body))
+	req.Header.Set("Authorization", "Bearer test")
 	w := httptest.NewRecorder()
 
 	handleNearbyQuery(w, req)

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 let TrackingAPI, setAuthToken;
 
+const grantId = 'e837f630-0142-4694-b5e6-000000000001';
 const response = (data = {}, status = 200) => ({ ok: status < 400, status, headers: new Headers({ 'content-type': 'application/json' }), json: async () => data });
 
 // This suite isolates transport/session behavior; realtimeClock.test.js and the
@@ -34,36 +35,56 @@ describe.each([
   afterEach(() => { vi.useRealTimers(); delete global.fetch; delete global.EventSource; setAuthToken(null); vi.unstubAllEnvs(); vi.resetModules(); });
 
   it('starts live delivery before history, with normalized GPS fields', async () => {
-    await TrackingAPI.postLocation('ride-one', { lat: 12, lng: 77, speed: 20, heading: 90 });
+    await TrackingAPI.postLocation('ride-one', { lat: 12, lng: 77, speed: 20, heading: 90 }, { grantId });
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(fetch).toHaveBeenNthCalledWith(1, `${realtime}/api/v1/ws/broadcast`, expect.objectContaining({ body: expect.stringContaining('"latitude":12') }));
     expect(fetch).toHaveBeenNthCalledWith(2, `${rides}/api/v1/rides/ride-one/locations`, expect.objectContaining({ body: expect.stringContaining('"speedKmh":20') }));
     expect(JSON.parse(fetch.mock.calls[0][1].body)).not.toHaveProperty('user_id');
+    expect(fetch.mock.calls.map(([, options]) => options.headers['X-Ride-Sharing-Grant'])).toEqual([grantId, grantId]);
+  });
+
+  it('requires a scoped grant before attempting to send GPS, and revokes the original grant by ID', async () => {
+    await expect(TrackingAPI.postLocation('ride-one', { latitude: 9, longitude: 76 })).rejects.toThrow(/Start sharing/);
+    expect(fetch).not.toHaveBeenCalled();
+    await TrackingAPI.startGroupSharing('ride/one', grantId);
+    expect(fetch).toHaveBeenCalledWith(`${rides}/api/v1/rides/ride%2Fone/group-sharing`, expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ request_id: grantId, duration_minutes: 60 }),
+    }));
+    await TrackingAPI.endGroupSharing('ride/one', grantId);
+    expect(fetch).toHaveBeenLastCalledWith(`${rides}/api/v1/rides/ride%2Fone/group-sharing/${grantId}`, expect.objectContaining({ method: 'DELETE' }));
+  });
+
+  it('does not send or revoke an old grant under a new login', async () => {
+    const accountSession = TrackingAPI.accountSession();
+    setAuthToken('different-account');
+    await expect(TrackingAPI.postLocation('ride-one', { latitude: 9, longitude: 76 }, { grantId, accountSession })).rejects.toThrow();
+    await expect(TrackingAPI.endGroupSharing('ride-one', grantId, { accountSession })).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('keeps location sharing successful when history storage fails', async () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     fetch.mockResolvedValueOnce(response({ status: 'broadcasted' })).mockResolvedValueOnce(response({ message: 'History offline' }, 503));
-    await expect(TrackingAPI.postLocation('ride-one', { latitude: 9, longitude: 76 })).resolves.toEqual({ status: 'broadcasted' });
+    await expect(TrackingAPI.postLocation('ride-one', { latitude: 9, longitude: 76 }, { grantId })).resolves.toEqual({ status: 'broadcasted' });
     expect(warning).toHaveBeenCalled();
     warning.mockRestore();
   });
 
   it('reports live delivery failure even if history succeeds', async () => {
     fetch.mockResolvedValueOnce(response({ message: 'Live unavailable' }, 503)).mockResolvedValueOnce(response());
-    await expect(TrackingAPI.postLocation('ride-one', { latitude: 9, longitude: 76 })).rejects.toThrow('Live unavailable');
+    await expect(TrackingAPI.postLocation('ride-one', { latitude: 9, longitude: 76 }, { grantId })).rejects.toThrow('Live unavailable');
   });
 
   it('acknowledges live delivery and sends the next exact fix while history is still pending', async () => {
     const controller = new AbortController();
-    const historyWriter = TrackingAPI.createHistoryWriter({ signal: controller.signal });
+    const historyWriter = TrackingAPI.createHistoryWriter({ signal: controller.signal, grantId });
     let completeHistory;
     fetch.mockImplementation(url => url.includes('/locations')
       ? new Promise(resolve => { completeHistory = () => resolve(response()); })
       : Promise.resolve(response({ status: 'broadcasted' })));
     const first = { latitude: 9.123456789012, longitude: 76.123456789012, timestamp: '2026-10-18T04:00:00.000Z' };
-    await expect(TrackingAPI.postLocation('ride-one', first, { signal: controller.signal, historyWriter })).resolves.toEqual({ status: 'broadcasted' });
-    await TrackingAPI.postLocation('ride-one', { ...first, latitude: 9.123456789999 }, { signal: controller.signal, historyWriter });
+    await expect(TrackingAPI.postLocation('ride-one', first, { signal: controller.signal, historyWriter, grantId })).resolves.toEqual({ status: 'broadcasted' });
+    await TrackingAPI.postLocation('ride-one', { ...first, latitude: 9.123456789999 }, { signal: controller.signal, historyWriter, grantId });
     const live = fetch.mock.calls.filter(([url]) => url.endsWith('/ws/broadcast'));
     expect(live).toHaveLength(2);
     expect(JSON.parse(live[1][1].body).latitude).toBe(9.123456789999);

@@ -10,6 +10,7 @@ import (
 )
 
 type GPSLocation struct {
+	GrantID   string    `json:"sharing_grant,omitempty"`
 	UserID    string    `json:"user_id"`
 	RideID    string    `json:"ride_id"`
 	Latitude  float64   `json:"latitude"`

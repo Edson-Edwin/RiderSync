@@ -37,13 +37,15 @@ function applyTelemetry(previous, locations, now) {
     const stopped = (location.speed_kmh ?? location.speedKmh) === -1;
     if (old && (stamp < old.stamp || (stamp === old.stamp && (old.stopped || (!stopped && !location.offline))))) continue;
     const age = Number.isFinite(location.age_seconds) ? Math.max(0, location.age_seconds * 1000) : Math.max(0, Date.now() - stamp);
-    next.set(id, { stamp, measured: now - age, stopped, offline: Boolean(location.offline) });
+    const remaining = location.sharing_remaining_seconds;
+    const deadline = Number.isFinite(remaining) ? now + Math.max(0, remaining) * 1000 : Infinity;
+    next.set(id, { stamp, deadline, measured: now - age, stopped, offline: Boolean(location.offline) });
   }
   return next;
 }
 
 function presenceLabel(fix, now) {
-  if (!fix || now - fix.measured >= 86400000) return 'No location available';
+  if (!fix || now >= fix.deadline || now - fix.measured >= 86400000) return 'No location available';
   if (fix.stopped) return 'Stopped sharing';
   if (fix.offline || now - fix.measured >= 30000) return 'Last known location';
   return now - fix.measured >= 15000 ? 'Location delayed' : 'Location available';
@@ -52,7 +54,7 @@ function presenceLabel(fix, now) {
 export default function RideDetailsPane({ selectedRide, user, liveLocations = EMPTY, onDuplicateRide, onDeleteRide, onOpenMapWithRide,
   onShowInviteModal, offRouteAlert, onClearOffRouteAlert, onSuccessMsg, onJoinRide, onLeaveRide,
   joining = false, leaving = false, actionError = '', membershipKnown = false, admission, onSaveBriefing, rejoinPanel, rollCallPanel, children }) {
-  const { isTracking, trackingRideId, startTracking, stopTracking, sharingStatus, sharingError } = useLiveTracking();
+  const { isTracking, trackingRideId, startTracking, stopTracking, sharingStatus, sharingError, sharingExpiresAt, lastSharedAt } = useLiveTracking();
   const [telemetry, setTelemetry] = useState(new Map());
   const [now, setNow] = useState(() => performance.now());
   const [notice, setNotice] = useState('');
@@ -64,6 +66,12 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
   const pendingSeat = pendingAdmission(admission?.status);
   const isMember = !pendingSeat && (Boolean(memberRole) || membershipKnown || admission?.member === true);
   const sharing = isTracking && trackingRideId === selectedRide?.id;
+  const active = selectedRide?.status === 'ACTIVE';
+  useEffect(() => {
+    if (sharing && (['COMPLETED', 'CANCELLED'].includes(selectedRide?.status) || (!isCreator && admission?.member === false))) {
+      void stopTracking('Sharing ended with this ride.');
+    }
+  }, [sharing, selectedRide?.status, isCreator, admission?.member, stopTracking]);
 
   useEffect(() => {
     setTelemetry(new Map());
@@ -174,9 +182,15 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
     {isCreator && <OwnerEventListings key={creatorId+selectedRide.id} rideId={selectedRide.id} userId={user.id} />}
     {isMember && children}
     {isMember && <section className="ride-details-section" aria-label="Live location sharing">
-      <div className="ride-details-section-heading"><h3><Radio size={16} />Live GPS Stream</h3><button type="button" className={sharing ? 'ride-details-stop-sharing' : undefined} onClick={() => sharing ? stopTracking() : startTracking(selectedRide.id)}>{sharing ? 'Stop Sharing' : 'Share with ride members'}</button></div>
-      <p>{sharingError || (sharing ? sharingStatus === 'sharing' ? 'Your location is shared with this ride.' : 'Waiting for an accurate GPS position to share.' : 'Location sharing is off. You can still view the ride.')}</p>
-      {selectedRide.status === 'ACTIVE' && <Link to={`/rides/${selectedRide.id}/family-sharing`}>Manage private family sharing</Link>}
+      <div className="ride-details-section-heading"><h3><Radio size={16} />Live GPS Stream</h3>{(active || sharing) && <button type="button" className={sharing ? 'ride-details-stop-sharing' : undefined} onClick={() => sharing ? stopTracking() : startTracking(selectedRide.id, selectedRide.title)}>{sharing ? 'Stop Sharing' : 'Share with ride members'}</button>}</div>
+      <p aria-live="polite">{sharingError || (sharing ? sharingStatus === 'sharing' ? 'Your location is shared with this ride.' :
+        sharingStatus === 'authorizing' ? 'Checking sharing permission…' : 'Waiting for a fresh GPS position.' :
+        active ? 'Location sharing is off.' : 'Ride-group sharing is available during an active ride.')}</p>
+      {sharing && <p>Audience: Confirmed riders.
+        {sharingExpiresAt && <> Ends at <time dateTime={new Date(sharingExpiresAt).toISOString()}>{new Date(sharingExpiresAt).toLocaleTimeString()}</time>.</>}
+        {lastSharedAt && <> Last sent at <time dateTime={new Date(lastSharedAt).toISOString()}>{new Date(lastSharedAt).toLocaleTimeString()}</time>.</>}
+      </p>}
+      {active && <Link to={`/rides/${selectedRide.id}/family-sharing`}>Manage private family sharing</Link>}
     </section>}
     {offRouteAlert && <div role="alert" className="ride-details-notice"><p>{offRouteAlert}</p><button type="button" onClick={onClearOffRouteAlert}>Dismiss route alert</button></div>}
   </div>;

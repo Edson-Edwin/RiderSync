@@ -22,11 +22,11 @@ const pages = {
       ],
       [
         "Group location and maps",
-        "When you allow location access and enable ride sharing, your coordinates and available speed, heading and accuracy are sent to RiderSync and shown to accepted members of that ride. Your last shared position may remain visible in grey for up to 24 hours after updates stop. A confirmed stop-sharing request removes it. Map, place-search and routing providers receive the map requests or coordinates needed to provide their services. Opening external directions shares the selected destination with that provider.",
+        "When you allow location access and enable ride sharing, your coordinates and available speed, heading and accuracy are sent to RiderSync and shown to accepted members of that ride. Group sharing needs a separate confirmation for each active ride. It expires after one hour or when you stop sharing, leave, or the ride ends. Group members can see a grey last-known point only while the sharing grant remains active. RiderSync may retain a private backup measurement for up to 24 hours. Map, place-search and routing providers receive the map requests or coordinates needed to provide their services. Opening external directions shares the selected destination with that provider.",
       ],
       [
         "Group and marketplace information",
-        "Messages are available to authorized ride members. A group message may remain in other members’ history after you clear your own chat. Agency and listing details are visible to marketplace visitors. Support cases and verification material are available to authorized administrators.",
+        "Messages are available to authorized ride members. A group message may remain in other members’ history after you clear your own chat. Agency and listing details are visible to marketplace visitors. The assigned support reviewer can read your case and its verified reference.",
       ],
       [
         "Storage choices",
@@ -97,7 +97,7 @@ const pages = {
       ],
       [
         "Freshness and accuracy",
-        "After 30 seconds without updates, a rider’s avatar turns grey and their last measured position remains visible for up to 24 hours. Grey markers are excluded from the live count. Select a marker to inspect available GPS accuracy and update age. A new GPS update restores its live colour. A confirmed stop-sharing request removes it; if the server is unreachable, removal cannot be confirmed and the last fix may remain until it expires. Navigation waits for adequate fixes and confirms off-route movement before rerouting. Treat last-known information as potentially outdated.",
+        "After 30 seconds without updates, a rider’s avatar turns grey while their sharing grant is still active. Grey markers are excluded from the live count. Select a marker to inspect available GPS accuracy and update age. A new GPS update restores its live colour. A confirmed stop-sharing request removes it; if the server is unreachable, updates stop on your device and the last fix can remain until your grant expires. Navigation waits for adequate fixes and confirms off-route movement before rerouting. Treat last-known information as potentially outdated.",
       ],
       [
         "Background limitations",

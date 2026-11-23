@@ -145,5 +145,5 @@ it('opens an active ride with sharing off and only publishes after the rider cho
   expect(tracking.startTracking).not.toHaveBeenCalled();
   expect(screen.getByRole('link', { name: 'Manage private family sharing' })).toHaveAttribute('href', '/rides/ride-one/family-sharing');
   fireEvent.click(screen.getByRole('button', { name: 'Share with ride members' }));
-  expect(tracking.startTracking).toHaveBeenCalledWith('ride-one');
+  expect(tracking.startTracking).toHaveBeenCalledWith('ride-one', ride.title);
 });

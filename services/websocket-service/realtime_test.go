@@ -32,8 +32,11 @@ func (w testTelemetryWriter) WriteMessages(ctx context.Context, m ...kafka.Messa
 	return w.send(ctx, m...)
 }
 func (testTelemetryWriter) Close() error { return nil }
+
+const testSharingGrant = "b414fe33-9745-4f27-a50e-aa516e7eaa12"
+
 func testLocation(user string) LocationBroadcast {
-	return LocationBroadcast{RideID: "realtime-ride", UserID: user, Latitude: 9, Longitude: 76, Timestamp: time.Now().UTC()}
+	return LocationBroadcast{GrantID: testSharingGrant, RideID: "realtime-ride", UserID: user, Latitude: 9, Longitude: 76, Timestamp: time.Now().UTC()}
 }
 
 func TestTelemetryFailureRetriesNewestStateWithinCapacity(t *testing.T) {
@@ -195,8 +198,14 @@ func TestTelemetryValidationRejectsNonFiniteFutureAndMalformedValues(t *testing.
 func newRealtimeTestServer(t *testing.T) (*httptest.Server, string) {
 	t.Helper()
 	membership := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/tracking-members") {
-			json.NewEncoder(w).Encode([]string{"one"})
+		if strings.HasSuffix(r.URL.Path, "/group-sharing/senders") {
+			json.NewEncoder(w).Encode([]map[string]any{{
+				"user_id": "one", "grant_id": testSharingGrant, "expires_at": time.Now().Add(time.Hour),
+			}})
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/group-sharing/"+testSharingGrant) {
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]interface{}{"member": true, "status": "ACCEPTED"})
@@ -240,7 +249,7 @@ func TestRetainedLocationsExcludeRemovedRiders(t *testing.T) {
 	if err = json.NewDecoder(response.Body).Decode(&locations); err != nil {
 		t.Fatal(err)
 	}
-	if len(locations) != 1 || locations[0].UserID != "one" || !locations[0].Offline || locations[0].AgeSeconds < 179 {
+	if len(locations) != 1 || locations[0].UserID != "one" || locations[0].GrantID != "" || locations[0].SharingRemaining == nil || *locations[0].SharingRemaining <= 0 || !locations[0].Offline || locations[0].AgeSeconds < 179 {
 		t.Fatalf("retained snapshot leaked removed rider or lost age: %+v", locations)
 	}
 }
@@ -291,6 +300,7 @@ func TestClockSynchronizesSkewedClientsWithoutAcceptingStaleFrames(t *testing.T)
 		body, _ := json.Marshal(LocationBroadcast{RideID: "realtime-ride", Latitude: 9, Longitude: 76, Timestamp: stamp})
 		req, _ := http.NewRequest(http.MethodPost, server.URL+"/api/v1/ws/broadcast", bytes.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Ride-Sharing-Grant", testSharingGrant)
 		result, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -312,6 +322,7 @@ func TestSharingAppearsForLateViewerWithoutKafkaAndStops(t *testing.T) {
 		body := []byte(fmt.Sprintf(`{"ride_id":"realtime-ride","latitude":9,"longitude":76,"speed_kmh":%v}`, speed))
 		req, _ := http.NewRequest(http.MethodPost, server.URL+"/api/v1/ws/broadcast", bytes.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Ride-Sharing-Grant", testSharingGrant)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -534,5 +545,26 @@ func BenchmarkLatestFanout(b *testing.B) {
 				_ = h.DispatchLocal("bench", msg)
 			}
 		})
+	}
+}
+
+func TestRevokedGrantHidesRetainedPositionForConfirmedViewer(t *testing.T) {
+	server, token := newRealtimeTestServer(t)
+	msg := testLocation("one")
+	// The authoritative ride service now returns a different grant for this
+	// rider. A retained fix from the earlier grant must stay hidden.
+	msg.GrantID = "expired-or-revoked"
+	_, _ = hub.locations.set(msg)
+
+	req, _ := http.NewRequest(http.MethodGet, server.URL+"/api/v1/ws/locations?ride_id=realtime-ride&include_offline=true", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	response, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var locations []LocationBroadcast
+	if response.StatusCode != http.StatusOK || json.NewDecoder(response.Body).Decode(&locations) != nil || len(locations) != 0 {
+		t.Fatal("server returned a retained position under a revoked grant")
 	}
 }

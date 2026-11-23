@@ -415,7 +415,7 @@ for (const viewport of [{ width: 320, height: 640 }, { width: 368, height: 796 }
     const point = { x: viewport.width / 4, y: (bounds.y + status.y + status.height) / 2 };
     expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.classList.contains('maplibregl-canvas'), point)).toBe(true);
     await page.getByRole('button', { name: 'Live sharing details' }).click();
-    await expect(page.getByText('Your location is shared with this ride', { exact: true })).toBeVisible();
+    await expect(page.getByText('Ride-group sharing is off', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Live sharing details' }).click();
     await page.getByRole('button', { name: 'Edit shared ride route' }).click();
     await page.getByRole('button', { name: 'Collapse route planner' }).last().click();

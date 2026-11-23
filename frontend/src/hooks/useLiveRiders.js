@@ -157,7 +157,10 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
     const lat = Number(loc.latitude);
     const lon = Number(loc.longitude);
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
-    const state = { timestamp, latitude: lat, longitude: lon, speed: Number(loc.speed_kmh ?? loc.speedKmh ?? loc.speed) || 0, heading: Number(loc.heading) || 0 };
+    const remaining = loc.sharing_remaining_seconds;
+    if (Number.isFinite(remaining) && remaining <= 0) return;
+    const deadline = Number.isFinite(remaining) ? performance.now() + remaining * 1000 : Infinity;
+    const state = { timestamp, deadline, latitude: lat, longitude: lon, speed: Number(loc.speed_kmh ?? loc.speedKmh ?? loc.speed) || 0, heading: Number(loc.heading) || 0 };
     if (previous && (timestamp < previous.timestamp || (timestamp === previous.timestamp && (previous.speed === -1 || (liveRiderMarkersRef.current[userId] && state.latitude === previous.latitude && state.longitude === previous.longitude && state.speed === previous.speed && state.heading === previous.heading))))) {
       if (loc.offline && previous.speed !== -1 && timestamp === previous.timestamp) markOffline(userId);
       return;
@@ -368,7 +371,7 @@ export default function useLiveRiders(rideToLoad, mapRef, mapLoaded) {
       const now = performance.now();
       Object.keys(lastUpdatedRef.current).forEach(userId => {
         if (userId !== String(user?.id) && userId !== 'my-live-gps' && now - lastUpdatedRef.current[userId] > 30000) markOffline(userId);
-        if (now - lastUpdatedRef.current[userId] > 24 * 60 * 60 * 1000) {
+        if (now >= (lastTimestampRef.current[userId]?.deadline ?? Infinity) || now - lastUpdatedRef.current[userId] > 24 * 60 * 60 * 1000) {
           const marker = liveRiderMarkersRef.current[userId];
           if (marker) {
             removeRiderMarker(userId);

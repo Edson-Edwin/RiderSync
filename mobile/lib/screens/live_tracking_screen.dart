@@ -149,6 +149,12 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
       DateTime.now());
   bool _delayed(dynamic p) => !_offline(p) && _ageSeconds(p) > 15;
 
+  bool _sharingStillActive(dynamic position) {
+    final remaining = position['sharing_remaining_seconds'];
+    return remaining is! num ||
+        (_clock.elapsedMilliseconds - _lastResponse) < remaining * 1000;
+  }
+
   String _markerLabel(dynamic p) {
     final age = _ageSeconds(p).floor();
     final ageText = age >= 60 ? '${age ~/ 60} min ago' : '$age s ago';
@@ -173,8 +179,10 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
   Widget build(BuildContext context) {
     final tracking = ref.watch(liveTrackingProvider);
     final sharing = tracking.ride?.id == widget.ride.id;
-    final visibleLocations =
-        _locations.where((p) => _ageSeconds(p) <= 86400).toList();
+    final starting = tracking.startingRideId == widget.ride.id;
+    final visibleLocations = _locations
+        .where((p) => _ageSeconds(p) <= 86400 && _sharingStillActive(p))
+        .toList();
     final paused = tracking.pausedRide?.id == widget.ride.id;
     final stopped = visibleLocations.where((p) => p['speed_kmh'] == -1).length;
     final positions =
@@ -260,10 +268,20 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
                             style: Theme.of(context).textTheme.titleLarge),
                         const SizedBox(height: 8),
                         const Text(
-                            'Share your GPS with accepted members of this ride while RiderSync is open. Locking your screen or switching apps pauses updates. Returning requires sharing again.',
+                            'Your device permission lets RiderSync use GPS. Only tapping Share sends your precise location to accepted riders on this ride.',
+                            style:
+                                TextStyle(color: AppTheme.muted, fontSize: 12)),
+                        const Text(
+                            'Sharing ends after one hour, when the ride ends, when you leave, or when the app goes into the background.',
                             style:
                                 TextStyle(color: AppTheme.muted, fontSize: 12)),
                         if (sharing || paused) Text(tracking.sharingLabel),
+                        if ((sharing || paused) && tracking.expiresAt != null)
+                          Text(
+                              'Sharing expires at ${TimeOfDay.fromDateTime(tracking.expiresAt!.toLocal()).format(context)}'),
+                        if (sharing && tracking.lastDelivered != null)
+                          Text(
+                              'Last successful update at ${TimeOfDay.fromDateTime(tracking.lastDelivered!.toLocal()).format(context)}'),
                         if (_error != null || tracking.error != null)
                           Padding(
                               padding: const EdgeInsets.symmetric(vertical: 10),
@@ -272,21 +290,21 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
                                       color: AppTheme.accentCrimson))),
                         const SizedBox(height: 16),
                         FilledButton.icon(
-                            onPressed: tracking.busy
+                            onPressed: tracking.busy && !starting && !sharing
                                 ? null
                                 : () async {
-                                    if (sharing) {
+                                    if (sharing || starting) {
                                       await tracking.stop();
                                     } else {
                                       await tracking.start(widget.ride);
                                     }
                                     await _refresh();
                                   },
-                            icon: Icon(sharing
+                            icon: Icon(sharing || starting
                                 ? Icons.location_off_outlined
                                 : Icons.my_location),
                             label: Text(tracking.busy
-                                ? 'Getting your location…'
+                                ? 'Starting location sharing…'
                                 : sharing
                                     ? 'Stop sharing location'
                                     : paused

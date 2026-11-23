@@ -91,7 +91,8 @@ class ApiClient {
       {Map<String, dynamic>? body,
       Map<String, String>? headers,
       bool requiresAuth = true,
-      bool form = false}) async {
+      bool form = false,
+      bool Function()? canSend}) async {
     try {
       final generation = SecureStorage.sessionGeneration;
       String? sentToken;
@@ -113,6 +114,9 @@ class ApiClient {
         } else {
           req.headers['Content-Type'] = 'application/json';
           if (body != null) req.body = jsonEncode(body);
+        }
+        if (canSend?.call() == false) {
+          throw const FormatException('The location sharing session ended.');
         }
         return http.Response.fromStream(await client.send(req))
             .timeout(const Duration(seconds: 15));

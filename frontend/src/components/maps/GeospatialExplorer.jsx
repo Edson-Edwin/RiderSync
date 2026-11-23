@@ -89,7 +89,7 @@ export default function GeospatialExplorer({
     if (draftActive) onChangeRideDraft({ mapWaypoints: waypoints });
   }, [draftActive, waypoints, onChangeRideDraft]);
 
-  const { isTracking, startTracking, stopTracking, myLatestLocation, trackingRideId, sharingStatus, sharingError } = useLiveTracking();
+  const { isTracking, startTracking, stopTracking, myLatestLocation, trackingRideId, sharingStatus, sharingError, sharingExpiresAt, lastSharedAt } = useLiveTracking();
   const myTelemetryRef = useRef(null);
   const [showInstructionsList, setShowInstructionsList] = useState(false);
 
@@ -228,10 +228,11 @@ export default function GeospatialExplorer({
     map.on('style.load', restore); return () => map.off('style.load', restore);
   }, [mapLoaded, routeResult, renderRouteOnMap, isNavigating]);
   const sharingHere = isTracking && trackingRideId === (rideToLoad?.id || 'solo');
+  const canShareGps = Boolean(role && rideToLoad?.status === 'ACTIVE');
   const toggleLiveGpsTracking = React.useCallback(() => {
     if (sharingHere) stopTracking();
-    else startTracking(rideToLoad?.id || 'solo');
-  }, [sharingHere, rideToLoad?.id, startTracking, stopTracking]);
+    else if (!rideToLoad?.id || canShareGps) startTracking(rideToLoad?.id || 'solo', rideToLoad?.title);
+  }, [sharingHere, rideToLoad?.id, rideToLoad?.title, canShareGps, startTracking, stopTracking]);
 
   const startReviewedNavigation = async reviewed => {
     const stops = reviewed?.id ? normalizeWaypoints(reviewed, { keepUnplaced: true }) : waypoints;
@@ -448,6 +449,7 @@ export default function GeospatialExplorer({
         setShowInstructionsList={setShowInstructionsList}
         handleStopNavigation={handleStopNavigation}
         isLiveGpsTracking={sharingHere}
+        canShareGps={canShareGps}
         hasRide={Boolean(rideToLoad?.id)}
         otherRiderCount={otherRiderCount}
         offlineRiderCount={offlineRiderCount}
@@ -455,6 +457,8 @@ export default function GeospatialExplorer({
         connectionError={connectionError}
         sharingStatus={sharingHere ? sharingStatus : 'idle'}
         sharingError={sharingError}
+        sharingExpiresAt={sharingHere ? sharingExpiresAt : null}
+        lastSharedAt={sharingHere ? lastSharedAt : null}
         fitAllRiders={fitAllRiders}
         toggleLiveGpsTracking={toggleLiveGpsTracking}
         is3D={is3D}

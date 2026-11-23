@@ -39,6 +39,9 @@ public class RideControllerTest {
     private RideService rideService;
 
     @MockBean
+    private com.ridersync.rides.service.GroupLocationConsent locationConsent;
+
+    @MockBean
     private JwtTokenProvider jwtTokenProvider;
 
     @Autowired

@@ -21,6 +21,10 @@ func TestHandleWebSocketIngest(t *testing.T) {
 
 	// Mock Membership server
 	memberServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/group-sharing/"+testSharingGrant) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"member": true, "status": "ACCEPTED"})
 	}))
@@ -55,7 +59,7 @@ func TestHandleWebSocketIngest(t *testing.T) {
 	q.Set("token", token)
 	u.RawQuery = q.Encode()
 
-	conn, resp, err := websocket.DefaultDialer.Dial(u.String(), nil)
+	conn, resp, err := websocket.DefaultDialer.Dial(u.String(), http.Header{"X-Ride-Sharing-Grant": []string{testSharingGrant}})
 	if err != nil {
 		t.Fatalf("Failed to dial websocket: %v, resp: %+v", err, resp)
 	}

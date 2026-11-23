@@ -8,7 +8,7 @@ import { pendingPage } from '../lib/pagination';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Plus, Send, AlertTriangle, CheckCircle2, XCircle, Radio,
+  Plus, Send, AlertTriangle, CheckCircle2, XCircle,
   Clock, MapPin, Mountain, Navigation, Search, SlidersHorizontal, Shield, Wrench
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -33,6 +33,7 @@ import CreateRideForm from './rides/CreateRideForm';
 import { PlanReviewDialog, RidePlanUpdates } from './rides/RidePlanUpdates';
 import { useAccountRideDraft } from './rides/AccountRideDraft';
 import { duplicateRideDraft } from '../lib/accountRideDraft';
+import { useLiveTracking } from '../context/LiveTrackingContext';
 import { useAuth } from '../context/AuthContext';
 
 const FALLBACK_IMAGES = [
@@ -109,6 +110,7 @@ function RideMeta({ ride }) {
 
 export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, initialJoinCode, onClearJoinCode, rideIdFromUrl }) {
   const { user, setShowAuthModal } = useAuth();
+  const tracking = useLiveTracking();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const draftEditor = useAccountRideDraft();
@@ -160,7 +162,6 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     }
   }, [denied, openRideId, navigate]);
   const [liveLocations, setLiveLocations] = useState([]);
-  const [offRouteAlert, setOffRouteAlert] = useState(null);
 
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
@@ -246,6 +247,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
       setDeleteRideId(null);
       setError('');
       setSuccessMsg('Group ride deleted successfully.');
+      if (tracking?.trackingRideId === rideId) void tracking.stopTracking('Sharing ended with this ride.');
       if (selectedRide?.id === rideId) {
         setSelectedRide(null);
         navigate('/rides', { replace: true });
@@ -302,6 +304,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const leaveMutation = useMutation({
     mutationFn: (rideId) => RidesAPI.leave(rideId),
     onSuccess: (_, rideId) => {
+      if (tracking?.trackingRideId === rideId) void tracking.stopTracking('Sharing ended when you left this ride.');
       queryClient.invalidateQueries({ queryKey: ['invitations'] });
       setSuccessMsg(pendingAdmission(admission.data?.status) ? 'Your join request was cancelled.' : 'You exited this ride.');
       queryClient.invalidateQueries({ queryKey: ['rides'] });
@@ -380,44 +383,6 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     if (!inviteEmail || !selectedRide) return;
     setError('');
     inviteMutation.mutate({ rideId: selectedRide.id, payload: { invitee_email: inviteEmail } });
-  };
-
-  const handleSimulateGPSUpdate = async (offRoute = false) => {
-    if (!selectedRide || !user) return;
-    try {
-      let lat = selectedRide.waypoints?.[0]?.latitude || 9.5283;
-      let lon = selectedRide.waypoints?.[0]?.longitude || 76.8227;
-
-      if (!offRoute && navigator.geolocation) {
-        try {
-          const pos = await new Promise((resolve, reject) => {
-            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 3000 });
-          });
-          lat = pos.coords.latitude;
-          lon = pos.coords.longitude;
-        } catch (_) { }
-      }
-
-      if (offRoute) {
-        lat = lat + 0.045;
-        lon = lon + 0.045;
-      }
-
-      const locPayload = { latitude: lat, longitude: lon, speed: 68.4, heading: 145.0, battery_level: 95.0 };
-      await TrackingAPI.postLocation(selectedRide.id, locPayload);
-
-      const checkRes = await TrackingAPI.checkOffRoute(selectedRide.id, lat, lon, 100);
-      if (checkRes.is_off_route) {
-        setOffRouteAlert(`⚠️ SPATIAL ALERT: Rider is ${checkRes.distance_off_route_meters}m OFF ROUTE!`);
-      } else {
-        setOffRouteAlert(null);
-      }
-
-      const locs = await TrackingAPI.getLiveLocations(selectedRide.id);
-      setLiveLocations(locs || []);
-    } catch (err) {
-      console.warn('GPS Update failed:', err.message);
-    }
   };
 
   const myRideIds = useMemo(() => new Set([...myRides.map((r) => r.id), ...(browseQuery.data?.joinedIds ?? [])]), [myRides, browseQuery.data?.joinedIds]);
@@ -578,14 +543,6 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
             <CheckCircle2 size={16} />
             <span>{successMsg}</span>
             <button type="button" onClick={() => setSuccessMsg('')}><XCircle size={16} /></button>
-          </div>
-        )}
-
-        {offRouteAlert && (
-          <div className="ride-alert" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' }}>
-            <Radio size={18} />
-            <span>{offRouteAlert}</span>
-            <button type="button" onClick={() => setOffRouteAlert(null)}><XCircle size={16} /></button>
           </div>
         )}
 
@@ -818,10 +775,10 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
           }}
           rejoinPanel={selectedRide.status === 'ACTIVE' && viewerRole && <RideRejoinPanel ride={selectedRide} userId={user.id} />}
           rollCallPanel={<RideRollCallPanel ride={selectedRide} userId={user.id} query={rollCall} />}
-          selectedRide={selectedRide} user={user} liveLocations={liveLocations} offRouteAlert={offRouteAlert}
+          selectedRide={selectedRide} user={user} liveLocations={liveLocations}
           onDuplicateRide={draftEditor && selectedRide.status !== 'COMPLETED' ? prepareDuplicate : undefined} onDeleteRide={handleDeleteRide} onOpenMapWithRide={onOpenMapWithRide}
           onShowInviteModal={(next, trigger) => { if (next) inviteFocus.current = trigger || document.activeElement; inviteMutation.reset(); setShowInviteModal(next); }}
-          onClearOffRouteAlert={() => setOffRouteAlert(null)} onSuccessMsg={setSuccessMsg}
+          onSuccessMsg={setSuccessMsg}
           onJoinRide={() => { if (!joinMutation.isPending) { setError(''); setJoinReview(selectedRide); } }}
           onLeaveRide={rideId => { if (!leaveMutation.isPending) { setError(''); leaveMutation.mutate(rideId); } }}
           joining={joinMutation.isPending} leaving={leaveMutation.isPending} actionError={error}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	jwt "github.com/golang-jwt/jwt/v5"
+	"github.com/ridersync/platform"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -62,7 +63,7 @@ func parseAuthToken(token string) (AuthClaims, error) {
 var errMembershipDenied = errors.New("accepted ride membership required")
 
 func membershipStatus(err error) int {
-	if errors.Is(err, errMembershipDenied) {
+	if errors.Is(err, errMembershipDenied) || errors.Is(err, platform.ErrSharingDenied) {
 		return http.StatusForbidden
 	}
 	return http.StatusServiceUnavailable

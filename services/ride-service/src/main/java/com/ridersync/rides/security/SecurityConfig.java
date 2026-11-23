@@ -39,6 +39,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/rides/me/draft", "/api/v1/rides/me/update-push/**","/api/v1/rides/me/event-trips","/api/v1/rides/me/event-trips/**").authenticated()
                         .requestMatchers("/api/v1/rides/family-shares", "/api/v1/rides/family-shares/**",
                                 "/api/v1/rides/*/family-sharing", "/api/v1/rides/*/family-sharing/**").authenticated()
+                        .requestMatchers("/api/v1/rides/*/group-sharing","/api/v1/rides/*/group-sharing/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/rides", "/api/v1/rides/**").permitAll()
                         .requestMatchers("/health", "/actuator/**", "/error").permitAll()
                         .anyRequest().authenticated()

@@ -7,16 +7,18 @@ import (
 )
 
 type LocationBroadcast struct {
-	AgeSeconds float64   `json:"age_seconds,omitempty"`
-	Offline    bool      `json:"offline,omitempty"`
-	Accuracy   *float64  `json:"accuracy,omitempty"`
-	RideID     string    `json:"ride_id"`
-	UserID     string    `json:"user_id"`
-	Latitude   float64   `json:"latitude"`
-	Longitude  float64   `json:"longitude"`
-	SpeedKmh   float64   `json:"speed_kmh"`
-	Heading    float64   `json:"heading"`
-	Timestamp  time.Time `json:"timestamp"`
+	SharingRemaining *float64  `json:"sharing_remaining_seconds,omitempty"`
+	GrantID          string    `json:"sharing_grant,omitempty"`
+	AgeSeconds       float64   `json:"age_seconds,omitempty"`
+	Offline          bool      `json:"offline,omitempty"`
+	Accuracy         *float64  `json:"accuracy,omitempty"`
+	RideID           string    `json:"ride_id"`
+	UserID           string    `json:"user_id"`
+	Latitude         float64   `json:"latitude"`
+	Longitude        float64   `json:"longitude"`
+	SpeedKmh         float64   `json:"speed_kmh"`
+	Heading          float64   `json:"heading"`
+	Timestamp        time.Time `json:"timestamp"`
 }
 
 type AuthClaims struct {

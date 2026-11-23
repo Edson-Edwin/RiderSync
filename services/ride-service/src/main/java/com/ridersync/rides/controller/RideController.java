@@ -22,8 +22,11 @@ public class RideController {
 
     private final RideService rideService;
 
-    public RideController(RideService rideService) {
+    private final com.ridersync.rides.service.GroupLocationConsent locationConsent;
+
+    public RideController(RideService rideService, com.ridersync.rides.service.GroupLocationConsent locationConsent) {
         this.rideService = rideService;
+        this.locationConsent = locationConsent;
     }
 
     @ExceptionHandler(RideFieldException.class)
@@ -253,10 +256,12 @@ public class RideController {
     public ResponseEntity<RideLocationSnapshot> saveLocationSnapshot(
             @PathVariable UUID id,
             @AuthenticationPrincipal UUID userId,
+            @RequestHeader(name="X-Ride-Sharing-Grant", required=false) UUID grant,
             @RequestBody Map<String, Object> payload) {
         if (userId == null) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Authentication required");
         }
+        locationConsent.check(id,userId,grant);
         Double latitude = payload.get("latitude") instanceof Number ? ((Number) payload.get("latitude")).doubleValue() : null;
         Double longitude = payload.get("longitude") instanceof Number ? ((Number) payload.get("longitude")).doubleValue() : null;
         Double speedKmh = payload.get("speedKmh") instanceof Number ? ((Number) payload.get("speedKmh")).doubleValue() : null;
