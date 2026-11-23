@@ -8,7 +8,7 @@ vi.mock('../../../api', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
-    RidesAPI: { create: vi.fn() },
+    RidesAPI: { create: vi.fn(), invite: vi.fn() },
     RoutingAPI: { geocode: vi.fn().mockResolvedValue({ hits: [{ latitude: 10, longitude: 20 }] }) },
     MediaAPI: { upload: vi.fn().mockResolvedValue({ url: 'https://cdn.ridersync.com/assets/ride.jpg' }) },
   };
@@ -81,10 +81,15 @@ describe('CreateRideForm', () => {
     fireEvent.click(screen.getByRole('button', { name: /Next: Route Details/i }));
     await fillRouteFields();
     fireEvent.click(screen.getByRole('button', { name: /Next: Review Ride/i }));
+    const review = await screen.findByRole('dialog', { name: 'Review your ride' });
+    expect(review).toHaveTextContent(/After publishing, choose Invite friends/);
+    expect(screen.queryByLabelText('Send invitations on creation')).not.toBeInTheDocument();
     const publishBtn = await screen.findByRole('button', { name: /Publish Ride/i });
     fireEvent.click(publishBtn);
     await waitFor(() => expect(RidesAPI.create).toHaveBeenCalled());
     expect(mockOnRideCreated).toHaveBeenCalledWith({ id: '123', title: 'My Test Ride' });
+    expect(RidesAPI.create.mock.calls[0][0]).not.toHaveProperty('send_invites');
+    expect(RidesAPI.invite).not.toHaveBeenCalled();
   });
 
   it('publishes the reviewed checkpoint order with repeated visits and fixed endpoints', async () => {

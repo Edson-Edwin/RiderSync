@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { draftCoverUrl, duplicateRideDraft, newRideDraft, RideDraftEditor } from './accountRideDraft';
+import { draftCoverUrl, duplicateRideDraft, newRideDraft, normalizeDraft, RideDraftEditor } from './accountRideDraft';
 
 let server, api;
 const editors = [];
@@ -31,6 +31,22 @@ it('recovers a pre-debounce edit only for its account and preserves incomplete o
   await after.flush();
   expect(api.save).toHaveBeenCalledTimes(1);
   expect(sessionStorage.getItem('ride-api:account-a')).toBeNull();
+});
+
+it('restores historical invite-flag drafts without inheriting a delivery promise', async () => {
+  const saved = {
+    ...newRideDraft(), title: 'A saved ride', privacy: 'PRIVATE', send_invites: true,
+    waypoints: [{ id: 'a', name: 'Meet', latitude: 12, longitude: 77 }, { id: 'b', name: 'Finish', latitude: 9, longitude: 76 }],
+  };
+  expect(newRideDraft().send_invites).toBe(false);
+  expect(normalizeDraft(saved)).toMatchObject({
+    title: saved.title, privacy: 'PRIVATE', send_invites: false, waypoints: saved.waypoints,
+  });
+  server = { revision: 4, draft: saved };
+  const editor = make();
+  await editor.load();
+  expect(editor.snapshot()).toMatchObject({ revision: 4, draft: { title: saved.title, send_invites: false } });
+  expect(api.save).not.toHaveBeenCalled();
 });
 
 it('recognizes a committed PUT whose response was lost and saves the edit typed during that request', async () => {

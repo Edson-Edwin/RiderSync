@@ -786,6 +786,9 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen>
                               style: TextStyle(
                                   color: Theme.of(context).colorScheme.error))),
                     const SizedBox(height: 20),
+                    const Text(
+                        'After creating the ride, open Riders and choose Invite a rider.'),
+                    const SizedBox(height: 8),
                     FilledButton.icon(
                         onPressed: _locked || _drafts.conflict ? null : _save,
                         icon: _busy

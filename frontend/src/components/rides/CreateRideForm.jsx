@@ -45,7 +45,7 @@ function CreateRideEditor({
     if (editor) editor.edit(apply); else setLocal(apply);
   };
   const { title, description, privacy, vehicle_profile: vehicleProfile, briefing, waypoints, step: createStep,
-    image_url: imageUrl, send_invites: sendInvitesOnCreation } = value;
+    image_url: imageUrl } = value;
   const setTitle = title => change({ title }), setDescription = description => change({ description });
   const setPrivacy = privacy => change({ privacy }), setVehicleProfile = vehicle_profile => change({ vehicle_profile });
   const setCreateStep = step => change({ step }), setBriefing = briefing => change({ briefing });
@@ -57,7 +57,6 @@ function CreateRideEditor({
     const url = draftCoverUrl(text);
     change({ image_url: url, cover_upload_pending: Boolean(text.trim() && !url) });
   };
-  const setSendInvitesOnCreation = send_invites => change({ send_invites });
   const departure = draftDeparture(value);
   const setDeparture = d => change({ departure_mode: d.departure_mode, departure_date: d.rideDate, departure_time: d.rideTime });
   const uploadVersion = useRef(0);
@@ -449,20 +448,6 @@ function CreateRideEditor({
               />
             </div>
 
-            {/* Checkbox option */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <input
-                type="checkbox"
-                id="sendInvites"
-                checked={sendInvitesOnCreation}
-                onChange={(e) => setSendInvitesOnCreation(e.target.checked)}
-                style={{ width: '15px', height: '15px', accentColor: '#111827', cursor: 'pointer' }}
-              />
-              <label htmlFor="sendInvites" style={{ fontSize: '12px', fontWeight: 600, color: '#374151', cursor: 'pointer' }}>
-                Send invitations on creation
-              </label>
-            </div>
-
             {/* Bottom Actions */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '10px', paddingTop: '16px', marginTop: '6px', borderTop: '1px solid #f0f1f3' }}>
               <button
@@ -647,6 +632,7 @@ function CreateRideEditor({
           <div><dt>Route · {waypoints.length} stops</dt><dd><ol className="decision-route">{waypoints.map(waypoint => <li key={waypoint.id}>{waypoint.name || 'Unnamed stop'}{stopSummary(waypoint.stop_plan) && ' · ' + stopSummary(waypoint.stop_plan)}</li>)}</ol></dd></div>
         </dl>
         <BriefingSummary value={prepared.data} />
+        <p>After publishing, choose Invite friends to invite RiderSync accounts individually.</p>
         {(reviewError || schedule.error || waypointError) && <p role="alert" className="decision-error">{reviewError || schedule.error || waypointError}</p>}
         <div className="decision-actions">
           <DialogClose asChild><button type="button" className="decision-secondary" disabled={creating} onClick={() => { if (schedule.error) setCreateStep(1); else if (waypointError) setCreateStep(2); }}>Back to editing</button></DialogClose>

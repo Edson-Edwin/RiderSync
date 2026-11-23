@@ -53,7 +53,7 @@ function presenceLabel(fix, now) {
 
 export default function RideDetailsPane({ selectedRide, user, liveLocations = EMPTY, onDuplicateRide, onDeleteRide, onOpenMapWithRide,
   onShowInviteModal, offRouteAlert, onClearOffRouteAlert, onSuccessMsg, onJoinRide, onLeaveRide,
-  joining = false, leaving = false, actionError = '', membershipKnown = false, admission, onSaveBriefing, rejoinPanel, rollCallPanel, children }) {
+  justPublished = false, inviteReceiptEmail, joining = false, leaving = false, actionError = '', membershipKnown = false, admission, onSaveBriefing, rejoinPanel, rollCallPanel, children }) {
   const { isTracking, trackingRideId, startTracking, stopTracking, sharingStatus, sharingError, sharingExpiresAt, lastSharedAt } = useLiveTracking();
   const [telemetry, setTelemetry] = useState(new Map());
   const [now, setNow] = useState(() => performance.now());
@@ -121,7 +121,18 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
     } catch { setNotice(`Copy this ${label.toLowerCase()}: ${value}`); }
   };
 
+  const canInvite = isLeader && ['PLANNED', 'PUBLISHED'].includes(selectedRide.status) && onShowInviteModal;
+  const nextInvite = isCreator && justPublished && canInvite;
+  const openInvite = event => onShowInviteModal(true, event.currentTarget);
+
   return <div className="ride-details-content">
+    {nextInvite && <div className="ride-details-notice">
+      <p role="status">Ride published.</p>
+      <button type="button" className="ride-primary-button" onClick={openInvite}>Invite friends</button>
+    </div>}
+    {inviteReceiptEmail && isLeader && <p className="ride-details-notice" role="status">
+      Invitation added for {inviteReceiptEmail}. The rider can review it in RiderSync.
+    </p>}
     <div className="ride-details-actions" aria-label="Ride actions">
       {onOpenMapWithRide ? <button type="button" onClick={() => onOpenMapWithRide(selectedRide)}><Navigation size={16} />View Map</button> : <Link to={`/maps/${selectedRide.id}`}><Navigation size={16} />View Map</Link>}
       {user?.id && <Link to="/sos">SOS · Request help</Link>}
@@ -129,7 +140,7 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
       {isMember && <Link to="/support" state={{ supportReference: { type: 'RIDE', id: selectedRide.id, category: 'MODERATION' } }}>Report a ride issue</Link>}
       {user?.id && publicRide && !isCreator && !isMember && !pendingSeat && !finished && selectedRide.status !== 'ACTIVE' && onJoinRide && <button type="button" disabled={joining} onClick={() => onJoinRide(selectedRide.id)}>{joining ? 'Joining…' : joinLabel(selectedRide, 'Join Ride')}</button>}
       {!isCreator && isMember && onLeaveRide && <button type="button" disabled={leaving} onClick={() => onLeaveRide(selectedRide.id)}>{leaving ? 'Leaving…' : 'Exit Ride'}</button>}
-      {isLeader && ['PLANNED', 'PUBLISHED'].includes(selectedRide.status) && onShowInviteModal && <button type="button" onClick={event => onShowInviteModal(true, event.currentTarget)}><UserPlus size={16} />Invite</button>}
+      {canInvite && !nextInvite && <button type="button" onClick={openInvite}><UserPlus size={16} />Invite</button>}
       {isCreator && onDuplicateRide && <button type="button" onClick={event => onDuplicateRide(selectedRide, event.currentTarget)}>Duplicate as private draft</button>}
       {isCreator && onDeleteRide && <button type="button" onClick={event => onDeleteRide(selectedRide.id, event)}><Trash2 size={16} />Delete Ride</button>}
     </div>

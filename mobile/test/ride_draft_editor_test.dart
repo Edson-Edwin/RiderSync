@@ -56,6 +56,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Sunday ride'), findsOneWidget);
     expect(find.text('Partial town'), findsOneWidget);
+    expect(find.text('Send invitations on creation'), findsNothing);
+    expect(
+        find.text(
+            'After creating the ride, open Riders and choose Invite a rider.'),
+        findsOneWidget);
     expect(writes, 0);
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Ride name'), 'Sunday hills');

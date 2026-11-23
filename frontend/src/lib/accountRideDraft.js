@@ -9,7 +9,7 @@ export function newRideDraft() {
     title: '', description: '', privacy: 'PUBLIC', vehicle_profile: 'motorcycle',
     departure_mode: departure.departure_mode, departure_date: departure.rideDate, departure_time: departure.rideTime,
     briefing: {}, waypoints: [emptyStop('start'), emptyStop('finish')], image_url: '',
-    cover_upload_pending: false, send_invites: true, step: 1,
+    cover_upload_pending: false, send_invites: false, step: 1,
   };
 }
 
@@ -48,7 +48,9 @@ export function normalizeDraft(raw) {
     departure_mode: departure.departure_mode, departure_date: departure.rideDate, departure_time: departure.rideTime,
     ...(raw.scheduled_at !== undefined ? { scheduled_at: raw.scheduled_at } : {}),
     waypoints: points, step: raw.step === 2 ? 2 : 1, image_url: cover,
-    cover_upload_pending: Boolean(raw.cover_upload_pending || (raw.image_url && !cover)), send_invites: Boolean(raw.send_invites),
+    cover_upload_pending: Boolean(raw.cover_upload_pending || (raw.image_url && !cover)),
+    // Older clients still read this flag. It cannot send invitations.
+    send_invites: false,
   };
 }
 

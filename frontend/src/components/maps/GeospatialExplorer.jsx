@@ -538,6 +538,7 @@ export default function GeospatialExplorer({
             </li>)}</ol></dd></div>
           </dl>
           <BriefingSummary value={briefing.data} />
+          <p>After publishing, choose Invite friends to invite RiderSync accounts individually.</p>
           <BriefingEditor value={rideDraft?.briefing} onChange={value => onChangeRideDraft?.({ briefing: value })} />
           <RideVisibilityField value={draftVisibility} disabled={publishingRide} onChange={privacy => {
             onChangeRideDraft({ privacy });

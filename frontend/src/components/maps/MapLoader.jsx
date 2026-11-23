@@ -65,7 +65,7 @@ function DraftMap({ editor, state, legacyKey }) {
       draftPublishBlocked={d.cover_upload_pending || ['conflict','load-error','loading'].includes(state.status)}
       onRideCreatedSuccess={created => {
         client.invalidateQueries({ queryKey: ['rides'] }); client.invalidateQueries({ queryKey: ['my_rides', user.id] });
-        navigate(`/rides/${created.id}`, { replace: true });
+        navigate(`/rides/${created.id}`, { replace: true, state: { publishedRideId: created.id } });
       }} />
     <aside className="map-draft-controls">
       <DraftControls editor={editor} state={state} onDiscard={back} />

@@ -126,7 +126,9 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const inviteFocus = React.useRef(null);
   const invitationsButton = React.useRef(null);
   const [invitationOutcome, setInvitationOutcome] = useState(null);
-  const { search: routeSearch } = useLocation();
+  const { search: routeSearch, state: routeState } = useLocation();
+  const [publishedRideId, setPublishedRideId] = useState(null);
+  const [inviteReceipt, setInviteReceipt] = useState(null);
   const [noticeRide, setNoticeRide] = useState(() => new URLSearchParams(routeSearch).get('invitation'));
   const [activeTab, setActiveTab] = useState(() => noticeRide ? 'invitations' : new URLSearchParams(routeSearch).has('draft') ? 'create' : 'browse');
   useEffect(() => {
@@ -286,12 +288,11 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const inviteMutation = useMutation({
     mutationFn: ({ rideId, payload }) => RidesAPI.invite(rideId, payload),
     onSuccess: (_, variables) => {
-      setSuccessMsg(`Invitation sent to ${variables.payload.invitee_email}!`);
+      setInviteReceipt({ rideId: variables.rideId, email: variables.payload.invitee_email });
       setInviteEmail('');
       setShowInviteModal(false);
-      handleSelectRide(variables.rideId);
+      queryClient.invalidateQueries({ queryKey: ['rides', 'participants', user.id, variables.rideId] });
     },
-    onError: (err) => setError(err.message || 'Failed to send invitation'),
   });
 
   const respondInvitationMutation = useMutation({
@@ -425,7 +426,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   };
 
   const handleRideCreated = (createdRide) => {
-    setSuccessMsg(`Group Ride "${createdRide.title}" created successfully!`);
+    setSuccessMsg(`Ride published: ${createdRide.title}`);
+    setPublishedRideId(createdRide.id);
     queryClient.invalidateQueries({ queryKey: ['rides'] });
     queryClient.invalidateQueries({ queryKey: ['my_rides'] });
     setActiveTab('browse');
@@ -433,9 +435,10 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   };
 
   const handleSendInvite = () => {
-    if (!inviteEmail || !selectedRide) return;
+    const email = inviteEmail.trim();
+    if (!email || !selectedRide || inviteMutation.isPending) return;
     setError('');
-    inviteMutation.mutate({ rideId: selectedRide.id, payload: { invitee_email: inviteEmail } });
+    inviteMutation.mutate({ rideId: selectedRide.id, payload: { invitee_email: email } });
   };
 
   const myRideIds = useMemo(() => new Set([...myRides.map((r) => r.id), ...(browseQuery.data?.joinedIds ?? [])]), [myRides, browseQuery.data?.joinedIds]);
@@ -832,6 +835,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
           rejoinPanel={selectedRide.status === 'ACTIVE' && viewerRole && <RideRejoinPanel ride={selectedRide} userId={user.id} />}
           rollCallPanel={<RideRollCallPanel ride={selectedRide} userId={user.id} query={rollCall} />}
           selectedRide={selectedRide} user={user} liveLocations={liveLocations}
+          justPublished={selectedRide.id === publishedRideId || selectedRide.id === routeState?.publishedRideId}
+          inviteReceiptEmail={inviteReceipt?.rideId === selectedRide.id ? inviteReceipt.email : null}
           onDuplicateRide={draftEditor && selectedRide.status !== 'COMPLETED' ? prepareDuplicate : undefined} onDeleteRide={handleDeleteRide} onOpenMapWithRide={onOpenMapWithRide}
           onShowInviteModal={(next, trigger) => { if (next) inviteFocus.current = trigger || document.activeElement; inviteMutation.reset(); setShowInviteModal(next); }}
           onSuccessMsg={setSuccessMsg}
@@ -860,11 +865,11 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
         onConfirm={() => { if (!deleteRideMutation.isPending) deleteRideMutation.mutate(deleteRideId); }} />
 
       <Dialog open={showInviteModal && Boolean(selectedRide)} onOpenChange={next => { if (!inviteMutation.isPending) setShowInviteModal(next); }}>
-        <DialogContent className="ride-monochrome" title="Invite Rider" description={`Send an email invitation to join “${selectedRide?.title || 'this ride'}”.`} busy={inviteMutation.isPending}
+        <DialogContent className="ride-monochrome" title="Invite Rider" description={`Enter the email address of a RiderSync account to add “${selectedRide?.title || 'this ride'}” to that rider’s invitations.`} busy={inviteMutation.isPending}
           onCloseAutoFocus={event => { if (inviteFocus.current?.isConnected) { event.preventDefault(); inviteFocus.current.focus({ preventScroll: true }); } }}>
           <form onSubmit={event => { event.preventDefault(); if (!inviteMutation.isPending) handleSendInvite(); }}>
             <label htmlFor="invite-rider-email">Rider email</label>
-            <input id="invite-rider-email" type="email" required autoComplete="email" placeholder="rider@example.com" value={inviteEmail}
+            <input id="invite-rider-email" type="email" required maxLength={254} autoComplete="email" placeholder="rider@example.com" value={inviteEmail}
               onChange={event => setInviteEmail(event.target.value)} className="ride-search-field" disabled={inviteMutation.isPending}
               style={{ width: '100%', height: 44, marginTop: 8, fontSize: 16 }} />
             {inviteMutation.error && <p role="alert" className="decision-error">{inviteMutation.error.message}</p>}

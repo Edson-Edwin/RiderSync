@@ -138,6 +138,17 @@ it('ages a quiet rider and ignores delayed updates after a stop', () => {
   } finally { view.unmount(); vi.useRealTimers(); }
 });
 
+it('shows Invite friends as a separate step after publication and reports the in-app result', () => {
+  const openInvite = vi.fn();
+  load({ justPublished: true, onShowInviteModal: openInvite, inviteReceiptEmail: 'friend@example.test' });
+  expect(screen.getByText('Ride published.')).toHaveAttribute('role', 'status');
+  expect(screen.getByText(/Invitation added for friend@example.test/)).toHaveTextContent('The rider can review it in RiderSync.');
+  expect(screen.queryByRole('button', { name: 'Invite', exact: true })).toBeNull();
+  const next = screen.getByRole('button', { name: 'Invite friends' });
+  fireEvent.click(next);
+  expect(openInvite).toHaveBeenCalledWith(true, next);
+});
+
 it('only offers the leader an invite while the ride is accepting new invitations', () => {
   load({ selectedRide: { ...ride, status: 'ACTIVE' }, onShowInviteModal: vi.fn() });
   expect(screen.queryByRole('button', { name: 'Invite', exact: true })).toBeNull();
