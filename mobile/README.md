@@ -207,8 +207,9 @@ flutter run --dart-define=API_BASE_URL=http://127.0.0.1:18001/api/v1
 
 `up` keeps the services running on an isolated Docker network. The only fixed
 host port is `127.0.0.1:18001`; individual service diagnostic ports are random and
-also bound to loopback. `adb reverse` lets an attached Android device reach this
-loopback gateway. The gateway forwards auth, profiles, rides, map queries,
+also bound to loopback. Application containers have CPU and memory limits, and
+the launcher waits for each one before starting the next. `adb reverse` lets an
+attached Android device reach this loopback gateway. The gateway forwards auth, profiles, rides, map queries,
 rentals, events, tickets, chat and tracking to their corresponding real services.
 Media uploads and retrieval use the real local media service and disposable storage.
 
@@ -253,6 +254,13 @@ Native screenshots and sanitized accessibility snapshots are in
 `mobile/build/device-review/`. The optional `android_ui.py --serial DEVICE`
 helper supports app-scoped `inspect`, `tap LABEL`, `type TEXT`, `swipe up/down`
 and `capture NAME`; it refuses to act when another app covers RiderSync.
+
+From the repository root, run `scripts/testing/live-web-check` after installing
+the frontend dependencies and Playwright Chromium. It starts the same disposable
+backend, serves the production frontend build on loopback, and runs one browser
+worker. The suite checks sign-up and event waitlists, private ride invitations
+and live chat, and unpaid rental cancellation. It removes its Docker test stack
+on exit. Run it separately from the native-device lane.
 
 ## Foreground location sharing
 

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+backend="$root/mobile/tool/local_device_backend.py"
+state="$root/mobile/build/local-device-backend/state.json"
+
+cd "$root/frontend"
+if [[ -e $state ]]; then
+    echo "A local RiderSync QA backend is already registered. Stop it before starting an isolated browser check." >&2
+    exit 1
+fi
+VITE_API_URL=/api/v1 VITE_AUTH_API_URL= VITE_RIDE_API_URL= VITE_RENTAL_API_URL= \
+    VITE_EVENT_API_URL= VITE_GPS_API_URL= VITE_REALTIME_API_URL= VITE_CHAT_API_URL= \
+    VITE_ROUTING_API_URL= VITE_GEOCODING_API_URL= VITE_MEDIA_API_URL= npm run build
+
+read -r port api_port < <(python3 - <<'PYTHON'
+import socket
+
+with socket.socket() as web, socket.socket() as api:
+    web.bind(('127.0.0.1', 0))
+    api.bind(('127.0.0.1', 0))
+    print(web.getsockname()[1], api.getsockname()[1])
+PYTHON
+)
+
+config=$(mktemp)
+backend_started=false
+cleanup() {
+    result=$?
+    trap - EXIT
+    rm -f -- "$config"
+    if [[ $result != 0 && -n ${web:-} ]]; then
+        docker logs --tail 40 "$web" >&2 || true
+    fi
+    if [[ $backend_started == true ]]; then
+        python3 "$backend" down || result=1
+    fi
+    exit "$result"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+backend_started=true
+python3 "$backend" up --port "$api_port" --browser-port "$port"
+prefix=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["prefix"])' "$state")
+[[ $prefix =~ ^rs-mobile-device-[0-9a-f]{8}$ ]]
+sed "s|http://gateway:80|http://${prefix}-gateway:8080|g" nginx.conf > "$config"
+chmod a+r "$config"
+web="${prefix}-web"
+docker run --detach --name "$web" --network "$prefix" \
+    --label "io.ridersync.mobile-device=$prefix" --memory 128m --memory-swap 128m --cpus 0.5 \
+    --publish "127.0.0.1:$port:80" \
+    --volume "$PWD/dist:/usr/share/nginx/html:ro,Z" \
+    --volume "$config:/etc/nginx/conf.d/default.conf:ro,Z" nginx:alpine > /dev/null
+url="http://127.0.0.1:$port"
+curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 1 --max-time 10 "$url/" > /dev/null
+
+RIDERSYNC_LIVE_E2E=1 RIDERSYNC_LIVE_E2E_STATE="$state" PLAYWRIGHT_BASE_URL="$url" \
+    node node_modules/@playwright/test/cli.js test e2e/flow.spec.js \
+    --project=chromium --workers=1 --reporter=list "$@"
