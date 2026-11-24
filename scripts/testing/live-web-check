@@ -10,9 +10,8 @@ if [[ -e $state ]]; then
     echo "A local RiderSync QA backend is already registered. Stop it before starting an isolated browser check." >&2
     exit 1
 fi
-VITE_API_URL=/api/v1 VITE_AUTH_API_URL= VITE_RIDE_API_URL= VITE_RENTAL_API_URL= \
-    VITE_EVENT_API_URL= VITE_GPS_API_URL= VITE_REALTIME_API_URL= VITE_CHAT_API_URL= \
-    VITE_ROUTING_API_URL= VITE_GEOCODING_API_URL= VITE_MEDIA_API_URL= npm run build
+web_image=ridersync-live-web:test
+docker build --tag "$web_image" "$PWD"
 
 read -r port api_port < <(python3 - <<'PYTHON'
 import socket
@@ -52,8 +51,7 @@ web="${prefix}-web"
 docker run --detach --name "$web" --network "$prefix" \
     --label "io.ridersync.mobile-device=$prefix" --memory 128m --memory-swap 128m --cpus 0.5 \
     --publish "127.0.0.1:$port:80" \
-    --volume "$PWD/dist:/usr/share/nginx/html:ro,Z" \
-    --volume "$config:/etc/nginx/conf.d/default.conf:ro,Z" nginx:alpine > /dev/null
+    --volume "$config:/etc/nginx/conf.d/default.conf:ro,Z" "$web_image" > /dev/null
 url="http://127.0.0.1:$port"
 curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 1 --max-time 10 "$url/" > /dev/null
 

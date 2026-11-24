@@ -9,7 +9,8 @@ ARG VITE_IOS_INSTALL_URL
 RUN npm run build
 
 # Stage 2: Serve static files with Nginx
-FROM nginx:alpine
+FROM nginx:1.30.8-alpine-slim
+RUN apk upgrade --no-cache
 COPY --from=builder /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80
