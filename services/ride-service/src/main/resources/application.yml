@@ -32,7 +32,8 @@ spring:
       max-lifetime: 1200000
   jpa:
     hibernate:
-      ddl-auto: update
+      # Flyway owns schema changes. Validate the mappings during startup.
+      ddl-auto: validate
     show-sql: false
     # Disable Open-Session-In-View: holds a DB connection open for the full
     # HTTP request lifecycle. In a REST API this wastes connections.

@@ -72,7 +72,7 @@ def wait_for(state, name, path='/health/ready', timeout=180):
             log = RUNTIME / f'{container}.log'
             fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, 'w') as stream:
-                subprocess.run(['docker', 'logs', '--tail', '80', container],
+                subprocess.run(['docker', 'logs', '--tail', '220', container],
                                stdout=stream, stderr=subprocess.STDOUT, timeout=15, check=False)
             raise RuntimeError(f'{name} exited ({detail}); see {log}')
         time.sleep(1)
