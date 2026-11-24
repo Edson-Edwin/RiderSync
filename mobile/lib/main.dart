@@ -5,6 +5,7 @@ import 'screens/main_navigation_screen.dart';
 import 'screens/family_sharing_screen.dart';
 import 'features/auth/domain/auth_provider.dart';
 import 'theme/app_theme.dart';
+import 'services/ride_voice.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,7 +20,9 @@ class RiderSyncApp extends ConsumerWidget {
     final ready = ref.watch(authReadyProvider);
     return MaterialApp(
         title: 'RiderSync',
-        navigatorObservers: authenticated ? [familyRouteObserver] : const [],
+        navigatorObservers: authenticated
+            ? [familyRouteObserver, rideVoiceRouteObserver]
+            : const [],
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
         // Changing the navigator key clears protected routes when a session ends.

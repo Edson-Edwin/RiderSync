@@ -40,6 +40,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/rides/family-shares", "/api/v1/rides/family-shares/**",
                                 "/api/v1/rides/*/family-sharing", "/api/v1/rides/*/family-sharing/**").authenticated()
                         .requestMatchers("/api/v1/rides/*/group-sharing","/api/v1/rides/*/group-sharing/**").authenticated()
+                        .requestMatchers("/api/v1/rides/*/voice", "/api/v1/rides/*/voice/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/rides", "/api/v1/rides/**").permitAll()
                         .requestMatchers("/health", "/actuator/**", "/error").permitAll()
                         .anyRequest().authenticated()

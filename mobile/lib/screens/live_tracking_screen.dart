@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -7,8 +8,10 @@ import '../models/ride_model.dart';
 import '../models/ride_camera_follow.dart';
 import '../services/api_service.dart';
 import '../services/live_tracking_controller.dart';
+import '../services/ride_voice.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/ride_map.dart';
+import '../widgets/ride_voice_controls.dart';
 import '../theme/app_theme.dart';
 import '../core/errors/exceptions.dart';
 import '../core/storage/secure_storage.dart';
@@ -366,6 +369,11 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
     }
     final ride = _ride!;
     final tracking = ref.watch(liveTrackingProvider);
+    final voice = !kIsWeb &&
+            const {TargetPlatform.android, TargetPlatform.iOS}
+                .contains(defaultTargetPlatform)
+        ? ref.watch(rideVoiceSessionFactoryProvider)
+        : null;
     final sharing = tracking.ride?.id == widget.ride.id;
     final starting = tracking.startingRideId == widget.ride.id;
     final visibleLocations = _locations
@@ -502,6 +510,12 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
                                               : 'Following ${target.name}.')),
                             if (_rideActive) ...[
                               const SizedBox(height: 8),
+                              if (voice != null)
+                                RideVoiceControls(
+                                  key: ValueKey(ride.id),
+                                  rideId: ride.id,
+                                  createSession: voice,
+                                ),
                               const Text(
                                   'Your device permission lets RiderSync use GPS. Only tapping Share sends your precise location to accepted riders on this ride.',
                                   style: TextStyle(
