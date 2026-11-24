@@ -3038,8 +3038,9 @@ h4,
   }
   .route-panel .sheet-drag-handle { height: 24px; margin-bottom: 0; background: transparent; }
   .route-panel .route-panel-heading { margin-bottom: 4px !important; flex-wrap: nowrap !important; gap: 4px !important; }
-  .route-panel-heading > div { gap: 4px !important; }
-  .route-panel-heading > div:last-child { flex-shrink: 0; }
+  .route-panel-heading > div { gap: 4px !important; min-width: 0; }
+  .route-panel-heading > div > :is(svg, button) { flex-shrink: 0; }
+  .route-panel-heading > div > span { overflow-wrap: anywhere; }
   .route-panel-heading > div:first-child > span { font-size: 0.85rem !important; }
   .route-panel .route-panel-content {
     min-height: 0;
@@ -3050,6 +3051,8 @@ h4,
     scroll-padding-block: 12px;
   }
   .route-panel .map-search-results { position: relative !important; top: auto !important; margin-top: 4px; }
+  .route-panel-calculation { flex-wrap: wrap; }
+  .route-panel-calculation > button { min-width: 0; white-space: normal; }
   .map-live-status:not(.is-navigating) { padding: 4px 10px !important; max-width: calc(100vw - 80px) !important; }
   .map-live-status-heading { display: flex; align-items: center; gap: 12px; }
   .map-live-status-heading > button { min-height: 44px; }

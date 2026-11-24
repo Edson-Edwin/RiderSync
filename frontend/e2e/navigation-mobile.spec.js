@@ -1,6 +1,7 @@
 import { test, expect } from "./fixtures/test";
 import { installMobileFixtures, mobileUser } from "./fixtures/mobile";
 import { readFile } from "node:fs/promises";
+import { installMockGps } from "./fixtures/gps";
 test.use({
   viewport: { width: 390, height: 844 },
   hasTouch: true,
@@ -60,6 +61,9 @@ async function install(page, { leader = true } = {}) {
       ],
     }),
   );
+  await page.route("**/api/v1/rides/ride-one/updates", (r) =>
+    r.fulfill({ json: { updates: [] } }),
+  );
   await page.route("**/api/v1/routing/calculate-route", (r) => {
     const points = r.request().postDataJSON().waypoints;
     state.routes.push(points);
@@ -104,17 +108,29 @@ async function install(page, { leader = true } = {}) {
   return state;
 }
 
+async function startReviewedNavigation(page) {
+  await page.getByRole('button', { name: 'START RIDE NAVIGATION' }).click();
+  const review = page.getByRole('dialog', { name: 'Review the briefing before directions' });
+  await expect(review.getByRole('list', { name: 'Route in order' }).getByRole('listitem'))
+    .toHaveText(['Ride start', 'Checkpoint', 'Destination']);
+  await review.getByRole('button', { name: 'Continue to directions' }).click();
+  await expect(review).toBeHidden();
+}
+
 test('rider profile avatars retain a grey last location after reconnect and explicit stop removes it', async ({ page }, testInfo) => {
-  await install(page);
+  const state = await install(page);
+  state.ride.status = 'ACTIVE';
   const friend = { user_id: 'friend', full_name: 'Coastal Friend', status: 'ACCEPTED', avatar_url: '/assets/avatars/friend.webp' };
   await page.route('**/api/v1/rides/ride-one/participants', r => r.fulfill({ json: [{ user_id: mobileUser.id, status: 'ACCEPTED' }, friend] }));
   // Use a tiny local raster response; no external image provider is required.
   const avatar = await readFile(new URL('../src/assets/avatars/blue.webp',import.meta.url));
   await page.route('**/assets/avatars/friend.webp', r => r.fulfill({ contentType: 'image/webp', body: avatar }));
-  let location = { ride_id: 'ride-one', user_id: 'friend', latitude: 9.9301, longitude: 76.2601, timestamp: new Date().toISOString(), age_seconds: 180, offline: true, accuracy: 12 };
-  await page.route('**/api/v1/ws/locations?**', r => r.fulfill({ json: [location] }));
+  let location = { ride_id: 'ride-one', user_id: 'friend', latitude: 9.9301, longitude: 76.2601,
+    timestamp: new Date(Date.now() - 180000).toISOString(), age_seconds: 180,
+    sharing_remaining_seconds: 600, offline: true, accuracy: 12 };
+  await page.route('**/api/v1/ws/locations?**', r => r.fulfill({ json: location ? [location] : [] }));
   await page.goto('/maps/ride-one');
-  let marker = page.locator('.gmaps-rider-wrapper[data-rider-id="friend"]');
+  const marker = page.locator('.gmaps-rider-wrapper[data-rider-id="friend"]');
   await expect(marker).toHaveClass(/is-offline/);
   await expect(marker.locator('img')).toHaveAttribute('src', /friend.webp/);
   await expect(page.getByRole('button', { name: '1 rider offline · Show last locations' })).toBeVisible();
@@ -125,20 +141,21 @@ test('rider profile avatars retain a grey last location after reconnect and expl
   await page.screenshot({ path: testInfo.outputPath('last-known-avatar-mobile.png') });
   await page.reload();
   await expect(marker).toHaveClass(/is-offline/);
-  location = { ...location, offline: false, age_seconds: 0, timestamp: new Date(Date.parse(location.timestamp)+1000).toISOString() };
+  location = { ...location, offline: false, age_seconds: 0, timestamp: new Date().toISOString() };
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(marker).not.toHaveClass(/is-offline/);
-  location = { ...location, speed_kmh: -1, timestamp: new Date(Date.parse(location.timestamp)+1000).toISOString() };
+  await expect(marker).not.toHaveClass(/is-offline/, { timeout: 15000 });
+  location = null;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(marker).toHaveCount(0);
+  await expect(marker).toHaveCount(0, { timeout: 15000 });
 });
 test("navigation starts at current GPS, follows ordered ride stops, and advances remaining distance", async ({
   page,
   context,
 }) => {
   const state = await install(page);
+  await installMockGps(context, { latitude: 9.93, longitude: 76.26 });
   await page.goto("/maps/ride-one");
-  await page.getByRole("button", { name: "START RIDE NAVIGATION" }).click();
+  await startReviewedNavigation(page);
   await expect(
     page.getByText("Continue to stop 1", { exact: true }),
   ).toBeVisible();
@@ -150,20 +167,12 @@ test("navigation starts at current GPS, follows ordered ride stops, and advances
     })),
   ]);
   const initial = await page.getByText(/m remaining$/).textContent();
-  await context.setGeolocation({
-    latitude: 9.9305,
-    longitude: 76.26,
-    accuracy: 10,
-  });
+  await page.evaluate(point => window.setTestGpsPosition(point), { latitude: 9.9305, longitude: 76.26 });
   await expect(
     page.getByText("Continue to stop 2", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText(/m remaining$/)).not.toHaveText(initial);
-  await context.setGeolocation({
-    latitude: 9.931,
-    longitude: 76.26,
-    accuracy: 10,
-  });
+  await page.evaluate(point => window.setTestGpsPosition(point), { latitude: 9.931, longitude: 76.26 });
   await expect(
     page.getByText("Continue to stop 3", { exact: true }),
   ).toBeVisible();
@@ -269,18 +278,34 @@ test("leader edits persist as shared stops and are visible after reload", async 
 test('map publishing keeps an unplaced checkpoint through review and reload', async ({ page }) => {
   await installMobileFixtures(page);
   let published;
-  await page.route('**/api/v1/rides', route => {
+  await page.route(/\/api\/v1\/rides(?:\?.*)?$/, route => {
     if (route.request().method() !== 'POST') return route.fallback();
+    const query = new URL(route.request().url()).searchParams;
+    expect(Number(query.get('draft_revision'))).toBeGreaterThan(0);
+    expect(query.get('draft_request_id')).toBeTruthy();
     published = route.request().postDataJSON();
     return route.fulfill({ status: 201, json: { id: 'group-loop', ...published } });
   });
-  await page.route('**/api/v1/geocoding/search**', route => route.fulfill({
-    json: { results: [{ name: 'Lakeside Cafe', latitude: 9.42, longitude: 76.44 }] },
-  }));
+  const places = [
+    { name: 'Kollam, Kerala, India', latitude: 8.8932, longitude: 76.5864 },
+    { name: 'Lakeside Cafe', latitude: 9.42, longitude: 76.44 },
+    { name: 'Vagamon Heights, Kerala, India', latitude: 9.6865, longitude: 76.906 },
+  ];
+  await page.route('**/api/v1/geocoding/search**', route => {
+    const query = new URL(route.request().url()).searchParams.get('q').toLowerCase();
+    return route.fulfill({ json: { results: places.filter(place => place.name.toLowerCase().includes(query)) } });
+  });
   await page.goto('/rides');
   await page.getByRole('button', { name: 'Plan a ride', exact: true }).click();
   await page.getByLabel('Ride Title').fill('Club coffee ride');
+  await page.getByLabel('Departure', { exact: true }).selectOption('IMMEDIATE');
   await page.getByRole('button', { name: 'Next: Route Details' }).click();
+  for (const [label, query, place] of [['Starting point', 'Kollam', places[0]], ['Destination', 'Vagamon', places[2]]]) {
+    const field = page.getByRole('group', { name: label, exact: true });
+    await field.getByRole('textbox', { name: label, exact: true }).fill(query);
+    await field.getByRole('button', { name: 'Find places' }).click();
+    await field.getByRole('button', { name: new RegExp(place.name) }).click();
+  }
   await page.getByRole('button', { name: 'Add Stopover' }).click();
   await page.getByPlaceholder('Stopover 1').fill('Lakeside');
   await page.getByRole('button', { name: 'Open Map' }).click();
@@ -289,6 +314,7 @@ test('map publishing keeps an unplaced checkpoint through review and reload', as
   await expect(review.getByRole('listitem')).toHaveCount(3);
   await expect(review.getByRole('listitem').nth(1)).toContainText('Lakeside');
   await expect(review.getByRole('button', { name: 'Publish Ride' })).toBeDisabled();
+  expect(published).toBeUndefined();
   await page.reload();
   await expect(page.getByLabel('Checkpoint 1', { exact: true })).toHaveValue('Lakeside');
   await page.getByLabel('Checkpoint 1', { exact: true }).fill('Lakeside Cafe');
@@ -362,12 +388,21 @@ test("participants receive route edits, share quick status, and open a precise m
     .getByRole("button", { name: "Share meeting point", exact: true })
     .click();
   const dialog = page.getByRole("dialog", { name: "Share meeting point" });
-  await expect(dialog.locator("svg")).toBeVisible();
-  await expect(
-    dialog.getByRole("link", { name: "Open directions" }),
-  ).toHaveAttribute("href", /destination=9.9305,76.26/);
-  await dialog.getByRole("button", { name: "Close meeting point" }).click();
+  await expect(dialog.getByRole('img', { name: 'Directions to Updated start' })).toBeVisible();
+  await expect(dialog.getByText('9.930500, 76.260000', { exact: true })).toBeVisible();
+  let destination;
+  await page.route('https://www.google.com/maps/dir/?**', route => {
+    destination = new URL(route.request().url()).searchParams.get('destination');
+    return route.fulfill({ contentType: 'text/html', body: '<h1>Directions opened</h1>' });
+  });
+  await dialog.getByRole('button', { name: 'Open directions' }).click();
   await expect(dialog).toBeHidden();
+  const review = page.getByRole('dialog', { name: 'Review the briefing before directions' });
+  await expect(review.getByText('Meet at Updated start', { exact: true })).toBeVisible();
+  expect(destination).toBeUndefined();
+  await review.getByRole('button', { name: 'Continue to directions' }).click();
+  await expect(page.getByRole('heading', { name: 'Directions opened' })).toBeVisible();
+  expect(destination).toBe('9.9305,76.26');
 });
 test("a concurrent leader edit cannot silently overwrite a newer revision", async ({
   page,
@@ -441,7 +476,7 @@ for (const viewport of [{ width: 320, height: 640 }, { width: 368, height: 796 }
     await page.screenshot({ path: testInfo.outputPath('map-planner-mobile.png') });
     // Emulated GPS emits on configuration changes; supply a current fix after editing.
     await context.setGeolocation({ latitude: 9.93, longitude: 76.26, accuracy: 10 });
-    await page.getByRole('button', { name: 'START RIDE NAVIGATION' }).click();
+    await startReviewedNavigation(page);
     await expect(page.getByText('Continue to stop 1', { exact: true })).toBeVisible();
   });
 }

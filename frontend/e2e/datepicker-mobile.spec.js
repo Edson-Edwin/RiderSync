@@ -76,7 +76,8 @@ test('calendar opens above clipped forms, stays in a 320px viewport, and restore
   await expect(calendar).toBeHidden();
 });
 
-test('same-day hourly booking preserves pickup and return instants and daily rentals reject a zero-day range', async ({ page }) => {
+test('hourly and daily rentals allow same-day trips but reject a return at pickup time', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-01-01T12:00:00Z'));
   await installMobileFixtures(page);
   let booked;
   await page.route('**/api/v1/rent/bookings', route => {
@@ -85,18 +86,24 @@ test('same-day hourly booking preserves pickup and return instants and daily ren
   });
   await page.goto('/rent/bikes/listing-one');
   await page.getByRole('button', { name: /^Daily ₹/ }).click();
-  let calendar = await openRange(page, 'Rental dates');
-  await (await rangeDay(calendar, '2027-01-15')).click();
-  await (await rangeDay(calendar, '2027-01-15')).click();
-  await expect(calendar.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
-  await calendar.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page.locator('input[name="rental_start_date"]')).toHaveValue('');
-  await page.getByRole('button', { name: /^Hourly ₹/ }).click();
   await chooseRange(page, 'Rental dates', '2027-01-15', '2027-01-15');
-  await page.getByLabel('End time', { exact: true }).fill('');
-  await expect(page.getByRole('button', { name: 'Book Now', exact: true })).toBeDisabled();
+  await page.getByLabel('Start time', { exact: true }).fill('10:00');
+  await page.getByLabel('End time', { exact: true }).fill('10:00');
+  const book = page.getByRole('button', { name: 'Book Now', exact: true });
+  await expect(book).toBeDisabled();
+  await expect(page.getByRole('alert')).toHaveText('Choose a return time after pickup.');
   await page.getByLabel('End time', { exact: true }).fill('18:30');
-  await page.getByRole('button', { name: 'Book Now', exact: true }).click();
+  await book.click();
+  await expect(page.getByText('Rate (daily)', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 days', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  expect(booked).toBeUndefined();
+
+  await page.getByRole('button', { name: /^Hourly ₹/ }).click();
+  await page.getByLabel('End time', { exact: true }).fill('');
+  await expect(book).toBeDisabled();
+  await page.getByLabel('End time', { exact: true }).fill('18:30');
+  await book.click();
   await page.getByRole('button', { name: 'Send booking request', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Booking Requested!' })).toBeVisible();
   expect(booked).toMatchObject({ startTime: '2027-01-15T18:00:00.000Z', endTime: '2027-01-16T02:30:00.000Z', pricingUnit: 'HOURLY' });
@@ -145,6 +152,7 @@ test('wide screens show two months and reduced motion keeps range selection usab
 });
 
 test('ride date uses the same picker and retains its selected value through the route step', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-01-01T12:00:00Z'));
   await installMobileFixtures(page); await page.setViewportSize({ width: 320, height: 844 }); await page.goto('/rides');
   await page.getByRole('button', { name: /Plan a ride/i }).click();
   await page.getByLabel('Ride Title').fill('Arc date picker ride');
@@ -156,10 +164,14 @@ test('ride date uses the same picker and retains its selected value through the 
 });
 
 test('publishing a map-planned ride preserves the chosen local departure instant', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-01-01T12:00:00Z'));
   await installMobileFixtures(page); await page.setViewportSize({ width: 1280, height: 900 });
   let published;
-  await page.route('**/api/v1/rides', route => {
+  await page.route(/\/api\/v1\/rides(?:\?.*)?$/, route => {
     if (route.request().method() !== 'POST') return route.fallback();
+    const query = new URL(route.request().url()).searchParams;
+    expect(Number(query.get('draft_revision'))).toBeGreaterThan(0);
+    expect(query.get('draft_request_id')).toBeTruthy();
     published = route.request().postDataJSON();
     return route.fulfill({ status: 201, json: { ...published, id: 'ride-one', creator_id: mobileUser.id } });
   });
@@ -184,7 +196,7 @@ test('publishing a map-planned ride preserves the chosen local departure instant
   const review = page.getByRole('dialog', { name: 'Review Ride Details' });
   await expect(review.getByRole('listitem').filter({ hasText: 'Kochi stop' })).toContainText('9.9300, 76.2600');
   await expect(review.getByRole('listitem').filter({ hasText: 'Thrissur stop' })).toContainText('10.5200, 76.2100');
-  await expect(review.getByText('75.0 km · 1 hrs 30 mins', { exact: true })).toBeVisible();
+  await expect(review.getByText('75.0 km · Estimated time 1 hrs 30 mins', { exact: true })).toBeVisible();
   await review.getByRole('button', { name: 'Edit Route on Map' }).click();
   await expect(review).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Review Ride', exact: true })).toBeFocused();

@@ -22,7 +22,10 @@ for (const width of [320, 390, 768, 1280]) {
           await page.goto(path);
           await expect(page.locator('main').first().getByRole('heading').first()).toBeVisible();
           if (path === '/rental-owner/dashboard') await expect(page.getByRole('region', { name: 'Booking finances' })).toBeVisible();
-          if (path === '/rental-owner/bookings') await expect(page.getByRole('button', { name: 'Handover Bike & Start Ride' })).toBeVisible();
+          if (path === '/rental-owner/bookings') {
+            await expect(page.getByRole('link', { name: 'Open pickup and return checklist' })).toBeVisible();
+            await expect(page.getByRole('button', { name: 'Mark rental active' })).toBeVisible();
+          }
           if (path === '/rental-owner/calendar') await expect(page.getByRole('button', { name: /View reservation for/ }).first()).toBeVisible();
           await expect(page.getByText('Something Went Off Route', { exact: true })).toHaveCount(0);
           const overflow = await page.evaluate(() => {
@@ -58,7 +61,7 @@ for (const width of [320, 390, 768, 1280]) {
 }
 
 test.describe('phone interactions', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, geolocation: { latitude: 9.93, longitude: 76.26 }, permissions: ['geolocation'] });
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, geolocation: { latitude: 9.93, longitude: 76.26, accuracy: 10 }, permissions: ['geolocation'] });
   test.beforeEach(async ({ page }) => installMobileFixtures(page));
 
   test('navigation reaches rider, rental, account and owner routes and closes on selection', async ({ page }) => {
@@ -157,8 +160,10 @@ test.describe('phone interactions', () => {
     await page.getByPlaceholder('Choose destination...').fill('Thrissur');
     const destination = page.getByRole('button', { name: 'Thrissur stop Landmark', exact: true });
     await destination.click();
-    await expect(page.getByText('75.0 km • 1 hrs 30 mins', { exact: true })).toBeVisible();
-    expect(await page.locator('.route-panel').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(page.getByText('75.0 km · Estimated time 1 hrs 30 mins', { exact: true })).toBeVisible();
+    for (const selector of ['.route-panel', '.route-panel-content']) {
+      await expect.poll(() => page.locator(selector).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
     await page.getByRole('button', { name: /start ride navigation/i }).click();
     await expect(page.getByRole('button', { name: 'Exit Ride' })).toBeVisible();
   });

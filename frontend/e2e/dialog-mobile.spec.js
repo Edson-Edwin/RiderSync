@@ -2,6 +2,8 @@ import { test, expect } from './fixtures/test';
 import { chooseDate } from './fixtures/datePicker';
 import { installMobileFixtures, mobileRide, mobileUser } from './fixtures/mobile';
 
+const rideCollection = /\/api\/v1\/rides(?:\?.*)?$/;
+
 async function seedRouteDraft(page, departure = { departure_mode: 'IMMEDIATE' }) {
   let saved = { revision: 1, draft: {
     title: '', privacy: 'PUBLIC', step: 1, ...departure,
@@ -12,10 +14,15 @@ async function seedRouteDraft(page, departure = { departure_mode: 'IMMEDIATE' })
   } };
   await page.route('**/api/v1/rides/me/draft', route => {
     if (route.request().method() === 'PUT') {
-      saved = { revision: saved.revision + 1, draft: route.request().postDataJSON().draft };
+      const request = route.request().postDataJSON();
+      expect(request.expected_revision).toBe(saved.revision);
+      saved = { revision: saved.revision + 1, draft: request.draft };
     }
     return route.fulfill({ json: saved });
   });
+  return changes => {
+    saved = { revision: saved.revision + 1, draft: changes ? { ...saved.draft, ...changes } : null };
+  };
 }
 
 test.beforeEach(({ page }) => {
@@ -28,15 +35,24 @@ for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: width === 320 ? 480 : 900 });
     await page.emulateMedia({ reducedMotion: width === 320 ? 'reduce' : 'no-preference' });
     await installMobileFixtures(page);
-    await seedRouteDraft(page);
+    const replaceSaved = await seedRouteDraft(page);
     const errors = []; page.on('pageerror', e => errors.push(e.message));
-    let calls = 0, complete; const payloads = [];
-    await page.route('**/api/v1/rides', async route => {
+    let complete;
+    const attempts = [];
+    const initialError = width === 320 ? 'Please try publishing again' : 'Could not confirm publication.';
+    await page.route(rideCollection, async route => {
       if (route.request().method() !== 'POST') return route.fallback();
-      calls++; payloads.push(route.request().postDataJSON());
-      if (calls === 1) return route.fulfill({ status: 503, json: { message: 'Please try publishing again' } });
+      const { searchParams } = new URL(route.request().url());
+      const payload = route.request().postDataJSON();
+      attempts.push({ revision: searchParams.get('draft_revision'), id: searchParams.get('draft_request_id'), payload });
+      if (attempts.length === 1) {
+        return width === 320
+          ? route.fulfill({ status: 503, json: { message: initialError } })
+          : route.fulfill({ status: 200, json: [] });
+      }
       await new Promise(resolve => { complete = resolve; });
-      return route.fulfill({ status: 201, json: { ...mobileRide, title: payloads.at(-1).title } });
+      replaceSaved(null);
+      return route.fulfill({ status: 201, json: { ...mobileRide, title: payload.title } });
     });
     await page.goto('/rides'); await page.getByRole('button', { name: 'Plan a ride', exact: true }).click();
     await page.getByLabel('Ride Title').fill('Weekend ride with friends');
@@ -58,27 +74,42 @@ for (const width of [320, 1280]) {
     await expect(page.getByPlaceholder('Search starting point...')).toHaveValue('Kollam, Kerala, India');
     await trigger.click(); await dialog.getByRole('button', { name: 'Back to editing' }).click(); await expect(dialog).toHaveCount(0);
     await trigger.click(); await dialog.getByRole('button', { name: 'Publish Ride' }).click();
-    await expect(dialog.getByRole('alert')).toHaveText('Please try publishing again');
-    await dialog.getByRole('button', { name: 'Publish Ride' }).click(); await expect.poll(() => calls).toBe(2);
+    await expect(dialog.getByRole('alert')).toContainText(initialError);
+    await dialog.getByRole('button', { name: 'Publish Ride' }).click(); await expect.poll(() => attempts.length).toBe(2);
     await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeDisabled();
     await page.keyboard.press('Escape'); await expect(dialog).toBeVisible();
     await page.mouse.click(5, 5); await expect(dialog).toBeVisible();
-    complete(); await expect(dialog).toHaveCount(0); expect(payloads[1]).toEqual(payloads[0]); expect(errors).toEqual([]);
+    complete();
+    await expect(dialog).toHaveCount(0);
+    expect(Number(attempts[0].revision)).toBeGreaterThan(0);
+    expect(attempts[0].id).toBeTruthy();
+    expect(attempts[1]).toEqual(attempts[0]);
+    expect(errors).toEqual([]);
   });
 }
 
+async function publishAtDeadline(publish) {
+  await expect(publish).toBeEnabled();
+  // Simulate a rider clicking as the selected departure expires, with real
+  // animation timers and the button's normal disabled-state behavior.
+  await publish.evaluate((button, now) => {
+    Date.now = () => now;
+    button.click();
+  }, Date.parse('2027-01-16T08:31:00+05:30'));
+}
+
 test.describe('India ride planning', () => {
-  test.use({ timezoneId: 'Asia/Kolkata' });
+  test.use({ timezoneId: 'Asia/Kolkata', reducedMotion: 'reduce' });
 
   test('Back to editing from an expired review preserves the title and route', async ({ page }) => {
     await installMobileFixtures(page);
     await seedRouteDraft(page, { departure_mode: 'SCHEDULED', departure_date: '2027-01-16', departure_time: '08:30' });
-    await page.clock.setFixedTime(new Date('2027-01-15T23:58:00+05:30'));
+    await page.clock.setFixedTime(new Date('2027-01-16T08:28:00+05:30'));
     await page.route('**/api/v1/geocoding/search?**', route => route.fulfill({ json: { results: [
       { name: 'Kochi International Airport', latitude: 10.1522, longitude: 76.4019 },
     ] } }));
     const requests = [];
-    await page.route('**/api/v1/rides', async route => {
+    await page.route(rideCollection, async route => {
       if (route.request().method() !== 'POST') return route.fallback();
       requests.push(route.request().postDataJSON());
       return route.fulfill({ status: 201, json: { ...mobileRide, ...requests[0] } });
@@ -94,9 +125,9 @@ test.describe('India ride planning', () => {
     await page.getByRole('button', { name: 'Next: Review Ride' }).click();
     const review = page.getByRole('dialog', { name: 'Review your ride' });
     await expect(review).toContainText('Kochi International Airport');
-    await page.clock.setFixedTime(new Date('2027-01-16T08:31:00+05:30'));
-    await review.getByRole('button', { name: 'Publish Ride' }).click();
+    await publishAtDeadline(review.getByRole('button', { name: 'Publish Ride' }));
     await expect(review.getByRole('alert')).toContainText('must be in the future');
+    await expect(review.getByRole('button', { name: 'Publish Ride' })).toBeDisabled();
     expect(requests).toHaveLength(0);
     await review.getByRole('button', { name: 'Back to editing' }).click();
     await expect(review).toBeHidden();
@@ -112,9 +143,10 @@ test.describe('India ride planning', () => {
 
   test('a stale map review keeps the route while the leader changes departure', async ({ page }) => {
     await installMobileFixtures(page);
-    await page.clock.setFixedTime(new Date('2027-01-15T23:59:00+05:30'));
+    await seedRouteDraft(page, { departure_mode: 'SCHEDULED', departure_date: '2027-01-16', departure_time: '08:30' });
+    await page.clock.setFixedTime(new Date('2027-01-16T08:28:00+05:30'));
     const requests = [];
-    await page.route('**/api/v1/rides', async route => {
+    await page.route(rideCollection, async route => {
       if (route.request().method() !== 'POST') return route.fallback();
       requests.push(route.request().postDataJSON());
       return route.fulfill({ status: 201, json: { ...mobileRide, ...requests[0] } });
@@ -127,10 +159,7 @@ test.describe('India ride planning', () => {
     await page.getByRole('button', { name: 'Review Ride', exact: true }).click();
     const review = page.getByRole('dialog', { name: 'Review Ride Details' });
     const publish = review.getByRole('button', { name: 'Publish Ride' });
-    await expect(publish).toBeEnabled();
-    // Simulate resuming a sleeping tab after its chosen local departure.
-    await page.clock.setFixedTime(new Date('2027-01-16T08:30:00+05:30'));
-    await publish.click();
+    await publishAtDeadline(publish);
     await expect(review.getByRole('alert')).toContainText('must be in the future');
     await expect(publish).toBeDisabled();
     expect(requests).toHaveLength(0);
@@ -149,10 +178,12 @@ test.describe('India ride planning', () => {
 
 test('a restored map draft preserves visibility and requires a choice for an unsupported setting', async ({ page }) => {
   await installMobileFixtures(page);
+  const replaceSaved = await seedRouteDraft(page);
   let submitted;
-  await page.route('**/api/v1/rides', route => {
+  await page.route(rideCollection, route => {
     if (route.request().method() !== 'POST') return route.fallback();
     submitted = route.request().postDataJSON();
+    replaceSaved(null);
     return route.fulfill({ status: 201, json: { ...mobileRide, ...submitted } });
   });
   await page.goto('/rides');
@@ -169,11 +200,7 @@ test('a restored map draft preserves visibility and requires a choice for an uns
   await openReview.click();
   await expect(review.getByLabel('Visibility')).toHaveValue('PRIVATE');
   // Simulate an older client whose saved draft uses a retired audience.
-  await page.evaluate(() => {
-    const key = Object.keys(sessionStorage).find(key => key.startsWith('ridersync:ride-draft:'));
-    const draft = JSON.parse(sessionStorage.getItem(key));
-    sessionStorage.setItem(key, JSON.stringify({ ...draft, privacy: 'publıc' }));
-  });
+  replaceSaved({ privacy: 'publıc' });
   await page.reload();
   await openReview.click();
   await expect(review.getByLabel('Visibility')).toHaveValue('');
@@ -184,7 +211,7 @@ test('a restored map draft preserves visibility and requires a choice for an uns
   await review.getByRole('button', { name: 'Publish Ride' }).click();
   await expect.poll(() => submitted?.privacy).toBe('PRIVATE');
   expect(submitted.title).toBe('Club members ride');
-  await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('ridersync:ride-draft:')))).toEqual([]);
+  await expect(page).toHaveURL(/\/rides\/ride-one$/);
 });
 
 test('ride deletion cancels without a request and keeps failures available for retry', async ({ page }) => {

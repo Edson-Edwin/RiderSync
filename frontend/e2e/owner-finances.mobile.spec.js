@@ -4,7 +4,7 @@ import { installMobileFixtures, mobileBooking } from './fixtures/mobile';
 test('owner can reconcile all-time balances with bookings and see a newly confirmed request', async ({ page }) => {
   await installMobileFixtures(page);
   const rows = [
-    ['Returned', 'COMPLETED', 'UNPAID', 1200.5, '₹1,200.5', '₹1,200.5'],
+    ['Returned', 'COMPLETED', 'UNPAID', 1200.5, '₹1,200.50', '₹1,200.50'],
     ['On hire', 'ACTIVE', 'PAID', 1000, '₹1,000', '₹0'],
     ['Failed payment', 'CONFIRMED', 'FAILED', 345.25, '₹345.25', '₹345.25'],
     ['Refund flag', 'CONFIRMED', 'REFUNDED', 200, '₹200', '₹0'],
@@ -14,11 +14,11 @@ test('owner can reconcile all-time balances with bookings and see a newly confir
     ['New request', 'PENDING', 'UNPAID', 500, '₹0', '₹0'],
   ];
   const bookings = rows.map(([bikeTitle, status, paymentStatus, totalAmount], index) => ({
-    ...mobileBooking, bikeTitle, status, paymentStatus, totalAmount,
+    ...mobileBooking, bikeTitle, status, paymentStatus, totalAmount, currency: 'INR',
     id: 'finance-' + index, startTime: '2099-10-01T10:00:00Z', endTime: '2099-10-02T10:00:00Z',
   }));
   const summary = {
-    bookedValue: 3045.75, outstandingAmount: 1845.75,
+    currency: 'INR', bookedValue: 3045.75, outstandingAmount: 1845.75,
     collectedAmount: null, refundedAmount: null, payoutAmount: null,
   };
   await page.route('**/rent/owner/dashboard', route => route.fulfill({ json: {

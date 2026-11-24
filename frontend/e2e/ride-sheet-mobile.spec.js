@@ -159,7 +159,13 @@ test('a new rider joins once and receives chat and exit controls after membershi
   await expect(sheet.getByRole('link', { name: 'Ride group chat' })).toHaveCount(0);
   await expect(sheet.getByRole('button', { name: 'Invite', exact: true })).toHaveCount(0);
   await sheet.getByRole('button', { name: 'Join Ride', exact: true }).click();
-  await expect(sheet.getByRole('button', { name: 'Joining…' })).toBeDisabled(); expect(calls).toBe(1);
+  const briefing = page.getByRole('dialog', { name: 'Review the briefing before joining' });
+  await expect(briefing.getByRole('region', { name: 'Current ride briefing' })).toBeVisible();
+  expect(calls).toBe(0);
+  const confirm = briefing.getByRole('button', { name: 'Confirm join or request' });
+  await confirm.click();
+  await expect(confirm).toBeDisabled();
+  await expect.poll(() => calls).toBe(1);
   complete(); await expect(sheet.getByRole('link', { name: 'Ride group chat' })).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Exit Ride', exact: true })).toBeVisible(); expect(calls).toBe(1);
   await expect(sheet.getByRole('button', { name: 'Invite', exact: true })).toHaveCount(0);

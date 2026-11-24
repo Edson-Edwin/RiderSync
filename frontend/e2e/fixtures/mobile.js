@@ -21,8 +21,11 @@ export async function installMobileFixtures(page, { storageConsent = true } = {}
     }));
   });
   await page.addInitScript(() => localStorage.setItem('ridersync_token', 'mobile-fixture-token'));
+  let accountDraft = { revision: 0, draft: null };
   await page.route('**/api/v1/**', route => {
-    const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace('/api/v1', '');
     let json = [];
     if (path === '/users/me') json = mobileUser;
     else if (path === '/users/me/motorcycles') json = [mobileBike];
@@ -30,7 +33,20 @@ export async function installMobileFixtures(page, { storageConsent = true } = {}
     else if (path === '/rent/owner/status') json = { isOwner: true, businessName: 'Touring Rentals' };
     else if (path === '/rent/owner/dashboard') json = { overview: { totalBikes: 1, pendingBookings: 0, confirmedBookings: 1, activeRentals: 0, completedRentals: 0, utilizationRate: 0 }, financialSummary: ownerFinancialSummary, alerts: [], upcomingBookings: [], activeRentals: [], bikePerformance: [] };
     else if (path === '/rent/owner/bookings' || path === '/rent/owner/calendar' || path === '/rent/bookings/me') json = [mobileBooking];
+    else if (path === '/rent/owner/calendar/blocks') json = { items: [], hasMore: false };
     else if (path === '/rides') json = [mobileRide];
+    else if (path === '/rides/me/draft') {
+      const method = request.method();
+      if (method === 'PUT' || method === 'DELETE') {
+        const update = method === 'PUT' ? request.postDataJSON() : null;
+        const expectedRevision = method === 'PUT' ? update.expected_revision : Number(url.searchParams.get('expected_revision'));
+        if (expectedRevision !== accountDraft.revision) {
+          return route.fulfill({ status: 409, json: { message: 'The account draft changed.' } });
+        }
+        accountDraft = { revision: accountDraft.revision + 1, draft: update?.draft ?? null };
+      }
+      json = accountDraft;
+    }
     else if (path === '/rides/ride-one') json = mobileRide;
     else if (path === '/chat/conversations') json = { version: 1, conversations: [{ ride_id: mobileRide.id, title: mobileRide.title, created_at: '2026-10-18T09:00:00Z', last_message: null, unread_count: 0 }], has_more: false, page: 0 };
     else if (path === '/chat/inbox') json = { messages: [], next_page: 0 };

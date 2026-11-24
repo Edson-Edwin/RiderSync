@@ -187,7 +187,7 @@ const RoutePanel = React.memo(({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-            <div style={{ display: 'flex', gap: '0.6rem' }}>
+            <div className="route-panel-calculation" style={{ display: 'flex', gap: '0.6rem' }}>
               <button
                 disabled={!editable || waypoints.length >= 25}
                 onClick={handleAddStopover}

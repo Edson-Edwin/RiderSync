@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { test, expect } from './fixtures/test';
 import { installMobileFixtures, mobileRide, mobileUser } from './fixtures/mobile';
@@ -33,7 +34,12 @@ test('a saved pack reopens offline and a rider sees a changed stop after reconne
     const file = await offline.newPage();
     const requests = [];
     file.on('request', r => { if (/^https?:/.test(r.url())) requests.push(r.url()); });
-    await file.goto(pathToFileURL(saved).href);
+    if (browser.browserType().name() === 'webkit') {
+      // WebKit's offline emulation rejects file:// navigation in a new context.
+      await file.setContent(await readFile(saved, 'utf8'));
+    } else {
+      await file.goto(pathToFileURL(saved).href);
+    }
     await expect(file.getByText('Hill gate', { exact: true })).toBeVisible();
     await expect(file.getByText('Rain jacket', { exact: true })).toBeVisible();
     await expect(file.getByRole('link', { name: '+919876543211' })).toHaveAttribute('href', 'tel:+919876543211');

@@ -8,7 +8,13 @@ test('a beginner compares public rides and tracks an approval request through th
   await installMobileFixtures(page);
   const other = { ...ride, id: 'trail', title: 'Hill trail', briefing: { experience_level: 'EXPERIENCED', terrain: 'UNPAVED' } };
   let status = null;
-  await page.route('**/api/v1/rides?**', r => r.fulfill({ json: new URL(r.request().url()).searchParams.get('mineOnly') ? [] : [ride, other] }));
+  await page.route('**/api/v1/rides?**', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const data = params.get('mineOnly') === 'true' ? [] : [ride, other];
+    return route.fulfill({ json: params.get('paginate') === 'true'
+      ? { data, total: data.length, total_pages: data.length ? 1 : 0, joined_ids: [] }
+      : data });
+  });
   await page.route('**/api/v1/rides/ride-one', r => r.fulfill({ json: ride }));
   await page.route('**/api/v1/rides/ride-one/participants', r => r.fulfill({ status: 403, json: { message: 'Members only' } }));
   await page.route('**/api/v1/rides/ride-one/membership', r => r.fulfill({ json: { member: false, status, queue_position: status === 'WAITLISTED' ? 2 : null } }));
@@ -20,6 +26,11 @@ test('a beginner compares public rides and tracks an approval request through th
   await expect(novice).toContainText('Up to 2 including the owner');
   await expect(page.locator('.ride-row').filter({ hasText: 'Hill trail' })).toContainText('Unpaved roads');
   await novice.getByRole('button', { name: 'REQUEST TO JOIN' }).click();
+  const review = page.getByRole('dialog', { name: 'Review the briefing before joining' });
+  await expect(review.getByText('Rain layer', { exact: true })).toBeVisible();
+  expect(status).toBeNull();
+  await review.getByRole('button', { name: 'Confirm join or request' }).click();
+  await expect(review).toBeHidden();
   const sheet = page.getByRole('dialog', { name: 'First club ride' });
   await sheet.getByRole('button', { name: 'Expand sheet' }).click();
   await expect(sheet.getByRole('status').filter({ hasText: 'awaiting organizer approval' })).toBeVisible();
