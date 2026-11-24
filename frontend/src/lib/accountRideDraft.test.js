@@ -95,6 +95,20 @@ it('reuses the original publication request and revision after a lost response f
   expect(sessionStorage.getItem('ride-api:account-a')).toBeNull();
 });
 
+it('preserves the draft and its retry identity when publication returns no ride ID', async () => {
+  const editor = make(); await editor.load(); editor.edit({ ...newRideDraft(), title: 'Ride' });
+  const payload = { title: 'Ride' };
+  api.publish.mockResolvedValueOnce([]).mockResolvedValueOnce({ id: 'ride' });
+
+  await expect(editor.publish(payload)).rejects.toThrow('Could not confirm publication');
+  expect(editor.snapshot()).toMatchObject({ ready: true, revision: 1, draft: { title: 'Ride' } });
+  await expect(editor.publish(payload)).resolves.toEqual({ id: 'ride' });
+
+  expect(api.publish.mock.calls[1][1]).toEqual(api.publish.mock.calls[0][1]);
+  expect(api.save).toHaveBeenCalledTimes(1);
+  expect(editor.snapshot().draft).toBeNull();
+});
+
 it('copies only reusable route information into a private draft and strips identifiers, notes and dates', () => {
   const draft = duplicateRideDraft({ id: 'original', title: 'Coastal ride', description: 'Home code',
     privacy: 'PUBLIC', join_code: 'private', image_url: 'https://cdn.example/cover', participants: [{ email: 'private' }],

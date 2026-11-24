@@ -855,7 +855,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
           rollCallPanel={<RideRollCallPanel ride={selectedRide} userId={user.id} query={rollCall} />}
           selectedRide={selectedRide} user={user} liveLocations={liveLocations}
           justPublished={selectedRide.id === publishedRideId || selectedRide.id === routeState?.publishedRideId}
-          inviteReceiptEmail={inviteReceipt?.rideId === selectedRide.id ? inviteReceipt.email : null}
+          inviteReceiptEmail={inviteReceipt && inviteReceipt.rideId === selectedRide.id ? inviteReceipt.email : null}
           onDuplicateRide={draftEditor && selectedRide.status !== 'COMPLETED' ? prepareDuplicate : undefined} onDeleteRide={handleDeleteRide} onOpenMapWithRide={onOpenMapWithRide}
           onShowInviteModal={(next, trigger) => { if (next) inviteFocus.current = trigger || document.activeElement; inviteMutation.reset(); setShowInviteModal(next); }}
           onSuccessMsg={setSuccessMsg}

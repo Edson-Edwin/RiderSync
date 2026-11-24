@@ -237,6 +237,9 @@ export class RideDraftEditor {
         this.change({ status: 'publishing' });
         this.remember();
         const result = await this.api.publish(payload, this.publishToken, this.abort.signal);
+        if (typeof result?.id !== 'string' || !result.id.trim()) {
+          throw Error('Could not confirm publication. Retry this request or check your rides.');
+        }
         // The publish transaction consumed this revision. Reload before reusing the editor.
         this.saved = null; this.publishToken = null;
         this.change({ ready: false, draft: null, status: 'loading', message: '', epoch: this.state.epoch + 1 });
