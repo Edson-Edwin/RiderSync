@@ -35,7 +35,7 @@ public class AuthServiceClient {
 
     public Map<String, Object> getUserByEmail(String email) {
         try {
-            java.net.URI url = UriComponentsBuilder.fromHttpUrl(authServiceUrl)
+            java.net.URI url = UriComponentsBuilder.fromUriString(authServiceUrl)
                     .path("/api/v1/internal/users/by-email")
                     .queryParam("email", "{email}")
                     .encode().buildAndExpand(email).toUri();
@@ -53,7 +53,7 @@ public class AuthServiceClient {
             return List.of();
         }
         try {
-            String url = UriComponentsBuilder.fromHttpUrl(authServiceUrl)
+            String url = UriComponentsBuilder.fromUriString(authServiceUrl)
                     .path("/api/v1/internal/users/batch")
                     .queryParam("ids", ids.stream().map(UUID::toString).collect(Collectors.joining(",")))
                     .toUriString();

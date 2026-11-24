@@ -9,6 +9,9 @@ server:
     accept-count: 50
 
 spring:
+  http:
+    converters:
+      preferred-json-mapper: jackson2
   application:
     name: rental-service
   datasource:

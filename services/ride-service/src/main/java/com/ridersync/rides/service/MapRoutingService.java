@@ -3,6 +3,7 @@ package com.ridersync.rides.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.HttpStatusCodeException;
@@ -42,6 +43,8 @@ public class MapRoutingService {
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(8000);
         this.http = new RestTemplate(factory);
+        // This client uses Jackson 2 tree nodes and constructs its own RestTemplate.
+        this.http.getMessageConverters().addFirst(new MappingJackson2HttpMessageConverter());
         this.provider = provider;
         this.routingUrl = routingUrl.replaceAll("/+$", "");
         this.routingKey = routingKey;
@@ -94,7 +97,7 @@ public class MapRoutingService {
                 for (JsonNode step : segment.path("steps"))
                     if (step.path("instruction").isTextual()) steps.add(Map.of("text", step.path("instruction").asText(), "interval", step.path("way_points"), "distance_meters", step.path("distance").asDouble(), "duration_seconds", step.path("duration").asDouble()));
         } else {
-            var url = UriComponentsBuilder.fromHttpUrl(graphhopperUrl + "/route")
+            var url = UriComponentsBuilder.fromUriString(graphhopperUrl + "/route")
                     .queryParam("profile", effective).queryParam("points_encoded", false);
             for (Point point : request.waypoints()) url.queryParam("point", point.latitude() + "," + point.longitude());
             JsonNode path = exchange(url.build().encode().toUri(), HttpMethod.GET, HttpEntity.EMPTY).path("paths").path(0);
@@ -135,7 +138,7 @@ public class MapRoutingService {
     public Map<String, Object> search(String query, Double latitude, Double longitude) {
         if (query == null || query.trim().length() > 200) throw badRequest("Search must contain at most 200 characters");
         if (query.trim().length() < 2) return Map.of("results", List.of(), "hits", List.of());
-        var url = UriComponentsBuilder.fromHttpUrl(geocodingUrl + "/api/").queryParam("q", query.trim()).queryParam("limit", 5);
+        var url = UriComponentsBuilder.fromUriString(geocodingUrl + "/api/").queryParam("q", query.trim()).queryParam("limit", 5);
         if (latitude != null || longitude != null) {
             validateCoordinate(latitude, longitude);
             url.queryParam("lat", latitude).queryParam("lon", longitude);
@@ -143,7 +146,7 @@ public class MapRoutingService {
         String key = url.build().encode().toUriString();
         var existing = cached(key);
         if (existing != null) return existing;
-        var hosted = UriComponentsBuilder.fromHttpUrl(routingUrl + "/geocode/autocomplete")
+        var hosted = UriComponentsBuilder.fromUriString(routingUrl + "/geocode/autocomplete")
                 .queryParam("text", query.trim()).queryParam("size", 5);
         if (latitude != null) hosted.queryParam("focus.point.lat", latitude).queryParam("focus.point.lon", longitude);
         List<Map<String, Object>> results = geocode(URI.create(key), hosted.build().encode().toUri());
@@ -152,11 +155,11 @@ public class MapRoutingService {
 
     public Map<String, Object> reverse(Double latitude, Double longitude) {
         validateCoordinate(latitude, longitude);
-        var uri = UriComponentsBuilder.fromHttpUrl(geocodingUrl + "/reverse")
+        var uri = UriComponentsBuilder.fromUriString(geocodingUrl + "/reverse")
                 .queryParam("lat", latitude).queryParam("lon", longitude).queryParam("limit", 1).build().encode().toUri();
         var existing = cached(uri.toString());
         if (existing != null) return existing;
-        var hosted = UriComponentsBuilder.fromHttpUrl(routingUrl + "/geocode/reverse")
+        var hosted = UriComponentsBuilder.fromUriString(routingUrl + "/geocode/reverse")
                 .queryParam("point.lat", latitude).queryParam("point.lon", longitude).queryParam("size", 1).build().encode().toUri();
         var results = geocode(uri, hosted);
         if (results.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No location found here");

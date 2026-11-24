@@ -12,9 +12,9 @@ import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @DataJpaTest(properties={"spring.jpa.hibernate.ddl-auto=none","spring.jpa.properties.hibernate.generate_statistics=true","spring.flyway.schemas=rental_schema","spring.flyway.default-schema=rental_schema"})
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
 @Import({RentalListingService.class, PickupScheduleService.class})
-@ImportAutoConfiguration(JacksonAutoConfiguration.class)
+@ImportAutoConfiguration(Jackson2AutoConfiguration.class)
 @Testcontainers
 class RentalPaginationIntegrationTest {
     @Container static PostgreSQLContainer<?> postgres=new PostgreSQLContainer<>(DockerImageName.parse("postgis/postgis:15-3.3").asCompatibleSubstituteFor("postgres")).withInitScript("rental-test-init.sql");

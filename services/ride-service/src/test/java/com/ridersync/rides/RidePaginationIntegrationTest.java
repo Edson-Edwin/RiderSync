@@ -15,9 +15,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -65,12 +65,12 @@ class RidePaginationIntegrationTest {
     @Autowired com.ridersync.rides.repository.RideParticipantRepository participants;
     @Autowired RideService service;
     @Autowired EntityManager entityManager;
-    @MockBean GraphHopperClient graphHopper;
-    @MockBean RideEventPublisher publisher;
-    @MockBean JspritOptimizerService optimizer;
-    @MockBean AuthServiceClient auth;
+    @MockitoBean GraphHopperClient graphHopper;
+    @MockitoBean RideEventPublisher publisher;
+    @MockitoBean JspritOptimizerService optimizer;
+    @MockitoBean AuthServiceClient auth;
 
-    @MockBean Clock clock;
+    @MockitoBean Clock clock;
     private static final Instant MIDNIGHT_IN_INDIA = Instant.parse("2026-11-23T18:30:00Z");
 
     @BeforeEach void fixedClock() {
@@ -115,6 +115,24 @@ class RidePaginationIntegrationTest {
         assertEquals(1L, stats.get("completed"));
         assertEquals("PLANNED", rides.findById(due.getId()).orElseThrow().getStatus());
         assertEquals("ACTIVE", rides.findById(active.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    void preservesAssignedIdAndUpdatesTheExistingRideAfterReload() {
+        UUID id = UUID.randomUUID();
+        Ride newRide = Ride.builder().id(id).creatorId(UUID.randomUUID())
+                .title("Route to the coast").build();
+
+        assertEquals(id, rides.saveAndFlush(newRide).getId());
+        entityManager.clear();
+
+        Ride reloaded = rides.findById(id).orElseThrow();
+        entityManager.detach(reloaded);
+        reloaded.setTitle("Revised coast route");
+        rides.saveAndFlush(reloaded);
+        entityManager.clear();
+
+        assertEquals("Revised coast route", rides.findById(id).orElseThrow().getTitle());
     }
 
     @Test

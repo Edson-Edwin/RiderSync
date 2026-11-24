@@ -1,7 +1,5 @@
 server:
   port: ${PORT:8081}
-  error:
-    include-message: always
   # Limit Tomcat threads. auth-service is I/O-bound (DB + Redis + Kafka).
   # Default 200 threads × ~512KB stack = 100MB of thread stacks alone.
   # 20 threads is sufficient for all concurrent auth requests on this server.
@@ -12,9 +10,12 @@ server:
     accept-count: 50
 
 spring:
+  http:
+    converters:
+      preferred-json-mapper: jackson2
   application:
     name: auth-service
-  jackson:
+  jackson2:
     property-naming-strategy: SNAKE_CASE
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/roadsync_db?currentSchema=auth_schema}

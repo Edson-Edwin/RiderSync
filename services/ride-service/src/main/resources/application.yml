@@ -10,9 +10,12 @@ server:
     accept-count: 50
 
 spring:
+  http:
+    converters:
+      preferred-json-mapper: jackson2
   application:
     name: ride-service
-  jackson:
+  jackson2:
     property-naming-strategy: SNAKE_CASE
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/roadsync_db?currentSchema=rides_schema}
@@ -51,7 +54,7 @@ spring:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
-        spring.json.trusted.packages: "*"
+        spring.json.trusted.packages: java.util
         spring.json.use.type.headers: false
         spring.json.value.default.type: java.util.Map
 
