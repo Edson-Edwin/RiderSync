@@ -20,3 +20,15 @@ Customer support handles account questions, moderation and ride or rental proble
 7. Record backup age, time to usable restore, time to detect, time to first update, recovery time and unresolved defects. Record an owner for each failure. Keep the public-launch gate open until staging evidence and reviewer availability are recorded.
 
 Use the [deployment guide](HOSTING_STEP_BY_STEP.md) for the current backup and rollback procedures. The drill above requires a verified staging environment and named operators.
+
+## Local rehearsal
+
+Use the same local images as the [mobile backend checks](../mobile/README.md). Retain the Docker image ID of the last verified auth deployment before rebuilding the current test image.
+
+```sh
+python3 mobile/tool/support_recovery_drill.py \
+  --previous-auth-image "$PREVIOUS_AUTH_IMAGE_ID" \
+  --report /tmp/ridersync-support-recovery.json
+```
+
+The rehearsal creates a disposable database and synthetic accounts, restores a PostgreSQL archive into a separate database, then checks reviewer privacy and appeal state through the previous auth image. It records the difference between a healthy gateway and a failing support request during an outage. The report includes measured local timings and incident message drafts. Record hosted monitoring, staffing and recovery timings separately during the staging drill.
