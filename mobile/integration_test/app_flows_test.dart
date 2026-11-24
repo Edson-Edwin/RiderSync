@@ -143,19 +143,23 @@ void main() {
     await steps.settle();
     await steps.tap(steps.text(event['title']));
     await steps.waitFor(find.text('Event details'));
-    await steps.waitFor(find.text('Join event'));
+    final saveBookmark = find.text('Save for later');
+    final removeBookmark = find.text('Remove bookmark');
     await steps.tap(find.text('Join event'));
-    await steps.waitFor(find.text('Cancel my RSVP'));
-    await steps.tap(find.text('Save for later'));
-    await steps.waitFor(find.text('Remove bookmark'));
+    await steps.reveal(find.text('Cancel my RSVP'));
+    // The RSVP confirmation temporarily covers the bottom action.
+    await steps.reveal(saveBookmark);
+    await steps.tap(saveBookmark.hitTestable(), scroll: false);
+    await steps.reveal(removeBookmark);
     var detail = await backend.request('GET', '/events/${event['id']}');
     expect(detail['is_joined'], isTrue);
     expect(detail['is_bookmarked'], isTrue);
     await steps.checkpoint('03-event-joined-and-bookmarked');
     await steps.tap(find.text('Cancel my RSVP'));
-    await steps.waitFor(find.text('Join event'));
-    await steps.tap(find.text('Remove bookmark'));
-    await steps.waitFor(find.text('Save for later'));
+    await steps.reveal(find.text('Join event'));
+    await steps.reveal(removeBookmark);
+    await steps.tap(removeBookmark.hitTestable(), scroll: false);
+    await steps.reveal(saveBookmark);
     detail = await backend.request('GET', '/events/${event['id']}');
     expect(detail['is_joined'], isFalse);
     expect(detail['is_bookmarked'], isFalse);
@@ -172,7 +176,7 @@ void main() {
         .tap(find.widgetWithText(FloatingActionButton, 'Add motorcycle'));
     await steps.enter('Brand', 'NativeQA');
     await steps.enter('Model', '${config.prefix}-bike');
-    await steps.enter('Year', '${DateTime.now().year}');
+    await steps.enter('Year (optional)', '${DateTime.now().year}');
     await steps.enter('Registration number (optional)', 'QA-${config.runId}');
     await steps.dismissKeyboard();
     await steps.tap(find.text('Save'));
@@ -236,13 +240,13 @@ void main() {
         -(tester.view.physicalSize.height / tester.view.devicePixelRatio) * .4,
         scrollable: profileScroll, maxScrolls: 40);
     await steps.tap(find.text('Edit profile'));
-    await steps.enter('Full name', '${config.prefix} Rider');
+    await steps.enter('Full name', config.testProfileName);
     await steps.dismissKeyboard();
     await steps.tap(find.text('Save'));
     await steps.waitGone(steps.field('Full name'));
-    await steps.waitFor(find.text('${config.prefix} Rider'));
+    await steps.waitFor(find.text(config.testProfileName));
     final profile = await backend.request('GET', '/users/me');
-    expect(profile['full_name'], '${config.prefix} Rider');
+    expect(profile['full_name'], config.testProfileName);
     await steps.checkpoint('04-profile-persisted');
   }, timeout: const Timeout(Duration(minutes: 7)));
 
@@ -298,13 +302,11 @@ void main() {
     backend.trackBooking(bookingId);
     expect(created.single['status'], 'PENDING');
     expect(created.single['paymentStatus'], 'UNPAID');
-    await steps.tap(find.text('View my bookings'));
-    final title = 'Booking ${bookingId.substring(0, 8)}';
-    await steps.reveal(find.text(title));
-    final card =
-        find.ancestor(of: find.text(title), matching: find.byType(Card)).first;
-    await steps
-        .tap(find.descendant(of: card, matching: find.text('Cancel booking')));
+    await steps.tap(find.text('View booking details'));
+    await steps.waitFor(find.text('Booking details'));
+    final reference = find.text('Booking reference: $bookingId');
+    await steps.waitFor(reference);
+    await steps.tap(find.text('Cancel booking'));
     await steps.waitFor(find.text('Cancel this booking?'));
     await steps.tap(find.widgetWithText(FilledButton, 'Cancel booking'),
         scroll: false);
@@ -313,7 +315,7 @@ void main() {
     final after = await backend.collection('/rent/bookings/me');
     expect(
         after.singleWhere((b) => b['id'] == bookingId)['status'], 'CANCELLED');
-    await steps.reveal(find.text(title));
+    await steps.reveal(reference);
     await steps.checkpoint('05-rental-cancelled');
   }, timeout: const Timeout(Duration(minutes: 7)));
 }

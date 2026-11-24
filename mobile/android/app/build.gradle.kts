@@ -33,6 +33,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (providers.environmentVariable("RIDERSYNC_ANDROID_QA").orNull == "1") {
+                applicationIdSuffix = ".qa"
+            }
+        }
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
