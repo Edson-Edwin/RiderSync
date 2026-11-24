@@ -27,6 +27,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Map;
@@ -60,6 +62,7 @@ public class RideExposureIntegrationTest {
     @Autowired RideParticipantRepository participants;
     @Autowired DataSource dataSource;
     @Autowired JdbcTemplate db;
+    @Autowired PlatformTransactionManager transactionManager;
 
 
     @Autowired
@@ -85,8 +88,7 @@ public class RideExposureIntegrationTest {
         when(auth.getUsersBatch(anyList())).thenAnswer(call -> call.<List<UUID>>getArgument(0).stream()
                 .map(id -> Map.<String,Object>of("id",id.toString(),"full_name","Test rider","is_verified",true,"is_active",true))
                 .toList());
-        var transactions = new org.springframework.transaction.support.TransactionTemplate(
-                new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource));
+        var transactions = new TransactionTemplate(transactionManager);
         ClubSeriesScenarios.verify(clubSeries, clubMembership, new JdbcTemplate(dataSource), transactions);
     }
 
@@ -842,7 +844,11 @@ public class RideExposureIntegrationTest {
         var uncapped=patchBriefing(path,owner,details.path("updated_at").asText(),cleared);
         assertThat(uncapped.getStatusCode()).as(uncapped.toString()).isEqualTo(HttpStatus.OK);
         assertThat(call(HttpMethod.GET,path+"/membership",queue.get(2),null).getBody().path("status").asText()).isEqualTo("ACCEPTED");
-        assertThat(db.queryForObject("SELECT count(*) FROM rides_schema.ride_outbox WHERE aggregate_key=? AND payload::json->>'userId'=?",Integer.class,ride.toString(),queue.get(2).toString())).isEqualTo(1);
+        assertThat(db.queryForObject("""
+                SELECT count(*) FROM rides_schema.ride_outbox
+                WHERE aggregate_key=? AND payload::json->>'userId'=?
+                  AND payload::json->>'eventType'='PARTICIPANT_JOINED'
+                """, Integer.class, ride.toString(), queue.get(2).toString())).isEqualTo(1);
     }
 
     @Test void privateRequestsInvitationsAndWaitlistedRidersRespectIdentityApprovalAndCapacity() throws Exception {

@@ -37,7 +37,7 @@ class PlatformAccountDeletionIntegrationTest extends AbstractIntegrationTest {
           CREATE TABLE rental_schema.rental_owners(user_id uuid,business_name text);
           CREATE TABLE rental_schema.outbox_events(id uuid,aggregate_type text,aggregate_id text,event_type text,payload text);
           CREATE SCHEMA IF NOT EXISTS events_schema;
-          CREATE TABLE events_schema.events(id uuid PRIMARY KEY,creator_id uuid,status text,visibility text,title text,description text,cover_image_url text,capacity int,attendee_count int,version bigint DEFAULT 1,is_paid boolean DEFAULT false,updated_at timestamptz);
+          CREATE TABLE events_schema.events(id uuid PRIMARY KEY,creator_id uuid,status text,visibility text,title text,description text,cover_image_url text,capacity int,attendee_count int,start_at timestamptz NOT NULL,version bigint DEFAULT 1,is_paid boolean DEFAULT false,updated_at timestamptz);
           CREATE TABLE events_schema.event_attendees(event_id uuid,user_id uuid,status text,created_at timestamptz DEFAULT now(),updated_at timestamptz,PRIMARY KEY(event_id,user_id));
           CREATE TABLE events_schema.event_bookmarks(event_id uuid,user_id uuid);
           CREATE TABLE events_schema.event_tickets(event_id uuid,user_id uuid,price_paid numeric,status text);
@@ -69,7 +69,10 @@ class PlatformAccountDeletionIntegrationTest extends AbstractIntegrationTest {
     }
     private UUID event(UUID owner) {
         UUID event=UUID.randomUUID();
-        db.update("INSERT INTO events_schema.events(id,creator_id,status,visibility,title,capacity,attendee_count) VALUES(?,?,'PUBLISHED','PUBLIC','Private event',1,1)",event,owner);
+        db.update("""
+                INSERT INTO events_schema.events(id,creator_id,status,visibility,title,capacity,attendee_count,start_at)
+                VALUES(?,?,'PUBLISHED','PUBLIC','Private event',1,1,now()+interval '1 day')
+                """,event,owner);
         return event;
     }
     @Test void cleansEveryComponentAndRetriesWithoutDuplicateEmail() {
@@ -117,11 +120,27 @@ class PlatformAccountDeletionIntegrationTest extends AbstractIntegrationTest {
         assertThat(db.queryForObject("SELECT status FROM events_schema.events WHERE id=?",String.class,ownEvent)).isEqualTo("DELETED");
         assertThat(db.queryForObject("SELECT status FROM events_schema.event_attendees WHERE event_id=? AND user_id=?",String.class,joined,other.getId())).isEqualTo("GOING");
         assertThat(db.queryForObject("SELECT attendee_count FROM events_schema.events WHERE id=?",Integer.class,joined)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT count(*) FROM events_schema.event_outbox WHERE aggregate_id=? AND event_type='WAITLIST_PROMOTED'",Integer.class,joined)).isEqualTo(1);
         assertThat(db.queryForObject("SELECT sender_name FROM chat_schema.messages WHERE id=?",String.class,message)).isEqualTo("Deleted rider");
         assertThat(db.queryForObject("SELECT metadata::text FROM chat_schema.messages WHERE id=?",String.class,reply)).doesNotContain("Private name","Private text",id.toString());
         assertThat(db.queryForObject("SELECT count(*) FROM auth_schema.refresh_tokens WHERE user_id=?",Integer.class,id)).isZero();
         assertThat(db.queryForObject("SELECT count(*) FROM auth_schema.outbox_events WHERE topic='account.deleted' AND payload::jsonb->>'userId'=?",Integer.class,id.toString())).isEqualTo(1);
         assertThatThrownBy(() -> listing(id)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+    @Test void accountDeletionDoesNotPromoteAfterEventStarts() {
+        User attendee = account(), organizer = account(), waiting = account();
+        UUID started = event(organizer.getId());
+        db.update("UPDATE events_schema.events SET start_at=now()-interval '1 hour' WHERE id=?", started);
+        db.update("INSERT INTO events_schema.event_attendees(event_id,user_id,status) VALUES(?,?,'GOING'),(?,?,'WAITLISTED')",
+                started, attendee.getId(), started, waiting.getId());
+
+        service.adminDeleteUser(attendee.getId(), organizer.getId());
+
+        assertThat(db.queryForObject("SELECT status FROM events_schema.event_attendees WHERE event_id=? AND user_id=?",
+                String.class, started, waiting.getId())).isEqualTo("WAITLISTED");
+        assertThat(db.queryForObject("SELECT attendee_count FROM events_schema.events WHERE id=?", Integer.class, started)).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM events_schema.event_outbox WHERE aggregate_id=? AND event_type='WAITLIST_PROMOTED'",
+                Integer.class, started)).isZero();
     }
     @Test void activeRentalsBlockDeletionWithoutPartialCleanup() {
         User victim=account(), other=account(); UUID listing=listing(victim.getId()); booking(listing,other.getId(),"ACTIVE");

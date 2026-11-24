@@ -9,6 +9,7 @@ import com.ridersync.rides.client.AuthServiceClient;
 import com.ridersync.rides.client.GraphHopperClient;
 import com.ridersync.rides.event.RideEventPublisher;
 import com.ridersync.rides.service.JspritOptimizerService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -23,6 +24,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.util.UUID;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import com.ridersync.rides.service.RideFieldException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -53,6 +55,12 @@ class RideRoutingTransactionIntegrationTest {
     @Autowired JdbcTemplate jdbc;
 
     private static final ZonedDateTime MIDNIGHT = ZonedDateTime.parse("2026-11-20T00:00:00+05:30");
+
+    @BeforeEach
+    void fixedClock() {
+        when(clock.instant()).thenReturn(MIDNIGHT.toInstant());
+        when(clock.getZone()).thenReturn(ZoneOffset.UTC);
+    }
 
     @Test void publishesDraftAtomicallyAndReplaysLostResponseAfterDepartureWithoutTouchingNextDraft() {
         UUID owner = UUID.randomUUID(), key = UUID.randomUUID();
