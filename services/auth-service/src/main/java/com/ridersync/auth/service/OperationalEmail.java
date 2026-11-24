@@ -36,7 +36,8 @@ public class OperationalEmail {
     record Work(UUID id,int attempt,String title,String address,String zone,Instant scheduled,boolean previouslyAmbiguous,boolean verified,boolean matchingAddress,boolean withinWindow,boolean enabled,boolean current,boolean suppressed) {}
 
     public OperationalEmail(JdbcTemplate db,ObjectMapper json,PlatformTransactionManager manager,@Value("${BREVO_API_KEY:}") String apiKey,
-            @Value("${EMAIL_FROM:}") String sender,@Value("${EMAIL_API_URL:https://api.brevo.com/v3/smtp/email}") String endpoint) {
+            @Value("${EMAIL_FROM:}") String sender,
+            @Value("${OPERATIONAL_EMAIL_API_URL:${EMAIL_API_URL:https://api.brevo.com/v3/smtp/email}}") String endpoint) {
         this.db=db; this.json=json; this.tx=new TransactionTemplate(manager); this.apiKey=apiKey; this.sender=sender;
         this.endpoint=URI.create(endpoint);
         if(this.endpoint.getHost()==null || this.endpoint.getRawUserInfo()!=null || this.endpoint.getRawFragment()!=null

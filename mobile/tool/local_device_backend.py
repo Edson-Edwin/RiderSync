@@ -32,6 +32,15 @@ PASSWORD = 'MobileTest123!'
 SERVICES = ['auth', 'rides', 'rentals', 'events', 'chat', 'gps', 'realtime', 'media']
 IMAGES = {service: f'ridersync-render-{service}:test' for service in SERVICES}
 IMAGES['media'] = 'ridersync-dev-media-service'
+MEMORY_LIMITS = {
+    'db': '512m', 'kafka': '768m', 'auth': '512m', 'rides': '512m',
+    'rentals': '512m', 'events': '384m',
+}
+
+
+def resource_limits(name):
+    memory = MEMORY_LIMITS.get(name, '192m')
+    return ['--cpus', '1', '--memory', memory, '--memory-swap', memory]
 
 
 def save(state):
@@ -58,7 +67,14 @@ def wait_for(state, name, path='/health/ready', timeout=180):
             pass
         container = state['prefix'] + '-' + name
         if docker('inspect', '--format', '{{.State.Running}}', container) != 'true':
-            raise RuntimeError(f'{name} exited; inspect with docker logs {container}')
+            detail = docker('inspect', '--format',
+                            'exit={{.State.ExitCode}} oom={{.State.OOMKilled}}', container)
+            log = RUNTIME / f'{container}.log'
+            fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, 'w') as stream:
+                subprocess.run(['docker', 'logs', '--tail', '80', container],
+                               stdout=stream, stderr=subprocess.STDOUT, timeout=15, check=False)
+            raise RuntimeError(f'{name} exited ({detail}); see {log}')
         time.sleep(1)
     raise RuntimeError(f'{name} did not become healthy; docker logs {container}')
 
@@ -293,7 +309,7 @@ def gateway_config(prefix):
     ''' + '\n'.join(locations) + '\nlocation / { return 404; }\n}}\n'
 
 
-def up(port):
+def up(port, browser_port=None):
     if STATE.exists():
         state = load()
         print(f'Existing run {state["prefix"]}; checking health. Use down for a clean run.')
@@ -302,6 +318,7 @@ def up(port):
             seed(state)
         return
     with socket.socket() as check:
+        check.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         check.bind(('127.0.0.1', port))
     for image in IMAGES.values():
         docker('image', 'inspect', image)
@@ -312,7 +329,7 @@ def up(port):
 
     def start(name, image, env=None, command=(), mount=None):
         args = ['run', '-d', '--name', prefix + '-' + name, '--network', prefix,
-                '--label', f'{LABEL}={prefix}']
+                '--label', f'{LABEL}={prefix}', *resource_limits(name)]
         if name not in ('db', 'redis', 'kafka'):
             args += ['-p', f'127.0.0.1:{port if name == "gateway" else ""}:8080']
         for key, value in (env or {}).items():
@@ -324,12 +341,16 @@ def up(port):
             exposed = docker('port', prefix + '-' + name, '8080/tcp').split(':')[-1]
             state['urls'][name] = 'http://127.0.0.1:' + exposed
             save(state)
+        if name in SERVICES:
+            path = '/health' if name in ('auth', 'rides', 'rentals', 'media') else '/health/ready'
+            wait_for(state, name, path)
         return prefix + '-' + name
 
     db = start('db', 'postgis/postgis:15-3.3', {'POSTGRES_USER': 'test', 'POSTGRES_PASSWORD': 'test', 'POSTGRES_DB': 'render_test'})
     redis = start('redis', 'redis:7-alpine')
     kafka = start('kafka', 'confluentinc/cp-kafka:7.4.0', {
         'KAFKA_NODE_ID': '1', 'KAFKA_BROKER_ID': '1', 'KAFKA_PROCESS_ROLES': 'broker,controller',
+        'KAFKA_HEAP_OPTS': '-Xms128m -Xmx256m',
         'KAFKA_LISTENER_SECURITY_PROTOCOL_MAP': 'CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT',
         'KAFKA_LISTENERS': 'PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093',
         'KAFKA_ADVERTISED_LISTENERS': f'PLAINTEXT://{prefix}-kafka:9092',
@@ -346,8 +367,11 @@ def up(port):
             if time.monotonic() > deadline:
                 raise RuntimeError('PostGIS never became ready')
             time.sleep(1)
+    origins = [f'http://127.0.0.1:{port}']
+    if browser_port is not None:
+        origins.append(f'http://127.0.0.1:{browser_port}')
     common = {'PORT': '8080', 'JWT_SECRET': 'test-only-mobile-jwt-secret-with-at-least-32-characters',
-              'CORS_ORIGINS': f'http://127.0.0.1:{port}', 'KAFKA_BOOTSTRAP_SERVERS': kafka + ':9092',
+              'CORS_ORIGINS': ','.join(origins), 'KAFKA_BOOTSTRAP_SERVERS': kafka + ':9092',
               'KAFKA_SECURITY_PROTOCOL': 'PLAINTEXT', 'KAFKA_SASL_MECHANISM': 'SCRAM-SHA-256',
               'KAFKA_USERNAME': 'test', 'KAFKA_PASSWORD': 'test', 'KAFKA_CA_PEM': 'unused-for-local-plaintext'}
     java = {**common, 'SPRING_PROFILES_ACTIVE': 'render',
@@ -356,7 +380,9 @@ def up(port):
             'REDIS_HOST': redis, 'REDIS_PORT': '6379', 'REDIS_PASSWORD': '', 'REDIS_SSL': 'false',
             'INTERNAL_API_TOKEN': 'test-only-mobile-internal-token-with-at-least-32-characters'}
     start('auth', 'ridersync-render-auth:test', {**java, 'BREVO_API_KEY': 'fixture-key',
-        'EMAIL_FROM': 'local@mobile.test', 'EMAIL_API_URL': f'http://{prefix}-fixture:8080/email'})
+        'EMAIL_FROM': 'local@mobile.test', 'EMAIL_API_URL': f'http://{prefix}-fixture:8080/email',
+        # Operational delivery has a separate provider regression with a local HTTP sink.
+        'OPERATIONAL_EMAIL_API_URL': 'http://127.0.0.1:1/email'})
     start('rides', 'ridersync-render-rides:test', {**java, 'AUTH_SERVICE_URL': f'http://{prefix}-auth:8080',
         'ROUTING_API_KEY': 'fixture-key', 'ROUTING_API_URL': f'http://{prefix}-fixture:8080',
         'GEOCODING_API_URL': f'http://{prefix}-fixture:8080'})
@@ -376,7 +402,7 @@ def up(port):
     config = RUNTIME / 'nginx.conf'
     config.write_text(gateway_config(prefix))
     start('gateway', 'nginx:alpine', mount=f'{config}:/etc/nginx/nginx.conf:ro,Z')
-    health(state)
+    wait_for(state, 'gateway', '/health', 20)
     seed(state)
     print(f'Gateway: {state["urls"]["gateway"]}/api/v1\nEmail/routing use fixtures, never outbound mail or real road calculations.')
 
@@ -432,7 +458,7 @@ def refresh(state, service):
     def start_image(image, media_backup):
         args = ['run', '-d', '--name', name, '--network', prefix, '--ip', address,
                 '--label', f'{LABEL}={prefix}', '--label', f'{IMAGE_LABEL}={IMAGES[service]}',
-                '-p', f'127.0.0.1:{port}:8080']
+                '-p', f'127.0.0.1:{port}:8080', *resource_limits(service)]
         for value in original['Config'].get('Env', []):
             args += ['-e', value]
         docker(*args, image)
@@ -491,12 +517,16 @@ def main():
     parser.add_argument('command', choices=['up', 'down', 'health', 'seed', 'seed-rentals', 'refresh', 'otp', 'mail'])
     parser.add_argument('target', nargs='?', help='email for otp/mail, service name for refresh')
     parser.add_argument('--port', type=int, default=18001)
+    parser.add_argument('--browser-port', type=int, help='Allow an additional loopback browser origin on startup')
     args = parser.parse_args()
     if args.port == 8001 or not 1024 <= args.port <= 65535:
         parser.error('Use a nonprivileged port other than 8001 (default: 18001).')
+    if args.browser_port is not None and (
+            args.command != 'up' or args.browser_port in (8001, args.port) or not 1024 <= args.browser_port <= 65535):
+        parser.error('--browser-port requires a separate, nonprivileged port on startup.')
     try:
         if args.command == 'up':
-            up(args.port)
+            up(args.port, args.browser_port)
         elif args.command == 'down':
             if STATE.exists(): down(load())
             else: print('No local backend to remove.')
