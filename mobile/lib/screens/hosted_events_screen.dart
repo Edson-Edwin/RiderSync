@@ -188,10 +188,10 @@ class _HostedEventsState extends State<_HostedEventsList> {
         body: !_current
             ? const SizedBox.shrink()
             : _loading
-                ? const Semantics(
+                ? Semantics(
                     liveRegion: true,
                     label: 'Loading hosted events',
-                    child: LoadingPanel())
+                    child: const LoadingPanel())
                 : _error != null
                     ? StatePanel(
                         icon: Icons.event_busy_outlined,

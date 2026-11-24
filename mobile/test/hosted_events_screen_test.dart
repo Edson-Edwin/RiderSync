@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:roadsync_mobile/core/network/api_client.dart';
 import 'package:roadsync_mobile/core/storage/secure_storage.dart';
 import 'package:roadsync_mobile/screens/events_screen.dart';
+import 'package:roadsync_mobile/screens/edit_event_screen.dart';
 import 'package:roadsync_mobile/screens/hosted_events_screen.dart';
 import 'package:roadsync_mobile/services/hosted_events_service.dart';
 
@@ -126,7 +127,12 @@ void main() {
         'Private breakfast, updated');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Save changes'), 250);
+    await tester.scrollUntilVisible(find.text('Save changes'), 250,
+        scrollable: find
+            .descendant(
+                of: find.byType(EditEventScreen),
+                matching: find.byType(Scrollable))
+            .first);
     await tap(tester, find.text('Save changes'));
     expect(find.text('Event details'), findsOneWidget);
     await tester.pageBack();

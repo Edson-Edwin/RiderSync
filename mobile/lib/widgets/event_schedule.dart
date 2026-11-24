@@ -534,10 +534,10 @@ class EventScheduleFieldsState extends State<EventScheduleFields> {
               trailing: const Icon(Icons.edit_outlined),
               onTap: _available && !s.cancelled ? _editZone : null)),
       if (_resolving)
-        const Semantics(
+        Semantics(
             liveRegion: true,
             label: 'Checking venue time',
-            child: LinearProgressIndicator()),
+            child: const LinearProgressIndicator()),
       _field(false),
       _field(true),
     ]);
