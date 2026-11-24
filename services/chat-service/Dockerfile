@@ -1,4 +1,4 @@
-FROM golang:1.26-alpine AS builder
+FROM golang:1.26.11-alpine AS builder
 WORKDIR /src
 COPY services/platform ./services/platform
 COPY services/chat-service/go.mod services/chat-service/go.sum ./services/chat-service/
