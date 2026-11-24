@@ -123,6 +123,58 @@ class AndroidDeviceTargetTests(unittest.TestCase):
             self.assertEqual(summary['status'], 'failed')
             self.assertEqual(summary['error'], 'adb not found')
 
+    def test_isolated_android_drive_uses_only_the_verified_built_package(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            sdk = root / 'sdk'
+            adb = sdk / 'platform-tools/adb'
+            aapt = sdk / 'build-tools/36.0.0/aapt'
+            aapt.parent.mkdir(parents=True)
+            aapt.touch(mode=0o700)
+            state = root / 'build/local-device-backend/state.json'
+            state.parent.mkdir(parents=True)
+            state.write_text(json.dumps({'port': 18001}))
+            apk = root / 'build/app/outputs/flutter-apk/app-debug.apk'
+            for suffix in ('', '.qa'):
+                with self.subTest(package_suffix=suffix):
+                    output = root / ('qa' if suffix else 'regular')
+
+                    def simulate(stage, args, *positional, **options):
+                        if stage == 'android-qa-preflight':
+                            installed = output / 'installed.log'
+                            installed.write_text('')
+                            return installed
+                        if stage == 'backend-contracts':
+                            manifest = {'backend_success': True, 'dart_defines': {}}
+                            (output / 'backend-manifest.json').write_text(json.dumps(manifest))
+                        if stage == 'android-qa-package':
+                            self.assertEqual(args, [str(aapt), 'dump', 'badging', str(apk)])
+                            badging = output / 'badging.log'
+                            badging.write_text(f"package: name='com.example.roadsync_mobile{suffix}'\n")
+                            return badging
+
+                    with patch.dict(os.environ, {'RIDERSYNC_ANDROID_QA': '', 'ANDROID_HOME': str(sdk)}), \
+                            patch('qa.MOBILE', root), \
+                            patch('qa.android_device_target', return_value=(str(adb), 'physical-phone')), \
+                            patch('qa.native_evidence', return_value={}), \
+                            patch('qa.Run.command', side_effect=simulate) as command:
+                        result = main(['device', '--skip-backend-build', '--flutter', 'flutter',
+                                       '--output', str(output)])
+                    stages = [call.args[0] for call in command.call_args_list]
+                    self.assertLess(stages.index('android-qa-build'), stages.index('android-qa-package'))
+                    self.assertEqual(stages[-1], 'usb-forward-cleanup')
+                    forward = next(call.args[1] for call in command.call_args_list
+                                   if call.args[0] == 'usb-forward')
+                    self.assertIn('--no-rebind', forward)
+                    if suffix:
+                        self.assertEqual(result, 0)
+                        drive = next(call.args[1] for call in command.call_args_list
+                                     if call.args[0] == 'android-integration')
+                        self.assertIn(f'--use-application-binary={apk}', drive)
+                    else:
+                        self.assertEqual(result, 1)
+                        self.assertNotIn('android-integration', stages)
+
 
 class NativeEvidenceTests(unittest.TestCase):
     checkpoints = [
