@@ -114,8 +114,14 @@ test("authenticator setup displays recovery codes only after server confirmation
 });
 test("support reports appear in the user history and admins can record a review", async ({
   page,
+  context,
 }) => {
   await installMobileFixtures(page);
+  await page.route("**/api/v1/users/me", (r) => r.fulfill({
+    json: { ...mobileUser, id: "reporter", role: "ROLE_USER" },
+  }));
+  const reviewer = await context.newPage();
+  await installMobileFixtures(reviewer);
   const records = [];
   await page.route("**/api/v1/users/me/support-cases", (r) => {
     if (r.request().method() === "POST") {
@@ -123,21 +129,42 @@ test("support reports appear in the user history and admins can record a review"
         ...r.request().postDataJSON(),
         id: "case-one",
         status: "OPEN",
+        team: "TRUST_AND_SAFETY",
+        severity: "HIGH",
+        created_at: new Date().toISOString(),
+        revision: 1,
       });
       return r.fulfill({ json: records[0] });
     }
     return r.fulfill({ json: records });
   });
-  await page.route("**/api/v1/admin/operations/cases**", (r) => {
+  await reviewer.route("**/api/v1/admin/operations/cases**", (r) => {
+    if (r.request().method() === "POST") {
+      expect(new URL(r.request().url()).pathname).toBe("/api/v1/admin/operations/cases/case-one/claim");
+      expect(records[0].status).toBe("OPEN");
+      Object.assign(records[0], { status: "IN_REVIEW", revision: 2, claimed_by_me: true });
+      return r.fulfill({ json: { status: records[0].status } });
+    }
     if (r.request().method() === "PATCH") {
-      Object.assign(records[0], r.request().postDataJSON());
+      const review = r.request().postDataJSON();
+      expect(review).toEqual({
+        status: "RESOLVED",
+        resolution: "Reviewed message and contacted the organizer.",
+        revision: 2,
+      });
+      expect(records[0].claimed_by_me).toBe(true);
+      Object.assign(records[0], review, { revision: 3 });
       return r.fulfill({ json: records[0] });
     }
+    const status = new URL(r.request().url()).searchParams.get("status");
     return r.fulfill({
-      json: records.filter(
-        (c) =>
-          c.status === new URL(r.request().url()).searchParams.get("status"),
-      ),
+      json: { items: records.filter((record) => record.status === status).map((record) =>
+        record.claimed_by_me ? record : {
+          id: record.id, category: record.category, status: record.status,
+          claimable: true, created_at: record.created_at, revision: record.revision,
+          team: record.team, severity: record.severity,
+        }
+      ), page_count: 1 },
     });
   });
   await page.goto("/support");
@@ -149,23 +176,30 @@ test("support reports appear in the user history and admins can record a review"
     .getByLabel("What happened?")
     .fill("Please review message 42 in our ride group.");
   await page.getByRole("button", { name: "Submit request" }).click();
-  await expect(
-    page.getByText("Request submitted. Reference: case-one"),
-  ).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Keep this reference case-one" })).toBeVisible();
   await expect(
     page.getByRole("article").getByText("Unsafe messages in ride chat"),
   ).toBeVisible();
-  await page.goto("/admin");
-  await page.getByRole("button", { name: "Operations", exact: true }).click();
-  await page.getByRole("button", { name: "Review", exact: true }).click();
-  await page
-    .getByLabel("Reason and action taken")
+  await reviewer.goto("/admin");
+  await reviewer.getByRole("button", { name: "Operations", exact: true }).click();
+  const claim = reviewer.getByRole("button", { name: "Claim for review" });
+  await expect(claim).toBeVisible();
+  await expect(reviewer.getByText("Unsafe messages in ride chat")).toHaveCount(0);
+  await expect(reviewer.getByRole("button", { name: "Review", exact: true })).toHaveCount(0);
+  await claim.click();
+  await reviewer.getByRole("button", { name: "Review", exact: true }).click();
+  await reviewer.getByLabel("Outcome").selectOption("RESOLVED");
+  await reviewer
+    .getByLabel("Response visible to the reporter")
     .fill("Reviewed message and contacted the organizer.");
-  await page.getByRole("button", { name: "Save review" }).click();
+  await reviewer.getByRole("button", { name: "Save review" }).click();
   await expect(
-    page.getByText("Review saved and recorded in the audit history."),
+    reviewer.getByText("Review saved and recorded in the audit history."),
   ).toBeVisible();
-  expect(records[0].status).toBe("IN_REVIEW");
+  await page.reload();
+  await expect(page.getByRole("article").getByText("Resolved · case-one")).toBeVisible();
+  await expect(page.getByRole("article").getByText(records[0].resolution)).toBeVisible();
+  await reviewer.close();
 });
 for (const path of ["privacy", "terms", "cancellations", "location-sharing"])
   test(`${path} help page is public and readable on mobile`, async ({

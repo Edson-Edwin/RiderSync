@@ -12,6 +12,28 @@ import static org.mockito.ArgumentMatchers.*;
 
 class OutboxDeliveryTest {
     @Test
+    void targetsTheRecipientAndRetainsTheSameNoticeUntilKafkaAcknowledgesIt() {
+        OutboxEventRepository repository = mock(OutboxEventRepository.class);
+        @SuppressWarnings("unchecked") KafkaOperations<String,String> kafka = mock(KafkaOperations.class);
+        var notice = mock(OutboxEventRepository.Notice.class);
+        var id = java.util.UUID.randomUUID();
+        var recipient = java.util.UUID.randomUUID();
+        var payload = "{\"notice_id\":\"" + id + "\"}";
+        when(notice.getId()).thenReturn(id);
+        when(notice.getRecipient()).thenReturn(recipient);
+        when(notice.getPayload()).thenReturn(payload);
+        when(repository.pendingNotices()).thenReturn(List.of(notice));
+        when(kafka.send("operational.notice",recipient.toString(),payload))
+                .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("unavailable")))
+                .thenReturn(CompletableFuture.completedFuture(null));
+        var relay = new OutboxScheduler(repository,kafka);
+        relay.processOutboxEvents();
+        verify(repository,never()).acknowledgeNotice(any());
+        relay.processOutboxEvents();
+        verify(repository).acknowledgeNotice(id);
+    }
+
+    @Test
     void doesNotDeleteBeforeSuccessfulBrokerAcknowledgement() {
         OutboxEventRepository repository = mock(OutboxEventRepository.class);
         @SuppressWarnings("unchecked") KafkaOperations<String,String> kafka = mock(KafkaOperations.class);

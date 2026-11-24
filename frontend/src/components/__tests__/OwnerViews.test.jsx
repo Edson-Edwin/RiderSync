@@ -29,9 +29,15 @@ vi.mock('../../rentApi', async () => {
   const actual = await vi.importActual('../../rentApi');
   return {
     ...actual,
+    useMyListingsQuery: () => ({ data: [] }),
     useOwnerStatusQuery: (opts) => mockUseOwnerStatusQuery(opts),
     useOwnerCalendarQuery: (opts) => mockUseOwnerCalendarQuery(opts),
   };
+});
+
+vi.mock('../rent/owner/availabilityBlocks', async importOriginal => {
+  const actual = await importOriginal();
+  return { ...actual, availabilityBlocks: { month: async () => ({ items: [], hasMore: false }) } };
 });
 
 function createTestQueryClient() {
@@ -215,11 +221,8 @@ describe('OwnerCalendarView Component', () => {
       isError: false,
     });
 
-    render(
-      <MemoryRouter>
-        <OwnerCalendarView />
-      </MemoryRouter>
-    );
+    mockUseAuth.mockReturnValue({ user: { id: 'u1' } });
+    renderWithProviders(<OwnerCalendarView />);
 
     expect(screen.getByText('Fleet Calendar & Availability')).toBeTruthy();
     expect(screen.getByText('Today')).toBeTruthy();

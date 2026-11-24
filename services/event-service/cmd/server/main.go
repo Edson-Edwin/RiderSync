@@ -160,8 +160,12 @@ func main() {
 	// Protected routes (require valid JWT)
 	protected := r.Group("/api/v1/events")
 	protected.Use(middleware.AuthRequired())
+	handlers.EventOpsRoutes(protected, pool)
+	handlers.AdmissionRoutes(protected, pool)
 	{
 		protected.GET("/venue-changes", handlers.VenueChanges(attendeeRepo.VenueChanges))
+		protected.GET("/hosted", handlers.HostedEvents(eventRepo.HostedEvents))
+		protected.POST("/schedule/resolve", handlers.ResolveVenueSchedule)
 
 		// Event CRUD
 		protected.POST("", eventHandler.CreateEvent)

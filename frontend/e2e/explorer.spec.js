@@ -40,7 +40,7 @@ test('calculates a road route from searched stops', async ({ page }) => {
       distance_meters: 75000, duration_seconds: 5400, eta_formatted: '1 hrs 30 mins', instructions: [{ text: 'Head north' }] } });
   });
   await selectStops(page);
-  await expect(page.getByText('75.0 km • 1 hrs 30 mins', { exact: true })).toBeVisible();
+  await expect(page.getByText('75.0 km · Estimated time 1 hrs 30 mins', { exact: true })).toBeVisible();
   expect(requestBody.waypoints).toEqual([{ latitude: 9.93, longitude: 76.26 }, { latitude: 10.52, longitude: 76.21 }]);
   await expect(page.getByRole('button', { name: /start ride navigation/i })).toBeEnabled();
   expect(mapErrors).toEqual([]);
@@ -64,7 +64,7 @@ test('a provider limit is explained and recalculation recovers when the provider
   await expect(page.getByRole('alert')).toContainText('request limit');
   await expect(page.getByRole('button', { name: /start ride navigation/i })).toBeDisabled();
   await page.getByRole('button', { name: 'Recalculate Route', exact: true }).click();
-  await expect(page.getByText('75.0 km • 1 hrs 30 mins', { exact: true })).toBeVisible();
+  await expect(page.getByText('75.0 km · Estimated time 1 hrs 30 mins', { exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /start ride navigation/i })).toBeEnabled();
   expect(requests).toBe(2);

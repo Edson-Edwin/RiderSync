@@ -8,7 +8,7 @@ import java.time.ZoneOffset;
 import java.util.regex.Pattern;
 
 final class ListingPublication {
-    private static final BigDecimal MAX_PRICE = new BigDecimal("99999999.99");
+    static final BigDecimal MAX_PRICE = new BigDecimal("99999999.99");
     private static final Pattern EDGE_SPACE = Pattern.compile("(?U)^\\s+|\\s+$");
 
     private ListingPublication() {}
@@ -61,8 +61,12 @@ final class ListingPublication {
         return value.isEmpty() ? null : value;
     }
 
+    static boolean fitsRupeeAmount(BigDecimal value) {
+        return value != null && value.signum() > 0 && value.compareTo(MAX_PRICE) <= 0 && value.stripTrailingZeros().scale() <= 2;
+    }
+
     private static void rate(String field, BigDecimal value) {
-        if (value != null && (value.signum() <= 0 || value.compareTo(MAX_PRICE) > 0 || value.stripTrailingZeros().scale() > 2)) {
+        if (value != null && !fitsRupeeAmount(value)) {
             throw new ListingFieldException(field, "Enter a rate from ₹0.01 to ₹99,999,999.99 with at most two decimal places.");
         }
     }

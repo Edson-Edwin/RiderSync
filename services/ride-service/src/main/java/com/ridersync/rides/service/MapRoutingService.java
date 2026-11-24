@@ -3,6 +3,7 @@ package com.ridersync.rides.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.HttpStatusCodeException;
@@ -42,6 +43,8 @@ public class MapRoutingService {
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(8000);
         this.http = new RestTemplate(factory);
+        // This client uses Jackson 2 tree nodes and constructs its own RestTemplate.
+        this.http.getMessageConverters().addFirst(new MappingJackson2HttpMessageConverter());
         this.provider = provider;
         this.routingUrl = routingUrl.replaceAll("/+$", "");
         this.routingKey = routingKey;
@@ -57,21 +60,27 @@ public class MapRoutingService {
             if (point == null) throw badRequest("Invalid stop");
             validateCoordinate(point.latitude(), point.longitude());
         }
-        String profile = Objects.requireNonNullElse(request.vehicleProfile(), "motorcycle");
-        if (MOTORCYCLE_CLASSES.contains(profile)) profile = "motorcycle";
+        String requested = Objects.requireNonNullElse(request.vehicleProfile(), "motorcycle");
+        String profile = MOTORCYCLE_CLASSES.contains(requested) ? "motorcycle" : requested;
         String hostedProfile = switch (profile) {
             case "motorcycle", "car", "driving" -> "driving-car";
             case "bike" -> "cycling-regular";
             case "foot" -> "foot-walking";
             default -> throw badRequest("Unsupported vehicle profile");
         };
-        String key = "route:" + profile + request.waypoints();
+        boolean hosted = "openrouteservice".equals(provider);
+        if (!hosted && !"graphhopper".equals(provider)) throw unavailable("Road routing provider is not configured");
+        if (!hosted && (profile.equals("bike") || profile.equals("foot")))
+            throw badRequest("This road provider supports the driving profile only.");
+        String effective = hosted ? hostedProfile : "car";
+        var details = new com.ridersync.rides.dto.RoutingDetails(requested,provider,effective,"road",false);
+        String key = "route:" + effective + request.waypoints();
         var cached = cached(key);
-        if (cached != null) return cached;
+        if (cached != null) return described(cached,details);
         JsonNode geometry, summary, instructions;
         double distance, duration;
         List<Map<String, Object>> steps = new ArrayList<>();
-        if ("openrouteservice".equals(provider)) {
+        if (hosted) {
             if (routingKey.isBlank()) throw unavailable("Road routing is not configured");
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
@@ -82,20 +91,19 @@ public class MapRoutingService {
             JsonNode feature = response.path("features").path(0);
             geometry = feature.path("geometry");
             summary = feature.path("properties").path("summary");
-            distance = summary.path("distance").asDouble(-1);
-            duration = summary.path("duration").asDouble(-1);
+            distance = metric(summary,"distance");
+            duration = metric(summary,"duration");
             for (JsonNode segment : feature.path("properties").path("segments"))
                 for (JsonNode step : segment.path("steps"))
                     if (step.path("instruction").isTextual()) steps.add(Map.of("text", step.path("instruction").asText(), "interval", step.path("way_points"), "distance_meters", step.path("distance").asDouble(), "duration_seconds", step.path("duration").asDouble()));
         } else {
-            String localProfile = switch (profile) { case "bike", "foot" -> profile; default -> "car"; };
-            var url = UriComponentsBuilder.fromHttpUrl(graphhopperUrl + "/route")
-                    .queryParam("profile", localProfile).queryParam("points_encoded", false);
+            var url = UriComponentsBuilder.fromUriString(graphhopperUrl + "/route")
+                    .queryParam("profile", effective).queryParam("points_encoded", false);
             for (Point point : request.waypoints()) url.queryParam("point", point.latitude() + "," + point.longitude());
             JsonNode path = exchange(url.build().encode().toUri(), HttpMethod.GET, HttpEntity.EMPTY).path("paths").path(0);
             geometry = path.path("points");
-            distance = path.path("distance").asDouble(-1);
-            duration = path.path("time").asDouble(-1000) / 1000;
+            distance = metric(path,"distance");
+            duration = metric(path,"time") / 1000;
             instructions = path.path("instructions");
             for (JsonNode step : instructions)
                 if (step.path("text").isTextual()) steps.add(Map.of("text", step.path("text").asText(), "interval", step.path("interval"), "distance_meters", step.path("distance").asDouble(), "duration_seconds", step.path("time").asDouble() / 1000));
@@ -112,14 +120,25 @@ public class MapRoutingService {
         }
         long minutes = Math.max(1, (long) Math.ceil(duration / 60));
         String eta = minutes >= 60 ? minutes / 60 + " hrs " + minutes % 60 + " mins" : minutes + " mins";
-        return remember(key, Map.of("geometry", geometry, "distance_meters", distance,
-                "duration_seconds", duration, "eta_formatted", eta, "instructions", steps));
+        return described(remember(key, Map.of("geometry", geometry, "distance_meters", distance,
+                "duration_seconds", duration, "eta_formatted", eta, "instructions", steps, "approximate", false)),details);
+    }
+    private static double metric(JsonNode record,String field) {
+        var value=record.path(field);
+        if (!value.isNumber() || !Double.isFinite(value.doubleValue()) || value.doubleValue()<=0)
+            throw unavailable("Road distance and travel time are unavailable for these stops");
+        return value.doubleValue();
+    }
+    private static Map<String,Object> described(Map<String,Object> route,com.ridersync.rides.dto.RoutingDetails details) {
+        Map<String,Object> response = new LinkedHashMap<>(route);
+        response.put("routing",details);
+        return response;
     }
 
     public Map<String, Object> search(String query, Double latitude, Double longitude) {
         if (query == null || query.trim().length() > 200) throw badRequest("Search must contain at most 200 characters");
         if (query.trim().length() < 2) return Map.of("results", List.of(), "hits", List.of());
-        var url = UriComponentsBuilder.fromHttpUrl(geocodingUrl + "/api/").queryParam("q", query.trim()).queryParam("limit", 5);
+        var url = UriComponentsBuilder.fromUriString(geocodingUrl + "/api/").queryParam("q", query.trim()).queryParam("limit", 5);
         if (latitude != null || longitude != null) {
             validateCoordinate(latitude, longitude);
             url.queryParam("lat", latitude).queryParam("lon", longitude);
@@ -127,7 +146,7 @@ public class MapRoutingService {
         String key = url.build().encode().toUriString();
         var existing = cached(key);
         if (existing != null) return existing;
-        var hosted = UriComponentsBuilder.fromHttpUrl(routingUrl + "/geocode/autocomplete")
+        var hosted = UriComponentsBuilder.fromUriString(routingUrl + "/geocode/autocomplete")
                 .queryParam("text", query.trim()).queryParam("size", 5);
         if (latitude != null) hosted.queryParam("focus.point.lat", latitude).queryParam("focus.point.lon", longitude);
         List<Map<String, Object>> results = geocode(URI.create(key), hosted.build().encode().toUri());
@@ -136,11 +155,11 @@ public class MapRoutingService {
 
     public Map<String, Object> reverse(Double latitude, Double longitude) {
         validateCoordinate(latitude, longitude);
-        var uri = UriComponentsBuilder.fromHttpUrl(geocodingUrl + "/reverse")
+        var uri = UriComponentsBuilder.fromUriString(geocodingUrl + "/reverse")
                 .queryParam("lat", latitude).queryParam("lon", longitude).queryParam("limit", 1).build().encode().toUri();
         var existing = cached(uri.toString());
         if (existing != null) return existing;
-        var hosted = UriComponentsBuilder.fromHttpUrl(routingUrl + "/geocode/reverse")
+        var hosted = UriComponentsBuilder.fromUriString(routingUrl + "/geocode/reverse")
                 .queryParam("point.lat", latitude).queryParam("point.lon", longitude).queryParam("size", 1).build().encode().toUri();
         var results = geocode(uri, hosted);
         if (results.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No location found here");

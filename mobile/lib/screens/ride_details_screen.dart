@@ -16,6 +16,11 @@ import 'ride_details_tabs/route_tab.dart';
 import 'ride_details_tabs/riders_tab.dart';
 import 'ride_details_tabs/discussion_tab.dart';
 import 'live_tracking_screen.dart';
+import 'family_sharing_screen.dart';
+import 'create_ride_screen.dart';
+import 'ride_recap_screen.dart';
+import 'saved_event_trips_screen.dart';
+import 'ride_updates_screen.dart';
 
 class RideDetailsScreen extends ConsumerStatefulWidget {
   final RideModel ride;
@@ -135,7 +140,13 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
       }
       if (action == 'end' || action == 'leave') {
         final tracking = ref.read(liveTrackingProvider);
-        if (tracking.ride?.id == _ride.id) await tracking.stop();
+        if (tracking.displayedRide?.id == _ride.id) {
+          if (action == 'leave') {
+            tracking.revokeAccess();
+          } else {
+            await tracking.stop();
+          }
+        }
       }
       if (!mounted) return;
       ref.invalidate(ridesProvider);
@@ -273,6 +284,7 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                 ]));
     }
     final planned = ['PLANNED', 'PUBLISHED'].contains(_ride.status);
+    final overdue = _ride.scheduleState == RideScheduleState.overdue;
     return DefaultTabController(
         length: 4,
         child: Scaffold(
@@ -281,6 +293,52 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                   tooltip: 'Refresh ride',
                   onPressed: _busy ? null : _refresh,
                   icon: const Icon(Icons.refresh)),
+              if (owner && _ride.status != 'COMPLETED')
+                IconButton(
+                    tooltip: 'Duplicate as private draft',
+                    icon: const Icon(Icons.copy_outlined),
+                    onPressed: _busy
+                        ? null
+                        : () async {
+                            final use = await showDialog<bool>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                        title: const Text(
+                                            'Reuse this route as a private draft?'),
+                                        content: Text(
+                                            'Copy “${_ride.title}” and its ordered places. Review stop names for private addresses. Dates, descriptions, free-text stop notes, gear, photos, codes, contacts and invitations are cleared.'),
+                                        actions: [
+                                          TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(ctx, false),
+                                              child: const Text('Cancel')),
+                                          FilledButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(ctx, true),
+                                              child: const Text(
+                                                  'Review private draft'))
+                                        ]));
+                            if (use == true && mounted)
+                              Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) =>
+                                          CreateRideScreen(template: _ride)));
+                          }),
+              if (owner)
+                PopupMenuButton<String>(
+                    tooltip: 'Manage event listings',
+                    enabled: !_busy,
+                    onSelected: (_) => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) =>
+                                RideEventListingsScreen(rideId: _ride.id))),
+                    itemBuilder: (_) => const [
+                          PopupMenuItem(
+                              value: 'listings',
+                              child: Text('Manage event listings'))
+                        ]),
               if (member && _error == null && !owner)
                 PopupMenuButton<String>(
                     onSelected: (action) {
@@ -303,7 +361,7 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                                         CrossAxisAlignment.start,
                                     children: [
                                       Wrap(spacing: 8, children: [
-                                        StatusPill(_ride.status.toLowerCase(),
+                                        StatusPill(rideStatusLabel(_ride),
                                             active: _ride.status == 'ACTIVE'),
                                         StatusPill(switch (_ride.isPrivate) {
                                           true => 'Private ride',
@@ -322,6 +380,22 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                                       Text(rideDepartureLabel(_ride),
                                           style: const TextStyle(
                                               color: AppTheme.muted)),
+                                      if (overdue)
+                                        Text(owner
+                                            ? 'The scheduled departure has passed. Start the ride when ready, or use Ride plan updates to reschedule or cancel.'
+                                            : operator
+                                                ? 'The scheduled departure has passed. Start the ride when ready, or ask the owner to reschedule.'
+                                                : 'The scheduled departure has passed. Check the plan with the organizer.'),
+                                      if (member)
+                                        RideUpdatesEntry(
+                                            rideId: _ride.id,
+                                            refresh: _crewVersion,
+                                            onChanged: () {
+                                              ref.invalidate(ridesProvider);
+                                              ref.invalidate(
+                                                  dashboardStatsProvider);
+                                              _refresh();
+                                            }),
                                       if (_ride.isPrivate == true &&
                                           _ride.secretCode != null &&
                                           member)
@@ -404,6 +478,19 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              if (member && _ride.status == 'ACTIVE')
+                                OutlinedButton.icon(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                                builder: (_) =>
+                                                    FamilySharingScreen(
+                                                        rideId: _ride.id))),
+                                    icon: const Icon(Icons.family_restroom),
+                                    label:
+                                        const Text('Family location sharing')),
                               if (_membership == null)
                                 OutlinedButton(
                                     onPressed: _busy ? null : _refresh,
@@ -413,14 +500,26 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                                 FilledButton.icon(
                                     onPressed: _busy
                                         ? null
+                                        : () =>
+                                            openReviewedLiveMap(context, _ride),
+                                    icon: const Icon(Icons.sensors),
+                                    label: const Text('Live ride map'))
+                              else if (member && _ride.status == 'COMPLETED')
+                                FilledButton.icon(
+                                    icon:
+                                        const Icon(Icons.photo_album_outlined),
+                                    label:
+                                        const Text('Ride recap and arrivals'),
+                                    onPressed: _busy
+                                        ? null
                                         : () => Navigator.push(
                                             context,
                                             MaterialPageRoute(
-                                                builder: (_) =>
-                                                    LiveTrackingScreen(
-                                                        ride: _ride))),
-                                    icon: const Icon(Icons.sensors),
-                                    label: const Text('Live ride map'))
+                                                builder: (_) => RideRecapScreen(
+                                                    rideId: _ride.id,
+                                                    userId:
+                                                        _membership!['user_id']
+                                                            as String))))
                               else if (_awaitingAdmission) ...[
                                 Text(_admissionStatus,
                                     textAlign: TextAlign.center),
@@ -455,14 +554,22 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                                                     : 'Join this ride'))
                               else
                                 Text(
-                                    _ride.status == 'COMPLETED'
-                                        ? 'This ride is complete.'
-                                        : 'Ask the organizer for an invitation code.',
+                                    _ride.status == 'CANCELLED'
+                                        ? 'This ride was cancelled.'
+                                        : _ride.status == 'COMPLETED'
+                                            ? 'This ride is complete.'
+                                            : 'Ask the organizer for an invitation code.',
                                     textAlign: TextAlign.center),
                               if (operator && planned)
                                 TextButton(
-                                    onPressed:
-                                        _busy ? null : () => _action('start'),
+                                    onPressed: _busy
+                                        ? null
+                                        : () async {
+                                            if (await reviewBeforeRideNavigation(
+                                                    context, _ride.id,
+                                                    action: 'Start ride') &&
+                                                mounted) await _action('start');
+                                          },
                                     child: const Text('Start ride')),
                               if (operator && _ride.status == 'ACTIVE')
                                 TextButton(

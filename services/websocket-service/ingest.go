@@ -157,6 +157,14 @@ func handleWebSocketIngest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		if msg.SpeedKmh != -1 {
+			msg.GrantID = r.Header.Get(platform.RideSharingGrantHeader)
+			if err := platform.CheckRideLocationGrant(r.Context(), httpClient, getConfig().RideServiceURL, "Bearer "+token, msg.RideID, msg.GrantID); err != nil {
+				_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "active location sharing grant required"), time.Now().Add(time.Second))
+				return
+			}
+		}
+
 		// Broadcast internally and to Redis
 		if err := hub.Broadcast(r.Context(), msg); err != nil {
 			log.Printf("[WARN] Hub broadcast error: %v", err)

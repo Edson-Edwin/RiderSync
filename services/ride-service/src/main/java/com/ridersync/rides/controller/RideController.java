@@ -22,8 +22,11 @@ public class RideController {
 
     private final RideService rideService;
 
-    public RideController(RideService rideService) {
+    private final com.ridersync.rides.service.GroupLocationConsent locationConsent;
+
+    public RideController(RideService rideService, com.ridersync.rides.service.GroupLocationConsent locationConsent) {
         this.rideService = rideService;
+        this.locationConsent = locationConsent;
     }
 
     @ExceptionHandler(RideFieldException.class)
@@ -58,8 +61,18 @@ public class RideController {
     @PostMapping
     public ResponseEntity<RideDto.RideResponse> createRide(
             @AuthenticationPrincipal UUID userId,
+            jakarta.servlet.http.HttpServletRequest http,
+            @RequestParam(name = "draft_revision",required = false) Long draftRevision,
+            @RequestParam(name = "draft_request_id",required = false) UUID draftRequestId,
             @org.springframework.validation.annotation.Validated({jakarta.validation.groups.Default.class, RideDto.Create.class}) @RequestBody RideDto.CreateRideRequest request) {
-        return ResponseEntity.ok(rideService.createRide(userId, request));
+        if (!http.getParameterMap().containsKey("draft_revision") && !http.getParameterMap().containsKey("draft_request_id")) {
+            return ResponseEntity.ok(rideService.createRide(userId, request));
+        }
+        if (draftRevision == null || draftRequestId == null) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Provide both draft publication parameters.");
+        }
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(rideService.createRide(userId, request, draftRevision, draftRequestId));
     }
 
     @GetMapping
@@ -105,6 +118,16 @@ public class RideController {
         return ResponseEntity.ok(rideService.updateBriefing(id,userId,request.expectedUpdatedAt(),request.briefing()));
     }
 
+    public record DeparturePatch(@jakarta.validation.constraints.NotNull java.time.ZonedDateTime expectedUpdatedAt,
+                                 @jakarta.validation.constraints.NotNull java.time.ZonedDateTime scheduledAt) {}
+
+    @PatchMapping("/{id}/departure")
+    public ResponseEntity<RideDto.RideResponse> updateDeparture(@PathVariable UUID id,
+            @AuthenticationPrincipal UUID userId, @Valid @RequestBody DeparturePatch request) {
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(rideService.updateDeparture(id, userId, request.expectedUpdatedAt(), request.scheduledAt()));
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteRide(@PathVariable UUID id, @AuthenticationPrincipal UUID userId, org.springframework.security.core.Authentication authentication) {
         boolean isAdmin = authentication != null && authentication.getAuthorities().stream()
@@ -135,7 +158,8 @@ public class RideController {
         if (userId == null) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Authentication required");
         }
-        return ResponseEntity.ok(rideService.getMyInvitations(userId));
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore().cachePrivate())
+                .body(rideService.getMyInvitations(userId));
     }
 
     @PostMapping("/{id}/leave")
@@ -243,10 +267,12 @@ public class RideController {
     public ResponseEntity<RideLocationSnapshot> saveLocationSnapshot(
             @PathVariable UUID id,
             @AuthenticationPrincipal UUID userId,
+            @RequestHeader(name="X-Ride-Sharing-Grant", required=false) UUID grant,
             @RequestBody Map<String, Object> payload) {
         if (userId == null) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Authentication required");
         }
+        locationConsent.check(id,userId,grant);
         Double latitude = payload.get("latitude") instanceof Number ? ((Number) payload.get("latitude")).doubleValue() : null;
         Double longitude = payload.get("longitude") instanceof Number ? ((Number) payload.get("longitude")).doubleValue() : null;
         Double speedKmh = payload.get("speedKmh") instanceof Number ? ((Number) payload.get("speedKmh")).doubleValue() : null;
@@ -270,6 +296,7 @@ public class RideController {
         if (!rideService.isRideMember(id, userId)) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Only ride members can view live location snapshots");
         }
-        return ResponseEntity.ok(rideService.getRideLocationSnapshots(id, userId));
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(rideService.getRideLocationSnapshots(id, userId));
     }
 }

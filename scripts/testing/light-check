@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# One bounded local QA job per user, across RiderSync worktrees.
+set -eu
+root=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+usage() {
+    echo "Usage: $0 diff | pipeline | web src/example.test.js | mobile test/example_test.dart | preview" >&2
+    exit 2
+}
+
+if [[ ${1:-} == --worker ]]; then
+    shift
+    # systemd can accept properties on hosts that do not delegate a controller.
+    # Verify the kernel's limits before starting any test process.
+    group="/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)"
+    read -r quota period < "$group/cpu.max"
+    [[ $quota =~ ^[0-9]+$ && $period =~ ^[1-9][0-9]*$ ]] &&
+        (( quota * 4 <= period )) &&
+        [[ $(<"$group/memory.max") == 402653184 && $(<"$group/memory.swap.max") == 0 && $(<"$group/pids.max") == 48 ]] ||
+        { echo "Required cgroup limits are unavailable. Check cancelled." >&2; exit 1; }
+    cd "$root"
+    case "${1:-}" in
+        diff) [[ $# == 1 ]] || usage; exec git diff --check HEAD ;;
+        pipeline) [[ $# == 1 ]] || usage; exec python3 -m unittest discover -s scripts/ci -p 'test_*.py' ;;
+        web)
+            [[ $# == 2 && $2 != -* ]] || usage
+            cd frontend
+            file=$(realpath -e -- "$2")
+            case "$file" in "$PWD"/src/*.test.js|"$PWD"/src/*.test.jsx) ;; *) usage ;; esac
+            node=$(command -v node-22 || command -v node)
+            exec "$node" --max-old-space-size=128 node_modules/vitest/vitest.mjs run --maxWorkers=1 --no-file-parallelism "$file" ;;
+        mobile)
+            [[ $# == 2 && $2 != -* ]] || usage
+            cd mobile
+            file=$(realpath -e -- "$2")
+            case "$file" in "$PWD"/test/*_test.dart) ;; *) usage ;; esac
+            exec flutter test --no-pub --concurrency=1 "$file" ;;
+        preview)
+            [[ $# == 1 ]] || usage
+            cd frontend
+            [[ -f dist/index.html ]] || { echo 'No existing web build in frontend/dist.' >&2; exit 1; }
+            node=$(command -v node-22 || command -v node)
+            exec "$node" --max-old-space-size=128 node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4173 --strictPort ;;
+        *) usage ;;
+    esac
+fi
+
+case "${1:-}" in diff|pipeline|web|mobile|preview) ;; *) usage ;; esac
+exec systemd-run --user --quiet --wait --collect --pipe --unit=ridersync-light-check \
+    --property=CPUQuota=25% --property=MemoryHigh=256M --property=MemoryMax=384M \
+    --property=MemorySwapMax=0 --property=TasksMax=48 --property=RuntimeMaxSec=5min \
+    --property=Nice=15 --property=IOWeight=10 --property=OOMPolicy=kill \
+    --setenv="PATH=$PATH" --setenv=FLUTTER_SUPPRESS_ANALYTICS=true --setenv=UV_THREADPOOL_SIZE=1 --setenv=GOMAXPROCS=1 \
+    "$root/scripts/testing/light-check" --worker "$@"

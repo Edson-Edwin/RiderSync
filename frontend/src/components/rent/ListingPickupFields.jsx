@@ -1,24 +1,39 @@
 import React from 'react';
 
-const fields = [
+const pickupFields = [
   ['pickupAddress', 'Pickup address', 1000],
   ['pickupContact', 'Pickup desk phone or email', 1000],
   ['pickupInstructions', 'Pickup instructions', 2000],
+];
+const tripFields = [
+  ['includedMileage', 'Included mileage and distance limit', 500],
+  ['fuelPolicy', 'Fuel policy', 500],
+  ['pickupHours', 'Pickup and return hours (include time zone)', 500],
   ['rentalTerms', 'Rental terms shown before booking', 4000],
 ];
 
 export function listingPickupValues(listing) {
-  return Object.fromEntries(fields.map(([field]) => [field, listing?.[field] ?? '']));
+  return Object.fromEntries([...pickupFields, ...tripFields].map(([field]) => [field, listing?.[field] ?? '']));
 }
 
 export default function ListingPickupFields({ value, onChange }) {
-  return <fieldset className="flex flex-col gap-3">
-    <legend className="font-semibold">Pickup and rental terms</legend>
-    <p>Only booked renters and your agency can see pickup details. Leave the address or contact blank to use your agency’s depot details. Changes apply to future bookings.</p>
-    {fields.map(([field, label, limit]) => <label key={field} className="flex flex-col gap-1">
+  function input([field, label, limit]) {
+    return <label key={field} className="flex flex-col gap-1">
       {label}
-      <textarea className="input-faang" rows={2} maxLength={limit} value={value[field]}
+      <textarea className="input-faang" rows={2} maxLength={limit} value={value[field] ?? ''}
         onChange={event => onChange({ ...value, [field]: event.target.value })} />
-    </label>)}
-  </fieldset>;
+    </label>;
+  }
+  return <>
+    <fieldset className="flex flex-col gap-3">
+      <legend className="font-semibold">Private pickup details</legend>
+      <p>Your agency and booked renters can see these details. Leave the address or contact blank to use your agency’s depot details.</p>
+      {pickupFields.map(input)}
+    </fieldset>
+    <fieldset className="flex flex-col gap-3">
+      <legend className="font-semibold">Public trip terms</legend>
+      <p>Riders can read these before booking. Include the distance unit and whether the allowance applies per day or per trip.</p>
+      {tripFields.map(input)}
+    </fieldset>
+  </>;
 }

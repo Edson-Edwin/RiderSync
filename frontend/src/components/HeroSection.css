@@ -1,0 +1,101 @@
+.ridersync-home {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  align-items: start;
+  gap: clamp(1.5rem, 5vw, 5rem);
+  max-width: 73rem;
+  margin: 0 auto;
+  padding: clamp(1.25rem, 4vw, 3.75rem) clamp(1rem, 4vw, 3rem);
+}
+
+.home-entry h1 {
+  margin: 0;
+  color: var(--text-main, #182023);
+  font-family: var(--font-display, Inter, system-ui);
+  font-size: clamp(2rem, 5.8vw, 4.25rem);
+  line-height: 1.02;
+  font-weight: 800;
+  letter-spacing: -0.05em;
+}
+
+.home-intro {
+  max-width: 32rem;
+  margin: 0.75rem 0 1.25rem;
+  color: var(--text-sub, #374151);
+}
+
+.home-invite { max-width: 30rem; }
+.home-invite label { display: block; font-weight: 700; margin-bottom: 0.35rem; }
+.home-code-entry { display: flex; gap: 0.5rem; }
+.home-code-entry input,
+.home-code-entry button,
+.home-role-links a {
+  box-sizing: border-box;
+  min-height: 2.75rem;
+  border: 1px solid #9ca6a4;
+  border-radius: 0.65rem;
+  padding: 0.5rem 0.75rem;
+}
+.home-code-entry input {
+  flex: 1;
+  min-width: 0;
+  background: white;
+  color: #182023;
+  font-size: 1rem;
+}
+.home-code-entry button {
+  background: #07554b;
+  border-color: #07554b;
+  color: #fff;
+  font-weight: 750;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.home-code-entry button:hover { background: #06433c; }
+.home-invite p { margin: 0.35rem 0 0; font-size: 0.875rem; color: #465456; }
+.home-invite .home-code-error { color: #971828; }
+.home-code-entry input[aria-invalid="true"] { border-color: #971828; }
+.home-role-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 1.1rem;
+}
+.home-role-links a {
+  display: inline-flex;
+  align-items: center;
+  background: #fff;
+  color: #084e45;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+.home-role-links a:hover { text-decoration: underline; }
+.ridersync-home :focus-visible { outline: 2px solid #07554b; outline-offset: 3px; }
+
+.home-ride-example {
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid #cbdad4;
+  border-radius: 1rem;
+  background: #f4fbf7;
+  color: #182023;
+}
+.home-example-label { margin: 0 0 0.35rem; color: #215a52; font-size: 0.85rem; font-weight: 700; }
+.home-ride-example h2 {
+  margin: 0;
+  font-family: var(--font-display, Inter, system-ui);
+  font-size: clamp(1.35rem, 2.5vw, 2rem);
+  font-weight: 750;
+}
+.home-example-stops { margin: 0.75rem 0 0; font-weight: 650; }
+.home-example-stops span { color: #215a52; }
+.home-ride-example ol { display: grid; gap: 0.45rem; list-style: decimal; margin: 0.8rem 0; padding-left: 1.3rem; }
+.home-example-limits { margin: 0.75rem 0 0; color: #465456; font-size: 0.875rem; }
+
+@media (max-width: 45rem) {
+  .ridersync-home { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 23rem) {
+  .home-role-links a { flex: 1 1 46%; }
+}

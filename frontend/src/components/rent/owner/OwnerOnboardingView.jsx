@@ -297,7 +297,7 @@ export default function OwnerOnboardingView() {
               style={inputStyle}
             />
             <span style={{ display: 'block', fontSize: '11px', color: 'rgba(9, 9, 11, 0.45)', marginTop: '4px' }}>
-              This display name will appear on all your bike listings and renter invoices.
+              This display name will appear on all your bike listings and booking records.
             </span>
           </div>
 

@@ -281,6 +281,9 @@ public class RideDto {
     }
 
     public static class RideResponse {
+        private RoutingDetails routing;
+        public RoutingDetails getRouting() { return routing; }
+        public void setRouting(RoutingDetails value) { routing=value; }
         private com.ridersync.rides.domain.RideBriefing briefing;
         public void setBriefing(com.ridersync.rides.domain.RideBriefing value) { briefing = value; }
         public com.ridersync.rides.domain.RideBriefing getBriefing() { return briefing; }
@@ -299,6 +302,7 @@ public class RideDto {
         private String imageUrl;
         private ZonedDateTime scheduledAt;
         private String departureMode;
+        private String scheduleState;
         private Integer participantCount;
         private List<WaypointResponse> waypoints;
         private ZonedDateTime createdAt;
@@ -368,6 +372,9 @@ public class RideDto {
         public String getImageUrl() { return imageUrl; }
         public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
 
+        public String getScheduleState() { return scheduleState; }
+        public void setScheduleState(String value) { this.scheduleState = value; }
+
         public String getDepartureMode() { return departureMode; }
         public void setDepartureMode(String value) { this.departureMode = value; }
 
@@ -432,6 +439,20 @@ public class RideDto {
     }
 
     public static class RidePreviewResponse {
+        private RoutingDetails routing;
+        public RoutingDetails getRouting() { return routing; }
+        public void setRouting(RoutingDetails value) { routing=value; }
+        private ZonedDateTime scheduledAt;
+        private String departureMode, status;
+        private String scheduleState;
+        public ZonedDateTime getScheduledAt() { return scheduledAt; }
+        public void setScheduledAt(ZonedDateTime value) { scheduledAt=value; }
+        public String getScheduleState() { return scheduleState; }
+        public void setScheduleState(String value) { this.scheduleState = value; }
+        public String getDepartureMode() { return departureMode; }
+        public void setDepartureMode(String value) { departureMode=value; }
+        public String getStatus() { return status; }
+        public void setStatus(String value) { status=value; }
         private com.ridersync.rides.domain.RideBriefing briefing;
         private int participantCount;
         public void setBriefing(com.ridersync.rides.domain.RideBriefing value) { briefing = value; }
@@ -578,31 +599,7 @@ public class RideDto {
         }
     }
 
-    public static class InvitationResponse {
-        private Long queuePosition;
-        public Long getQueuePosition() { return queuePosition; }
-        public void setQueuePosition(Long value) { queuePosition=value; }
-        private UUID id;
-        private UUID rideId;
-        private String rideTitle;
-        private String inviterName;
-        private String status;
-        private ZonedDateTime invitedAt;
-
-        public InvitationResponse(UUID id, UUID rideId, String rideTitle, String inviterName, String status, ZonedDateTime invitedAt) {
-            this.id = id;
-            this.rideId = rideId;
-            this.rideTitle = rideTitle;
-            this.inviterName = inviterName;
-            this.status = status;
-            this.invitedAt = invitedAt;
-        }
-
-        public UUID getId() { return id; }
-        public UUID getRideId() { return rideId; }
-        public String getRideTitle() { return rideTitle; }
-        public String getInviterName() { return inviterName; }
-        public String getStatus() { return status; }
-        public ZonedDateTime getInvitedAt() { return invitedAt; }
-    }
+    public record InvitationResponse(UUID id, UUID rideId, String rideTitle, String inviterName,
+                                     String status, ZonedDateTime invitedAt, Long queuePosition,
+                                     ZonedDateTime scheduledAt, String departureMode, String meetingSummary) {}
 }

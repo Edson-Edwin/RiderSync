@@ -64,6 +64,7 @@ class LocalQaConfig {
         run, rentalId, search, manifestId);
   }
   String get prefix => 'native-$runId';
+  String get testProfileName => "Élodie O'Neill";
 }
 
 /// Real HTTP setup/assertions. UI operations never use a mock HTTP client.
@@ -238,7 +239,7 @@ class LocalQaBackend {
     });
     await attempt('profile restoration', () async {
       final profile = await request('GET', '/users/me');
-      if (profile['full_name'] == '${config.prefix} Rider' &&
+      if (profile['full_name'] == config.testProfileName &&
           _originalName != null) {
         await request('PATCH', '/users/me', body: {'full_name': _originalName});
       }

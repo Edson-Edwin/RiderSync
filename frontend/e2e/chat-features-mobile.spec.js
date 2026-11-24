@@ -47,6 +47,9 @@ test("chat features persist across reload and clearing removes filtered history"
       ],
     }),
   );
+  await page.route("**/api/v1/rides/ride-one/updates", (r) =>
+    r.fulfill({ json: { updates: [] } }),
+  );
   await page.route("**/api/v1/chat/**", (r) => {
     const url = new URL(r.request().url()),
       path = url.pathname.split("/").at(-1),
@@ -126,9 +129,17 @@ test("chat features persist across reload and clearing removes filtered history"
     .getByLabel("Share ride stop")
     .selectOption({ label: "Start cafe" });
   await page.getByRole("button", { name: "Send message", exact: true }).click();
-  await expect(
-    page.locator(".chat-meeting").getByText("Open directions ↗"),
-  ).toBeVisible();
+  const directions = page.getByRole("button", {
+    name: /Start cafe.*9\.930000, 76\.260000.*Review directions/,
+  });
+  await directions.click();
+  const briefing = page.getByRole("dialog", {
+    name: "Review the briefing before directions",
+  });
+  await expect(briefing.getByText("Meet at Start cafe", { exact: true })).toBeVisible();
+  await expect(briefing.getByRole("button", { name: "Continue to directions" })).toBeEnabled();
+  await briefing.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(briefing).toBeHidden();
   await page.reload();
   await expect(page.locator("blockquote")).toBeVisible();
   await page.getByRole("searchbox").fill("meet at");

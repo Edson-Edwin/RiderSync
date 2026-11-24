@@ -54,8 +54,15 @@ public class RentalListingDto {
 
     private String rentalTerms;
     private List<RentalListingPhotoDto> photos = new ArrayList<>();
+    private TripQuote tripQuote;
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public TripQuote getTripQuote() { return tripQuote; }
+    public void setTripQuote(TripQuote tripQuote) { this.tripQuote = tripQuote; }
     private Double distanceMeters; // populated by nearby query
 
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    public String getCurrency() { return "INR"; }
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
 
@@ -153,4 +160,25 @@ public class RentalListingDto {
 
     public boolean isHasPuc() { return hasPuc; }
     public void setHasPuc(boolean hasPuc) { supplied.add("hasPuc"); this.hasPuc = hasPuc; }
+
+    private String includedMileage;
+
+    private String fuelPolicy;
+
+    private String pickupHours;
+
+    public String getIncludedMileage() { return includedMileage; }
+    public void setIncludedMileage(String value) { supplied.add("includedMileage"); this.includedMileage = value; }
+    public String getFuelPolicy() { return fuelPolicy; }
+    public void setFuelPolicy(String value) { supplied.add("fuelPolicy"); this.fuelPolicy = value; }
+    public String getPickupHours() { return pickupHours; }
+    public void setPickupHours(String value) { supplied.add("pickupHours"); this.pickupHours = value; }
+    public String getTermsKey() { return com.ridersync.rental.service.TripTerms.key(rentalTerms,includedMileage,fuelPolicy,pickupHours); }
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    private com.ridersync.rental.service.PickupScheduleService.Schedule pickupSchedule;
+
+    public com.ridersync.rental.service.PickupScheduleService.Schedule getPickupSchedule() { return pickupSchedule; }
+    public void setPickupSchedule(com.ridersync.rental.service.PickupScheduleService.Schedule value) { pickupSchedule = value; }
 }

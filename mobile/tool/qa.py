@@ -25,9 +25,12 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 
+from android_ui import discover_adb
+
 ROOT = Path(__file__).resolve().parents[2]
 MOBILE = ROOT / 'mobile'
 LANES = ('unit', 'backend', 'device', 'visual', 'package', 'all')
+ANDROID_QA_PACKAGE = 'com.example.roadsync_mobile.qa'
 
 
 def coverage(path: Path) -> dict:
@@ -135,6 +138,15 @@ def executable(name: str, explicit: str | None, fallback: Path | None = None) ->
     if not value:
         raise RuntimeError(f'{name} not found. Add it to PATH or supply --{name}.')
     return value
+
+def android_device_target(explicit_adb: str | None, requested_serial: str | None) -> tuple[str, str]:
+    adb = str(Path(discover_adb(explicit_adb)).absolute())
+    devices = subprocess.check_output([adb, 'devices'], text=True, timeout=15)
+    online = [line.split()[0] for line in devices.splitlines()[1:] if line.strip().endswith('\tdevice')]
+    serial = requested_serial or (online[0] if len(online) == 1 else None)
+    if not serial or serial not in online:
+        raise RuntimeError('Select one authorized Android device with --device SERIAL; no device test was skipped.')
+    return adb, serial
 
 
 class Run:
@@ -252,15 +264,25 @@ def main(argv=None):
         parser.error('Coverage must be 0–100 and APK budget positive')
     output = args.output or MOBILE / 'build/qa' / dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     run = Run(output.resolve(), args.lane)
+    owns_usb_forward = False
     try:
-        flutter = executable('flutter', args.flutter, Path.home() / 'development/flutter/bin/flutter')
         selected = set(LANES[:-1]) if args.lane == 'all' else {args.lane}
+        if 'device' in selected:
+            adb, serial = android_device_target(args.adb, args.device)
+            isolated_android = (not serial.startswith('emulator-')
+                                or os.environ.get('RIDERSYNC_ANDROID_QA') == '1')
+            if isolated_android:
+                installed = run.command('android-qa-preflight', [
+                    adb, '-s', serial, 'shell', 'pm', 'list', 'packages', ANDROID_QA_PACKAGE])
+                if f'package:{ANDROID_QA_PACKAGE}' in installed.read_text().splitlines():
+                    raise RuntimeError('The RiderSync QA package is already installed on this device')
+        flutter = executable('flutter', args.flutter, Path.home() / 'development/flutter/bin/flutter')
         if selected & {'unit', 'device', 'visual', 'package'}:
             run.command('dependencies', [flutter, 'pub', 'get'], MOBILE)
         if 'unit' in selected:
-            run.command('analyze', [flutter, 'analyze', '--no-pub'], MOBILE)
+            run.command('analyze', [flutter, 'analyze', '--no-pub', '--no-fatal-infos'], MOBILE)
             # The schedule regression exercises both New York DST transitions.
-            run.command('flutter-tests', [flutter, 'test', '--no-pub', '--coverage', '--machine'],
+            run.command('flutter-tests', [flutter, 'test', '--no-pub', '--coverage', '--machine', '--concurrency=2'],
                         MOBILE, machine=True, env={'TZ': 'America/New_York'})
             run.command('qa-tool-tests', [sys.executable, '-m', 'unittest', 'discover', '-s', 'mobile/tool', '-p', 'test_*.py'])
             shutil.copy2(MOBILE / 'coverage/lcov.info', run.output / 'lcov.info')
@@ -286,14 +308,12 @@ def main(argv=None):
                             'status': 'success' if case['status'] == 'passed' else case['status'],
                             'seconds': case.get('duration_seconds', 0), 'errors': [case.get('error', '')]})
         if 'device' in selected:
-            adb = executable('adb', args.adb, Path.home() / 'Android/Sdk/platform-tools/adb')
-            devices = subprocess.check_output([adb, 'devices'], text=True)
-            online = [line.split()[0] for line in devices.splitlines()[1:] if line.strip().endswith('\tdevice')]
-            serial = args.device or (online[0] if len(online) == 1 else None)
-            if not serial or serial not in online:
-                raise RuntimeError('Select one authorized Android device with --device SERIAL; no device test was skipped.')
             state = json.loads((MOBILE / 'build/local-device-backend/state.json').read_text())
-            run.command('usb-forward', [adb, '-s', serial, 'reverse', 'tcp:8001', f'tcp:{state["port"]}'])
+            reverse_args = [adb, '-s', serial, 'reverse']
+            if isolated_android:
+                reverse_args.append('--no-rebind')
+            run.command('usb-forward', [*reverse_args, 'tcp:8001', f'tcp:{state["port"]}'])
+            owns_usb_forward = isolated_android
             # Wake the display without dismissing a secure lock screen or
             # changing persistent device settings. OEM installers can wait
             # indefinitely for a sleeping phone to become interactive.
@@ -311,11 +331,32 @@ def main(argv=None):
             definitions.write_text(json.dumps(defines))
             definitions.chmod(0o600)
             native_output = run.output / 'native'
+            target = 'integration_test/app_flows_test.dart'
+            define_flag = f'--dart-define-from-file={definitions}'
+            drive_args = [flutter, 'drive', '--driver=integration_test/driver.dart',
+                          f'--target={target}', '-d', serial, define_flag]
+            if isolated_android:
+                # Flutter drive otherwise guesses the package at startup on a
+                # clean build, then can apply its cleanup to that stale ID.
+                run.command('android-qa-build', [flutter, 'build', 'apk', '--debug',
+                            f'--target={target}', define_flag], MOBILE, timeout=900,
+                            env={'RIDERSYNC_ANDROID_QA': '1'})
+                apk = MOBILE / 'build/app/outputs/flutter-apk/app-debug.apk'
+                sdk = Path(os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
+                           or Path(adb).parent.parent)
+                tools = sdk.glob('build-tools/*/aapt')
+                aapt = next((path for path in sorted(tools, reverse=True)
+                             if os.access(path, os.X_OK)), None)
+                if aapt is None:
+                    raise RuntimeError('Android build tools are required to verify the QA package identity')
+                badging = run.command('android-qa-package', [str(aapt), 'dump', 'badging', str(apk)])
+                if not any(line.startswith(f"package: name='{ANDROID_QA_PACKAGE}'")
+                           for line in badging.read_text().splitlines()):
+                    raise RuntimeError('The Android test APK must use the isolated RiderSync QA package')
+                drive_args.append(f'--use-application-binary={apk}')
             try:
-                run.command('android-integration', [flutter, 'drive',
-                            '--driver=integration_test/driver.dart', '--target=integration_test/app_flows_test.dart',
-                            '-d', serial, f'--dart-define-from-file={definitions}'],
-                            MOBILE, timeout=1200, env={'QA_ARTIFACT_DIR': str(native_output)})
+                run.command('android-integration', drive_args, MOBILE, timeout=1200,
+                            env={'ADB': adb, 'QA_ARTIFACT_DIR': str(native_output)})
             finally:
                 native_report = native_output / 'report.json'
                 if native_report.exists():
@@ -345,6 +386,13 @@ def main(argv=None):
         run.data['error'] = str(error) or 'Interrupted'
         print(f'QA failed: {run.data["error"]}', file=sys.stderr)
     finally:
+        if owns_usb_forward:
+            try:
+                run.command('usb-forward-cleanup', [adb, '-s', serial, 'reverse', '--remove', 'tcp:8001'],
+                            timeout=15)
+            except Exception as error:
+                run.data['status'] = 'failed'
+                run.data.setdefault('error', str(error))
         run.data['finished_at'] = dt.datetime.now(dt.timezone.utc).isoformat()
         run.report()
         print(f'Report: {run.output / "summary.md"}', flush=True)

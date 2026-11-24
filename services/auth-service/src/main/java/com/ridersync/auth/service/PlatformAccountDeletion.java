@@ -32,6 +32,15 @@ public class PlatformAccountDeletion {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
+    public void requireCompletedClubHandover(UUID id) {
+        if (installed("rides_schema.clubs") && Boolean.TRUE.equals(db.queryForObject(
+                "SELECT rides_schema.club_ownership_blocks_deletion(?)", Boolean.class, id))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Open Clubs and offer ownership of each club with other members. The new owner must accept before you can delete your account.");
+        }
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
     public void clean(User user) {
         clean(user,false);
     }
@@ -44,11 +53,43 @@ public class PlatformAccountDeletion {
         UUID id = user.getId();
         db.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",Object.class,"account-deletion:"+id);
         if (completed(id)) return false;
+        requireCompletedClubHandover(id);
         db.queryForObject("SELECT set_config('ridersync.account_cleanup',?,true)",String.class,id.toString());
         // Lock owned rides before chat cleanup, fencing a message whose membership
         // check succeeded just before deletion. The existing ride FK then cascades.
         List<UUID> ownedRides = installed("rides_schema.rides") ? db.queryForList(
                 "SELECT id FROM rides_schema.rides WHERE creator_id=? ORDER BY id FOR UPDATE", UUID.class, id) : List.of();
+        // Some deployments install the ride schema before the auth schema and
+        // therefore have no cross-schema foreign keys on family sharing.
+        if (installed("rides_schema.family_share_sessions")) {
+            db.update("DELETE FROM rides_schema.family_share_sessions WHERE source_id=?", id);
+            db.update("DELETE FROM rides_schema.family_share_viewers WHERE viewer_id=?", id);
+        }
+        if (installed("rides_schema.ride_recap_voters"))
+            db.update("DELETE FROM rides_schema.ride_recaps WHERE ride_id IN (SELECT ride_id FROM rides_schema.ride_recap_voters WHERE user_id=?)",id);
+        if (installed("rides_schema.ride_arrivals")) db.update("DELETE FROM rides_schema.ride_arrivals WHERE user_id=?",id);
+        // Rides can migrate before auth exists, leaving no cross-schema foreign key.
+        if (Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS(SELECT FROM information_schema.columns WHERE table_schema='rides_schema'
+                              AND table_name='ride_participants' AND column_name='invited_by')
+                """, Boolean.class))) {
+            db.update("UPDATE rides_schema.ride_participants SET invited_by=NULL WHERE invited_by=?", id);
+        }
+        if (installed("rides_schema.ride_moderation_removals"))
+            db.update("DELETE FROM rides_schema.ride_moderation_removals WHERE user_id=?",id);
+        if (installed("rides_schema.ride_location_grants")) db.update("DELETE FROM rides_schema.ride_location_grants WHERE user_id=?",id);
+        if (installed("rides_schema.ride_bike_choices")) db.update("DELETE FROM rides_schema.ride_bike_choices WHERE user_id=?",id);
+        if (installed("rides_schema.ride_drafts")) db.update("DELETE FROM rides_schema.ride_drafts WHERE owner_id=?", id);
+        if (installed("rides_schema.ride_push_devices")) db.update("DELETE FROM rides_schema.ride_push_devices WHERE user_id=?", id);
+        if (installed("rides_schema.ride_plan_receipts")) db.update("DELETE FROM rides_schema.ride_plan_receipts WHERE user_id=?", id);
+        if (installed("rides_schema.ride_plan_updates")) db.update("UPDATE rides_schema.ride_plan_updates SET actor_id=NULL WHERE actor_id=?", id);
+        if (installed("rides_schema.club_ride_series")) db.update("UPDATE rides_schema.club_ride_series SET created_by=NULL WHERE created_by=?", id);
+        if (installed("rides_schema.clubs")) db.queryForObject("SELECT rides_schema.remove_club_account(?)", Object.class, id);
+        if (installed("rides_schema.event_trip_plans")) db.update("DELETE FROM rides_schema.event_trip_plans WHERE user_id=?", id);
+        if (installed("rides_schema.event_ride_groups")) {
+            db.update("UPDATE rides_schema.event_ride_groups SET leader_approval=NULL,organizer_approval=NULL,revision=revision+1 WHERE leader_approval=?",id);
+            db.update("UPDATE rides_schema.event_ride_groups SET organizer_approval=NULL,revision=revision+1 WHERE organizer_approval=?",id);
+        }
         rentals(id,orphan);
         events(id,orphan);
         chat(id, ownedRides);
@@ -61,6 +102,9 @@ public class PlatformAccountDeletion {
 
     private void rentals(UUID id, boolean orphan) {
         if (!installed("rental_schema.bookings")) return;
+        if (installed("rental_schema.handover_disputes")) {
+            db.update("UPDATE rental_schema.handover_disputes SET assigned_reviewer=NULL WHERE assigned_reviewer=?", id);
+        }
         var bookings = db.queryForList("SELECT b.id,b.status FROM rental_schema.bookings b JOIN rental_schema.rental_listings l ON l.id=b.listing_id WHERE b.renter_user_id=? OR l.owner_user_id=? ORDER BY b.id FOR UPDATE OF b", id, id);
         if (!orphan && bookings.stream().anyMatch(b -> "ACTIVE".equals(b.get("status")))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Resolve active rental bookings before deleting this account.");
@@ -71,9 +115,19 @@ public class PlatformAccountDeletion {
             db.update("UPDATE rental_schema.bookings SET status='CANCELLED',updated_at=now() WHERE id=?", booking.get("id"));
             db.update("INSERT INTO rental_schema.outbox_events(id,aggregate_type,aggregate_id,event_type,payload) VALUES(?,'booking',?,'BOOKING_STATUS_CHANGED',json_build_object('bookingId',?::text,'newStatus','CANCELLED','reason','ACCOUNT_DELETED')::text)", UUID.randomUUID(), booking.get("id").toString(), booking.get("id").toString());
         }
+        if (installed("rental_schema.handover_photos")) {
+            db.update("DELETE FROM rental_schema.handover_photos WHERE uploader_id=? AND first_revision IS NULL", id);
+        }
         // Retain only pseudonymous ownership IDs and booking/vehicle/price records
         // needed for history. Neither the agency nor its bikes remain bookable.
         db.update("UPDATE rental_schema.rental_listings SET status='INACTIVE',description=NULL,primary_image_url=NULL,updated_at=now() WHERE owner_user_id=?", id);
+        // A walk-in or workshop note can identify a customer. Remove every revision.
+        if (installed("rental_schema.fleet_pickup_schedules"))
+            db.update("DELETE FROM rental_schema.fleet_pickup_schedules WHERE owner_user_id=?", id);
+        if (installed("rental_schema.fleet_blocks")) {
+            db.update("DELETE FROM rental_schema.fleet_blocks WHERE owner_user_id=?", id);
+            db.update("DELETE FROM rental_schema.fleet_block_history WHERE owner_user_id=?", id);
+        }
         // Rental migrations can roll out independently of auth. Each column group
         // is introduced atomically, so older schemas still support deletion.
         if (Boolean.TRUE.equals(db.queryForObject("""
@@ -83,6 +137,16 @@ public class PlatformAccountDeletion {
             db.update("""
                     UPDATE rental_schema.rental_listings SET pickup_address=NULL, pickup_contact=NULL,
                     pickup_instructions=NULL, rental_terms=NULL WHERE owner_user_id=?
+                    """, id);
+        }
+        if (Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS(SELECT FROM information_schema.columns WHERE table_schema='rental_schema'
+                              AND table_name='rental_listings' AND column_name='included_mileage')
+                """, Boolean.class))) {
+            db.update("UPDATE rental_schema.rental_listings SET included_mileage=NULL, fuel_policy=NULL, pickup_hours=NULL WHERE owner_user_id=?", id);
+            db.update("""
+                    UPDATE rental_schema.bookings b SET included_mileage=NULL, fuel_policy=NULL, pickup_hours=NULL
+                    FROM rental_schema.rental_listings l WHERE l.id=b.listing_id AND l.owner_user_id=?
                     """, id);
         }
         if (installed("rental_schema.booking_status_history")) {
@@ -114,11 +178,17 @@ public class PlatformAccountDeletion {
             db.update("DELETE FROM events_schema.event_attendees WHERE event_id=? AND user_id=?", eventId, id);
             // Recompute under the event row lock, using the same lock as RSVP.
             db.update("UPDATE events_schema.events e SET attendee_count=(SELECT count(*) FROM events_schema.event_attendees a WHERE a.event_id=e.id AND a.status='GOING'),version=version+1,updated_at=now() WHERE e.id=?", eventId);
-            var promoted = db.queryForList("UPDATE events_schema.event_attendees a SET status='GOING',updated_at=now() WHERE a.event_id=? AND a.user_id=(SELECT w.user_id FROM events_schema.event_attendees w JOIN events_schema.events e ON e.id=w.event_id WHERE w.event_id=? AND w.status='WAITLISTED' AND e.capacity IS NOT NULL AND e.attendee_count<e.capacity AND NOT e.is_paid AND e.status IN ('PUBLISHED','ONGOING') ORDER BY w.created_at,w.user_id LIMIT 1) RETURNING a.user_id", eventId, eventId);
+            var promoted = db.queryForList("UPDATE events_schema.event_attendees a SET status='GOING',updated_at=now() WHERE a.event_id=? AND a.user_id=(SELECT w.user_id FROM events_schema.event_attendees w JOIN events_schema.events e ON e.id=w.event_id WHERE w.event_id=? AND w.status='WAITLISTED' AND e.capacity IS NOT NULL AND e.attendee_count<e.capacity AND NOT e.is_paid AND e.status='PUBLISHED' AND e.start_at>clock_timestamp() ORDER BY w.created_at,w.user_id LIMIT 1) RETURNING a.user_id", eventId, eventId);
             if (!promoted.isEmpty()) {
                 db.update("UPDATE events_schema.events SET attendee_count=attendee_count+1 WHERE id=?", eventId);
                 db.update("INSERT INTO events_schema.event_outbox(aggregate_type,aggregate_id,event_type,payload) VALUES('event',?,'WAITLIST_PROMOTED',jsonb_build_object('event_id',?::text,'user_id',?::text))", eventId, eventId.toString(), promoted.get(0).get("user_id").toString());
             }
+        }
+        if (installed("events_schema.event_staff")) {
+            db.update("DELETE FROM events_schema.event_staff WHERE user_id=? OR event_id IN (SELECT id FROM events_schema.events WHERE creator_id=?)", id, id);
+        }
+        if (installed("events_schema.event_admission_attempt")) {
+            db.update("UPDATE events_schema.event_attendees SET admitted_by=NULL WHERE admitted_by=?", id);
         }
         if (installed("events_schema.event_bookmarks")) db.update("DELETE FROM events_schema.event_bookmarks WHERE user_id=?", id);
         if (installed("events_schema.event_tickets")) db.update("DELETE FROM events_schema.event_tickets WHERE user_id=? AND price_paid=0", id);
@@ -144,15 +214,29 @@ public class PlatformAccountDeletion {
             });
         }
         List<String> sources=new ArrayList<>();
+        if (installed("rides_schema.ride_recap_voters")) sources.add("SELECT user_id FROM rides_schema.ride_recap_voters");
+        if (installed("rides_schema.ride_arrivals")) sources.add("SELECT user_id FROM rides_schema.ride_arrivals");
+        if (installed("rides_schema.ride_moderation_removals"))
+            sources.add("SELECT user_id FROM rides_schema.ride_moderation_removals");
+        if (installed("rides_schema.ride_location_grants")) sources.add("SELECT user_id FROM rides_schema.ride_location_grants");
+        if (installed("rides_schema.ride_bike_choices")) sources.add("SELECT user_id FROM rides_schema.ride_bike_choices");
+        if (installed("rides_schema.ride_drafts")) sources.add("SELECT owner_id AS user_id FROM rides_schema.ride_drafts");
         if (installed("rental_schema.agencies")) sources.add("SELECT owner_user_id AS user_id FROM rental_schema.agencies WHERE deleted_at IS NULL");
+        if (installed("rental_schema.fleet_pickup_schedules"))
+            sources.add("SELECT owner_user_id AS user_id FROM rental_schema.fleet_pickup_schedules");
         if (installed("rental_schema.rental_listings")) sources.add("SELECT owner_user_id AS user_id FROM rental_schema.rental_listings WHERE status='ACTIVE'");
         if (installed("rental_schema.bookings")) sources.add("SELECT renter_user_id AS user_id FROM rental_schema.bookings WHERE status IN ('PENDING','CONFIRMED','ACTIVE')");
         if (installed("rental_schema.rental_owners")) sources.add("SELECT user_id FROM rental_schema.rental_owners");
         if (installed("events_schema.events")) sources.add("SELECT creator_id AS user_id FROM events_schema.events WHERE status!='DELETED'");
         if (installed("events_schema.event_attendees")) sources.add("SELECT user_id FROM events_schema.event_attendees");
+        if (installed("events_schema.event_staff")) sources.add("SELECT user_id FROM events_schema.event_staff");
+        if (installed("events_schema.event_admission_attempt")) sources.add("SELECT admitted_by AS user_id FROM events_schema.event_attendees WHERE admitted_by IS NOT NULL");
         if (installed("events_schema.event_bookmarks")) sources.add("SELECT user_id FROM events_schema.event_bookmarks");
         if (installed("events_schema.event_tickets")) sources.add("SELECT user_id FROM events_schema.event_tickets");
         if (installed("chat_schema.messages")) sources.add("SELECT CASE WHEN sender_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN sender_id::uuid END AS user_id FROM chat_schema.messages");
+        if (installed("rides_schema.clubs")) sources.add("SELECT owner_id AS user_id FROM rides_schema.clubs");
+        if (installed("rides_schema.club_members")) sources.add("SELECT user_id FROM rides_schema.club_members");
+        if (installed("rides_schema.club_ride_series")) sources.add("SELECT created_by AS user_id FROM rides_schema.club_ride_series");
         if (sources.isEmpty()) return;
         var ids=db.queryForList("SELECT DISTINCT refs.user_id FROM ("+String.join(" UNION ALL ",sources)+") refs WHERE refs.user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM auth_schema.users u WHERE u.id=refs.user_id) AND NOT EXISTS(SELECT 1 FROM auth_schema.account_deletions d WHERE d.user_id=refs.user_id) ORDER BY refs.user_id LIMIT 25",UUID.class);
         for (UUID id : ids) {

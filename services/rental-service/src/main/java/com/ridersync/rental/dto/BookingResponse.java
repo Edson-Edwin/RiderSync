@@ -14,13 +14,22 @@ public class BookingResponse {
     private UUID id;
     private UUID listingId;
     private UUID renterUserId;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = BookingTimeSerializer.class)
     private ZonedDateTime startTime;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = BookingTimeSerializer.class)
     private ZonedDateTime endTime;
+    private String pickupTimeZone;
     private BookingStatus status;
     private PaymentStatus paymentStatus;
     private PricingUnit pricingUnit;
     private BigDecimal unitPrice;
     private BigDecimal totalAmount;
+    private String currency;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
+    public String getCurrency() { return currency; }
+    public void setCurrency(String currency) { this.currency = currency; }
+    public boolean isOnlinePaymentAvailable() { return false; }
+    public String getPaymentEvidence() { return "NO_TRANSACTION_RECORD"; }
 
     private String bikeTitle;
     private String agencyName;
@@ -76,4 +85,20 @@ public class BookingResponse {
     public void setUnitPrice(BigDecimal unitPrice) { this.unitPrice = unitPrice; }
     public BigDecimal getTotalAmount() { return totalAmount; }
     public void setTotalAmount(BigDecimal totalAmount) { this.totalAmount = totalAmount; }
+
+    private String includedMileage;
+
+    private String fuelPolicy;
+
+    private String pickupHours;
+
+    public String getIncludedMileage() { return includedMileage; }
+    public void setIncludedMileage(String value) { this.includedMileage = value; }
+    public String getFuelPolicy() { return fuelPolicy; }
+    public void setFuelPolicy(String value) { this.fuelPolicy = value; }
+    public String getPickupHours() { return pickupHours; }
+    public void setPickupHours(String value) { this.pickupHours = value; }
+
+    public String getPickupTimeZone() { return pickupTimeZone; }
+    public void setPickupTimeZone(String value) { pickupTimeZone = value; }
 }

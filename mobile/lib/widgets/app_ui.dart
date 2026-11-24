@@ -11,6 +11,17 @@ String rideDepartureLabel(RideModel ride) => ride.departureMode == 'IMMEDIATE'
     ? 'Immediate departure'
     : shortDate(ride.date);
 
+String rideStatusLabel(RideModel ride) => switch (ride.scheduleState) {
+      RideScheduleState.upcoming => 'Upcoming',
+      RideScheduleState.immediate => 'Ready to start',
+      RideScheduleState.overdue => 'Overdue · Waiting to start',
+      RideScheduleState.unscheduled => 'Departure unscheduled',
+      RideScheduleState.active => 'Live ride',
+      RideScheduleState.completed => 'Completed',
+      RideScheduleState.cancelled => 'Cancelled',
+      RideScheduleState.unknown => ride.status.toLowerCase(),
+    };
+
 String shortDate(DateTime? date) {
   if (date == null) return 'Date to be decided';
   final local = date.toLocal();

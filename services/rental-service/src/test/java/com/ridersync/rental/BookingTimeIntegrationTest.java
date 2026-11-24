@@ -15,8 +15,8 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.*;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,7 +36,7 @@ class BookingTimeIntegrationTest extends AbstractIntegrationTest {
     @Autowired private TestRestTemplate http;
     @Autowired private JdbcTemplate db;
     @Autowired private DataSource dataSource;
-    @MockBean private Clock clock;
+    @MockitoBean private Clock clock;
 
     private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
     private final UUID owner = UUID.randomUUID();

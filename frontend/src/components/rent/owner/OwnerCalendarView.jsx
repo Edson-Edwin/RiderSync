@@ -1,7 +1,11 @@
 import React, { useState, useMemo, useRef } from 'react';
 import useDialogAccessibility from '../../../hooks/useDialogAccessibility';
 import { Link } from 'react-router-dom';
-import { useOwnerCalendarQuery } from '../../../rentApi';
+import { rentalQueryKeys, useMyListingsQuery, useOwnerCalendarQuery } from '../../../rentApi';
+import { useAuth } from '../../../context/AuthContext';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { availabilityBlocks, blockKinds, nextMidnight, eventsOnDay } from './availabilityBlocks';
+import OwnerAvailabilityBlocks from './OwnerAvailabilityBlocks';
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
@@ -17,6 +21,7 @@ import {
 } from 'lucide-react';
 
 const STATUS_CONFIG = {
+  BLOCKED: { label: 'Blocked', color: '#7c2d12', bg: '#ffedd5', border: '#fdba74' },
   PENDING: { label: 'Pending', color: '#854d0e', bg: '#fef9c3', border: '#fde68a' },
   CONFIRMED: { label: 'Confirmed', color: '#09090b', bg: '#d4d4d8', border: '#52525b' },
   ACTIVE: { label: 'Active', color: '#f4f4f5', bg: '#09090b', border: '#09090b' },
@@ -26,7 +31,16 @@ const STATUS_CONFIG = {
 };
 
 export default function OwnerCalendarView() {
-  const { data: calendarItems = [], isLoading, isError, refetch } = useOwnerCalendarQuery();
+  const { user } = useAuth();
+  return user?.id ? <FleetCalendar key={user.id} ownerId={user.id} /> : null;
+}
+
+function FleetCalendar({ ownerId }) {
+  const { data: calendarItems = [], isLoading, isError, refetch } = useOwnerCalendarQuery({
+    queryKey: [...rentalQueryKeys.ownerCalendar(), ownerId], gcTime: 0,
+  });
+  const fleet = useMyListingsQuery({ queryKey: [...rentalQueryKeys.myListings(), ownerId], gcTime: 0 });
+  const [initialBlock, setInitialBlock] = useState(null);
 
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [selectedBike, setSelectedBike] = useState('ALL');
@@ -43,8 +57,9 @@ export default function OwnerCalendarView() {
         map.set(item.listingId, item.bikeTitle);
       }
     });
+    fleet.data?.forEach(bike => map.set(bike.id, bike.bikeTitle || bike.id));
     return Array.from(map.entries()).map(([id, title]) => ({ id, title }));
-  }, [calendarItems]);
+  }, [calendarItems, fleet.data]);
 
   // Month metadata
   const year = currentDate.getFullYear();
@@ -53,7 +68,7 @@ export default function OwnerCalendarView() {
   const monthName = currentDate.toLocaleString('default', { month: 'long' });
 
   // Grid dates calculation
-  const { daysInMonth, firstDayIndex, calendarDays } = useMemo(() => {
+  const calendarDays = useMemo(() => {
     const firstDayOfMonth = new Date(year, month, 1);
     const lastDayOfMonth = new Date(year, month + 1, 0);
     const daysInCurrentMonth = lastDayOfMonth.getDate();
@@ -89,45 +104,36 @@ export default function OwnerCalendarView() {
       });
     }
 
-    return {
-      daysInMonth: daysInCurrentMonth,
-      firstDayIndex: startDayIndex,
-      calendarDays: days,
-    };
+    return days;
   }, [year, month]);
 
-  // Filter events
+  const monthStart = calendarDays[0].date.toISOString();
+  const monthEnd = nextMidnight(calendarDays[calendarDays.length - 1].date).toISOString();
+  const blocks = useInfiniteQuery({
+    queryKey: ['owner-calendar-blocks', ownerId, monthStart, monthEnd],
+    queryFn: ({ pageParam, signal }) => availabilityBlocks.month(monthStart, monthEnd, pageParam, signal),
+    initialPageParam: 0, getNextPageParam: (last, pages) => last.hasMore ? pages.length : undefined,
+    gcTime: 0, retry: false,
+  });
+  const relatedListings = useMemo(() => {
+    const listings = fleet.data || [];
+    const unit = listings.find(bike => bike.id === selectedBike)?.motorcycleId;
+    if (!unit || unit === '00000000-0000-0000-0000-000000000000') return new Set([selectedBike]);
+    return new Set([selectedBike, ...listings.filter(bike => bike.motorcycleId === unit).map(bike => bike.id)]);
+  }, [fleet.data, selectedBike]);
   const filteredEvents = useMemo(() => {
-    return calendarItems.filter(item => {
-      if (selectedBike !== 'ALL' && item.listingId !== selectedBike) return false;
-      if (selectedStatus !== 'ALL' && item.status !== selectedStatus) return false;
-      return true;
-    });
-  }, [calendarItems, selectedBike, selectedStatus]);
+    const blockEvents = blocks.data?.pages.flatMap(page => page.items.map(block => ({ ...block, status: 'BLOCKED' }))) || [];
+    return [...calendarItems, ...blockEvents].filter(item =>
+      (selectedBike === 'ALL' || relatedListings.has(item.listingId)) && (selectedStatus === 'ALL' || item.status === selectedStatus));
+  }, [calendarItems, blocks.data, selectedBike, selectedStatus, relatedListings]);
+  const eventsByDay = useMemo(() => calendarDays.map(cell => eventsOnDay(cell.date, filteredEvents)), [calendarDays, filteredEvents]);
 
-  // Map events to day string key YYYY-MM-DD
-  const eventsByDate = useMemo(() => {
-    const map = {};
-    filteredEvents.forEach(event => {
-      if (!event.startTime || !event.endTime) return;
-      const start = new Date(event.startTime);
-      const end = new Date(event.endTime);
-
-      // Iterate day by day for the duration
-      const curr = new Date(start);
-      curr.setHours(0, 0, 0, 0);
-      const last = new Date(end);
-      last.setHours(23, 59, 59, 999);
-
-      while (curr <= last) {
-        const key = `${curr.getFullYear()}-${String(curr.getMonth() + 1).padStart(2, '0')}-${String(curr.getDate()).padStart(2, '0')}`;
-        if (!map[key]) map[key] = [];
-        map[key].push(event);
-        curr.setDate(curr.getDate() + 1);
-      }
-    });
-    return map;
-  }, [filteredEvents]);
+  function openEvent(event) {
+    if (event.status === 'BLOCKED') {
+      if (selectedBike === 'ALL') setSelectedBike(event.listingId);
+      setInitialBlock(event);
+    } else setActiveEvent(event);
+  }
 
   const handlePrevMonth = () => {
     setCurrentDate(new Date(year, month - 1, 1));
@@ -210,8 +216,9 @@ export default function OwnerCalendarView() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Bike size={16} color="rgba(9, 9, 11, 0.5)" />
             <select
+              aria-label="Filter by bike"
               value={selectedBike}
-              onChange={(e) => setSelectedBike(e.target.value)}
+              onChange={(e) => { setInitialBlock(null); setSelectedBike(e.target.value); }}
               style={{
                 background: 'rgba(0, 0, 0, 0.4)',
                 border: '1px solid rgba(9, 9, 11, 0.15)',
@@ -233,6 +240,7 @@ export default function OwnerCalendarView() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Filter size={16} color="rgba(9, 9, 11, 0.5)" />
             <select
+              aria-label="Filter by status"
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value)}
               style={{
@@ -247,6 +255,7 @@ export default function OwnerCalendarView() {
               }}
             >
               <option value="ALL">All Statuses</option>
+              <option value="BLOCKED">Blocked</option>
               <option value="ACTIVE">Active (On Trip)</option>
               <option value="CONFIRMED">Confirmed (Booked)</option>
               <option value="PENDING">Pending (Approval)</option>
@@ -258,7 +267,7 @@ export default function OwnerCalendarView() {
 
         {/* Legend */}
         <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap', fontSize: '12px' }}>
-          {['ACTIVE', 'CONFIRMED', 'PENDING', 'COMPLETED'].map(status => {
+          {['ACTIVE', 'CONFIRMED', 'PENDING', 'COMPLETED', 'BLOCKED'].map(status => {
             const cfg = STATUS_CONFIG[status];
             return (
               <span key={status} style={{ display: 'flex', alignItems: 'center', gap: '6px', color: cfg.color }}>
@@ -269,6 +278,17 @@ export default function OwnerCalendarView() {
           })}
         </div>
       </div>
+
+      {fleet.isError && <p role="alert">Could not load all your bikes. <button onClick={() => fleet.refetch()}>Retry fleet</button></p>}
+      {selectedBike === 'ALL' ? <p>Choose a bike to manage its availability blocks.</p> :
+        <OwnerAvailabilityBlocks key={selectedBike} ownerId={ownerId}
+          bike={{id: selectedBike, title: uniqueBikes.find(b => b.id === selectedBike)?.title || initialBlock?.bikeTitle || selectedBike}}
+          initialBlock={initialBlock} onDismissInitial={() => setInitialBlock(null)} />}
+      {blocks.isPending && <p role="status">Loading availability blocks…</p>}
+      {blocks.isError && <p role="alert">The calendar could be missing availability blocks.
+        <button onClick={() => blocks.isFetchNextPageError ? blocks.fetchNextPage() : blocks.refetch()}>Retry calendar blocks</button></p>}
+      {blocks.hasNextPage && <p>The calendar has more blocks.
+        <button disabled={blocks.isFetching} onClick={() => blocks.fetchNextPage()}>Load more calendar blocks</button></p>}
 
       {/* Main Calendar Grid */}
       {isLoading ? (
@@ -332,8 +352,7 @@ export default function OwnerCalendarView() {
           >
             {calendarDays.map((cell, idx) => {
               const d = cell.date;
-              const dateKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-              const dayEvents = eventsByDate[dateKey] || [];
+              const dayEvents = eventsByDay[idx];
               const todayFlag = isToday(d);
 
               return (
@@ -370,19 +389,19 @@ export default function OwnerCalendarView() {
                     </span>
                     {dayEvents.length > 0 && (
                       <span style={{ fontSize: '10px', color: '#71717a', fontWeight: 600 }}>
-                        {dayEvents.length} {dayEvents.length === 1 ? 'trip' : 'trips'}
+                        {dayEvents.length} {dayEvents.length === 1 ? 'entry' : 'entries'}
                       </span>
                     )}
                   </div>
 
                   {/* Booking Badges */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', overflowY: 'auto', maxHeight: '85px' }}>
-                    {dayEvents.slice(0, 3).map((event, eIdx) => {
+                    {dayEvents.map((event) => {
                       const cfg = STATUS_CONFIG[event.status] || STATUS_CONFIG.PENDING;
                       return (
-                        <button type="button" aria-label={`View reservation for ${event.bikeTitle || 'Rental'}`}
-                          key={`${event.bookingId}-${eIdx}`}
-                          onClick={() => setActiveEvent(event)}
+                        <button type="button" aria-label={event.status === 'BLOCKED' ? `Edit ${blockKinds[event.kind]} block for ${event.bikeTitle}` : `View reservation for ${event.bikeTitle || 'Rental'}`}
+                          key={event.bookingId || `block-${event.id}`}
+                          onClick={() => openEvent(event)}
                           style={{
                             background: cfg.bg,
                             border: `1px solid ${cfg.border}`,
@@ -401,25 +420,11 @@ export default function OwnerCalendarView() {
                           onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
                           title={`${event.bikeTitle} (${cfg.label})`}
                         >
-                          ● {event.bikeTitle || 'Rental'}
+                          ● {event.bikeTitle || 'Rental'}{event.status === 'BLOCKED' && ` · ${blockKinds[event.kind]}`}
                         </button>
                       );
                     })}
 
-                    {dayEvents.length > 3 && (
-                      <div
-                        onClick={() => setActiveEvent(dayEvents[0])}
-                        style={{
-                          fontSize: '10px',
-                          color: 'rgba(9, 9, 11, 0.5)',
-                          textAlign: 'center',
-                          cursor: 'pointer',
-                          marginTop: '2px'
-                        }}
-                      >
-                        +{dayEvents.length - 3} more
-                      </div>
-                    )}
                   </div>
                 </div>
               );

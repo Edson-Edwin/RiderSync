@@ -12,6 +12,20 @@ Install Flutter and Android SDK tools and accept their licenses before running l
 
 An authorized physical Android phone is optional: CI uses emulators. For a phone, enable USB debugging, authorize the host, and select its serial explicitly. The device lane installs and runs the integration-test app, so use a test device/profile rather than relying on an existing app session.
 
+## Lightweight local checks on Linux
+
+Run one check at a time from a RiderSync checkout with a systemd user session and cgroup v2. The runner uses at most one quarter of one CPU core, 384 MiB of memory, zero swap and 48 tasks. It runs at low priority, limits each job to five minutes and refuses a second job while one is active. It verifies the kernel limits before starting. Dependency installation, emulators, containers, browser suites and release builds are outside these commands.
+
+```sh
+scripts/testing/light-check diff
+scripts/testing/light-check pipeline
+scripts/testing/light-check web src/lib/offlineRidePack.test.js
+scripts/testing/light-check mobile test/offline_ride_pack_test.dart
+scripts/testing/light-check preview
+```
+
+The preview serves an existing web build on `127.0.0.1:4173` under the same limits. It starts no backend. The mobile command runs one host-side Flutter test file with dependencies already installed. The web command uses the checkout's installed dependencies and runs one test file in a single worker. Stop an active check with `systemctl --user stop ridersync-light-check.service`. A resource-limit exit means the check did not pass. Record that result and defer the heavier test to a suitable runner.
+
 ## Commands
 
 ```sh
@@ -154,3 +168,10 @@ Before a release, review the generated screenshots against the current web desig
 Exercise actual GPS while moving, background/foreground transitions, denied and permanently denied location permissions, poor connectivity, and battery restrictions on physical hardware. Verify live map tiles, geocoding, route accuracy, provider keys/quotas, media selection/camera permissions, notification delivery, and any external dialer/navigation handoff in the intended environment. Local fixture responses cannot establish those behaviors.
 
 This workflow does not run iOS builds or native iOS UI tests. iOS signing, permissions, navigation, accessibility, and device behavior need a separate macOS/device lane. Production rollout also needs endpoint/signing configuration and any enabled payment-provider flow checked separately. Track those results alongside the automated reports; do not describe unexecuted or unsupported flows as fully verified.
+
+### Offline ride pack on a physical Android phone (#39)
+
+1. With a test rider signed in, save a ride with two named stops. Include one test contact and leave a second one unselected.
+2. Enable airplane mode and turn Wi-Fi off. Force-stop RiderSync from Android Settings, then reopen it from the launcher. Open the saved pack and check stop order, coordinates, briefing and the selected contact. Check that the excluded contact is absent.
+3. While the phone is offline, change a stop using the organizer’s account on another device. Reconnect the phone and check for changes. The saved copy should retain the original stop until the rider reviews and accepts the update.
+4. Sign out and sign in as a different test rider. Confirm the previous rider’s pack is gone. Record the app revision, phone model, OS version and pass/fail for each step. Use fictional contacts and omit private route details from the issue.

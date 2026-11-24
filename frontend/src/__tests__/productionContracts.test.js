@@ -38,7 +38,7 @@ describe('production API wiring and session boundaries', () => {
     vi.stubEnv('VITE_REALTIME_API_URL', 'https://live.example');
     fetch.mockImplementation(async url => json(url.endsWith('/ws/clock') ? { server_time: serverTime } : { status: 'broadcasted' }));
     const { TrackingAPI } = await import('../api');
-    await TrackingAPI.postLocation('ride-one', { latitude: 9, longitude: 76, timestamp: new Date().toISOString() });
+    await TrackingAPI.postLocation('ride-one', { latitude: 9, longitude: 76, timestamp: new Date().toISOString() }, { grantId: 'test-grant' });
     expect(fetch.mock.calls[0][0]).toBe('https://live.example/api/v1/ws/clock');
     const broadcast = fetch.mock.calls.find(([url]) => url.endsWith('/ws/broadcast'));
     expect(Math.abs(Date.parse(JSON.parse(broadcast[1].body).timestamp) - Date.parse(serverTime))).toBeLessThan(50);

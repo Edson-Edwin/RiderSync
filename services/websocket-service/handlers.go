@@ -61,6 +61,20 @@ func handleBroadcastIngest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(membershipStatus(err)), membershipStatus(err))
 		return
 	}
+	msg.SharingRemaining = nil
+	if msg.SpeedKmh != -1 {
+		msg.GrantID = r.Header.Get(platform.RideSharingGrantHeader)
+		if err := platform.CheckRideLocationGrant(r.Context(), httpClient, getConfig().RideServiceURL, r.Header.Get("Authorization"), msg.RideID, msg.GrantID); err != nil {
+			status := http.StatusServiceUnavailable
+			if errors.Is(err, platform.ErrSharingDenied) {
+				status = http.StatusForbidden
+			}
+			http.Error(w, http.StatusText(status), status)
+			return
+		}
+	} else {
+		msg.GrantID = ""
+	}
 	broadcastErr := hub.Broadcast(r.Context(), msg)
 	if errors.Is(broadcastErr, errLocationCapacity) || (broadcastErr != nil && platform.Env("TELEMETRY_MODE", "kafka") == "redis") {
 		http.Error(w, "Live tracking temporarily unavailable", http.StatusServiceUnavailable)
@@ -77,19 +91,14 @@ func handleLiveLocations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := extractBearerToken(r)
-	claims, err := parseAuthToken(token)
+	_, err := parseAuthToken(token)
 	if err != nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 	ride := strings.TrimSpace(r.URL.Query().Get("ride_id"))
 	includeOffline := r.URL.Query().Get("include_offline") == "true"
-	var members map[string]bool
-	if includeOffline {
-		members, err = trackingMembers(withBearerToken(r.Context(), token), ride)
-	} else {
-		err = verifyRideMembership(withBearerToken(r.Context(), token), claims.UserID, ride)
-	}
+	senders, err := platform.RideLocationSenders(r.Context(), httpClient, getConfig().RideServiceURL, "Bearer "+token, ride)
 	if err != nil {
 		http.Error(w, http.StatusText(membershipStatus(err)), membershipStatus(err))
 		return
@@ -99,15 +108,15 @@ func handleLiveLocations(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Live snapshot temporarily unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	if includeOffline {
-		filtered := locations[:0]
-		for _, loc := range locations {
-			if members[loc.UserID] {
-				filtered = append(filtered, loc)
-			}
+	filtered := locations[:0]
+	now := time.Now()
+	for _, loc := range locations {
+		if senders[loc.UserID].Allows(loc.GrantID, now) && loc.SpeedKmh != -1 {
+			loc = publicLocation(loc, senders[loc.UserID], now)
+			filtered = append(filtered, loc)
 		}
-		locations = filtered
 	}
+	locations = filtered
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(locations)
@@ -157,35 +166,52 @@ func handleSSETrackingStream(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 	var revision uint64
+	sent := make(map[string]string)
 	writeLocations := func() error {
 		updates := hub.locations.updates(ride, revision)
-		var members map[string]bool
-		for _, state := range updates {
-			if state.msg.Offline && members == nil {
-				var err error
-				members, err = trackingMembers(withBearerToken(streamCtx, token), ride)
-				if err != nil {
-					return err
-				}
-			}
+		senders, err := platform.RideLocationSenders(streamCtx, httpClient, getConfig().RideServiceURL, "Bearer "+token, ride)
+		if err != nil {
+			return err
 		}
-		for _, state := range updates {
-			if state.msg.Offline && !members[state.msg.UserID] {
-				revision = state.revision
-				continue
-			}
+		write := func(msg LocationBroadcast) error {
 			if !time.Now().Before(claims.ExpiresAt.Time) {
 				return errors.New("stream credentials expired")
 			}
-			payload, err := json.Marshal(state.msg)
+			msg = publicLocation(msg, senders[msg.UserID], time.Now())
+			payload, err := json.Marshal(msg)
 			if err != nil {
 				return err
 			}
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Second))
-			if _, err = w.Write([]byte("data: " + string(payload) + "\n\n")); err != nil {
+			_, err = w.Write([]byte("data: " + string(payload) + "\n\n"))
+			return err
+		}
+		now := time.Now()
+		for user, grant := range sent {
+			if !senders[user].Allows(grant, now) {
+				if err := write(LocationBroadcast{UserID: user, RideID: ride, SpeedKmh: -1, Timestamp: now}); err != nil {
+					return err
+				}
+				delete(sent, user)
+			}
+		}
+		for _, state := range updates {
+			msg := state.msg
+			revision = state.revision
+			if msg.SpeedKmh == -1 {
+				if _, ok := sent[msg.UserID]; !ok {
+					continue
+				}
+				delete(sent, msg.UserID)
+			} else {
+				if !senders[msg.UserID].Allows(msg.GrantID, time.Now()) {
+					continue
+				}
+				sent[msg.UserID] = msg.GrantID
+			}
+			if err := write(msg); err != nil {
 				return err
 			}
-			revision = state.revision
 		}
 		flusher.Flush()
 		return nil
@@ -229,4 +255,14 @@ func handleSSETrackingStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+func publicLocation(msg LocationBroadcast, sender platform.LocationSender, now time.Time) LocationBroadcast {
+	msg.GrantID = ""
+	msg.SharingRemaining = nil
+	if msg.SpeedKmh != -1 {
+		remaining := max(0, sender.ExpiresAt.Sub(now).Seconds())
+		msg.SharingRemaining = &remaining
+	}
+	return msg
 }

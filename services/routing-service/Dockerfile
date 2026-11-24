@@ -1,11 +1,12 @@
-FROM golang:alpine AS builder
+FROM golang:1.26.11-alpine AS builder
 WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 COPY *.go ./
 RUN go build -o routing-service .
 
-FROM alpine:latest
+FROM alpine:3.24
+RUN apk upgrade --no-cache
 WORKDIR /app
 COPY --from=builder /app/routing-service .
 EXPOSE 8087

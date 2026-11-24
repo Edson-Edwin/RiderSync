@@ -14,6 +14,9 @@ import java.util.List;
 public class OutboxScheduler {
     private static final int BATCH_SIZE = 50;
 
+    @org.springframework.beans.factory.annotation.Value("${NOTICE_TRANSPORT:kafka}")
+    private String noticeTransport = "kafka";
+
     private final OutboxEventRepository outboxEventRepository;
     private final KafkaOperations<String, String> kafkaTemplate;
 
@@ -35,6 +38,9 @@ public class OutboxScheduler {
      */
     @Scheduled(fixedDelay = 5000)
     public void processOutboxEvents() {
+        if (!"shared-db".equals(noticeTransport)) {
+            publishNotices();
+        }
         List<OutboxEvent> events = outboxEventRepository.findByOrderByCreatedAtAsc(PageRequest.of(0, BATCH_SIZE));
         for (OutboxEvent event : events) {
             String topic = "rental." + event.getAggregateType() + ".events";
@@ -49,6 +55,21 @@ public class OutboxScheduler {
                 org.slf4j.LoggerFactory.getLogger(OutboxScheduler.class)
                         .warn("Outbox delivery failed for {}: {}", event.getId(), e.getClass().getSimpleName());
                 break;
+            }
+        }
+    }
+
+    private void publishNotices() {
+        for (var notice : outboxEventRepository.pendingNotices()) {
+            try {
+                kafkaTemplate.send("operational.notice", notice.getRecipient().toString(), notice.getPayload())
+                        .get(5, java.util.concurrent.TimeUnit.SECONDS);
+                outboxEventRepository.acknowledgeNotice(notice.getId());
+            } catch (Exception e) {
+                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                org.slf4j.LoggerFactory.getLogger(OutboxScheduler.class)
+                        .warn("Operational notice {} remains pending after {}", notice.getId(), e.getClass().getSimpleName());
+                return;
             }
         }
     }

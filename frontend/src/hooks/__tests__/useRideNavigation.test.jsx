@@ -202,3 +202,32 @@ it('reroutes after eight seconds even when accurate GPS fixes arrive every secon
  await act(async () => rerender({ location: { lat: 9.002, lon: 76, accuracy: 10 } }));
  expect(calculate).toHaveBeenCalledTimes(2); vi.restoreAllMocks();
 });
+
+it('suspends previous directions when an agreed checkpoint loses its pin', async () => {
+  const location = { lat: 9, lon: 76, accuracy: 10 };
+  const { result, rerender } = renderHook(props => useRideNavigation({ ...props, mapRef, calculate, voiceEnabled: false }),
+    { initialProps: { waypoints: stops, location } });
+  await act(() => result.current.start());
+  const edited = [stops[0], { ...stops[1], lat: null, lon: null }, stops[2]];
+  await act(async () => rerender({ waypoints: edited, location }));
+  await act(async () => rerender({ waypoints: edited, location: { ...location, lon: 76.001 } }));
+  expect(result.current.error).toMatch(/missing a stop location/);
+  expect(result.current.progress).toBeNull();
+  expect(calculate).toHaveBeenCalledTimes(1);
+});
+
+it('hides live progress after GPS stops updating and recovers on a fresh fix', async () => {
+  vi.useFakeTimers();
+  try {
+    const { result, rerender } = renderHook(({ location }) => useRideNavigation({ waypoints: stops, location, calculate, mapRef, voiceEnabled: false }),
+      { initialProps: { location: { lat: 9, lon: 76, accuracy: 5, receivedAt: performance.now() } } });
+    await act(() => result.current.start());
+    expect(result.current.progress).not.toBeNull();
+    act(() => vi.advanceTimersByTime(15001));
+    expect(result.current.error).toMatch(/GPS updates paused/);
+    expect(result.current.progress).toBeNull();
+    await act(async () => rerender({ location: { lat: 9, lon: 76.001, accuracy: 5, receivedAt: performance.now() } }));
+    expect(result.current.error).toBe('');
+    expect(result.current.progress).not.toBeNull();
+  } finally { vi.useRealTimers(); }
+});

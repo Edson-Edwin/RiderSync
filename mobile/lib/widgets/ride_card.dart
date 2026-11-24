@@ -14,14 +14,6 @@ class RideCard extends StatelessWidget {
   static const _border = Color(0xFFE7E8EB);
   static const _active = Color(0xFF1F6B57);
 
-  String get _status => switch (ride.status.toUpperCase()) {
-        'ACTIVE' => 'Live ride',
-        'PLANNED' => 'Upcoming',
-        'COMPLETED' => 'Completed',
-        'CANCELLED' => 'Cancelled',
-        _ => ride.status.toLowerCase(),
-      };
-
   String get _route {
     final stops = ride.waypoints
         .map((point) => point.name.trim())
@@ -44,7 +36,7 @@ class RideCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final returnAt = DateTime.tryParse(
         ride.briefing['estimated_return_at'] as String? ?? '');
-    final live = ride.status.toUpperCase() == 'ACTIVE';
+    final live = ride.scheduleState == RideScheduleState.active;
     return Card(
       margin: EdgeInsets.zero,
       color: Colors.white,
@@ -133,12 +125,15 @@ class RideCard extends StatelessWidget {
                   runSpacing: 7,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    if (ride.distanceMeters > 0)
+                    if (ride.routingBasis.kind != 'unavailable' &&
+                        ride.distanceMeters > 0)
                       _RideMeta(
                           icon: Icons.route_outlined,
                           text:
-                              '${(ride.distanceMeters / 1000).toStringAsFixed(0)} km'),
-                    if (ride.durationSeconds > 0)
+                              '${(ride.distanceMeters / 1000).toStringAsFixed(0)} km${ride.routingBasis.straightLine ? ' straight-line' : ' estimated'}'),
+                    if (!ride.routingBasis.straightLine &&
+                        ride.routingBasis.kind != 'unavailable' &&
+                        ride.durationSeconds > 0)
                       _RideMeta(icon: Icons.schedule_outlined, text: _duration),
                     _RideMeta(
                         icon: Icons.people_outline,
@@ -152,12 +147,14 @@ class RideCard extends StatelessWidget {
                         const Icon(Icons.circle, size: 6, color: _active),
                         const SizedBox(width: 5),
                       ],
-                      Text(_status,
-                          style: TextStyle(
-                              color: live ? _active : _muted,
-                              fontSize: 12,
-                              fontWeight:
-                                  live ? FontWeight.w600 : FontWeight.w400)),
+                      Flexible(
+                        child: Text(rideStatusLabel(ride),
+                            style: TextStyle(
+                                color: live ? _active : _muted,
+                                fontSize: 12,
+                                fontWeight:
+                                    live ? FontWeight.w600 : FontWeight.w400)),
+                      ),
                     ]),
                   ]),
             ],

@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestGPSRoutesRequireMembership(t *testing.T) {
@@ -47,4 +49,21 @@ func TestGPSRoutesRequireMembership(t *testing.T) {
 	if w.Code != 204 || !called {
 		t.Fatal("accepted member rejected")
 	}
+}
+
+const gpsTestGrant = "f4e998c9-fde6-4fea-83a1-9a4394e7622c"
+
+func gpsConsentFixture(t *testing.T) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]map[string]any{{
+			"user_id": "rider-near", "grant_id": gpsTestGrant, "expires_at": time.Now().Add(time.Hour),
+		}})
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv("RIDE_SERVICE_URL", server.URL)
 }

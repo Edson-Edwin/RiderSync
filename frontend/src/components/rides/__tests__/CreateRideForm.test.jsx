@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CreateRideForm from '../CreateRideForm';
 import { RidesAPI, RoutingAPI, MediaAPI } from '../../../api';
@@ -8,11 +8,13 @@ vi.mock('../../../api', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
-    RidesAPI: { create: vi.fn() },
-    RoutingAPI: { geocode: vi.fn().mockResolvedValue({ hits: [{ latitude: 10, longitude: 20 }] }) },
+    RidesAPI: { create: vi.fn(), invite: vi.fn() },
+    RoutingAPI: { geocode: vi.fn() },
     MediaAPI: { upload: vi.fn().mockResolvedValue({ url: 'https://cdn.ridersync.com/assets/ride.jpg' }) },
   };
 });
+
+const place = (name, latitude, longitude) => ({ name, latitude, longitude });
 
 describe('CreateRideForm', () => {
   const mockOnStartMapRideDraft = vi.fn();
@@ -24,18 +26,25 @@ describe('CreateRideForm', () => {
     fireEvent.change(screen.getByLabelText(/Ride Date & Time/).closest('.app-date-field').querySelector('input'), { target: { value: '2099-09-12' } });
   };
 
+  const selectPlace = async (field, query) => {
+    const group = within(await screen.findByRole('group', { name: field }));
+    fireEvent.change(group.getByRole('textbox', { name: field }), { target: { value: query } });
+    fireEvent.click(group.getByRole('button', { name: 'Find places' }));
+    fireEvent.click(await group.findByRole('button', { name: new RegExp(`^${query} \\(`) }));
+  };
+
   const fillRouteFields = async () => {
-    // Start and End Location inputs are found by placeholder now
-    const startInput = await screen.findByPlaceholderText('Search starting point...');
-    const endInput = await screen.findByPlaceholderText('Search destination...');
-    fireEvent.change(startInput, { target: { value: 'Bangalore' } });
-    fireEvent.change(endInput, { target: { value: 'Nandi Hills' } });
+    await selectPlace('Starting point', 'Bangalore');
+    await selectPlace('Destination', 'Nandi Hills');
   };
 
   afterEach(() => vi.useRealTimers());
 
   beforeEach(() => {
     vi.clearAllMocks();
+    RidesAPI.create.mockReset();
+    const coords = { Bangalore: [12, 77], 'Nandi Hills': [13, 78], Cafe: [9, 76], Fuel: [10, 77] };
+    RoutingAPI.geocode.mockReset().mockImplementation(async name => ({ results: [place(name, ...(coords[name] || [11, 77]))] }));
   });
 
   it('renders the details step with the form hierarchy', () => {
@@ -81,10 +90,15 @@ describe('CreateRideForm', () => {
     fireEvent.click(screen.getByRole('button', { name: /Next: Route Details/i }));
     await fillRouteFields();
     fireEvent.click(screen.getByRole('button', { name: /Next: Review Ride/i }));
+    const review = await screen.findByRole('dialog', { name: 'Review your ride' });
+    expect(review).toHaveTextContent(/After publishing, choose Invite friends/);
+    expect(screen.queryByLabelText('Send invitations on creation')).not.toBeInTheDocument();
     const publishBtn = await screen.findByRole('button', { name: /Publish Ride/i });
     fireEvent.click(publishBtn);
     await waitFor(() => expect(RidesAPI.create).toHaveBeenCalled());
     expect(mockOnRideCreated).toHaveBeenCalledWith({ id: '123', title: 'My Test Ride' });
+    expect(RidesAPI.create.mock.calls[0][0]).not.toHaveProperty('send_invites');
+    expect(RidesAPI.invite).not.toHaveBeenCalled();
   });
 
   it('publishes the reviewed checkpoint order with repeated visits and fixed endpoints', async () => {
@@ -93,20 +107,18 @@ describe('CreateRideForm', () => {
     fillRequiredFields();
     fireEvent.click(screen.getByRole('button', { name: /Next: Route Details/i }));
     await fillRouteFields();
-    ['Cafe', 'Skip', 'Cafe', 'Fuel'].forEach((name, index) => {
+    for (const [index, name] of ['Cafe', 'Skip', 'Cafe', 'Fuel'].entries()) {
       fireEvent.click(screen.getByRole('button', { name: 'Add Stopover' }));
-      fireEvent.change(screen.getByPlaceholderText(`Stopover ${index + 1}`), { target: { value: name } });
-    });
+      await selectPlace(`Stopover ${index + 1}`, name);
+    }
     expect(screen.getByRole('button', { name: 'Move checkpoint 1 earlier' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Move checkpoint 4 later' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Remove checkpoint 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Move checkpoint 3 earlier' }));
     fireEvent.click(screen.getByRole('button', { name: /Next: Review Ride/i }));
     const expected = ['Bangalore', 'Cafe', 'Fuel', 'Cafe', 'Nandi Hills'];
-    expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(expected);
-    RoutingAPI.geocode.mockResolvedValueOnce({ results: [{ latitude: 9, longitude: 76 }] })
-      .mockResolvedValueOnce({ results: [{ latitude: 10, longitude: 77 }] })
-      .mockResolvedValueOnce({ results: [{ latitude: 9, longitude: 76 }] });
+    const review = await screen.findByRole('dialog', { name: 'Review your ride' });
+    expect(within(review).getAllByRole('listitem').map(item => item.querySelector('strong').textContent)).toEqual(expected);
     fireEvent.click(screen.getByRole('button', { name: 'Publish Ride' }));
     await waitFor(() => expect(RidesAPI.create).toHaveBeenCalledOnce());
     const { waypoints } = RidesAPI.create.mock.calls[0][0];
@@ -114,6 +126,90 @@ describe('CreateRideForm', () => {
     expect(waypoints.map(point => point.sequence_order)).toEqual([0, 1, 2, 3, 4]);
     expect(waypoints.map(point => point.is_stopover)).toEqual([false, true, true, true, false]);
     expect(waypoints.slice(1, -1).map(point => [point.latitude, point.longitude])).toEqual([[9, 76], [10, 77], [9, 76]]);
+  });
+
+  it('blocks review of a renamed prefilled destination until the leader chooses the exact search result', async () => {
+    const airport = place('Cochin International Airport, Nedumbassery', 10.1522, 76.4019);
+    RoutingAPI.geocode.mockResolvedValueOnce({ results: [place('Airport taxi stand', 10.15, 76.39), airport] });
+    RidesAPI.create.mockResolvedValueOnce({ id: 'airport-ride' });
+    render(<CreateRideForm />);
+    fillRequiredFields();
+    fireEvent.click(screen.getByRole('button', { name: /Next: Route Details/i }));
+    const destination = within(await screen.findByRole('group', { name: 'Destination' }));
+    const input = destination.getByRole('textbox', { name: 'Destination' });
+    expect(input).toHaveValue('Vagamon Heights, Kerala, India');
+    fireEvent.change(input, { target: { value: 'Kochi International Airport' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next: Review Ride' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Destination: enter a place and confirm its map point');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(RidesAPI.create).not.toHaveBeenCalled();
+    expect(RoutingAPI.geocode).not.toHaveBeenCalled();
+    fireEvent.click(destination.getByRole('button', { name: 'Find places' }));
+    fireEvent.click(await destination.findByRole('button', { name: /Cochin International Airport/ }));
+    expect(input).toHaveValue(airport.name);
+    fireEvent.click(screen.getByRole('button', { name: 'Next: Review Ride' }));
+    const review = await screen.findByRole('dialog', { name: 'Review your ride' });
+    expect(review).toHaveTextContent(`${airport.name} · 10.1522, 76.4019`);
+    expect(review).not.toHaveTextContent('76.906');
+    fireEvent.click(within(review).getByRole('button', { name: 'Publish Ride' }));
+    await waitFor(() => expect(RidesAPI.create).toHaveBeenCalledOnce());
+    const payload = RidesAPI.create.mock.calls[0][0];
+    expect(payload).toMatchObject({ start_location_name: 'Kollam, Kerala, India', end_location_name: airport.name });
+    expect(payload.waypoints.at(-1)).toMatchObject({ location_name: airport.name, latitude: airport.latitude, longitude: airport.longitude });
+    expect(RoutingAPI.geocode).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a typed starting-point label and reuses its prior pin only after explicit confirmation', async () => {
+    RidesAPI.create.mockResolvedValueOnce({ id: 'start-ride' });
+    render(<CreateRideForm />);
+    fillRequiredFields();
+    fireEvent.click(screen.getByRole('button', { name: /Next: Route Details/i }));
+    const start = within(await screen.findByRole('group', { name: 'Starting point' }));
+    fireEvent.change(start.getByRole('textbox'), { target: { value: 'Meet at the Kollam entrance' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review', exact: true }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Starting point: enter a place and confirm its map point');
+    expect(start.getByText(/Previous pin at Kollam, Kerala, India/)).toBeInTheDocument();
+    fireEvent.click(start.getByRole('button', { name: 'Use previous pin with this name' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next: Review Ride' }));
+    const review = await screen.findByRole('dialog', { name: 'Review your ride' });
+    expect(review).toHaveTextContent('Meet at the Kollam entrance · 8.8932, 76.5864');
+    fireEvent.click(within(review).getByRole('button', { name: 'Publish Ride' }));
+    await waitFor(() => expect(RidesAPI.create).toHaveBeenCalledOnce());
+    const payload = RidesAPI.create.mock.calls[0][0];
+    expect(payload.start_location_name).toBe('Meet at the Kollam entrance');
+    expect(payload.waypoints[0]).toMatchObject({ location_name: 'Meet at the Kollam entrance', latitude: 8.8932, longitude: 76.5864 });
+    expect(RoutingAPI.geocode).not.toHaveBeenCalled();
+  });
+
+  it('keeps the stopover draft when search is empty and ignores an older response', async () => {
+    render(<CreateRideForm />);
+    fillRequiredFields();
+    fireEvent.click(screen.getByRole('button', { name: /Next: Route Details/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Stopover' }));
+    await selectPlace('Stopover 1', 'Cafe');
+    const stop = within(await screen.findByRole('group', { name: 'Stopover 1' }));
+    const input = stop.getByRole('textbox', { name: 'Stopover 1' });
+    const search = () => fireEvent.click(stop.getByRole('button', { name: 'Find places' }));
+    let completeOld;
+    RoutingAPI.geocode.mockImplementationOnce(() => new Promise(resolve => { completeOld = resolve; }))
+      .mockResolvedValueOnce({ results: [] });
+    fireEvent.change(input, { target: { value: 'Old search' } });
+    search();
+    const oldSignal = RoutingAPI.geocode.mock.calls.at(-1)[1].signal;
+    fireEvent.change(input, { target: { value: 'No such cafe' } });
+    search();
+    expect(await stop.findByText(/No matching place found/)).toBeVisible();
+    expect(oldSignal.aborted).toBe(true);
+    await act(async () => completeOld({ results: [place('Old place', 2, 3)] }));
+    expect(stop.queryByRole('button', { name: /Old place/ })).not.toBeInTheDocument();
+    expect(input).toHaveValue('No such cafe');
+    fireEvent.click(screen.getByRole('button', { name: 'Next: Review Ride' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Stopover 1: enter a place and confirm its map point');
+    expect(RidesAPI.create).not.toHaveBeenCalled();
+    RoutingAPI.geocode.mockRejectedValueOnce(new Error('Unavailable'));
+    search();
+    expect(await stop.findByText(/Place search is unavailable/)).toBeVisible();
+    expect(input).toHaveValue('No such cafe');
   });
 
   it('keeps the route when midnight passes during review and the leader chooses an immediate departure', async () => {

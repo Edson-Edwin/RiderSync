@@ -1,8 +1,10 @@
 package com.ridersync.rides.domain;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.springframework.data.domain.Persistable;
 
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -11,11 +13,13 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "rides", schema = "rides_schema")
-public class Ride {
+public class Ride implements Persistable<UUID> {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
     private UUID id;
+
+    @Transient
+    private boolean newRide = true;
 
     @Column(name = "creator_id")
     private UUID creatorId;
@@ -37,6 +41,11 @@ public class Ride {
 
     @Column(name = "estimated_duration_min")
     private Double estimatedDurationMin = 0.0;
+
+    @Column(name = "route_provider")
+    private String routeProvider;
+    public String getRouteProvider() { return routeProvider; }
+    public void setRouteProvider(String value) { routeProvider=value; }
 
     @Column(name = "start_location_name")
     private String startLocationName;
@@ -95,8 +104,26 @@ public class Ride {
 
     public static RideBuilder builder() { return new RideBuilder(); }
 
+    @Override
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
+
+    @Override
+    @JsonIgnore
+    public boolean isNew() { return newRide; }
+
+    @PrePersist
+    private void assignIdIfMissing() {
+        if (id == null) {
+            id = UUID.randomUUID();
+        }
+    }
+
+    @PostPersist
+    @PostLoad
+    private void markPersisted() {
+        newRide = false;
+    }
 
     public UUID getCreatorId() { return creatorId; }
     public void setCreatorId(UUID creatorId) { this.creatorId = creatorId; }

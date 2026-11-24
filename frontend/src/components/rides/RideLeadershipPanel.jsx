@@ -5,6 +5,8 @@ import { leadershipKey } from '../../hooks/useRideLeadership';
 import { RidesAPI } from '../../api';
 import { acceptedRider, canLeadRide, participantId, rideRole, roleLabel } from '../../lib/rideRoles';
 import DecisionDialog from '../core/DecisionDialog';
+import RideDepartureEditor from './RideDepartureEditor';
+import { rideScheduleState } from '../../lib/rideTiming';
 
 const historyAction = { MIGRATED: 'migrated', OFFERED: 'offered', ACCEPTED: 'accepted', DECLINED: 'declined', CANCELLED: 'cancelled', REVOKED: 'revoked' };
 
@@ -99,10 +101,20 @@ export default function RideLeadershipPanel({ ride, userId, leadership, rollCall
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert">{error}</p>}
     {snapshot && <>
+      {canLead && rideScheduleState(ride) === 'OVERDUE' && <p>
+        The departure time has passed. Start when the group is ready, or agree on a new plan.
+      </p>}
       {canLead && (isStarting || ride.status === 'ACTIVE') && <><button type="button" disabled={!canAct || Boolean(rollCallBlock)}
         onClick={e => ask(e, isStarting ? 'Start ride' : 'End ride', isStarting ? 'Mark this ride active for everyone?' : 'Mark this ride completed for everyone?', () => isStarting ? RidesAPI.start(rideId) : RidesAPI.end(rideId), !isStarting)}>
         {isStarting ? 'Start ride' : 'End ride'}</button>
         {rollCallBlock && <p>{rollCallBlock}</p>}</>}
+      {isOwner && isStarting && <RideDepartureEditor ride={ride} userId={userId} available={canAct} />}
+      {isOwner && rideScheduleState(ride) === 'OVERDUE' && <button type="button" disabled={!canAct}
+        onClick={() => {
+          const updates = document.getElementById('ride-plan-updates');
+          updates?.focus();
+          updates?.scrollIntoView?.({ block: 'nearest' });
+        }}>Cancellation options</button>}
       {canLead && isStarting && [...byId.values()].filter(p => p.status === 'INVITED').map(person => <div className="ride-leadership-row" key={participantId(person)}>
         <span>{name(participantId(person))} · Invited</span>
         {['accepted', 'rejected'].map(status => {
@@ -130,7 +142,7 @@ export default function RideLeadershipPanel({ ride, userId, leadership, rollCall
               revision => RidesAPI.offerRole(rideId, target, role, revision), role === 'OWNER')}>{role === 'OWNER' ? 'Offer ownership' : 'Offer role'}</button>
             {['CO_LEADER', 'SWEEP'].includes(selectedRole) && <button type="button" disabled={!canAct} onClick={e => ask(e,
               'Revoke role', `${name(target)} will become a rider immediately.`, revision => RidesAPI.revokeRole(rideId, target, revision), true)}>Revoke role</button>}
-            <button type="button" disabled={!canAct} onClick={e => ask(e, 'Remove rider', `Remove ${name(target)} from this ride and withdraw their role offers?`,
+            <button type="button" disabled={!canAct} onClick={e => ask(e, 'Remove rider', `Remove ${name(target)} from this ride? They lose ride chat and location access. Only a new invitation from the owner restores admission.`,
               () => RidesAPI.removeParticipant(rideId, target), true)}>Remove rider</button>
           </div>
           {offerHint && <p>{offerHint}</p>}

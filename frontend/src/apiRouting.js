@@ -30,7 +30,7 @@ export function createApiRouter(env = {}) {
     else if (/^\/routing(?:[/?]|$)/.test(path)) service = 'routing';
     else if (/^\/geocoding(?:[/?]|$)/.test(path)) service = 'geocoding';
     else if (/^\/media(?:[/?]|$)/.test(path)) service = 'media';
-    else if (/^\/(auth|users|admin)(?:[/?]|$)/.test(path)) service = 'auth';
+    else if (/^\/(auth|users|admin|notifications)(?:[/?]|$)/.test(path)) service = 'auth';
     const override = configured[service];
     return { url: `${override ? normalize(override) : fallback}${path}`, split: Boolean(override) };
   };

@@ -3,9 +3,31 @@ package event
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+const HostedPageSize = 30
+
+type HostedEvent struct {
+	ID         uuid.UUID      `json:"id"`
+	Title      string         `json:"title"`
+	Visibility Visibility     `json:"visibility"`
+	Status     Status         `json:"status"`
+	StartAt    time.Time      `json:"start_at"`
+	Location   HostedLocation `json:"location"`
+}
+
+type HostedLocation struct {
+	LocationName string `json:"location_name"`
+	City         string `json:"city"`
+}
+
+type HostedPage struct {
+	Events  []HostedEvent `json:"events"`
+	HasMore bool          `json:"has_more"`
+}
 
 type Repository interface {
 	Create(ctx context.Context, e *Event) error

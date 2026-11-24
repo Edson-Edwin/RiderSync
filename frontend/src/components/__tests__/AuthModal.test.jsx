@@ -83,8 +83,10 @@ describe('AuthModal Component', () => {
     AuthAPI.resendOtp.mockResolvedValueOnce({ message: 'New OTP queued' });
     const { container } = render(<AuthModal isOpen onClose={mockOnClose} onAuthSuccess={mockOnAuthSuccess} />);
     fireEvent.click(screen.getByText('Register Now'));
+    fireEvent.change(screen.getByLabelText('Full Name'), { target: { value: " José D'Souza " } });
     fireEvent.change(screen.getByLabelText('Password', { exact: true }), { target: { value: 'simple' } });
     await act(async () => fireEvent.submit(container.querySelector('form')));
+    expect(AuthAPI.register).toHaveBeenCalledWith(expect.objectContaining({ full_name: "José D'Souza" }));
     expect(screen.getByRole('button', { name: /Resend OTP in 60s/ })).toBeDisabled();
     fireEvent.change(screen.getByPlaceholderText('------'), { target: { value: '123456' } });
     for (let i = 0; i < 60; i++) await act(async () => vi.advanceTimersByTime(1000));

@@ -206,8 +206,9 @@ class Smoke:
     def account(self, kind):
         email = f'qa-{self.run_id}-{kind}@mobile.test'
         password = 'QaMobile123!'
+        name = {'owner': 'Asha Nair', 'rider': "Élodie O'Neill", 'outsider': 'Jan Dvořák'}[kind]
         self.report['manifest']['accounts'][kind] = {'email': email, 'password': password}
-        self.call('POST', '/api/v1/auth/register', body={'email': email, 'password': password, 'full_name': f'QA {kind.title()} {self.run_id}'})
+        self.call('POST', '/api/v1/auth/register', body={'email': email, 'password': password, 'full_name': name})
         code = local.otp(self.state, email, wait=45)
         wrong = code[:-1] + str((int(code[-1]) + 1) % 10)
         self.call('POST', '/api/v1/auth/verify-otp', body={'email': email, 'otp': wrong}, expect=(400,))
@@ -217,6 +218,7 @@ class Smoke:
         self.report['manifest']['accounts'][kind]['user_id'] = session['user']['id']
         profile = self.call('GET', '/api/v1/users/me', kind)
         require(profile['email'] == email, 'Verified identity differs from registered account.')
+        require(profile['full_name'] == name, 'The registered name did not round-trip.')
         return {'user_id': profile['id'], 'email': email, 'otp_wrong_rejected': True}
 
     def session_refresh(self):
@@ -234,7 +236,7 @@ class Smoke:
         return {'refresh_rotated': True, 'old_refresh_rejected': True}
 
     def profile_crud(self):
-        name = 'QA Updated ' + self.run_id
+        name = 'Élodie Dvořák'
         self.call('PATCH', '/api/v1/users/me', 'rider', {'full_name': name, 'phone_number': '+919000000123', 'nationality': 'India', 'blood_group': 'O+', 'gender': 'Other', 'date_of_birth': '1995-05-15'})
         require(self.call('GET', '/api/v1/users/me', 'rider')['full_name'] == name, 'Profile update did not persist.')
         bike = {'make': 'Honda', 'model': 'CB350', 'year': 2025, 'displacement_cc': 350, 'license_plate': 'QA-' + self.run_id, 'is_primary': True}
@@ -343,18 +345,31 @@ class Smoke:
         return {'messages_sent': 55, 'latest_count': 50, 'older_count': 5, 'read_receipt': True, 'personal_clear_isolated': True}
 
     def tracking(self):
-        ride = self.resources['ride_id']
+        active = self.call('POST', '/api/v1/rides', 'owner', self.ride_body('tracking'))
+        ride = active['id']
+        self.call('POST', f'/api/v1/rides/{ride}/join', 'rider', {})
+        self.call('POST', f'/api/v1/rides/{ride}/start', 'owner', {})
         point = {'ride_id': ride, 'latitude': 9.005, 'longitude': 76.005, 'speed_kmh': 15, 'heading': 45, 'timestamp': dt.datetime.now(dt.timezone.utc).isoformat()}
         self.call('POST', '/api/v1/ws/broadcast', 'outsider', point, expect=(403,))
-        self.call('POST', '/api/v1/ws/broadcast', 'owner', point)
+        self.call('POST', '/api/v1/ws/broadcast', 'owner', point, expect=(403,))
+        sharing = f'/api/v1/rides/{ride}/group-sharing'
+        grant = self.call('POST', sharing, 'owner',
+                          {'request_id': str(uuid.uuid4()), 'duration_minutes': 60})
+        grant_path = sharing + '/' + grant['grant_id']
+        headers = {'X-Ride-Sharing-Grant': grant['grant_id']}
+        self.call('POST', '/api/v1/ws/broadcast', 'owner', point, headers=headers)
         locations = self.call('GET', '/api/v1/ws/locations?ride_id=' + ride, 'rider')
         require(any(abs(item['latitude'] - point['latitude']) < .00001 for item in locations), 'Location broadcast not visible to fellow rider.')
         self.call('GET', '/api/v1/gps/ride/' + ride, 'outsider', expect=(403,))
         gps = self.call('GET', '/api/v1/gps/ride/' + ride, 'rider')
         require(gps['count'] == 1, 'GPS shared snapshot differs from realtime snapshot.')
-        self.call('POST', '/api/v1/ws/broadcast', 'owner', {**point, 'speed_kmh': -1, 'timestamp': dt.datetime.now(dt.timezone.utc).isoformat()})
+        self.call('DELETE', grant_path, 'owner')
+        self.call('POST', '/api/v1/ws/broadcast', 'owner', point, expect=(403,), headers=headers)
         require(self.call('GET', '/api/v1/gps/ride/' + ride, 'rider')['count'] == 0, 'Stop sharing left an active location.')
-        return {'broadcast_and_stop': True, 'outsider_denied': True}
+        require(not self.call('GET', '/api/v1/ws/locations?ride_id=' + ride, 'rider'),
+                'Realtime retained a location after the grant ended.')
+        self.call('POST', f'/api/v1/rides/{ride}/end', 'owner', {})
+        return {'broadcast_and_stop': True, 'outsider_denied': True, 'explicit_grant_enforced': True}
 
     def lifecycle(self):
         ride = self.resources['private_ride_id']

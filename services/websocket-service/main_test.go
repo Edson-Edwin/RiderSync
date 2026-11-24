@@ -46,6 +46,10 @@ func TestBroadcastIngest_ValidMemberBroadcast(t *testing.T) {
 	userID := "d3e1c8c0-5f5d-47c6-b13c-9f5da850a9d1"
 
 	memberServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/rides/"+rideID+"/group-sharing/"+testSharingGrant {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if r.URL.Path != "/api/v1/rides/"+rideID+"/membership" {
 			http.Error(w, "unexpected path", http.StatusNotFound)
 			return
@@ -94,6 +98,15 @@ func TestBroadcastIngest_ValidMemberBroadcast(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/ws/broadcast", bytes.NewBuffer(body))
 	req.Header.Set("Authorization", "Bearer "+makeTestToken(t, userID))
 	w := httptest.NewRecorder()
+
+	handleBroadcastIngest(w, req)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("precision upload without consent status=%d", w.Code)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/ws/broadcast", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+makeTestToken(t, userID))
+	req.Header.Set("X-Ride-Sharing-Grant", testSharingGrant)
+	w = httptest.NewRecorder()
 
 	handleBroadcastIngest(w, req)
 

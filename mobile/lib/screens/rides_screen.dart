@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,8 +11,10 @@ import '../models/ride_model.dart';
 import '../models/ride_briefing.dart';
 import '../widgets/ride_briefing_fields.dart';
 import 'create_ride_screen.dart';
+import 'offline_ride_packs_screen.dart';
 import 'ride_details_screen.dart';
 import 'invitations_screen.dart';
+import 'clubs_screen.dart';
 
 class RidesScreen extends ConsumerStatefulWidget {
   const RidesScreen({super.key});
@@ -19,11 +22,40 @@ class RidesScreen extends ConsumerStatefulWidget {
   ConsumerState<RidesScreen> createState() => _RidesScreenState();
 }
 
-class _RidesScreenState extends ConsumerState<RidesScreen> {
+class _RidesScreenState extends ConsumerState<RidesScreen>
+    with WidgetsBindingObserver {
   final _search = TextEditingController();
   Timer? _debounce;
+  bool? _visible;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.of(context);
+    if (visible && _visible == false) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _visible == true) unawaited(_refresh());
+      });
+    }
+    _visible = visible;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _visible == true) {
+      unawaited(_refresh());
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _search.dispose();
     _debounce?.cancel();
     super.dispose();
@@ -110,6 +142,15 @@ class _RidesScreenState extends ConsumerState<RidesScreen> {
                     const SizedBox(height: 4),
                     Wrap(spacing: 12, children: [
                       TextButton.icon(
+                          onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) =>
+                                      const OfflineRidePacksScreen())),
+                          icon:
+                              const Icon(Icons.offline_pin_outlined, size: 17),
+                          label: const Text('Offline ride packs')),
+                      TextButton.icon(
                           onPressed: _create,
                           style: TextButton.styleFrom(
                               padding: EdgeInsets.zero,
@@ -123,6 +164,13 @@ class _RidesScreenState extends ConsumerState<RidesScreen> {
                               foregroundColor: AppTheme.muted),
                           icon: const Icon(Icons.send_outlined, size: 15),
                           label: const Text('Invites')),
+                      TextButton.icon(
+                          onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) => const ClubsScreen())),
+                          icon: const Icon(Icons.groups_outlined, size: 17),
+                          label: const Text('Riding clubs')),
                     ]),
                     const SizedBox(height: 8),
                     ClipRRect(
@@ -135,34 +183,55 @@ class _RidesScreenState extends ConsumerState<RidesScreen> {
                                 'Mountain landscape from RiderSync rides dashboard')),
                     const SizedBox(height: 16),
                     stats.when(
-                      data: (s) =>
-                          LayoutBuilder(builder: (context, constraints) {
-                        final width = (constraints.maxWidth - 12) / 2;
-                        final minutes = s.totalDurationSeconds ~/ 60;
-                        final duration = minutes >= 60
-                            ? '${minutes ~/ 60}h ${minutes % 60}m'
-                            : '${minutes}m';
-                        return Wrap(spacing: 12, runSpacing: 12, children: [
-                          SizedBox(
-                              width: width,
-                              child: _Metric('${s.totalRides}', 'TOTAL RIDES',
-                                  Icons.place_outlined)),
-                          SizedBox(
-                              width: width,
-                              child: _Metric('${s.upcomingRides}',
-                                  'UPCOMING RIDES', Icons.navigation_outlined)),
-                          SizedBox(
-                              width: width,
-                              child: _Metric(duration, 'TOTAL DURATION',
-                                  Icons.schedule_outlined)),
-                          SizedBox(
-                              width: width,
-                              child: _Metric(
-                                  '${(s.totalDistanceMeters / 1000).round()} km',
-                                  'TOTAL DISTANCE',
-                                  Icons.landscape_outlined)),
-                        ]);
-                      }),
+                      data: (s) => Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            LayoutBuilder(builder: (context, constraints) {
+                              final width = (constraints.maxWidth - 12) / 2;
+                              final minutes = s.totalDurationSeconds ~/ 60;
+                              final duration = minutes >= 60
+                                  ? '${minutes ~/ 60}h ${minutes % 60}m'
+                                  : '${minutes}m';
+                              return Wrap(
+                                  spacing: 12,
+                                  runSpacing: 12,
+                                  children: [
+                                    SizedBox(
+                                        width: width,
+                                        child: _Metric(
+                                            '${s.totalRides}',
+                                            'TOTAL RIDES',
+                                            Icons.place_outlined)),
+                                    SizedBox(
+                                        width: width,
+                                        child: _Metric(
+                                            '${s.upcomingRides}',
+                                            'UPCOMING RIDES',
+                                            Icons.navigation_outlined)),
+                                    SizedBox(
+                                        width: width,
+                                        child: _Metric(
+                                            duration,
+                                            'TOTAL DURATION',
+                                            Icons.schedule_outlined)),
+                                    SizedBox(
+                                        width: width,
+                                        child: _Metric(
+                                            '${(s.totalDistanceMeters / 1000).round()} km',
+                                            'TOTAL DISTANCE',
+                                            Icons.landscape_outlined)),
+                                  ]);
+                            }),
+                            if (s.activeRides > 0 || s.overdueRides > 0)
+                              Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Text([
+                                    if (s.activeRides > 0)
+                                      '${s.activeRides} active',
+                                    if (s.overdueRides > 0)
+                                      '${s.overdueRides} overdue and unstarted',
+                                  ].join(' · '))),
+                          ]),
                       loading: () =>
                           const LinearProgressIndicator(minHeight: 2),
                       error: (_, __) => TextButton.icon(
@@ -187,6 +256,8 @@ class _RidesScreenState extends ConsumerState<RidesScreen> {
                             for (final entry in {
                               'upcoming': 'Upcoming Rides',
                               'mine': 'My Rides',
+                              'active': 'Active Rides',
+                              'overdue': 'Overdue Rides',
                               'history': 'Past History',
                               'all': 'All rides'
                             }.entries)
@@ -248,9 +319,16 @@ class _RidesScreenState extends ConsumerState<RidesScreen> {
                           data: (items) => items.isEmpty
                               ? StatePanel(
                                   title: 'No rides found',
-                                  message: _search.text.isEmpty
-                                      ? 'Plan a new ride to populate your dashboard.'
-                                      : 'Try matching a different title or location.',
+                                  message: _search.text.isNotEmpty
+                                      ? 'Try matching a different title or location.'
+                                      : switch (view) {
+                                          'active' =>
+                                            'Live rides appear here once the organizer starts them.',
+                                          'overdue' =>
+                                            'Past departures appear here while they are still waiting to start.',
+                                          _ =>
+                                            'Plan a new ride to populate your dashboard.',
+                                        },
                                   actionLabel: 'Plan a new ride',
                                   onAction: _create)
                               : Column(children: [
@@ -376,6 +454,23 @@ class _JoinCodeDialogState extends State<_JoinCodeDialog> {
     super.dispose();
   }
 
+  String _joinPlan(RideModel r) => jsonEncode([
+        r.id,
+        r.title,
+        r.status,
+        r.date?.toUtc().toIso8601String(),
+        r.departureMode,
+        for (final k in (r.briefing.keys.toList()..sort())) [k, r.briefing[k]],
+        for (final w in r.waypoints)
+          [
+            w.order,
+            w.name,
+            w.latitude,
+            w.longitude,
+            for (final k in (w.stopPlan.keys.toList()..sort()))
+              [k, w.stopPlan[k]]
+          ]
+      ]);
   Future<void> _join() async {
     if (_code.text.trim().isEmpty) {
       setState(() => _error = 'Enter your invitation code.');
@@ -391,6 +486,18 @@ class _JoinCodeDialogState extends State<_JoinCodeDialog> {
         final ride = await ApiService.previewByCode(_code.text);
         if (mounted) setState(() => _preview = ride);
       } else {
+        final current = await ApiService.previewByCode(_code.text);
+        if (!mounted) return;
+        if (current.status == 'CANCELLED' ||
+            _joinPlan(current) != _joinPlan(preview)) {
+          setState(() {
+            _preview = current;
+            _error = current.status == 'CANCELLED'
+                ? 'The organizer cancelled this ride.'
+                : 'The ride plan changed. Review it before joining.';
+          });
+          return;
+        }
         final result = await ApiService.joinByCode(_code.text);
         if (result['ride_id'] != preview.id) {
           throw Exception('The ride code changed. Reopen the preview.');
@@ -437,6 +544,10 @@ class _JoinCodeDialogState extends State<_JoinCodeDialog> {
             if (_preview != null) ...[
               Text(_preview!.title,
                   style: Theme.of(context).textTheme.titleMedium),
+              if (_preview!.status == 'CANCELLED') const Text('Ride cancelled'),
+              Text(rideDepartureLabel(_preview!)),
+              if (_preview!.waypoints.isNotEmpty)
+                Text('Meeting point: ${_preview!.waypoints.first.name}'),
               if (_preview!.briefing.isNotEmpty)
                 BriefingSummary(_preview!.briefing),
               for (final p
@@ -449,7 +560,8 @@ class _JoinCodeDialogState extends State<_JoinCodeDialog> {
                 onPressed: _busy ? null : () => Navigator.pop(context),
                 child: const Text('Cancel')),
             FilledButton(
-                onPressed: _busy ? null : _join,
+                onPressed:
+                    _busy || _preview?.status == 'CANCELLED' ? null : _join,
                 child: Text(_busy
                     ? 'Please wait…'
                     : _preview == null

@@ -1,0 +1,9 @@
+.family-page { max-width: 44rem; margin: auto; padding: 2rem 1rem 7rem; }
+.family-page :is(p,label,li,h1,h2) { margin-block: .65rem; }
+.family-page label, .family-page textarea, .family-page select { display: block; }
+.family-page textarea { width: 100%; min-height: 4.5rem; }
+.family-page :is(button,select), .family-indicator button { padding: .4rem .7rem; border: 1px solid currentColor; border-radius: .4rem; min-height: 42px; }
+.family-page :is(a,button):focus-visible, .family-indicator :focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+.family-indicator { position: fixed; bottom: max(.7rem,env(safe-area-inset-bottom)); right: .7rem; z-index: 1600; max-width: min(22rem,calc(100vw - 1.4rem)); max-height: 30vh; overflow: auto; overflow-wrap: anywhere; padding: .6rem .8rem; border: 1px solid #125750; background: #fff; color: #173e3a; box-shadow: 0 2px 12px #0003; border-radius: .65rem; }
+.family-indicator span { display: block; }
+.family-indicator a { margin-right: .7rem; }

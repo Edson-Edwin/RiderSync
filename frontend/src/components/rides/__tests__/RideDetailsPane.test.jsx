@@ -1,6 +1,6 @@
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import RideDetailsPane from '../RideDetailsPane';
 import { TrackingAPI } from '../../../api';
@@ -9,7 +9,7 @@ import { useLiveTracking } from '../../../context/LiveTrackingContext';
 vi.mock('../../../api', () => ({ TrackingAPI: { createWebSocket: vi.fn() } }));
 vi.mock('../../../context/LiveTrackingContext', () => ({ useLiveTracking: vi.fn() }));
 const user = { id: 'rider-one', full_name: 'Test Rider', role: 'ROLE_USER' };
-const ride = { id: 'ride-one', creator_id: user.id, title: 'Test ride', privacy: 'PRIVATE', join_code: 'RIDE123', scheduled_at: '2027-01-15T09:00:00Z', total_distance_km: 80, estimated_duration_min: 120, waypoints: [{ sequence_order: 1, location_name: 'End' }, { sequence_order: 0, location_name: 'Start' }], participants: [{ user_id: user.id, full_name: user.full_name, status: 'ACCEPTED' }, { user_id: 'other', full_name: 'Other Rider', status: 'ACCEPTED' }, { user_id: 'other', full_name: 'Other Rider', status: 'ACCEPTED' }] };
+const ride = { id: 'ride-one', creator_id: user.id, title: 'Test ride', status: 'PUBLISHED', privacy: 'PRIVATE', join_code: 'RIDE123', scheduled_at: '2027-01-15T09:00:00Z', total_distance_km: 80, estimated_duration_min: 120, waypoints: [{ sequence_order: 1, location_name: 'End' }, { sequence_order: 0, location_name: 'Start' }], participants: [{ user_id: user.id, full_name: user.full_name, status: 'ACCEPTED' }, { user_id: 'other', full_name: 'Other Rider', status: 'ACCEPTED' }, { user_id: 'other', full_name: 'Other Rider', status: 'ACCEPTED' }] };
 let tracking, stream;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -19,9 +19,17 @@ beforeEach(() => {
 });
 const load = props => render(<MemoryRouter><RideDetailsPane selectedRide={ride} user={user} {...props} /></MemoryRouter>);
 
+it('gives only the ride owner an entry to manage event listing consent', () => {
+  const owner = load({});
+  expect(screen.getByRole('button', {name:'Manage event listings'})).toBeVisible();
+  owner.unmount();
+  load({user:{id:'other'}});
+  expect(screen.queryByRole('button', {name:'Manage event listings'})).toBeNull();
+});
+
 it('preserves map, chat, invite, deletion, route order and unique participants', () => {
   const map = vi.fn(), invite = vi.fn(), remove = vi.fn();
-  const view = load({ onOpenMapWithRide: map, onShowInviteModal: invite, onDeleteRide: remove, liveLocations: [{ user_id: 'other' }] });
+  const view = load({ onOpenMapWithRide: map, onShowInviteModal: invite, onDeleteRide: remove, liveLocations: [{ user_id: 'other', timestamp: new Date().toISOString(), age_seconds: 0 }] });
   fireEvent.click(screen.getByRole('button', { name: 'View Map' })); expect(map).toHaveBeenCalledWith(ride);
   expect(screen.getByRole('link', { name: 'Ride group chat' })).toHaveAttribute('href', '/rides/ride-one/chat');
   fireEvent.click(screen.getByRole('button', { name: 'Invite' })); expect(invite).toHaveBeenCalledWith(true, expect.any(HTMLButtonElement));
@@ -114,4 +122,44 @@ it('copies a shareable install and join URL preserving the code supplied by the 
   fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
   expect(await screen.findByRole('status')).toHaveTextContent('Invite link copied');
   expect(clipboard.writeText).toHaveBeenCalledWith(`${window.location.origin}/join/aB3xY7kQ`);
+});
+
+it('ages a quiet rider and ignores delayed updates after a stop', () => {
+  vi.useFakeTimers();
+  const stamp = new Date().toISOString();
+  const view = load({ liveLocations: [{ user_id: 'other', timestamp: stamp, age_seconds: 20 }] });
+  try {
+    expect(screen.getByRole('img', { name: 'Location delayed' })).toBeVisible();
+    act(() => vi.advanceTimersByTime(15000));
+    expect(screen.getByRole('img', { name: 'Last known location' })).toBeVisible();
+    act(() => stream.onmessage({ data: JSON.stringify({ user_id: 'other', timestamp: stamp, speed_kmh: -1 }) }));
+    act(() => stream.onmessage({ data: JSON.stringify({ user_id: 'other', timestamp: stamp, age_seconds: 0 }) }));
+    expect(screen.getByRole('img', { name: 'Stopped sharing' })).toBeVisible();
+  } finally { view.unmount(); vi.useRealTimers(); }
+});
+
+it('shows Invite friends as a separate step after publication and reports the in-app result', () => {
+  const openInvite = vi.fn();
+  load({ justPublished: true, onShowInviteModal: openInvite, inviteReceiptEmail: 'friend@example.test' });
+  expect(screen.getByText('Ride published.')).toHaveAttribute('role', 'status');
+  expect(screen.getByText(/Invitation added for friend@example.test/)).toHaveTextContent('The rider can review it in RiderSync.');
+  expect(screen.queryByRole('button', { name: 'Invite', exact: true })).toBeNull();
+  const next = screen.getByRole('button', { name: 'Invite friends' });
+  fireEvent.click(next);
+  expect(openInvite).toHaveBeenCalledWith(true, next);
+});
+
+it('only offers the leader an invite while the ride is accepting new invitations', () => {
+  load({ selectedRide: { ...ride, status: 'ACTIVE' }, onShowInviteModal: vi.fn() });
+  expect(screen.queryByRole('button', { name: 'Invite', exact: true })).toBeNull();
+});
+
+it('opens an active ride with sharing off and only publishes after the rider chooses an audience', () => {
+  tracking.isTracking = false;
+  tracking.trackingRideId = null;
+  load({ selectedRide: { ...ride, status: 'ACTIVE' } });
+  expect(tracking.startTracking).not.toHaveBeenCalled();
+  expect(screen.getByRole('link', { name: 'Manage private family sharing' })).toHaveAttribute('href', '/rides/ride-one/family-sharing');
+  fireEvent.click(screen.getByRole('button', { name: 'Share with ride members' }));
+  expect(tracking.startTracking).toHaveBeenCalledWith('ride-one', ride.title);
 });

@@ -1,3 +1,4 @@
+import {recordedMoney} from '../../../lib/bookingMoney';
 import ConfirmBookingButton from './ConfirmBookingButton';
 import BookingFinances from './BookingFinances';
 
@@ -8,8 +9,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   useOwnerDashboardQuery,
   useUpdateBookingStatusMutation,
-  useDeleteAgencyMutation,
-  formatPrice
+  useDeleteAgencyMutation
 } from '../../../rentApi';
 import {
   Bike,
@@ -479,7 +479,7 @@ export default function OwnerDashboard() {
                         {b.status}
                       </span>
                       <p style={{ fontSize: '14px', fontWeight: 800, marginTop: '4px', color: '#09090b' }}>
-                        {formatPrice(b.totalAmount)}
+                        {recordedMoney(b.totalAmount,b.currency)}
                       </p>
                     </div>
                   </div>
@@ -523,6 +523,9 @@ export default function OwnerDashboard() {
                   )}
 
                   {/* Action for CONFIRMED bookings: Handover & Start */}
+                  {['CONFIRMED','ACTIVE','COMPLETED'].includes(b.status) && (
+                    <Link to={`/rental-owner/bookings/${encodeURIComponent(b.id)}#handover`}>Open pickup and return checklist</Link>
+                  )}
                   {b.status === 'CONFIRMED' && (
                     <div style={{ display: 'flex', gap: '8px', borderTop: '1px solid #d4d4d8', paddingTop: '10px' }}>
                       <button
@@ -540,7 +543,7 @@ export default function OwnerDashboard() {
                           cursor: 'pointer',
                         }}
                       >
-                        Handover & Start Ride
+                        Mark rental active
                       </button>
                     </div>
                   )}
@@ -623,10 +626,11 @@ export default function OwnerDashboard() {
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <p style={{ fontSize: '14px', fontWeight: 800, color: '#09090b' }}>
-                      {formatPrice(bp.bookedValue) ?? 'Unavailable'}
+                      {recordedMoney(bp.bookedValue,bp.currency || dashboard.financialSummary?.currency)}
                     </p>
                     <p style={{ fontSize: '11px', color: '#71717a' }}>
                       {bp.bookingsCount} booking(s)
+                      {bp.unknownCurrencyBookings>0 && <span> · {bp.unknownCurrencyBookings} with unrecorded currency excluded</span>}
                     </p>
                   </div>
                 </div>

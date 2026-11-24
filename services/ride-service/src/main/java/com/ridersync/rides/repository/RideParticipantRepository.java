@@ -30,10 +30,32 @@ public interface RideParticipantRepository extends JpaRepository<RideParticipant
         """,nativeQuery=true)
     List<Object[]> waitingPositions(@org.springframework.data.repository.query.Param("userId") UUID userId);
 
-    List<RideParticipant> findByUserId(UUID userId);
+    List<RideParticipant> findByUserIdAndStatusIn(UUID userId, List<String> statuses);
     Optional<RideParticipant> findByRideIdAndUserId(UUID rideId, UUID userId);
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @org.springframework.data.jpa.repository.Query("SELECT p FROM RideParticipant p WHERE p.rideId = :rideId AND p.userId = :userId")
     Optional<RideParticipant> findForUpdate(@org.springframework.data.repository.query.Param("rideId") UUID rideId, @org.springframework.data.repository.query.Param("userId") UUID userId);
+    @org.springframework.data.jpa.repository.Query(value="""
+        SELECT EXISTS(SELECT 1 FROM rides_schema.ride_moderation_removals WHERE ride_id=:ride AND user_id=:user)
+        """,nativeQuery=true)
+    boolean wasRemoved(@org.springframework.data.repository.query.Param("ride") UUID ride,
+                       @org.springframework.data.repository.query.Param("user") UUID user);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query(value="""
+        INSERT INTO rides_schema.ride_moderation_removals(ride_id,user_id)
+        SELECT ride_id,user_id FROM rides_schema.ride_participants WHERE ride_id=:ride AND user_id=:user
+        ON CONFLICT DO NOTHING
+        """,nativeQuery=true)
+    void recordRemoval(@org.springframework.data.repository.query.Param("ride") UUID ride,
+                       @org.springframework.data.repository.query.Param("user") UUID user);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query(value="""
+        DELETE FROM rides_schema.ride_moderation_removals WHERE ride_id=:ride AND user_id=:user
+        """,nativeQuery=true)
+    void clearRemoval(@org.springframework.data.repository.query.Param("ride") UUID ride,
+                      @org.springframework.data.repository.query.Param("user") UUID user);
+
     void deleteByRideIdAndUserId(UUID rideId, UUID userId);
 }

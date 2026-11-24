@@ -24,5 +24,10 @@ export function clearBookingAttempt(scope, attempt) {
 
 export function sameBooking(first, second) {
   return first?.listingId === second.listingId && first.pricingUnit === second.pricingUnit &&
-    first.startTime === second.startTime && first.endTime === second.endTime && first.renterName === second.renterName;
+    first.startTime === second.startTime && first.endTime === second.endTime && first.renterName === second.renterName &&
+    first.reviewedTermsKey === second.reviewedTermsKey &&
+    first.reviewedQuote?.pricingSelection === second.reviewedQuote?.pricingSelection &&
+    first.reviewedQuote?.currency === second.reviewedQuote?.currency &&
+    first.reviewedQuote?.unitPrice === second.reviewedQuote?.unitPrice &&
+    first.reviewedQuote?.totalAmount === second.reviewedQuote?.totalAmount;
 }

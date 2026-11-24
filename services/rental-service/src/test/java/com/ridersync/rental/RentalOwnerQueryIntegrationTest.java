@@ -9,8 +9,8 @@ import org.junit.jupiter.api.Test;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -68,7 +68,7 @@ class RentalOwnerQueryIntegrationTest {
 
     private void booking(RentalListing listing, BookingStatus status, PaymentStatus payment, BigDecimal amount, int index) {
         var b = new Booking(); b.setListing(listing); b.setRenterUserId(UUID.randomUUID());
-        b.setStatus(status); b.setPaymentStatus(payment);
+        b.setStatus(status); b.setPaymentStatus(payment); b.setCurrency("INR");
         b.setPricingUnit(PricingUnit.DAILY); b.setUnitPrice(BigDecimal.TEN);
         b.setTotalAmount(amount);
         var start = java.time.ZonedDateTime.now().plusDays(index);
@@ -153,6 +153,23 @@ class RentalOwnerQueryIntegrationTest {
             assertTrue(json.has(field) && json.get(field).isNull(), field + " must be explicitly unavailable");
         }
         assertNull(dashboard.getOverview().getTotalRevenue());
+    }
+
+    @Test void anUnspecifiedLegacyCurrencyDoesNotBecomeAnInrTotal() {
+        var owner=UUID.randomUUID();
+        var bike=listing(owner,ListingStatus.ACTIVE);
+        booking(bike,BookingStatus.CONFIRMED,PaymentStatus.UNPAID,new BigDecimal("300.25"),1);
+        booking(bike,BookingStatus.COMPLETED,PaymentStatus.PAID,new BigDecimal("800.50"),2);
+        entityManager.flush();
+        entityManager.createNativeQuery("UPDATE rental_schema.bookings SET currency=NULL WHERE listing_id=:bike AND status='COMPLETED'")
+                .setParameter("bike",bike.getId()).executeUpdate();
+        entityManager.clear();
+        var summary=service.getDashboard(owner).getFinancialSummary();
+        assertEquals("INR",summary.getCurrency());
+        assertEquals(1,summary.unknownCurrencyBookings());
+        assertEquals(0,new BigDecimal("300.25").compareTo(summary.bookedValue()));
+        assertNull(summary.getCollectedAmount());
+        assertNull(summary.getPayoutAmount());
     }
 
     private BigDecimal valueOf(List<BookingOwnerDto> rows) {

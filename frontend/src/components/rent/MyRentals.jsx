@@ -1,3 +1,4 @@
+import {recordedMoney} from '../../lib/bookingMoney';
 import AppPagination from '../core/AppPagination';
 import { useCollectionPage } from '../../hooks/useCollectionPage';
 import React, { useState } from 'react';
@@ -63,7 +64,7 @@ function BookingCard({ booking }) {
         {booking.paymentStatus && (
           <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
             <CreditCard size={12} />
-            {booking.paymentStatus}
+            Recorded payment · {booking.paymentStatus}
           </span>
         )}
       </div>
@@ -81,13 +82,13 @@ function BookingCard({ booking }) {
         <div>
           <p style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '3px' }}>Pricing</p>
           <p style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-            {booking.pricingUnit} · ₹{Number(booking.unitPrice).toLocaleString('en-IN')}
+            {booking.pricingUnit} · {recordedMoney(booking.unitPrice,booking.currency)}
           </p>
         </div>
         <div>
           <p style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '3px' }}>Total</p>
           <p style={{ fontSize: '15px', fontWeight: 800, fontFamily: 'var(--font-display)', color: 'var(--accent-teal)' }}>
-            ₹{Number(booking.totalAmount).toLocaleString('en-IN')}
+            {recordedMoney(booking.totalAmount,booking.currency)}
           </p>
         </div>
       </div>

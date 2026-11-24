@@ -5,6 +5,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 import time
 import urllib.request
+import uuid
 from smoke import docker, ok, request
 
 
@@ -40,61 +41,79 @@ def verify(start, prefix, common, database, redis, rides, token, outsider_token,
     docker('restart', prefix+'-chat'); chat = base('chat'); healthy(chat)
     assert ok(chat, '/api/v1/chat/messages?ride_id='+ride_id, token=token)['messages'][0]['id'] == first['id']
 
-    loc = {'ride_id': ride_id, 'user_id': user_id, 'latitude': 9.1, 'longitude': 76.1,
+    tracking_ride = ok(rides, '/api/v1/rides', {
+        'title': 'Hybrid tracking ride', 'privacy': 'PRIVATE', 'departure_mode': 'IMMEDIATE',
+        'waypoints': [{'sequence_order': 0, 'latitude': 9, 'longitude': 76},
+                      {'sequence_order': 1, 'latitude': 9.01, 'longitude': 76.01}],
+    }, token)
+    tracking_ride_id = tracking_ride['id']
+    sharing = '/api/v1/rides/' + tracking_ride_id + '/group-sharing'
+    publish_path = '/api/v1/ws/broadcast'
+    ok(rides, f'/api/v1/rides/{tracking_ride_id}/start', {}, token)
+
+    def consent():
+        return ok(rides, sharing, {'request_id': str(uuid.uuid4()), 'duration_minutes': 60}, token)['grant_id']
+
+    loc = {'ride_id': tracking_ride_id, 'user_id': user_id, 'latitude': 9.1, 'longitude': 76.1,
            'speed_kmh': 20, 'timestamp': dt.datetime.now(dt.timezone.utc).isoformat()}
     # GPS has never started: success must already mean shared state is persisted.
-    result = ok(realtime, '/api/v1/ws/broadcast', loc, token)
+    assert request(realtime, publish_path, loc, token)[0] == 403
+    grant = consent()
+    headers = {'X-Ride-Sharing-Grant': grant}
+    result = ok(realtime, publish_path, loc, token, headers=headers)
     assert result['gps_persisted'] and not result['telemetry_queued'], result
     gps = start('gps', 'ridersync-render-gps:test', {**env,
                 'PORT': '9999', 'X_ZOHO_CATALYST_LISTEN_PORT': '8080'}, public=True, limited=True)
     healthy(gps)
-    positions_path = '/api/v1/gps/ride/'+ride_id
+    positions_path = '/api/v1/gps/ride/'+tracking_ride_id
     assert ok(gps, positions_path, token=token)['riders'][0]['latitude'] == 9.1
     assert request(gps, positions_path)[0] == 401
     assert request(gps, positions_path, token=outsider_token)[0] == 403
-    assert request(realtime, '/api/v1/ws/locations?ride_id='+ride_id, token=outsider_token)[0] == 403
+    assert request(realtime, '/api/v1/ws/locations?ride_id='+tracking_ride_id, token=outsider_token)[0] == 403
     assert request(chat, '/api/v1/chat/messages?ride_id='+ride_id, token=outsider_token)[0] == 403
 
     # Sleep/restart is harmless: the read service does not own consumption or state.
     docker('stop', prefix+'-gps')
     loc.update(latitude=9.2, timestamp=dt.datetime.now(dt.timezone.utc).isoformat())
-    ok(realtime, '/api/v1/ws/broadcast', loc, token)
+    ok(realtime, publish_path, loc, token, headers=headers)
     docker('start', prefix+'-gps'); gps = base('gps'); healthy(gps)
     assert ok(gps, positions_path, token=token)['riders'][0]['latitude'] == 9.2
     docker('restart', prefix+'-realtime'); realtime = base('realtime'); healthy(realtime)
-    assert ok(realtime, '/api/v1/ws/locations?ride_id='+ride_id, token=token)[0]['latitude'] == 9.2
+    assert ok(realtime, '/api/v1/ws/locations?ride_id='+tracking_ride_id, token=token)[0]['latitude'] == 9.2
 
     streams = []
     try:
         for _ in range(2):
-            req = urllib.request.Request(realtime+'/ws/tracking?ride_id='+ride_id,
+            req = urllib.request.Request(realtime+'/ws/tracking?ride_id='+tracking_ride_id,
                                          headers={'Authorization':'Bearer '+token})
             streams.append(urllib.request.urlopen(req, timeout=20))
         for stream in streams:
             assert json.loads(stream.readline().decode()[6:])['latitude'] == 9.2
             stream.readline()
         loc.update(latitude=9.3, timestamp=dt.datetime.now(dt.timezone.utc).isoformat())
-        ok(realtime, '/api/v1/ws/broadcast', loc, token)
+        ok(realtime, publish_path, loc, token, headers=headers)
         for stream in streams:
             assert json.loads(stream.readline().decode()[6:])['latitude'] == 9.3
     finally:
         for stream in streams:
             stream.close()
 
+    ok(rides, f'{sharing}/{grant}', token=token, method='DELETE')
+    assert request(realtime, publish_path, loc, token, headers=headers)[0] == 403
     loc.update(speed_kmh=-1, timestamp=dt.datetime.now(dt.timezone.utc).isoformat())
-    ok(realtime, '/api/v1/ws/broadcast', loc, token)
+    ok(realtime, publish_path, loc, token)
     assert ok(gps, positions_path, token=token)['count'] == 0, 'Stopped sharing leaked through GPS'
     docker('pause', redis)
     try:
         started = time.monotonic()
-        assert request(realtime, '/api/v1/ws/broadcast', loc, token)[0] == 503
+        assert request(realtime, publish_path, loc, token)[0] == 503
         assert request(gps, positions_path, token=token)[0] == 503
         assert time.monotonic()-started < 15, 'Storage failures exceeded request budget'
     finally:
         docker('unpause', redis)
     healthy(gps); healthy(realtime)
     loc.update(speed_kmh=20, timestamp=dt.datetime.now(dt.timezone.utc).isoformat())
-    ok(realtime, '/api/v1/ws/broadcast', loc, token)
+    ok(realtime, publish_path, loc, token, headers={'X-Ride-Sharing-Grant': consent()})
     assert ok(gps, positions_path, token=token)['count'] == 1
     # Bounded concurrency regression, not a cloud capacity claim.
     def read_position(_):

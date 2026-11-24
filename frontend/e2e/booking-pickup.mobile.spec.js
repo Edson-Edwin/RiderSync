@@ -76,7 +76,8 @@ test('owner ledger identifies the pickup name and earlier bookings report missin
   await expect(history.locator('time')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Call pickup contact' })).toHaveCount(0);
   await page.getByRole('link', { name: 'Contact RiderSync support' }).click();
-  await expect(page.getByLabel('Ride, booking, message or agency reference')).toHaveValue(old.id);
+  await expect(page.getByLabel('Link to a RiderSync record (optional)')).toHaveValue('BOOKING');
+  await expect(page.getByLabel('Booking ID')).toHaveValue(old.id);
 });
 
 test('an unavailable booking reveals no pickup information on a direct visit', async ({ page }) => {

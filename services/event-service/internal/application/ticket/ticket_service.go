@@ -9,7 +9,15 @@ import (
 	"github.com/ridersync/event-service/internal/domain/ticket"
 )
 
-var ErrPaymentsUnavailable = errors.New("paid checkout is not available yet")
+var ErrPaymentsUnavailable = errors.New("Paid checkout is unavailable until the payment provider and commercial terms are configured.")
+
+type CheckoutUnavailable struct {
+	Currency   *string
+	PriceMinor *int64
+}
+
+func (*CheckoutUnavailable) Error() string { return ErrPaymentsUnavailable.Error() }
+func (*CheckoutUnavailable) Unwrap() error { return ErrPaymentsUnavailable }
 
 type TicketService interface {
 	Checkout(ctx context.Context, userID uuid.UUID, eventID uuid.UUID) (*ticket.Ticket, error)
@@ -40,7 +48,7 @@ func (s *ticketService) Checkout(ctx context.Context, userID uuid.UUID, eventID 
 	}
 
 	// Admission cannot be sold until a verified payment and capacity transaction exists.
-	return nil, ErrPaymentsUnavailable
+	return nil, &CheckoutUnavailable{Currency: event.Currency, PriceMinor: event.TicketPriceMinor}
 }
 
 func (s *ticketService) GetMyTickets(ctx context.Context, userID uuid.UUID) ([]*ticket.Ticket, error) {

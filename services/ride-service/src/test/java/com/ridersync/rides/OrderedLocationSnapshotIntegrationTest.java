@@ -11,9 +11,9 @@ import jakarta.persistence.EntityManager;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.jpa.properties.hibernate.generate_statistics=true"})
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
-@Import(RideService.class)
+@Import({RideService.class, com.ridersync.rides.service.RideDraftService.class})
 @Testcontainers
 @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
 class OrderedLocationSnapshotIntegrationTest {
@@ -38,10 +38,10 @@ class OrderedLocationSnapshotIntegrationTest {
     @Autowired RideRepository rides;
     @Autowired RideService service;
     @Autowired EntityManager entityManager;
-    @MockBean GraphHopperClient graphHopper;
-    @MockBean RideEventPublisher publisher;
-    @MockBean JspritOptimizerService optimizer;
-    @MockBean AuthServiceClient auth;
+    @MockitoBean GraphHopperClient graphHopper;
+    @MockitoBean RideEventPublisher publisher;
+    @MockitoBean JspritOptimizerService optimizer;
+    @MockitoBean AuthServiceClient auth;
 
     @Autowired com.ridersync.rides.repository.RideParticipantRepository participants;
     @Autowired com.ridersync.rides.repository.RideLocationSnapshotRepository snapshots;
@@ -66,6 +66,24 @@ class OrderedLocationSnapshotIntegrationTest {
         var legacy=rides.save(Ride.builder().creatorId(user).title("Legacy creator").status("ACTIVE").privacy("PRIVATE").build());
         assertTrue(service.getMembership(legacy.getId(),user).isMember());
         assertEquals("ACCEPTED",service.getMembership(legacy.getId(),user).getStatus());
+    }
+
+    @Test @org.springframework.transaction.annotation.Transactional
+    void backgroundSnapshotReadsArePersonalAndExpire() {
+        UUID owner = UUID.randomUUID(), friend = UUID.randomUUID();
+        UUID ride = acceptedRide(owner);
+        participants.save(com.ridersync.rides.domain.RideParticipant.builder()
+                .rideId(ride).userId(friend).role("RIDER").status("ACCEPTED").build());
+        service.saveLocationSnapshot(ride, owner, 10.0, 76.0, 0.0, 0.0);
+        assertTrue(service.getRideLocationSnapshots(ride, friend).isEmpty());
+        assertEquals(1, service.getRideLocationSnapshots(ride, owner).size());
+
+        snapshots.upsertLatest(UUID.randomUUID(), ride, friend, 9.0, 75.0, 0.0, 0.0,
+                java.time.ZonedDateTime.now().minusHours(25));
+        assertTrue(service.getRideLocationSnapshots(ride, friend).isEmpty());
+        service.purgeExpiredLocationSnapshots();
+        assertTrue(snapshots.findByRideIdAndUserId(ride, friend).isEmpty());
+        assertTrue(snapshots.findByRideIdAndUserId(ride, owner).isPresent());
     }
 
     @Test void lateRequestsCannotRewindSnapshotsAndCoordinatesStayExact() throws Exception {

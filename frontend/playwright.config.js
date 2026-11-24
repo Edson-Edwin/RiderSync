@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const liveBackend = process.env.RIDERSYNC_LIVE_E2E === '1';
+
 /**
  * @see https://playwright.dev/docs/test-configuration
  */
@@ -53,7 +55,7 @@ export default defineConfig({
   ],
 
   /* Run your local dev server before starting the tests */
-  webServer: {
+  webServer: liveBackend ? undefined : {
     command: 'npm run build && npm run preview -- --host 127.0.0.1 --port 3000',
     url: 'http://127.0.0.1:3000',
     reuseExistingServer: !process.env.CI,

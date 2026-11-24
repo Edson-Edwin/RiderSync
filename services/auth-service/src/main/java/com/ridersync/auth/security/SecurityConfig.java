@@ -2,6 +2,7 @@ package com.ridersync.auth.security;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -9,7 +10,6 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 
 @Configuration
 @EnableWebSecurity
@@ -34,22 +34,15 @@ public class SecurityConfig {
                 .exceptionHandling(e -> e.authenticationEntryPoint(new org.springframework.security.web.authentication.HttpStatusEntryPoint(org.springframework.http.HttpStatus.UNAUTHORIZED)))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers(
-                                new AntPathRequestMatcher("/api/v1/auth/register"),
-                                new AntPathRequestMatcher("/api/v1/auth/login"),
-                                new AntPathRequestMatcher("/api/v1/auth/token"),
-                                new AntPathRequestMatcher("/api/v1/auth/refresh"),
-                                new AntPathRequestMatcher("/api/v1/auth/password-reset-request"),
-                                new AntPathRequestMatcher("/api/v1/auth/password-reset-confirm"),
-                                new AntPathRequestMatcher("/api/v1/auth/verify-otp"),
-                                new AntPathRequestMatcher("/api/v1/auth/resend-otp"),
-                                new AntPathRequestMatcher("/api/v1/internal/**"),
-                                new AntPathRequestMatcher("/health"),
-                                new AntPathRequestMatcher("/actuator/**"),
-                                new AntPathRequestMatcher("/error")
-                        ).permitAll()
-                        .requestMatchers(new AntPathRequestMatcher("/api/v1/admin/**")).hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/sos/ack",
+                                "/api/v1/notifications/provider/brevo").permitAll()
+                        .requestMatchers("/api/v1/auth/register", "/api/v1/auth/login",
+                                "/api/v1/auth/token", "/api/v1/auth/refresh",
+                                "/api/v1/auth/password-reset-request", "/api/v1/auth/password-reset-confirm",
+                                "/api/v1/auth/verify-otp", "/api/v1/auth/resend-otp",
+                                "/api/v1/internal/**", "/health", "/actuator/**", "/error").permitAll()
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

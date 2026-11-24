@@ -5,13 +5,20 @@ import '../services/rental_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/place_picker.dart';
+import '../widgets/rental_date_picker.dart';
 import 'rental_bookings_screen.dart';
 import 'rental_details_screen.dart';
 
 class RentalsScreen extends StatefulWidget {
   final GeocodingResult? initialPlace;
   final String? pickupName;
-  const RentalsScreen({super.key, this.initialPlace, this.pickupName});
+  final DateTime? suggestedPickup, suggestedReturn;
+  const RentalsScreen(
+      {super.key,
+      this.initialPlace,
+      this.pickupName,
+      this.suggestedPickup,
+      this.suggestedReturn});
   @override
   State<RentalsScreen> createState() => _RentalsScreenState();
 }
@@ -23,10 +30,93 @@ class _RentalsScreenState extends State<RentalsScreen> {
   String? _error;
   int _page = 0, _version = 0, _radius = 25000;
   String _pricing = 'ALL';
+  DateTime? _start, _end;
+  bool get _dated => _start != null && _end != null;
+  String _datedSort = 'price_asc';
+  final _compare = <String, RentalListing>{};
+  static const _radii = [10000, 25000, 50000, 100000];
+
+  void _changed() {
+    _page = 0;
+    _compare.clear();
+    _load();
+  }
+
+  Future<void> _pickTime(bool pickup) async {
+    final value = await pickRentalTime(context,
+        pickup: pickup,
+        now: DateTime.now(),
+        start: _start,
+        current: pickup ? _start : _end);
+    if (!mounted || value == null) return;
+    setState(() {
+      if (pickup) {
+        _start = value;
+      } else {
+        _end = value;
+      }
+    });
+    _changed();
+  }
+
+  Future<void> _openListing(RentalListing listing) async {
+    final rescan = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => RentalDetailsScreen(
+                id: listing.id,
+                pickupName: widget.pickupName,
+                suggestedPickup: _start,
+                suggestedReturn: _end,
+                searchSelection: listing.tripQuote == null ? null : _pricing,
+                searchQuote: listing.tripQuote,
+                searchTermsKey: listing.data['termsKey'] as String?)));
+    if (mounted && rescan == true) {
+      setState(_compare.clear);
+      await _load();
+    }
+  }
+
+  Future<void> _compareSelected() async {
+    if (_compare.length < 2 || !_dated) return;
+    await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+                scrollable: true,
+                title: const Text('Compare rentals'),
+                content: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('${shortDate(_start)} – ${shortDate(_end)}'),
+                      for (final bike in _compare.values) ...[
+                        const Divider(),
+                        Text(bike.title,
+                            style: Theme.of(ctx).textTheme.titleMedium),
+                        Text(bike.data['agencyName']?.toString() ??
+                            'Individual provider'),
+                        if (bike.data['distanceMeters'] is num)
+                          Text(
+                              '${((bike.data['distanceMeters'] as num) / 1000).toStringAsFixed(1)} km from pickup area'),
+                        Text(
+                            'Trip rental: ${bike.tripQuote!.total} · ${bike.tripQuote!.calculation}'),
+                        for (final e in bike.terms.entries)
+                          Text('${e.key}: ${e.value}'),
+                      ]
+                    ]),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Close'))
+                ]));
+  }
+
   @override
   void initState() {
     super.initState();
     _place = widget.initialPlace;
+    _start = widget.suggestedPickup?.toLocal();
+    _end = widget.suggestedReturn?.toLocal();
     if (_place != null) _load();
   }
 
@@ -37,12 +127,24 @@ class _RentalsScreenState extends State<RentalsScreen> {
       _place = place;
       _page = 0;
     });
-    await _load();
+    _changed();
   }
 
   Future<void> _load() async {
-    if (_place == null) return;
     final version = ++_version;
+    if (_place == null) return;
+    final problem = (_start == null) != (_end == null)
+        ? 'Choose both pickup and return times to check available rentals.'
+        : RentalService.periodError(_start, _end, DateTime.now());
+    if (problem != null) {
+      setState(() {
+        _result = null;
+        _error = problem;
+        _loading = false;
+        _compare.clear();
+      });
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -53,8 +155,18 @@ class _RentalsScreenState extends State<RentalsScreen> {
           longitude: _place!.location.longitude,
           page: _page,
           radius: _radius,
-          pricing: _pricing);
-      if (mounted && version == _version) setState(() => _result = result);
+          pricing: _pricing,
+          sort: _dated ? _datedSort : 'distance',
+          start: _start,
+          end: _end);
+      if (mounted && version == _version)
+        setState(() {
+          _result = result;
+          for (final listing in result.listings) {
+            if (_compare.containsKey(listing.id))
+              _compare[listing.id] = listing;
+          }
+        });
     } catch (e) {
       if (mounted && version == _version) {
         setState(() => _error = friendlyError(e));
@@ -75,8 +187,24 @@ class _RentalsScreenState extends State<RentalsScreen> {
                   MaterialPageRoute(
                       builder: (_) => const RentalBookingsScreen())))
         ]),
+        bottomNavigationBar: _compare.isEmpty
+            ? null
+            : SafeArea(
+                child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: FilledButton(
+                        onPressed:
+                            _compare.length >= 2 && !_loading && _error == null
+                                ? _compareSelected
+                                : null,
+                        child: Text(_compare.length < 2
+                            ? 'Select another bike to compare'
+                            : 'Compare ${_compare.length} rentals')))),
         body: RefreshIndicator(
-            onRefresh: _load,
+            onRefresh: () async {
+              setState(_compare.clear);
+              await _load();
+            },
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(20),
@@ -87,6 +215,29 @@ class _RentalsScreenState extends State<RentalsScreen> {
                 const Text(
                     'Find a motorcycle nearby and send a booking request to its owner.',
                     style: TextStyle(color: AppTheme.muted)),
+                OutlinedButton(
+                    onPressed: () => _pickTime(true),
+                    child: Text(_start == null
+                        ? 'Choose pickup time'
+                        : 'Pickup: ${shortDate(_start)}')),
+                OutlinedButton(
+                    onPressed: () => _pickTime(false),
+                    child: Text(_end == null
+                        ? 'Choose return time'
+                        : 'Return: ${shortDate(_end)}')),
+                if (_start != null || _end != null)
+                  TextButton(
+                      onPressed: () {
+                        setState(() {
+                          _start = null;
+                          _end = null;
+                        });
+                        _changed();
+                      },
+                      child: const Text('Browse without dates')),
+                Text(_dated
+                    ? 'Times use your device’s time zone. Search checks the full interval. Availability can change before booking.'
+                    : 'Add pickup and return times to see availability and the price for your trip.'),
                 const SizedBox(height: 20),
                 OutlinedButton.icon(
                     onPressed: _choosePlace,
@@ -108,16 +259,17 @@ class _RentalsScreenState extends State<RentalsScreen> {
                             _pricing = entry.key;
                             _page = 0;
                           });
-                          _load();
+                          _changed();
                         }),
                 ]),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<int>(
+                    key: ValueKey(_radius),
                     initialValue: _radius,
                     decoration:
                         const InputDecoration(labelText: 'Search distance'),
                     items: [
-                      for (final radius in [10000, 25000, 50000, 100000])
+                      for (final radius in _radii)
                         DropdownMenuItem(
                             value: radius, child: Text('${radius ~/ 1000} km'))
                     ],
@@ -127,9 +279,32 @@ class _RentalsScreenState extends State<RentalsScreen> {
                         _radius = value;
                         _page = 0;
                       });
-                      _load();
+                      _changed();
                     }),
                 const SizedBox(height: 20),
+                if (_dated)
+                  DropdownButtonFormField<String>(
+                      initialValue: _datedSort,
+                      isExpanded: true,
+                      decoration:
+                          const InputDecoration(labelText: 'Sort rentals'),
+                      items: [
+                        for (final option in const {
+                          'price_asc': 'Lowest trip price',
+                          'price_desc': 'Highest trip price',
+                          'distance': 'Nearest pickup'
+                        }.entries)
+                          DropdownMenuItem(
+                              value: option.key,
+                              child: Text(option.value,
+                                  overflow: TextOverflow.ellipsis))
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          setState(() => _datedSort = value);
+                          _changed();
+                        }
+                      }),
                 if (_place == null)
                   StatePanel(
                       icon: Icons.two_wheeler,
@@ -147,23 +322,42 @@ class _RentalsScreenState extends State<RentalsScreen> {
                       onAction: _load)
                 else ...[
                   if (_result?.listings.isEmpty ?? true)
-                    const StatePanel(
+                    StatePanel(
                         icon: Icons.two_wheeler,
-                        title: 'No rentals found',
+                        title: _dated
+                            ? 'No bikes available for these times'
+                            : 'No rentals found',
                         message:
-                            'Try a larger search distance or another pickup area.'),
+                            'Try another pickup area, distance or set of dates.',
+                        onAction: _choosePlace,
+                        actionLabel: 'Choose another area'),
+                  if ((_result?.listings.isEmpty ?? true) &&
+                      _radius < _radii.last)
+                    OutlinedButton(
+                        onPressed: () {
+                          setState(() =>
+                              _radius = _radii.firstWhere((r) => r > _radius));
+                          _changed();
+                        },
+                        child: Text(
+                            'Search within ${_radii.firstWhere((r) => r > _radius) ~/ 1000} km')),
+                  if ((_result?.listings.isEmpty ?? true) && _dated)
+                    OutlinedButton(
+                        onPressed: () {
+                          setState(() {
+                            _start = _start!.add(const Duration(hours: 24));
+                            _end = _end!.add(const Duration(hours: 24));
+                          });
+                          _changed();
+                        },
+                        child: const Text('Search 24 hours later')),
                   for (final listing in _result?.listings ?? <RentalListing>[])
                     Padding(
                         padding: const EdgeInsets.only(bottom: 14),
                         child: Card(
                             clipBehavior: Clip.antiAlias,
                             child: InkWell(
-                              onTap: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                      builder: (_) => RentalDetailsScreen(
-                                          id: listing.id,
-                                          pickupName: widget.pickupName))),
+                              onTap: () => _openListing(listing),
                               child: Column(
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
@@ -191,21 +385,59 @@ class _RentalsScreenState extends State<RentalsScreen> {
                                                     style: const TextStyle(
                                                         color: AppTheme.muted)),
                                               const SizedBox(height: 10),
-                                              Wrap(
-                                                  spacing: 12,
-                                                  runSpacing: 6,
-                                                  children: [
-                                                    for (final rate in listing
-                                                        .rates.entries)
-                                                      Text(
-                                                          '${rentalMoney(rate.value)} / ${rate.key == 'HOURLY' ? 'hour' : rate.key == 'DAILY' ? 'day' : '30 days'}',
-                                                          style: const TextStyle(
-                                                              color: AppTheme
-                                                                  .primaryTeal,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w600))
-                                                  ]),
+                                              if (listing.tripQuote
+                                                  case final quote?) ...[
+                                                Text(
+                                                    'Trip rental: ${quote.total}',
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .titleMedium),
+                                                Text(quote.calculation),
+                                                for (final e
+                                                    in listing.terms.entries)
+                                                  Text('${e.key}: ${e.value}'),
+                                                CheckboxListTile(
+                                                    contentPadding:
+                                                        EdgeInsets.zero,
+                                                    title:
+                                                        const Text('Compare'),
+                                                    value: _compare.containsKey(
+                                                        listing.id),
+                                                    onChanged: _compare
+                                                                    .length >=
+                                                                3 &&
+                                                            !_compare
+                                                                .containsKey(
+                                                                    listing.id)
+                                                        ? null
+                                                        : (value) =>
+                                                            setState(() {
+                                                              if (value ==
+                                                                  true) {
+                                                                _compare[listing
+                                                                        .id] =
+                                                                    listing;
+                                                              } else {
+                                                                _compare.remove(
+                                                                    listing.id);
+                                                              }
+                                                            })),
+                                              ] else
+                                                Wrap(
+                                                    spacing: 12,
+                                                    runSpacing: 6,
+                                                    children: [
+                                                      for (final rate in listing
+                                                          .rates.entries)
+                                                        Text(
+                                                            '${rentalMoney(rate.value)} / ${rate.key == 'HOURLY' ? 'hour' : rate.key == 'DAILY' ? 'day' : '30 days'}',
+                                                            style: const TextStyle(
+                                                                color: AppTheme
+                                                                    .primaryTeal,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600))
+                                                    ]),
                                               if (listing.data['distanceMeters']
                                                   is num)
                                                 Padding(

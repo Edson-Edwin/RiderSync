@@ -1,7 +1,9 @@
 package com.ridersync.rental;
 
 import com.ridersync.rental.domain.*;
+import com.ridersync.rental.dto.RentalListingDto;
 import com.ridersync.rental.repository.*;
+import com.ridersync.rental.service.PickupScheduleService;
 import com.ridersync.rental.service.RentalListingService;
 import jakarta.persistence.EntityManager;
 import org.hibernate.SessionFactory;
@@ -9,8 +11,10 @@ import org.junit.jupiter.api.Test;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -19,13 +23,15 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
+import java.util.List;
 import java.util.UUID;
-import java.util.HashSet;
 import static org.junit.jupiter.api.Assertions.*;
 
 @DataJpaTest(properties={"spring.jpa.hibernate.ddl-auto=none","spring.jpa.properties.hibernate.generate_statistics=true","spring.flyway.schemas=rental_schema","spring.flyway.default-schema=rental_schema"})
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
-@Import(RentalListingService.class)
+@Import({RentalListingService.class, PickupScheduleService.class})
+@ImportAutoConfiguration(Jackson2AutoConfiguration.class)
 @Testcontainers
 class RentalPaginationIntegrationTest {
     @Container static PostgreSQLContainer<?> postgres=new PostgreSQLContainer<>(DockerImageName.parse("postgis/postgis:15-3.3").asCompatibleSubstituteFor("postgres")).withInitScript("rental-test-init.sql");
@@ -35,6 +41,7 @@ class RentalPaginationIntegrationTest {
         registry.add("spring.datasource.password",postgres::getPassword);
     }
     @Autowired RentalListingService service;
+    @Autowired PickupScheduleService pickupSchedules;
     @Autowired RentalListingRepository listings;
     @Autowired RentalListingPhotoRepository photos;
     @Autowired AgencyRepository agencies;
@@ -71,13 +78,14 @@ class RentalPaginationIntegrationTest {
         entityManager.flush();entityManager.clear();
         var statistics=entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();statistics.clear();
         var first=service.findActivePage(76,9,10000,0,2,"DAILY","price_desc");
-        assertEquals(2,first.size());assertEquals(new BigDecimal("104.00"),first.get(0).getDailyPrice());
+        assertEquals(List.of("Bike 4", "Bike 3"), first.stream().map(RentalListingDto::getBikeTitle).toList());
+        assertEquals(new BigDecimal("104.00"),first.get(0).getDailyPrice());
         assertEquals(1,first.get(0).getPhotos().size());assertEquals("Agency",first.get(0).getAgencyName());
         assertTrue(statistics.getPrepareStatementCount()<=3,"Only listing, photo and agency batch queries should be used");
-        var ids=new HashSet<UUID>();first.forEach(l -> ids.add(l.getId()));
         var second=service.findActivePage(76,9,10000,1,2,"DAILY","price_desc");
-        assertEquals(2,second.size());second.forEach(l -> assertFalse(ids.contains(l.getId())));
-        assertEquals(1,service.findActivePage(76,9,10000,2,2,"DAILY","price_desc").size());
+        assertEquals(List.of("Bike 2", "Bike 1"), second.stream().map(RentalListingDto::getBikeTitle).toList());
+        var last=service.findActivePage(76,9,10000,2,2,"DAILY","price_desc");
+        assertEquals(List.of("Bike 0"), last.stream().map(RentalListingDto::getBikeTitle).toList());
         assertTrue(service.findActivePage(76,9,10000,0,2,"HOURLY","distance").isEmpty());
         var page = service.findActivePageWithTotal(76,9,10000,10,2,"DAILY","price_desc");
         assertEquals(5L, page.get("total")); assertEquals(3L, page.get("total_pages"));
@@ -86,5 +94,14 @@ class RentalPaginationIntegrationTest {
         assertEquals(2L, service.findActivePageWithTotal(76,9,200,0,2,"DAILY","distance").get("total"));
         assertEquals(5L, service.findAgencyPageWithTotal(agency.getId(),0,2).get("total"));
         assertThrows(IllegalArgumentException.class,()->service.findActivePage(76,9,10000,0,101,"ALL","distance"));
+
+        UUID scheduled = first.get(0).getId();
+        var hours = new PickupScheduleService.Schedule("Asia/Kolkata",
+                List.of(new PickupScheduleService.Window(DayOfWeek.MONDAY, "09:00", "18:00")));
+        pickupSchedules.save(scheduled, owner, new PickupScheduleService.Update(hours, 0L));
+        var detail = service.getListingById(scheduled, null);
+        assertEquals(hours, detail.getPickupSchedule());
+        assertEquals(hours, pickupSchedules.publicSchedule(scheduled).schedule());
+        assertNull(service.getListingById(first.get(1).getId(), null).getPickupSchedule());
     }
 }

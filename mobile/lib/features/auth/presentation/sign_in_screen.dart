@@ -6,6 +6,7 @@ import '../../../theme/app_theme.dart';
 import 'widgets/auth_scaffold.dart';
 import 'sign_up_screen.dart';
 import 'password_reset_screen.dart';
+import '../../../screens/clubs_screen.dart';
 
 class SignInScreen extends ConsumerStatefulWidget {
   final VoidCallback onAuthSuccess;
@@ -137,6 +138,16 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                           child: Text(_error!,
                               style: const TextStyle(
                                   color: AppTheme.accentCrimson))),
+                    TextButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                    builder: (_) =>
+                                        const ClubsScreen(guest: true))),
+                        icon: const Icon(Icons.groups_outlined),
+                        label: const Text('Browse riding clubs')),
                     FilledButton(
                         onPressed: _busy ? null : _login,
                         child:

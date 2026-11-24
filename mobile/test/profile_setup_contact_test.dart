@@ -13,6 +13,7 @@ class _Repository extends ProfileSetupRepository {
   Future<void> updatePersonalInfo(Map<String, dynamic> data) async {
     profiles++;
     expect(data['phone_number'], '+919876543210');
+    expect(data['full_name'], 'കാവ്യ');
   }
 
   @override
@@ -37,6 +38,7 @@ void main() {
     final api = _Repository();
     final setup = ProfileSetupNotifier(api);
     setup.updateField(
+        fullName: '\u00a0കാവ്യ ',
         phone: '98765 43210',
         emergencyName: 'Friend',
         emergencyPhone: 'incomplete');

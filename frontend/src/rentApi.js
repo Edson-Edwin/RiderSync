@@ -33,9 +33,9 @@ export const rentalQueryKeys = {
 // ─── Raw APIs ─────────────────────────────────────────────────────────────────
 
 export const RentalListingsAPI = {
-  nearby: async ({ lat, lon, radius, page, limit, pricing, sort, paginate }, options = {}) => {
+  nearby: async ({ lat, lon, radius, page, limit, pricing, sort, paginate, startTime, endTime }, options = {}) => {
     const query = new URLSearchParams({ lat, lon });
-    for (const [key, value] of Object.entries({ radius, page, limit, pricing, sort, paginate })) {
+    for (const [key, value] of Object.entries({ radius, page, limit, pricing, sort, paginate, startTime, endTime })) {
       if (value != null) query.set(key, String(value));
     }
     return await apiFetch(`/rent/bikes/nearby?${query.toString()}`, options);
@@ -43,6 +43,13 @@ export const RentalListingsAPI = {
 
   get: async (id) => {
     return await apiFetch(`/rent/bikes/${id}`);
+  },
+
+  availability: async (listingId, startTime, endTime, signal) => {
+    const query = new URLSearchParams({ startTime, endTime });
+    const result = await apiFetch(`/rent/bikes/${encodeURIComponent(listingId)}/availability?${query}`, { signal, cache: 'no-store' }, 0);
+    if (typeof result?.available !== 'boolean') throw new Error('Availability response was incomplete.');
+    return result.available;
   },
 
   create: async (listingData) => {

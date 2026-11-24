@@ -57,6 +57,93 @@ void main() {
 
   http.Response reply(Object data) => http.Response(jsonEncode(data), 200);
 
+  testWidgets(
+      'event rental review stays local until the rider searches by area',
+      (tester) async {
+    final calls = <http.Request>[];
+    ApiClient.client = MockClient((request) async {
+      calls.add(request);
+      if (request.url.path.endsWith('/users/me'))
+        return reply({'id': 'rider', 'full_name': 'Asha'});
+      if (request.url.path.endsWith('/events/event')) return reply(fixture());
+      if (request.url.path.endsWith('/nearby'))
+        return reply({'data': [], 'total_pages': 0});
+      throw StateError('Unexpected request ${request.url.path}');
+    });
+    await host(tester);
+    final entry = find.text('Find a rental for this event');
+    await tester.scrollUntilVisible(entry, 150);
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    expect(find.text('Beach'), findsOneWidget);
+    expect(
+        calls.any((r) =>
+            r.url.path.contains('/rent/') || r.url.path.contains('geocod')),
+        isFalse);
+    final submit = find.text('Search nearby motorcycles');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    final search = calls.singleWhere((r) => r.url.path.endsWith('/nearby'));
+    expect(search.url.queryParameters['lat'], '9.9312');
+    expect(search.url.toString(), isNot(contains('event_id')));
+    expect(search.url.toString(), isNot(contains('Beach')));
+    expect(calls.every((r) => r.method == 'GET'), isTrue);
+  });
+
+  testWidgets(
+      'event itinerary saves only the personal plan and displays scheduling warnings',
+      (tester) async {
+    final calls = <http.Request>[];
+    var saved = false;
+    ApiClient.client = MockClient((r) async {
+      calls.add(r);
+      if (r.url.path.endsWith('/users/me'))
+        return reply({'id': 'rider', 'full_name': 'Asha'});
+      if (r.url.path.endsWith('/events/event')) return reply(fixture());
+      if (r.url.path.endsWith('/event-trips/event')) {
+        if (r.method == 'PUT') {
+          saved = true;
+          expect(jsonDecode(r.body),
+              {'expected_revision': 0, 'ride_id': null, 'booking_id': null});
+        }
+        return reply({
+          'revision': saved ? 1 : 0,
+          'saved': saved,
+          'event': {
+            'id': 'event',
+            'availability': 'AVAILABLE',
+            'title': 'Coastal meetup',
+            'rsvp_status': 'WAITLISTED'
+          },
+          'ride': null,
+          'rental': null,
+          'checks': [
+            {
+              'code': 'WAITLIST',
+              'level': 'CHECK',
+              'message': 'Your place at the event is still waitlisted.'
+            }
+          ]
+        });
+      }
+      throw StateError('Unexpected request ${r.url}');
+    });
+    await host(tester);
+    final entry = find.text('My event itinerary');
+    await tester.scrollUntilVisible(entry, 150);
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    expect(find.text('Your RSVP: WAITLISTED'), findsOneWidget);
+    final save = find.text('Save event to my itinerary');
+    await tester.scrollUntilVisible(save, 120);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('Discard private itinerary'), findsOneWidget);
+    expect(calls.where((r) => r.method != 'GET').length, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test(
       'event fields use trimmed Unicode code points and finite venue coordinates',
       () {
@@ -215,6 +302,14 @@ void main() {
     await host(tester);
     expect(find.text('Manage event'), findsNothing);
   });
+
+  Future<void> reveal(WidgetTester tester, Finder finder,
+      {double delta = 180}) async {
+    await tester.scrollUntilVisible(finder, delta,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(finder.hitTestable(), findsOneWidget);
+  }
 
   Future<void> tapFormItem(WidgetTester tester, Finder finder) async {
     await tester.scrollUntilVisible(finder, 180,
@@ -535,6 +630,7 @@ void main() {
         return reply(event);
       });
       Future<void> openEditor() async {
+        await reveal(tester, find.text('Manage event'), delta: -180);
         await tester.tap(find.text('Manage event'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Edit event'));
@@ -555,12 +651,12 @@ void main() {
       await tapFormItem(tester, find.text('Save changes'));
       expect(patches.single.containsKey('capacity'), isTrue);
       expect(patches.single['capacity'], isNull);
-      expect(find.text('2 attending · Unlimited capacity'), findsOneWidget);
+      await reveal(tester, find.text('2 attending · Unlimited capacity'));
       await openEditor();
       expect(tester.widget<TextFormField>(input).controller!.text, isEmpty);
       await tapFormItem(tester, find.text('Save changes'));
       expect(patches.last.containsKey('capacity'), isFalse);
-      expect(find.text('2 attending · Unlimited capacity'), findsOneWidget);
+      await reveal(tester, find.text('2 attending · Unlimited capacity'));
     });
   }
 
@@ -612,7 +708,7 @@ void main() {
         findsOneWidget);
     await saveCapacity('4');
     expect(sent, [1, 4]);
-    expect(find.text('2 attending · 2 of 4 places available'), findsOneWidget);
+    await reveal(tester, find.text('2 attending · 2 of 4 places available'));
   });
 
   testWidgets(
@@ -632,13 +728,13 @@ void main() {
       });
     });
     await host(tester);
-    expect(find.text('Leave waitlist'), findsOneWidget);
+    await reveal(tester, find.text('Leave waitlist'));
     unlimited = true;
     await tester.tap(find.byTooltip('Refresh event'));
     await tester.pumpAndSettle();
-    expect(find.text('3 attending · Unlimited capacity'), findsOneWidget);
-    expect(find.text('Your place is confirmed.'), findsOneWidget);
-    expect(find.text('Cancel my RSVP'), findsOneWidget);
+    await reveal(tester, find.text('3 attending · Unlimited capacity'));
+    await reveal(tester, find.text('Your place is confirmed.'));
+    await reveal(tester, find.text('Cancel my RSVP'));
     expect(find.text('Leave waitlist'), findsNothing);
   });
 

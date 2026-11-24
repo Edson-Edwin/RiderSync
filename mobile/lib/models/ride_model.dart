@@ -1,3 +1,5 @@
+import 'routing_basis.dart';
+
 class WaypointModel {
   final String? id;
   final bool? isStopover;
@@ -42,16 +44,30 @@ class WaypointModel {
   }
 }
 
+enum RideScheduleState {
+  upcoming,
+  immediate,
+  overdue,
+  unscheduled,
+  active,
+  completed,
+  cancelled,
+  unknown,
+}
+
 class RideModel {
   final String id;
   final String title;
   final String? description;
   final String vehicleProfile;
   final String status;
+  final String? _serverScheduleState;
   final String creatorId;
   final List<WaypointModel> waypoints;
   final double distanceMeters;
   final int durationSeconds;
+  final Map<String, dynamic> routing;
+  RoutingBasis get routingBasis => RoutingBasis.read(routing);
   final bool? isPrivate;
   final String? secretCode, updatedAt;
   final Map<String, dynamic> briefing;
@@ -70,10 +86,12 @@ class RideModel {
     this.description,
     this.vehicleProfile = 'motorcycle',
     this.status = 'PLANNED',
+    String? serverScheduleState,
     required this.creatorId,
     this.waypoints = const [],
     this.distanceMeters = 0.0,
     this.durationSeconds = 0,
+    this.routing = const {},
     this.isPrivate,
     this.secretCode,
     this.updatedAt,
@@ -84,7 +102,35 @@ class RideModel {
     this.riderCount = 1,
     this.organizerName = 'Organizer',
     this.organizerAvatar,
-  });
+  }) : _serverScheduleState = serverScheduleState;
+
+  RideScheduleState get scheduleState => scheduleStateAt(DateTime.now());
+
+  RideScheduleState scheduleStateAt(DateTime now) {
+    switch (status.toUpperCase()) {
+      case 'ACTIVE':
+        return RideScheduleState.active;
+      case 'COMPLETED':
+        return RideScheduleState.completed;
+      case 'CANCELLED':
+        return RideScheduleState.cancelled;
+      case 'PLANNED':
+      case 'PUBLISHED':
+        final departure = date;
+        return switch (_serverScheduleState) {
+          'UPCOMING' => RideScheduleState.upcoming,
+          'IMMEDIATE' => RideScheduleState.immediate,
+          'OVERDUE' => RideScheduleState.overdue,
+          'UNSCHEDULED' => RideScheduleState.unscheduled,
+          _ when departureMode == 'IMMEDIATE' => RideScheduleState.immediate,
+          _ when departure == null => RideScheduleState.unscheduled,
+          _ when departure.isAfter(now) => RideScheduleState.upcoming,
+          _ => RideScheduleState.overdue,
+        };
+      default:
+        return RideScheduleState.unknown;
+    }
+  }
 
   factory RideModel.fromJson(Map<String, dynamic> json) {
     var rawWps = json['waypoints'] as List? ?? [];
@@ -99,8 +145,22 @@ class RideModel {
       description: json['description'],
       vehicleProfile: json['vehicle_profile'] ?? 'motorcycle',
       status: json['status'] ?? 'PLANNED',
+      serverScheduleState: json['schedule_state'] as String?,
       creatorId: json['creator_id']?.toString() ?? '',
       waypoints: wps,
+      routing: json['routing'] is Map
+          ? {
+              for (final key in [
+                'requested_profile',
+                'provider',
+                'effective_profile',
+                'route_kind',
+                'motorcycle_access_verified'
+              ])
+                if ((json['routing'] as Map).containsKey(key))
+                  key: json['routing'][key]
+            }
+          : const {},
       distanceMeters: (json['total_distance_km'] as num?) != null
           ? (json['total_distance_km'] as num).toDouble() * 1000
           : (json['distance_meters'] as num?)?.toDouble() ?? 0.0,
@@ -141,6 +201,7 @@ class RideModel {
       'waypoints': waypoints.map((w) => w.toJson()).toList(),
       'distance_meters': distanceMeters,
       'duration_seconds': durationSeconds,
+      if (routing.isNotEmpty) 'routing': routing,
       'is_private': isPrivate,
       'secret_code': secretCode,
       if (updatedAt != null) 'updated_at': updatedAt,

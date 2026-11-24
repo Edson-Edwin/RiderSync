@@ -110,12 +110,68 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+      'event refresh separates unavailable, rejected, promoted and closed waitlists',
+      (tester) async {
+    var fields = <String, dynamic>{
+      ...event(),
+      'registration_open': true,
+      'waitlist_available': false,
+    };
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('/users/me')) {
+        return response({'id': 'me', 'email': 'rider@example.com'});
+      }
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/v1/events/event');
+      return response(fields);
+    });
+    await host(tester, const EventDetailsScreen(id: 'event'));
+    expect(find.textContaining('full and has no waitlist'), findsOneWidget);
+    expect(find.text('Join waitlist'), findsNothing);
+
+    Future<void> refresh(Map<String, dynamic> next) async {
+      fields = {...fields, ...next};
+      await tester.tap(find.byTooltip('Refresh event'));
+      await tester.pumpAndSettle();
+    }
+
+    await refresh({
+      'rsvp_status': 'REJECTED',
+      'is_joined': true,
+      'waitlist_available': true,
+    });
+    expect(
+        find.textContaining('Your registration was declined.'), findsOneWidget);
+    expect(find.text('Join waitlist'), findsNothing);
+    expect(find.text('Your place is confirmed.'), findsNothing);
+
+    await refresh({'rsvp_status': 'WAITLISTED', 'is_joined': false});
+    expect(find.text('Leave waitlist'), findsOneWidget);
+    expect(find.text('My guest reference'), findsOneWidget);
+    expect(find.text('My entry pass'), findsNothing);
+
+    await refresh({'rsvp_status': 'GOING', 'is_joined': true});
+    expect(find.text('Your place is confirmed.'), findsOneWidget);
+    expect(find.text('My entry pass'), findsOneWidget);
+    expect(find.text('Leave waitlist'), findsNothing);
+
+    await refresh({'rsvp_status': 'WAITLISTED', 'status': 'CANCELLED'});
+    expect(find.text('This event is cancelled.'), findsOneWidget);
+    expect(
+        find.text('You were on the waitlist for this event.'), findsOneWidget);
+    expect(find.textContaining('You’re on the waitlist.'), findsNothing);
+    expect(find.text('Leave waitlist'), findsNothing);
+  });
+
   testWidgets('past and paid events do not offer an invalid registration',
       (tester) async {
     var data = {
       ...event(),
-      'start_at':
-          DateTime.now().subtract(const Duration(days: 1)).toIso8601String()
+      'start_at': DateTime.now()
+          .subtract(const Duration(days: 1))
+          .toUtc()
+          .toIso8601String()
     };
     ApiClient.client = MockClient((_) async => response(data));
     await host(tester, const EventDetailsScreen(id: 'past'));
@@ -378,10 +434,11 @@ void main() {
   });
 
   testWidgets(
-      'co-leader can start and finish while revocation removes the controls',
+      'co-leader reviews before starting and loses finish access as a sweep',
       (tester) async {
     var role = 'CO_LEADER';
     var status = 'PLANNED';
+    final actions = <String>[];
     ApiClient.client = MockClient((request) async {
       if (request.url.path.endsWith('/membership')) {
         return response({
@@ -392,12 +449,23 @@ void main() {
         });
       }
       if (request.url.path.endsWith('/start')) {
+        expect(request.method, 'POST');
+        actions.add('start');
         status = 'ACTIVE';
+        return response({});
+      }
+      if (request.url.path.endsWith('/end')) {
+        expect(request.method, 'POST');
+        actions.add('end');
+        status = 'COMPLETED';
         return response({});
       }
       if (request.url.path.endsWith('/rides/ride')) {
         return response(
             {...ride.toJson(), 'privacy': 'PRIVATE', 'status': status});
+      }
+      if (request.url.path.endsWith('/updates')) {
+        return response({'can_manage': false, 'recipients': [], 'updates': []});
       }
       if (request.url.path.endsWith('/leadership')) {
         return response(
@@ -409,12 +477,30 @@ void main() {
     expect(find.text('Start ride'), findsOneWidget);
     await tester.tap(find.text('Start ride'));
     await tester.pumpAndSettle();
+    expect(actions, isEmpty);
+    final review =
+        find.widgetWithText(AlertDialog, 'Review the current ride plan');
+    await tester
+        .tap(find.descendant(of: review, matching: find.text('Start ride')));
+    await tester.pumpAndSettle();
+    expect(actions, ['start']);
     expect(find.text('Finish ride'), findsOneWidget);
     role = 'SWEEP';
     await tester.tap(find.byTooltip('Refresh ride'));
     await tester.pumpAndSettle();
     expect(find.text('Finish ride'), findsNothing);
     expect(find.text('Live ride map'), findsOneWidget);
+    role = 'CO_LEADER';
+    await tester.tap(find.byTooltip('Refresh ride'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Finish ride'));
+    await tester.pumpAndSettle();
+    expect(find.text('Finish this ride?'), findsOneWidget);
+    expect(actions, ['start']);
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(actions, ['start', 'end']);
+    expect(find.text('Ride recap and arrivals'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

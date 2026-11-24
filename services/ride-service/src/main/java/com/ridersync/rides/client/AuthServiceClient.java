@@ -35,15 +35,15 @@ public class AuthServiceClient {
 
     public Map<String, Object> getUserByEmail(String email) {
         try {
-            String url = UriComponentsBuilder.fromHttpUrl(authServiceUrl)
+            java.net.URI url = UriComponentsBuilder.fromUriString(authServiceUrl)
                     .path("/api/v1/internal/users/by-email")
-                    .queryParam("email", email)
-                    .toUriString();
+                    .queryParam("email", "{email}")
+                    .encode().buildAndExpand(email).toUri();
             
             ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, internalRequest(), Map.class);
             return response.getBody();
         } catch (Exception e) {
-            log.error("Error fetching user by email from auth-service", e);
+            log.warn("Account lookup by email unavailable");
             return null;
         }
     }
@@ -53,7 +53,7 @@ public class AuthServiceClient {
             return List.of();
         }
         try {
-            String url = UriComponentsBuilder.fromHttpUrl(authServiceUrl)
+            String url = UriComponentsBuilder.fromUriString(authServiceUrl)
                     .path("/api/v1/internal/users/batch")
                     .queryParam("ids", ids.stream().map(UUID::toString).collect(Collectors.joining(",")))
                     .toUriString();

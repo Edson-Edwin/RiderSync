@@ -97,10 +97,11 @@ def main():
     network = docker('network', 'create', prefix)
 
     def start(name, image, env, public=False, limited=False, command=()):
+        memory = '768m' if name == 'kafka' else '512m'
         name = prefix + '-' + name
-        values = ['run', '-d', '--name', name, '--network', prefix]
+        values = ['run', '-d', '--name', name, '--network', prefix,
+                  '--memory', memory, '--memory-swap', memory, '--cpus', '0.1' if limited else '0.75']
         if public: values += ['-p', '127.0.0.1::8080']
-        if limited: values += ['--memory', '512m', '--memory-swap', '512m', '--cpus', '0.1']
         for key, value in env.items(): values += ['-e', f'{key}={value}']
         docker(*values, image, *command)
         containers.append(name)
@@ -113,6 +114,7 @@ def main():
         database = start('db', 'postgis/postgis:15-3.3', {'POSTGRES_USER':'test','POSTGRES_PASSWORD':'test','POSTGRES_DB':'render_test'})
         redis = start('redis', 'redis:7-alpine', {})
         kafka = start('kafka', 'confluentinc/cp-kafka:7.4.0', {
+            'KAFKA_HEAP_OPTS':'-Xms128m -Xmx256m',
             'KAFKA_NODE_ID':'1', 'KAFKA_BROKER_ID':'1', 'KAFKA_PROCESS_ROLES':'broker,controller',
             'KAFKA_LISTENER_SECURITY_PROTOCOL_MAP':'CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT',
             'KAFKA_LISTENERS':'PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093',
@@ -137,7 +139,8 @@ def main():
             'REDIS_HOST':redis, 'REDIS_PORT':'6379','REDIS_PASSWORD':'','REDIS_SSL':'false',
             'INTERNAL_API_TOKEN':'test-only-internal-token-with-at-least-32-characters'}
         auth = start('auth', 'ridersync-render-auth:test', {**java, 'BREVO_API_KEY':'fixture-key', 'EMAIL_FROM':'verified@example.com',
-            'EMAIL_API_URL':f'http://{prefix}-fixture:8080/email'}, public=True, limited=True)
+            'EMAIL_API_URL':f'http://{prefix}-fixture:8080/email',
+            'OPERATIONAL_EMAIL_API_URL':'http://127.0.0.1:1/email'}, public=True, limited=True)
         rides = start('rides', 'ridersync-render-rides:test', {**java, 'AUTH_SERVICE_URL':f'http://{prefix}-auth:8080',
             'ROUTING_API_KEY':'fixture-key', 'ROUTING_API_URL':f'http://{prefix}-fixture:8080', 'GEOCODING_API_URL':f'http://{prefix}-fixture:8080'}, public=True, limited=True)
         rentals = start('rentals', 'ridersync-render-rentals:test', java, public=True, limited=True)
@@ -205,8 +208,11 @@ def main():
 
         ok(rentals, '/api/v1/rent/owner/onboard', {'businessName':'Test Rentals'}, token)
         agency = ok(rentals, '/api/v1/rent/agencies', {'name':'Test Agency','latitude':9,'longitude':76}, token)
-        listing = ok(rentals, '/api/v1/rent/bikes', {'motorcycleId':str(uuid.uuid4()),'agencyId':agency['id'],
-            'hasRentalPermission':True,'latitude':9,'longitude':76,'dailyPrice':1000,'make':'Test','model':'Bike','year':2025}, token)
+        bike = ok(auth, '/api/v1/users/me/motorcycles',
+                  {'make':'Honda','model':'CB350','year':2025,'displacement_cc':350}, token)
+        listing = ok(rentals, '/api/v1/rent/bikes', {'motorcycleId':bike['id'],'agencyId':agency['id'],
+            'hasRentalPermission':True,'hasRc':True,'hasPermit':True,'hasInsurance':True,'hasPuc':True,
+            'latitude':9,'longitude':76,'dailyPrice':1000,'make':'Honda','model':'CB350','year':2025}, token)
         nearby = ok(rentals, '/api/v1/rent/bikes/nearby?lat=9&lon=76&radius=10000')
         assert any(item['id'] == listing['id'] for item in nearby), 'PostGIS search did not return the created listing'
         tomorrow = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=2)

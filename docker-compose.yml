@@ -96,6 +96,10 @@ services:
     ports:
       - "127.0.0.1:8081:8081"
     environment:
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-}
+      BREVO_WEBHOOK_TOKEN: ${BREVO_WEBHOOK_TOKEN:-}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
@@ -128,6 +132,7 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       GRAPHHOPPER_URL: http://graphhopper:8989
       JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-}
       AUTH_SERVICE_URL: http://auth-service:8081
     deploy:
       resources:

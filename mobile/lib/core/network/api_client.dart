@@ -91,7 +91,8 @@ class ApiClient {
       {Map<String, dynamic>? body,
       Map<String, String>? headers,
       bool requiresAuth = true,
-      bool form = false}) async {
+      bool form = false,
+      bool Function()? canSend}) async {
     try {
       final generation = SecureStorage.sessionGeneration;
       String? sentToken;
@@ -101,6 +102,9 @@ class ApiClient {
         req.headers['Accept'] = 'application/json';
         if (requiresAuth) {
           final token = await SecureStorage.getAccessToken();
+          if (generation != SecureStorage.sessionGeneration) {
+            throw UnauthorizedException('The signed-in account changed.');
+          }
           sentToken = token;
           if (token != null) req.headers['Authorization'] = 'Bearer $token';
         }
@@ -110,6 +114,9 @@ class ApiClient {
         } else {
           req.headers['Content-Type'] = 'application/json';
           if (body != null) req.body = jsonEncode(body);
+        }
+        if (canSend?.call() == false) {
+          throw const FormatException('The location sharing session ended.');
         }
         return http.Response.fromStream(await client.send(req))
             .timeout(const Duration(seconds: 15));
@@ -136,6 +143,11 @@ class ApiClient {
           await SecureStorage.clearTokens();
           onSessionExpired?.call();
         }
+      }
+      if (requiresAuth &&
+          generation != SecureStorage.sessionGeneration &&
+          response.statusCode != 401) {
+        throw UnauthorizedException('The signed-in account changed.');
       }
       return processResponseDirect(response);
     } on http.ClientException {

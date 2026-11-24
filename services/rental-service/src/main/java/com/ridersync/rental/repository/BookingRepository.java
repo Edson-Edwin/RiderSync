@@ -25,7 +25,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
         long getTotalBookings();
         long getPending(); long getConfirmed(); long getActive();
         long getCompleted(); long getCancelled(); long getExpired();
-        BigDecimal getBookedValue(); BigDecimal getOutstandingAmount();
+        BigDecimal getBookedValue(); BigDecimal getOutstandingAmount(); long getUnknownCurrencyBookings();
     }
 
     @Query(value = """
@@ -36,8 +36,9 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
           COUNT(*) FILTER (WHERE b.status='COMPLETED') AS completed,
           COUNT(*) FILTER (WHERE b.status='CANCELLED') AS cancelled,
           COUNT(*) FILTER (WHERE b.status='EXPIRED') AS expired,
-          COALESCE(SUM(b.total_amount) FILTER (WHERE b.status IN ('CONFIRMED','ACTIVE','COMPLETED')),0) AS "bookedValue",
-          COALESCE(SUM(b.total_amount) FILTER (WHERE b.status IN ('CONFIRMED','ACTIVE','COMPLETED')
+          COUNT(*) FILTER (WHERE b.currency IS NULL AND b.status IN ('CONFIRMED','ACTIVE','COMPLETED')) AS "unknownCurrencyBookings",
+          COALESCE(SUM(b.total_amount) FILTER (WHERE b.currency='INR' AND b.status IN ('CONFIRMED','ACTIVE','COMPLETED')),0) AS "bookedValue",
+          COALESCE(SUM(b.total_amount) FILTER (WHERE b.currency='INR' AND b.status IN ('CONFIRMED','ACTIVE','COMPLETED')
             AND b.payment_status IN ('UNPAID','PENDING','FAILED')),0) AS "outstandingAmount"
         FROM rental_schema.bookings b JOIN rental_schema.rental_listings l ON l.id=b.listing_id
         WHERE l.owner_user_id=:owner
@@ -82,6 +83,6 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     long countByListingOwnerUserIdAndStatus(UUID ownerUserId, BookingStatus status);
 
-    @Query("SELECT b.listing.id, COUNT(b), COALESCE(SUM(b.totalAmount), 0) FROM Booking b WHERE b.listing.ownerUserId = :ownerUserId AND b.status IN ('CONFIRMED', 'ACTIVE', 'COMPLETED') GROUP BY b.listing.id")
+    @Query("SELECT b.listing.id, COUNT(b), COALESCE(SUM(CASE WHEN b.currency='INR' THEN b.totalAmount ELSE 0 END), 0) FROM Booking b WHERE b.listing.ownerUserId = :ownerUserId AND b.status IN ('CONFIRMED', 'ACTIVE', 'COMPLETED') GROUP BY b.listing.id")
     List<Object[]> findPerformancePerListingByOwner(@Param("ownerUserId") UUID ownerUserId);
 }

@@ -3,7 +3,7 @@ map $uri $backend {
     default '';
     ~^/api/v1/users/me/tickets(?:/|$) ${EVENT_URL};
     ~^/api/v1/admin/rides(?:/|$) ${RIDE_URL};
-    ~^/api/v1/(auth|users|admin)(?:/|$) ${AUTH_URL};
+    ~^/api/v1/(auth|users|admin|notifications)(?:/|$) ${AUTH_URL};
     ~^/api/v1/rides(?:/|$) ${RIDE_URL};
     ~^/api/v1/(routing|geocoding)(?:/|$) ${RIDE_URL};
     ~^/api/v1/rent(?:/|$) ${RENTAL_URL};
@@ -23,37 +23,44 @@ server {
     add_header Access-Control-Allow-Origin $cors_origin always;
     add_header Vary Origin always;
     add_header Access-Control-Allow-Methods 'GET, POST, PUT, PATCH, DELETE, OPTIONS' always;
-    add_header Access-Control-Allow-Headers 'Authorization, Content-Type, Idempotency-Key, Last-Event-ID' always;
+    add_header Access-Control-Allow-Headers 'Authorization, Content-Type, Idempotency-Key, Last-Event-ID, X-Ride-Sharing-Grant' always;
     if ($cors_denied) { return 403; }
     location = /health { return 200 '{"status":"UP","service":"gateway"}'; }
     location ^~ /api/v1/internal { return 404; }
+    proxy_http_version 1.1;
+    proxy_set_header Host $proxy_host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-User-ID '';
+    proxy_set_header X-Service-Token '';
+    proxy_ssl_server_name on;
+    proxy_ssl_name $backend_host;
+    proxy_ssl_verify on;
+    proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+    proxy_ssl_verify_depth 4;
+    proxy_connect_timeout 10s;
+    proxy_read_timeout ${PROXY_READ_TIMEOUT};
+    proxy_send_timeout 30s;
+    proxy_next_upstream off;
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_hide_header Access-Control-Allow-Origin;
+    proxy_hide_header Access-Control-Allow-Headers;
+    proxy_hide_header Access-Control-Allow-Methods;
+    proxy_hide_header Access-Control-Allow-Credentials;
+    proxy_hide_header Cache-Control;
+    location ~ "^/api/v1/rent/bookings/[0-9a-fA-F-]{36}/handover/(PICKUP|RETURN)/photos$" {
+        # Base64 JSON envelope for a 1 MiB private handover image.
+        client_max_body_size 1400k;
+        if ($backend = '') { return 404; }
+        if ($request_method = OPTIONS) { return 204; }
+        proxy_pass $backend$request_uri;
+    }
     location / {
         if ($backend = '') { return 404; }
         if ($request_method = OPTIONS) { return 204; }
         proxy_pass $backend$request_uri;
-        proxy_http_version 1.1;
-        proxy_set_header Host $proxy_host;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-User-ID '';
-        proxy_set_header X-Service-Token '';
-        proxy_ssl_server_name on;
-        proxy_ssl_name $backend_host;
-        proxy_ssl_verify on;
-        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
-        proxy_ssl_verify_depth 4;
-        proxy_connect_timeout 10s;
-        proxy_read_timeout ${PROXY_READ_TIMEOUT};
-        proxy_send_timeout 30s;
-        proxy_next_upstream off;
-        proxy_buffering off;
-        proxy_cache off;
-        proxy_hide_header Access-Control-Allow-Origin;
-        proxy_hide_header Access-Control-Allow-Headers;
-        proxy_hide_header Access-Control-Allow-Methods;
-        proxy_hide_header Access-Control-Allow-Credentials;
-        proxy_hide_header Cache-Control;
     }
 }

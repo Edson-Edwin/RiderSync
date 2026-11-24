@@ -49,7 +49,12 @@ public class GraphHopperMatrixService {
                         .thenAccept(value -> distances[row][column] = value));
             }
         }
-        CompletableFuture.allOf(pending.toArray(new CompletableFuture[0])).join();
+        try {
+            CompletableFuture.allOf(pending.toArray(new CompletableFuture[0])).join();
+        } catch (java.util.concurrent.CompletionException failure) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"Road distances are unavailable; the agreed stop order was kept.");
+        }
         return distances;
     }
 
@@ -58,36 +63,29 @@ public class GraphHopperMatrixService {
      * Uses Redis as a caching layer to avoid duplicate GraphHopper calls for known routes.
      */
     public CompletableFuture<Double> getDistanceAsync(Waypoint from, Waypoint to) {
-        String cacheKey = String.format("route:%s,%s:%s,%s",
+        String cacheKey = String.format("road-matrix:v2:graphhopper:car:%s,%s:%s,%s",
                 from.getLatitude(), from.getLongitude(),
                 to.getLatitude(), to.getLongitude());
 
         return CompletableFuture.supplyAsync(() -> {
             try {
-                // Check Redis cache first
-                String cachedDistance = redisTemplate.opsForValue().get(cacheKey);
-                if (cachedDistance != null) {
-                    return Double.parseDouble(cachedDistance);
+                String cached = redisTemplate.opsForValue().get(cacheKey);
+                if (cached!=null) {
+                    double meters = Double.parseDouble(cached);
+                    if (Double.isFinite(meters) && meters>=0) return meters;
                 }
-
-                // Cache miss, call GraphHopper
-                List<com.ridersync.rides.dto.RideDto.WaypointRequest> points = List.of(
-                        createWpReq(from),
-                        createWpReq(to)
-                );
-                
-                GraphHopperClient.RouteCalculationResult result = graphHopperClient.calculateRoute(points);
-                double distanceMeters = result.getDistanceKm() * 1000.0; // Jsprit usually works in meters or a consistent unit
-                
-                // Save to Redis with 30-day expiration
-                redisTemplate.opsForValue().set(cacheKey, String.valueOf(distanceMeters), Duration.ofDays(30));
-                
-                return distanceMeters;
-            } catch (Exception e) {
-                log.error("Failed to fetch/cache distance for {} -> {}", from.getId(), to.getId(), e);
-                // Fallback to Haversine if service fails
-                return haversineDistanceMeters(from, to);
+            } catch (RuntimeException cacheFailure) {
+                log.debug("Road matrix cache read unavailable");
             }
+            var route = graphHopperClient.calculateRoute(List.of(createWpReq(from),createWpReq(to)));
+            if (route.getDistanceKm()==null) throw new IllegalStateException("No road distance available");
+            double distanceMeters=route.getDistanceKm()*1000.0;
+            try {
+                redisTemplate.opsForValue().set(cacheKey,String.valueOf(distanceMeters),Duration.ofHours(12));
+            } catch (RuntimeException cacheFailure) {
+                log.debug("Road matrix cache write unavailable");
+            }
+            return distanceMeters;
         }, executorService);
     }
 
@@ -98,19 +96,4 @@ public class GraphHopperMatrixService {
         return req;
     }
 
-    private double haversineDistanceMeters(Waypoint wp1, Waypoint wp2) {
-        double R = 6371000; // Earth radius in meters
-        double lat1 = wp1.getLatitude();
-        double lon1 = wp1.getLongitude();
-        double lat2 = wp2.getLatitude();
-        double lon2 = wp2.getLongitude();
-        
-        double dLat = Math.toRadians(lat2 - lat1);
-        double dLon = Math.toRadians(lon2 - lon1);
-        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
-                        Math.sin(dLon / 2) * Math.sin(dLon / 2);
-        double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-        return R * c;
-    }
 }

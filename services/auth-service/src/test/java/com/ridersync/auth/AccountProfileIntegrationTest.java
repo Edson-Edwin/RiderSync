@@ -4,7 +4,7 @@ import com.ridersync.auth.domain.User;
 import com.ridersync.auth.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.*;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import java.util.Map;
@@ -45,6 +45,26 @@ class AccountProfileIntegrationTest extends AbstractIntegrationTest {
         assertThat(call(HttpMethod.PATCH,"/api/v1/users/me",token,Map.of("avatar_url","javascript:alert(1)")).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(call(HttpMethod.PATCH,"/api/v1/users/me",null,fields).getStatusCode().value()).isIn(401,403);
     }
+    @Test void profileSupportsUnicodeAndPreservesUntouchedLegacyNames() {
+        var user = users.save(User.builder().email(UUID.randomUUID() + "@example.com").fullName("Rider 7")
+                .hashedPassword(passwords.encode("Original123!")).isVerified(true).build());
+        String token = (String) login(user.getEmail(), "Original123!").get("access_token");
+        String path = "/api/v1/users/me";
+        assertThat(call(HttpMethod.PATCH, path, token, Map.of("full_name", "Rider 7", "address", "Kochi"))
+                .getBody()).containsEntry("full_name", "Rider 7").containsEntry("address", "Kochi");
+        String fullName = "அருண்";
+        assertThat(call(HttpMethod.PATCH, path, token, Map.of("full_name", " \u00A0" + fullName + " "))
+                .getBody()).containsEntry("full_name", fullName);
+        var invalid = call(HttpMethod.PATCH, path, token, Map.of("full_name", "आर्या\u202E"));
+        assertThat(invalid.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(invalid.getBody().get("message").toString()).contains("full_name");
+        assertThat(users.findById(user.getId()).orElseThrow().getFullName()).isEqualTo(fullName);
+
+        String longest = "𐐀".repeat(255);
+        assertThat(call(HttpMethod.PATCH, path, token, Map.of("full_name", longest)).getBody())
+                .containsEntry("full_name", longest);
+    }
+
     @Test void garageRejectsInvalidNumbersAndPersistsUnknownYearAndDisplacement() {
         var rider = users.save(User.builder().email(UUID.randomUUID() + "@example.com")
                 .fullName("Garage rider").hashedPassword(passwords.encode("Original123!"))

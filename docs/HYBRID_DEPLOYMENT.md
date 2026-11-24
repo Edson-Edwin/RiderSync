@@ -535,3 +535,13 @@ clear coordinates and remove the marker; a newer fix restores live colour.
 Server-provided fix age avoids relying on the viewing device's wall clock.
 Native backgrounding or GPS loss stops uploads while preserving the last fix;
 only an explicit stop-sharing action sends the coordinate-clearing tombstone.
+
+## Operational notifications
+
+In Account → Notifications on the web or Profile → Notifications on mobile, riders can review their notification history, see which transitions generate notices, and opt in to operational email. Reminder times use the rider’s selected time zone. Ride-plan device push continues to use its existing opt-in.
+
+The Render blueprints set `NOTICE_TRANSPORT=shared-db` on auth, rides, events and rentals. These services must use the same PostgreSQL database with access to their existing schemas. Each source records the affected account in its transaction. Auth imports pending rows in batches. Keep all four services on the same transport during a rollout. Sleeping services resume processing when they wake, so free-tier instances have no guaranteed reminder latency. In split-database deployments, use the default Kafka transport and provision `operational.notice` with ride, rental and event producers and the auth consumer group `auth-operational-notices-v1`.
+
+For email receipts, configure a **non-batched transactional webhook** at the public auth or gateway URL followed by `/api/v1/notifications/provider/brevo`. Give it a bearer token matching `BREVO_WEBHOOK_TOKEN` and enable delivery, bounce, invalid-address and block events. Use the existing verified sender, `BREVO_API_KEY` and `EMAIL_FROM`. Submissions accepted by the provider stay marked as accepted until a delivery or failure callback arrives. The callback correlates the provider message ID or the RiderSync notice tag. [Brevo transactional webhook fields](https://developers.brevo.com/docs/transactional-webhooks)
+
+Before release, exercise an opted-in staging account and a controlled bounce address through the configured provider, then check their inbox statuses after the callbacks. Inspect `auth_schema.notification_ingest_rejections` for invalid source records and `auth_schema.operational_notices.email_status` for failed, suppressed or uncertain email. Rejections store a source position and reason. Keep staging credentials and recipient addresses out of issue comments.

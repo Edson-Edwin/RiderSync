@@ -36,16 +36,34 @@ final ride = {
 };
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  int draftRevision = 0;
+  Map<String, dynamic>? draftBody;
   setUp(() {
-    FlutterSecureStorage.setMockInitialValues({'access_token': 'access'});
+    draftRevision = 0;
+    draftBody = null;
+    FlutterSecureStorage.setMockInitialValues(
+        {'access_token': 'test.eyJzdWIiOiJtZSJ9.test'});
     ApiClient.setBaseUrl('http://localhost/api/v1');
   });
   tearDown(() {
     ApiClient.client.close();
     ApiClient.onSessionExpired = null;
   });
-  http.Response response(Object data) => http.Response(jsonEncode(data), 200);
+  http.Response response(Object data) => http.Response(jsonEncode(data), 200,
+      headers: {'content-type': 'application/json; charset=utf-8'});
   Future<http.Response> defaults(http.Request req) async {
+    if (req.url.path.endsWith('/rides/me/draft')) {
+      if (req.method == 'PUT') {
+        draftRevision++;
+        draftBody = jsonDecode(req.body)['draft'];
+      }
+      if (req.method == 'DELETE') {
+        draftRevision++;
+        draftBody = null;
+      }
+      return response(
+          {'revision': draftRevision, 'draft': draftBody, 'updated_at': null});
+    }
     if (req.url.path.endsWith('/users/me')) {
       return response({
         'id': 'me',
@@ -141,7 +159,8 @@ void main() {
     await tester.tap(find.text('Join ride'));
     await tester.pumpAndSettle();
     expect(submittedCode, 'aB3xY7kQ');
-    final details = tester.widget<RideDetailsScreen>(find.byType(RideDetailsScreen));
+    final details =
+        tester.widget<RideDetailsScreen>(find.byType(RideDetailsScreen));
     expect(details.ride.id, ride['id']);
     expect(tester.takeException(), isNull);
   });
@@ -155,7 +174,7 @@ void main() {
     failed = false;
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
-    expect(find.text('Every ride starts here'), findsOneWidget);
+    expect(find.text('Your garage is empty'), findsOneWidget);
   });
   testWidgets('add motorcycle persists correct fields and refreshes garage',
       (tester) async {
@@ -217,10 +236,14 @@ void main() {
     ApiClient.client = MockClient((req) async {
       if (req.url.path.endsWith('/rsvp')) {
         joined = true;
-        return response({'status': 'CONFIRMED'});
+        return response({'status': 'GOING'});
       }
       if (req.url.path.endsWith('/events/event')) {
-        return response({...event, 'is_joined': joined});
+        return response({
+          ...event,
+          'rsvp_status': joined ? 'GOING' : null,
+          'is_joined': joined,
+        });
       }
       return response({
         'data': [event],
@@ -234,6 +257,12 @@ void main() {
     await tester.tap(find.text('Join event'));
     await tester.pumpAndSettle();
     expect(joined, true);
+    await tester.scrollUntilVisible(find.text('Cancel my RSVP'), 200,
+        scrollable: find
+            .descendant(
+                of: find.byType(EventDetailsScreen),
+                matching: find.byType(Scrollable))
+            .first);
     expect(find.text('Cancel my RSVP'), findsOneWidget);
   });
   testWidgets('chat sends actual message and uses authenticated identity',
@@ -273,6 +302,11 @@ void main() {
             'ride_id': 'ride-1',
             'ride_title': 'Private coastal ride',
             'inviter_name': 'Jamie',
+            'departure_mode': 'SCHEDULED',
+            'scheduled_at': '2029-05-12T09:00:00+05:30',
+            'meeting_summary':
+                'Meeting details are shared with confirmed riders.',
+            'start_location_name': 'Private street address',
             'status': accepted ? 'ACCEPTED' : 'INVITED'
           }
         ]);
@@ -297,6 +331,11 @@ void main() {
       return defaults(req);
     });
     await host(tester, const InvitationsScreen());
+    expect(find.text('Invited by Jamie'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Departure .+2029')), findsOneWidget);
+    expect(find.text('Meeting details are shared with confirmed riders.'),
+        findsOneWidget);
+    expect(find.text('Private street address'), findsNothing);
     await tester.tap(find.text('Accept'));
     await tester.pumpAndSettle();
     expect(accepted, isTrue);
@@ -688,9 +727,16 @@ void main() {
             home: RideDetailsScreen(ride: RideModel.fromJson(ride)))));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await tester.ensureVisible(find.text('Chat'));
+    await tester.scrollUntilVisible(find.byType(TabBar), 160,
+        scrollable: find
+            .descendant(
+                of: find.byType(NestedScrollView),
+                matching: find.byType(Scrollable))
+            .first);
+    final chat = find.widgetWithText(Tab, 'Chat');
+    await tester.ensureVisible(chat);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Chat'));
+    await tester.tap(chat);
     await tester.pumpAndSettle();
     tester.view.viewInsets = const FakeViewPadding(bottom: 260);
     addTearDown(tester.view.resetViewInsets);
@@ -734,13 +780,13 @@ void main() {
     await tester.tap(find.text('Edit profile'));
     await tester.pumpAndSettle();
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Full name'), 'Avery Coast');
+        find.widgetWithText(TextFormField, 'Full name'), ' 李 ');
     await tester.scrollUntilVisible(find.text('Save'), 200,
         scrollable: find.byType(Scrollable).last);
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    expect(name, 'Avery Coast');
-    expect(find.text('Avery Coast'), findsOneWidget);
+    expect(name, '李');
+    expect(find.text('李'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

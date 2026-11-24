@@ -4,6 +4,11 @@ import com.ridersync.rental.domain.ListingStatus;
 import com.ridersync.rental.dto.RentalListingDto;
 import com.ridersync.rental.dto.RentalListingPhotoDto;
 import com.ridersync.rental.service.RentalListingService;
+import com.ridersync.rental.service.RentalTripSearch;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -17,8 +22,11 @@ import java.util.UUID;
 public class RentalListingController {
     private final RentalListingService rentalListingService;
 
-    public RentalListingController(RentalListingService rentalListingService) {
+    private final RentalTripSearch tripSearch;
+
+    public RentalListingController(RentalListingService rentalListingService, RentalTripSearch tripSearch) {
         this.rentalListingService = rentalListingService;
+        this.tripSearch = tripSearch;
     }
 
     private static UUID viewerId(Authentication auth) {
@@ -39,14 +47,26 @@ public class RentalListingController {
             @RequestParam(defaultValue = "50") int limit,
             @RequestParam(defaultValue = "ALL") String pricing,
             @RequestParam(defaultValue = "distance") String sort,
-            @RequestParam(defaultValue = "false") boolean paginate) {
+            @RequestParam(defaultValue = "false") boolean paginate,
+            @RequestParam(required=false) String startTime, @RequestParam(required=false) String endTime) {
+        if (startTime!=null || endTime!=null) {
+            var results = tripSearch.find(lon,lat,radius,page,limit,pricing,sort,tripTime(startTime),tripTime(endTime));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(paginate ? results : results.data());
+        }
         if (paginate) return ResponseEntity.ok(rentalListingService.findActivePageWithTotal(lon,lat,radius,page,limit,pricing,sort));
         return ResponseEntity.ok(rentalListingService.findActivePage(lon,lat,radius,page,limit,pricing,sort));
     }
 
+    private static Instant tripTime(String value) {
+        if (value!=null && !value.isBlank()) {
+            try { return OffsetDateTime.parse(value).toInstant(); } catch (DateTimeParseException ignored) { }
+        }
+        throw new IllegalArgumentException("Supply both pickup and return times with UTC offsets.");
+    }
+
     @GetMapping("/bikes/{id}")
     public ResponseEntity<RentalListingDto> getListingById(@PathVariable UUID id, Authentication authentication) {
-        return ResponseEntity.ok(rentalListingService.getListingById(id, viewerId(authentication)));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(rentalListingService.getListingById(id, viewerId(authentication)));
     }
 
     @GetMapping({"/my/listings", "/bikes/my/listings"})

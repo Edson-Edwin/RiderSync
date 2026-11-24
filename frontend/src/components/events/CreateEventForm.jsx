@@ -1,9 +1,12 @@
-import { eventSchedule, localScheduleFields, startIsLocked } from './eventSchedule';
+import { eventSchedule, scheduleFromInstants, startIsLocked } from './eventSchedule';
 import { eventVisibility } from './eventVisibility';
+import { isHostedEventsOffset } from './hostedEventNavigation';
+import { venueScheduleFields } from './venueClock';
+import EventVenueTimeControls, { defaultVenueTimeZone, VenueTimePreview } from './EventVenueTimeControls';
+import useEventVenueTime from './useEventVenueTime';
 import { useAuth } from '../../context/AuthContext';
 import DateField from '../core/DateField';
 import DateRangeField from '../core/DateRangeField';
-import { formatLocalDate } from '../../lib/localDate';
 import { uploadImage } from '../../lib/uploadImage';
 import React, { useState, useEffect, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
@@ -26,6 +29,17 @@ const venueTextFields = ['location_name', 'address', 'city', 'state', 'country']
 
 function trimEventText(value) {
   return (value ?? '').replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
+}
+
+function venueScheduleErrors(slots, hasEnd, reviewed = false) {
+  const errors = {};
+  for (const name of hasEnd ? ['start', 'end'] : ['start']) {
+    const slot = slots[name];
+    if (!slot.wall) errors[`${name}_at`] = `Choose a valid venue ${name} date and time.`;
+    else if (slot.candidates?.length === 0) errors[`${name}_at`] = `This ${name} time is skipped on the venue clock. Choose a different time.`;
+    else if (reviewed && !slot.selected) errors[`${name}_at`] = `Choose which ${name} time you mean.`;
+  }
+  return errors;
 }
 
 function validCoordinate(value, limit) {
@@ -257,6 +271,9 @@ export default function CreateEventForm() {
 
 function EventForm({ id, organizerId, entry }) {
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const hostedOffset = state?.hostedEventsOffset;
+  const hostedOrigin = isHostedEventsOffset(hostedOffset) ? { state: { hostedEventsOffset: hostedOffset } } : undefined;
   const isEditMode = Boolean(id);
   const createEvent = useCreateEventMutation();
   const updateEvent = useUpdateEventMutation();
@@ -282,6 +299,7 @@ function EventForm({ id, organizerId, entry }) {
     description: '',
     event_type: '',
     visibility: 'PUBLIC',
+    venue_time_zone: isEditMode ? '' : defaultVenueTimeZone(),
     start_date: '',
     start_time: '',
     end_date: '',
@@ -304,6 +322,7 @@ function EventForm({ id, organizerId, entry }) {
   const requiresPublicationConfirmation = isEditMode && savedEvent?.visibility !== 'PUBLIC' && formData.visibility === 'PUBLIC';
   const [pinNeedsReview, setPinNeedsReview] = useState(false);
   const [hasEndDate, setHasEndDate] = useState(restored?.hasEndDate ?? false);
+  const [zoneDraft, setZoneDraft] = useState(null);
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitting = useRef(false);
@@ -312,6 +331,9 @@ function EventForm({ id, organizerId, entry }) {
   const [isLoading, setIsLoading] = useState(isEditMode);
   const [globalError, setGlobalError] = useState(restored ? 'Retry the submitted event to confirm publication.' : '');
   const [uploadingImage, setUploadingImage] = useState(false);
+  const venueClock = useEventVenueTime(formData, hasEndDate, savedEvent);
+  const venueZone = formData.venue_time_zone || '';
+  const zoneInput = zoneDraft ?? venueZone;
   const active = useRef(true);
   useEffect(() => {
     active.current = true;
@@ -332,8 +354,9 @@ function EventForm({ id, organizerId, entry }) {
             return;
           }
           setGlobalError('');
-          const start = localScheduleFields(eventData.start_at);
-          const end = localScheduleFields(eventData.end_at);
+          const zone = eventData.venue_time_zone || '';
+          const start = venueScheduleFields(eventData.start_at, zone, eventData.venue_start_at);
+          const end = venueScheduleFields(eventData.end_at, zone, eventData.venue_end_at);
 
           setSavedEvent(eventData);
           setPinNeedsReview(false);
@@ -343,6 +366,7 @@ function EventForm({ id, organizerId, entry }) {
             description: eventData.description || '',
             event_type: eventData.event_type || '',
             visibility: eventData.visibility ?? '',
+            venue_time_zone: zone,
             start_date: start.date,
             start_time: start.time,
             end_date: end.date,
@@ -403,6 +427,34 @@ function EventForm({ id, organizerId, entry }) {
     setErrors(prev => ({ ...prev, start_at: '', end_at: '' }));
   };
 
+  const showScheduleServiceError = (error, defaultField) => {
+    if (!active.current || error.name === 'AbortError') return;
+    const field = ['venue_time_zone', 'start_at', 'end_at'].includes(error.field) ? error.field : defaultField;
+    setErrors(previous => ({ ...previous, [field]: error.message || 'Could not check the venue schedule. Try again.' }));
+  };
+
+  const reviewVenueTimes = async () => {
+    if (venueClock.busy) return;
+    try {
+      const slots = await venueClock.review();
+      setErrors(previous => ({ ...previous, start_at: '', end_at: '', ...venueScheduleErrors(slots, hasEndDate, true) }));
+    } catch (error) {
+      showScheduleServiceError(error, 'start_at');
+    }
+  };
+
+  const applyVenueTimeZone = async () => {
+    const nextZone = zoneInput.trim();
+    if (!nextZone || venueClock.busy || nextZone === venueZone) return;
+    try {
+      updateSchedule(await venueClock.changeZone(nextZone));
+      setZoneDraft(null);
+      setErrors(previous => ({ ...previous, venue_time_zone: '' }));
+    } catch (error) {
+      showScheduleServiceError(error, 'venue_time_zone');
+    }
+  };
+
   const handleImageUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -447,21 +499,17 @@ function EventForm({ id, organizerId, entry }) {
     return Object.keys(newErrors).length === 0;
   };
 
-  const validatedPayload = () => {
-    const schedule = eventSchedule(formData, hasEndDate, savedEvent);
-    const text = {
-      title: trimEventText(formData.title),
-      description: trimEventText(formData.description),
-      location_name: trimEventText(formData.location_name),
-    };
-    if (!validate(schedule.errors, text)) return null;
-
+  const eventPayload = (schedule, text) => {
     const capacity = formData.capacity === '' ? null : Number(formData.capacity);
+    const zoneChanged = isEditMode && venueZone !== (savedEvent?.venue_time_zone || '');
+    const scheduleChanged = zoneChanged || Object.keys(schedule.changes).length > 0;
     return {
       title: text.title,
       description: text.description,
       ...(!isEditMode || formData.event_type !== savedEvent?.event_type ? { event_type: formData.event_type } : {}),
       ...schedule.changes,
+      ...(venueZone && (!isEditMode || zoneChanged) ? { venue_time_zone: venueZone } : {}),
+      ...(isEditMode && scheduleChanged && Number.isSafeInteger(savedEvent.version) ? { expected_version: savedEvent.version } : {}),
       ...(!isEditMode || venueChanged ? {
         location_name: text.location_name,
         address: trimEventText(formData.address),
@@ -475,30 +523,56 @@ function EventForm({ id, organizerId, entry }) {
       cover_image_url: formData.cover_image_url || undefined,
       ...(!isEditMode || formData.visibility !== savedEvent.visibility ? { visibility: formData.visibility } : {}),
       ...(requiresPublicationConfirmation && publicationConfirmed ? { confirm_publication: true } : {}),
-      is_paid: formData.is_paid,
-      ticket_price: formData.is_paid ? parseFloat(formData.ticket_price) : 0
+      ...(!isEditMode ? {is_paid: false,ticket_price:0} : {})
     };
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (uploadingImage || submitting.current) return;
+    if (uploadingImage || submitting.current || venueClock.busy) return;
     // An event might already exist even if the organizer never received the
     // response. Replay the original request, including its schedule.
-    const payload = unconfirmedPublication ?? validatedPayload();
-    if (!payload) return;
+    let payload = unconfirmedPublication;
+    const text = {
+      title: trimEventText(formData.title),
+      description: trimEventText(formData.description),
+      location_name: trimEventText(formData.location_name),
+    };
+    let schedule;
+    if (!payload) {
+      if (!venueZone) schedule = eventSchedule(formData, hasEndDate, savedEvent);
+      const initialErrors = schedule?.errors ?? venueScheduleErrors(venueClock.slots, hasEndDate);
+      if (zoneInput.trim() !== venueZone) initialErrors.venue_time_zone = 'Apply the selected venue time zone before saving.';
+      if (!validate(initialErrors, text)) return;
+    }
     submitting.current = true;
     setIsSubmitting(true);
     setGlobalError('');
 
     try {
+      if (!payload) {
+        if (venueZone) {
+          const slots = await venueClock.review();
+          const errors = venueScheduleErrors(slots, hasEndDate, true);
+          if (Object.keys(errors).length) {
+            setErrors(errors);
+            return;
+          }
+          schedule = scheduleFromInstants({
+            start: slots.start.selected.instant,
+            end: slots.end.selected?.instant ?? null,
+          }, hasEndDate, savedEvent);
+          if (!validate(schedule.errors, text)) return;
+        }
+        payload = eventPayload(schedule, text);
+      }
       if (isEditMode) {
         await updateEvent.mutateAsync({
           id,
           eventData: payload
         });
         if (!active.current) return;
-        navigate(`/events/${id}`);
+        navigate(`/events/${id}`, hostedOrigin);
       } else {
         publicationKey.current ??= uuidv4();
         rememberPublication({ idempotencyKey: publicationKey.current, payload, formData, hasEndDate });
@@ -513,6 +587,10 @@ function EventForm({ id, organizerId, entry }) {
       }
     } catch (error) {
       if (!active.current) return;
+      if (!payload) {
+        showScheduleServiceError(error, 'start_at');
+        return;
+      }
       if (!isEditMode && !error.field && (!error.status || error.status === 408 || error.status === 429 || error.status >= 500)) {
         setUnconfirmedPublication(payload);
         setGlobalError('Publication could not be confirmed. Retry to open your event once it is published.');
@@ -524,7 +602,7 @@ function EventForm({ id, organizerId, entry }) {
         setGlobalError(<>An event was already published from this draft. <Link to="/events">Return to events</Link> to find it.</>);
         return;
       }
-      if (['title', 'description', 'location_name', 'latitude', 'longitude', 'start_at', 'end_at', 'capacity'].includes(error.field)) {
+      if (['title', 'description', 'location_name', 'latitude', 'longitude', 'start_at', 'end_at', 'capacity', 'venue_time_zone'].includes(error.field)) {
         setErrors(prev => ({ ...prev, [error.field]: error.message }));
         return;
       }
@@ -538,8 +616,10 @@ function EventForm({ id, organizerId, entry }) {
 
   const startLocked = startIsLocked(savedEvent);
   const cancelled = savedEvent?.status === 'CANCELLED';
-  const savedStart = localScheduleFields(savedEvent?.start_at);
+  const savedStart = venueScheduleFields(savedEvent?.start_at, venueZone,
+    venueZone === savedEvent?.venue_time_zone ? savedEvent?.venue_start_at : undefined);
   const lockedStartChanged = startLocked && (savedStart.date !== formData.start_date || savedStart.time !== formData.start_time);
+  const minimumDate = !isEditMode ? venueScheduleFields(new Date().toISOString(), venueZone).date || undefined : undefined;
   const savedVenue = savedEvent?.location;
   const pinValid = validPin(formData.latitude, formData.longitude);
   const venueChanged = isEditMode && (
@@ -616,7 +696,7 @@ function EventForm({ id, organizerId, entry }) {
         )}
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          <fieldset disabled={isSubmitting || Boolean(unconfirmedPublication)} style={{ display: 'grid', gap: '24px', border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          <fieldset disabled={isSubmitting || venueClock.busy || Boolean(unconfirmedPublication)} style={{ display: 'grid', gap: '24px', border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           {/* Section 1: Basic Info */}
           <div style={{ background: '#fff', padding: '24px', borderRadius: '16px', border: '1px solid rgba(0,0,0,0.08)', boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
             <h2 style={{ fontSize: '16px', fontWeight: '700', color: '#09090b', marginBottom: '20px', fontFamily: 'var(--font-display)' }}>1. Basic Information</h2>
@@ -730,7 +810,10 @@ function EventForm({ id, organizerId, entry }) {
           <div style={{ background: '#fff', padding: '24px', borderRadius: '16px', border: '1px solid rgba(0,0,0,0.08)', boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
             <h2 style={{ fontSize: '16px', fontWeight: '700', color: '#09090b', marginBottom: '20px', fontFamily: 'var(--font-display)' }}>2. Date & Time</h2>
 
-            <p>Times are shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}.</p>
+            <EventVenueTimeControls zone={venueZone} input={zoneInput} isEditMode={isEditMode} zoneError={errors.venue_time_zone}
+              onChange={value => { setZoneDraft(value); setErrors(previous => ({ ...previous, venue_time_zone: '' })); }}
+              onReset={() => { setZoneDraft(null); setErrors(previous => ({ ...previous, venue_time_zone: '' })); }}
+              onApply={applyVenueTimeZone} busy={venueClock.busy} inputStyle={inputStyle} labelStyle={labelStyle} />
             {cancelled && <p>The schedule is fixed for this cancelled event.</p>}
             {startLocked && !cancelled && <p>The event has started. You can update its end time.</p>}
             {lockedStartChanged && <button type="button" onClick={() => updateSchedule({
@@ -746,9 +829,9 @@ function EventForm({ id, organizerId, entry }) {
               Add end date and time
             </label>
             {hasEndDate && !startLocked ? <DateRangeField label="Event dates" start={formData.start_date} end={formData.end_date}
-              startName="start_date" endName="end_date" required min={!isEditMode ? formatLocalDate(new Date()) : undefined}
+              startName="start_date" endName="end_date" required min={minimumDate}
               onChange={({ start, end }) => updateSchedule({ start_date: start, end_date: end })} />
-              : <DateField label="Start Date *" disabled={startLocked} invalid={Boolean(errors.start_at)} name="start_date" value={formData.start_date} min={!isEditMode ? formatLocalDate(new Date()) : undefined}
+              : <DateField label="Start Date *" disabled={startLocked} invalid={Boolean(errors.start_at)} name="start_date" value={formData.start_date} min={minimumDate}
                 onChange={value => updateSchedule({ start_date: value })} />}
             {hasEndDate && startLocked && <DateField label="End Date *" name="end_date" value={formData.end_date}
               disabled={cancelled} invalid={Boolean(errors.end_at)}
@@ -765,6 +848,12 @@ function EventForm({ id, organizerId, entry }) {
             </div>
             {errors.start_at && <p id="event-start-error" role="alert" style={{ color: '#ef4444', fontSize: '12px' }}>{errors.start_at}</p>}
             {errors.end_at && <p id="event-end-error" role="alert" style={{ color: '#ef4444', fontSize: '12px' }}>{errors.end_at}</p>}
+            {venueZone && <VenueTimePreview zone={venueZone} slots={venueClock.slots} hasEnd={hasEndDate}
+              onSelect={(name, instant) => {
+                venueClock.select(name, instant);
+                setErrors(previous => ({ ...previous, [`${name}_at`]: '' }));
+              }}
+              onReview={reviewVenueTimes} busy={venueClock.busy} />}
 
           </div>
 
@@ -892,7 +981,7 @@ function EventForm({ id, organizerId, entry }) {
                 <div style={{ display: 'flex', gap: '10px' }}>
                   <button
                     type="button"
-                    onClick={() => {
+                    disabled={isEditMode && formData.is_paid} onClick={() => {
                       setFormData(prev => ({ ...prev, is_paid: false, ticket_price: '' }));
                     }}
                     style={{
@@ -924,9 +1013,9 @@ function EventForm({ id, organizerId, entry }) {
 
               {formData.is_paid && (
                 <div style={{ gridColumn: 'span 2' }}>
-                  <label style={labelStyle}>Ticket Price (USD) *</label>
+                  <label style={labelStyle}>Recorded ticket price ({savedEvent?.currency || 'currency unrecorded'})</label>
                   <input
-                    type="number" min="0.01" step="0.01" name="ticket_price" value={formData.ticket_price} onChange={handleChange}
+                    readOnly type="number" min="0.01" step="0.01" name="ticket_price" value={formData.ticket_price} onChange={handleChange}
                     placeholder="e.g. 49.99" style={inputStyle} required={formData.is_paid}
                   />
                 </div>
@@ -940,7 +1029,11 @@ function EventForm({ id, organizerId, entry }) {
             <button
               type="button"
               disabled={isSubmitting}
-              onClick={() => { rememberPublication(null); navigate('/events'); }}
+              onClick={() => {
+                rememberPublication(null);
+                if (isEditMode && hostedOrigin) navigate(`/events/${id}`, hostedOrigin);
+                else navigate('/events');
+              }}
               style={{
                 padding: '14px 24px',
                 background: '#fff',
@@ -956,7 +1049,7 @@ function EventForm({ id, organizerId, entry }) {
             </button>
             <button
               type="submit"
-              disabled={isSubmitting || uploadingImage}
+              disabled={isSubmitting || venueClock.busy || uploadingImage}
               style={{
                 padding: '14px 32px',
                 background: isSubmitting ? '#a1a1aa' : '#09090b',

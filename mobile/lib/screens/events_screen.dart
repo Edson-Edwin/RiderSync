@@ -1,19 +1,25 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/network/api_client.dart';
+import '../features/auth/domain/auth_provider.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/event_venue_clock.dart';
 import 'event_details_screen.dart';
+import 'event_operations_screen.dart';
+import 'saved_event_trips_screen.dart';
 import 'create_event_screen.dart';
+import 'hosted_events_screen.dart';
 
-class EventsScreen extends StatefulWidget {
+class EventsScreen extends ConsumerStatefulWidget {
   const EventsScreen({super.key});
   @override
-  State<EventsScreen> createState() => _EventsScreenState();
+  ConsumerState<EventsScreen> createState() => _EventsScreenState();
 }
 
-class _EventsScreenState extends State<EventsScreen> {
+class _EventsScreenState extends ConsumerState<EventsScreen> {
   List<dynamic> _items = [];
   late Future<dynamic> _venueChanges;
   final _search = TextEditingController();
@@ -140,6 +146,39 @@ class _EventsScreenState extends State<EventsScreen> {
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (ref.watch(authStateProvider))
+                            OutlinedButton.icon(
+                                onPressed: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                        builder: (_) =>
+                                            const HostedEventsScreen())),
+                                icon: const Icon(Icons.event_available),
+                                label: const Text('My hosted events')),
+                          OutlinedButton.icon(
+                              onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) =>
+                                          SavedEventTripsScreen(eventNames: {
+                                            for (final item
+                                                in _items.whereType<Map>())
+                                              if (item['id'] is String &&
+                                                  item['title'] is String &&
+                                                  item['visibility'] ==
+                                                      'PUBLIC')
+                                                item['id']: item['title'],
+                                          }))),
+                              icon: const Icon(Icons.event_note),
+                              label: const Text('My event trips')),
+                          OutlinedButton.icon(
+                              onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) =>
+                                          const EventStaffInboxScreen())),
+                              icon: const Icon(Icons.badge_outlined),
+                              label: const Text('My event staff')),
                           _venueNotices(),
                           TextField(
                               controller: _search,
@@ -211,17 +250,19 @@ class _EventsScreenState extends State<EventsScreen> {
                                                           .textTheme
                                                           .titleLarge),
                                                   const SizedBox(height: 10),
-                                                  Text(
-                                                      shortDate(
-                                                          DateTime.tryParse(
-                                                              e['start_at'] ??
-                                                                  '')),
-                                                      style: const TextStyle(
-                                                          color: AppTheme
-                                                              .primaryTeal,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                          fontSize: 13)),
+                                                  if (e['venue_start_at'] !=
+                                                      null)
+                                                    EventVenueClockView(
+                                                        event: e)
+                                                  else
+                                                    Text(
+                                                        '${shortDate(DateTime.tryParse(e['start_at'] ?? ''))} · Device time',
+                                                        style: const TextStyle(
+                                                            color: AppTheme
+                                                                .primaryTeal,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                            fontSize: 13)),
                                                   const SizedBox(height: 12),
                                                   Row(children: [
                                                     const Icon(

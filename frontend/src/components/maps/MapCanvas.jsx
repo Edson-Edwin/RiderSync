@@ -1,7 +1,6 @@
-import { v4 as uuidv4 } from 'uuid';
-import { escapeHtml } from '../../lib/safeHtml';
 import React, { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
+import { rideWaypointName } from '../../lib/navigation';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { apiFetch } from '../../api';
 import { prefersReducedMotion } from '../../lib/motion';
@@ -13,19 +12,21 @@ const MapCanvas = React.memo(({
   mapStyle,
   is3D,
   waypoints,
-  setWaypoints,
+  onSelectPoint,
   updateWaypointMarkers,
-  handleCalculateRoute,
   onMapInit,
   readOnly = false,
   participantLocations = []
 }) => {
   const interaction = useRef(null);
-  interaction.current = { readOnly, setWaypoints, updateWaypointMarkers, handleCalculateRoute };
+  interaction.current = { readOnly, onSelectPoint };
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const clickPopupRef = useRef(null);
   const participantMarkersRef = useRef({});
+  useEffect(() => {
+    if (readOnly) clickPopupRef.current?.remove();
+  }, [readOnly]);
 
   const getStyleDefinition = (styleKey) => {
     switch (styleKey) {
@@ -121,104 +122,56 @@ const MapCanvas = React.memo(({
     map.on('load', () => {
       updateWaypointMarkers(map, waypoints);
 
-      {
-        map.on('click', async (e) => {
-          if (interaction.current.readOnly) return;
-          const { setWaypoints, updateWaypointMarkers, handleCalculateRoute } = interaction.current;
-          const { lng, lat } = e.lngLat;
-          let placeName = `Point (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
-
-          try {
-            const rev = await apiFetch(`/geocoding/reverse?lat=${lat}&lon=${lng}`);
-            if (rev && rev.name) placeName = rev.name;
-          } catch (_) { }
-
-          if (interaction.current.readOnly) return;
-          if (clickPopupRef.current) clickPopupRef.current.remove();
-
-          const popupNode = document.createElement('div');
-          popupNode.style.padding = '8px';
-          popupNode.style.textAlign = 'center';
-          popupNode.style.fontFamily = 'sans-serif';
-          popupNode.innerHTML = `
-            <div style="font-size:12px; font-weight:700; color:#0f172a; margin-bottom:8px;">${escapeHtml(placeName)}</div>
-            <div style="display:flex; gap:4px; justify-content:center; flex-wrap:wrap;">
-              <button id="btn-set-start" style="background:#0a5c53; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; cursor:pointer; font-weight:bold;">🟢 Start</button>
-              <button id="btn-add-stop" style="background:#0284c7; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; cursor:pointer; font-weight:bold;">🔵 + Stop</button>
-              <button id="btn-set-dest" style="background:#d97706; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; cursor:pointer; font-weight:bold;">🟠 Destination</button>
-            </div>
-          `;
-
-          // Auto-anchoring can place the popup beside the selected point. Keep
-          // enough horizontal room on narrow phones for that placement too.
-          const popup = new maplibregl.Popup({ closeOnClick: true, maxWidth: 'min(240px, 60vw)' })
-            .setLngLat([lng, lat])
-            .setDOMContent(popupNode)
-            .addTo(map);
-
-          clickPopupRef.current = popup;
-
-          setTimeout(() => {
-            document.getElementById('btn-set-start')?.addEventListener('click', () => {
-              if (interaction.current.readOnly) return;
-              setWaypoints((prev) => {
-                const updated = [...prev];
-                if (updated.length === 0) {
-                  updated.push({ id: '1', name: placeName, lat, lon: lng });
-                } else {
-                  updated[0] = { ...updated[0], name: placeName, lat, lon: lng };
-                }
-                updateWaypointMarkers(map, updated);
-                handleCalculateRoute(map, updated);
-                return updated;
-              });
-              popup.remove();
-            });
-
-            document.getElementById('btn-add-stop')?.addEventListener('click', () => {
-              if (interaction.current.readOnly) return;
-              setWaypoints((prev) => {
-                let updated;
-                if (prev.length <= 1) {
-                  updated = [...prev, { id: uuidv4(), name: placeName, lat, lon: lng }];
-                } else {
-                  updated = [
-                    ...prev.slice(0, prev.length - 1),
-                    { id: uuidv4(), name: placeName, lat, lon: lng },
-                    prev[prev.length - 1]
-                  ];
-                }
-                updateWaypointMarkers(map, updated);
-                handleCalculateRoute(map, updated);
-                return updated;
-              });
-              popup.remove();
-            });
-
-            document.getElementById('btn-set-dest')?.addEventListener('click', () => {
-              if (interaction.current.readOnly) return;
-              setWaypoints((prev) => {
-                const updated = [...prev];
-                if (updated.length === 0) {
-                  updated.push({ id: '1', name: 'Start Location', lat, lon: lng });
-                  updated.push({ id: '2', name: placeName, lat, lon: lng });
-                } else if (updated.length === 1) {
-                  updated.push({ id: '2', name: placeName, lat, lon: lng });
-                } else {
-                  updated[updated.length - 1] = { ...updated[updated.length - 1], name: placeName, lat, lon: lng };
-                }
-                updateWaypointMarkers(map, updated);
-                handleCalculateRoute(map, updated);
-                return updated;
-              });
-              popup.remove();
-            });
-          }, 80);
+      map.on('click', e => {
+        if (interaction.current.readOnly) return;
+        const { lng: lon, lat } = Math.abs(e.lngLat.lng) > 180 ? e.lngLat.wrap() : e.lngLat;
+        let name = `Point (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+        clickPopupRef.current?.remove();
+        const lookup = new AbortController();
+        const popupNode = document.createElement('div');
+        popupNode.style.padding = '8px';
+        popupNode.style.textAlign = 'center';
+        popupNode.style.fontFamily = 'sans-serif';
+        popupNode.innerHTML = `
+          <div data-pin-name style="font-size:12px; font-weight:700; color:#0f172a; margin-bottom:8px;"></div>
+          <div style="display:flex; gap:4px; justify-content:center; flex-wrap:wrap;">
+            <button type="button" id="btn-set-start" data-pin-role="start" style="background:#0a5c53; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; cursor:pointer; font-weight:bold;">🟢 Start</button>
+            <button type="button" id="btn-add-stop" data-pin-role="stop" style="background:#0284c7; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; cursor:pointer; font-weight:bold;">🔵 + Stop</button>
+            <button type="button" id="btn-set-dest" data-pin-role="destination" style="background:#d97706; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; cursor:pointer; font-weight:bold;">🟠 Destination</button>
+          </div>
+        `;
+        const label = popupNode.querySelector('[data-pin-name]');
+        label.textContent = name;
+        const popup = new maplibregl.Popup({ closeOnClick: true, maxWidth: 'min(240px, 60vw)' })
+          .setLngLat([e.lngLat.lng, lat])
+          .setDOMContent(popupNode)
+          .addTo(map);
+        clickPopupRef.current = popup;
+        popup.on('close', () => {
+          lookup.abort();
+          if (clickPopupRef.current === popup) clickPopupRef.current = null;
         });
-      }
+        for (const button of popupNode.querySelectorAll('[data-pin-role]')) {
+          button.onclick = () => {
+            if (clickPopupRef.current !== popup || interaction.current.readOnly) return;
+            if (interaction.current.onSelectPoint?.(button.dataset.pinRole, { name, lat, lon })) popup.remove();
+          };
+        }
+
+        apiFetch(`/geocoding/reverse?lat=${lat}&lon=${lon}`, { signal: lookup.signal })
+          .then(result => {
+            const resolvedName = rideWaypointName(result?.name);
+            if (!lookup.signal.aborted && clickPopupRef.current === popup && resolvedName) {
+              name = resolvedName;
+              label.textContent = name;
+            }
+          })
+          .catch(() => { /* The coordinates remain available for selection. */ });
+      });
     });
 
     return () => {
+      clickPopupRef.current?.remove();
       map.remove();
     };
   }, []);

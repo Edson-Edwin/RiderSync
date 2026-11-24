@@ -64,7 +64,9 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
       _map.move(point, 13);
       await _calculate();
     } catch (e) {
-      if (mounted) setState(() => _error = friendlyError(e));
+      if (mounted)
+        setState(() => _error =
+            '${friendlyError(e)} Choose a starting place manually or try location again.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -83,10 +85,11 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
           start: _start!.location, destination: _destination!.location);
       if (!mounted || version != _version) return;
       setState(() => _route = route);
-      _map.fitCamera(CameraFit.bounds(
-          bounds: LatLngBounds.fromPoints(route.points),
-          padding: EdgeInsets.fromLTRB(32, _map.camera.nonRotatedSize.y * .22,
-              32, _map.camera.nonRotatedSize.y * .28)));
+      if (route.points.length >= 2)
+        _map.fitCamera(CameraFit.bounds(
+            bounds: LatLngBounds.fromPoints(route.points),
+            padding: EdgeInsets.fromLTRB(32, _map.camera.nonRotatedSize.y * .22,
+                32, _map.camera.nonRotatedSize.y * .28)));
     } catch (e) {
       if (mounted && version == _version) {
         setState(() => _error = friendlyError(e));
@@ -157,7 +160,8 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
                                     child: Text(_start == null
                                         ? 'Try location again'
                                         : 'Try route again'))
-                              ] else if (_route != null) ...[
+                              ],
+                              if (_route != null) ...[
                                 Row(children: [
                                   Text(
                                       '${_route!.distanceKm.toStringAsFixed(1)} km',
@@ -170,9 +174,8 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
                                           color: AppTheme.muted))
                                 ]),
                                 const SizedBox(height: 6),
-                                const Text(
-                                    'Route preview · check road conditions before riding',
-                                    style: TextStyle(
+                                Text(_route!.profileLabel,
+                                    style: const TextStyle(
                                         fontSize: 12, color: AppTheme.muted)),
                                 const SizedBox(height: 16),
                                 FilledButton.icon(
@@ -184,7 +187,19 @@ class _MapExplorerScreenState extends State<MapExplorerScreen> {
                                                 destination: _destination))),
                                     icon: const Icon(Icons.add),
                                     label: const Text('Make this a group ride'))
-                              ] else ...[
+                              ] else if (_start != null &&
+                                  _destination != null &&
+                                  !_busy) ...[
+                                FilledButton(
+                                    onPressed: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                            builder: (_) => CreateRideScreen(
+                                                start: _start,
+                                                destination: _destination))),
+                                    child: const Text(
+                                        'Plan a ride with these stops')),
+                              ] else if (_error == null) ...[
                                 Text(
                                     'A little further.\nA little more freedom.',
                                     style:

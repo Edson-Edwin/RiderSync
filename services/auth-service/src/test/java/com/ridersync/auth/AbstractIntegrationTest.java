@@ -1,6 +1,7 @@
 package com.ridersync.auth;
 
 import com.redis.testcontainers.RedisContainer;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -9,6 +10,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
+@AutoConfigureTestRestTemplate
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Testcontainers
 public abstract class AbstractIntegrationTest {
@@ -16,7 +18,7 @@ public abstract class AbstractIntegrationTest {
     // API tests inspect and reset the outbox. Do not let the scheduled worker
     // race that cleanup; delivery is covered by OutboxDeliveryTest and the
     // deployment smoke tests using the real worker.
-    @org.springframework.boot.test.mock.mockito.MockBean
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     private com.ridersync.auth.service.OutboxEventProcessor outboxEventProcessor;
 
     @SuppressWarnings("resource")

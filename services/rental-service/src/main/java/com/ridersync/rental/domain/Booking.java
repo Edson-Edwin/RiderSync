@@ -48,6 +48,12 @@ public class Booking {
     @Column(name = "unit_price", nullable = false)
     private BigDecimal unitPrice;
 
+    @Column(name = "currency", length = 3, updatable = false)
+    private String currency;
+
+    public String getCurrency() { return currency; }
+    public void setCurrency(String currency) { this.currency = currency; }
+
     @Column(name = "total_amount", nullable = false)
     private BigDecimal totalAmount;
 
@@ -140,4 +146,41 @@ public class Booking {
 
     public ZonedDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(ZonedDateTime updatedAt) { this.updatedAt = updatedAt; }
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "included_mileage", insertable = false, updatable = false)
+    private String includedMileage;
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "fuel_policy", insertable = false, updatable = false)
+    private String fuelPolicy;
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "pickup_hours", insertable = false, updatable = false)
+    private String pickupHours;
+
+    public String getIncludedMileage() { return includedMileage; }
+    public String getFuelPolicy() { return fuelPolicy; }
+    public String getPickupHours() { return pickupHours; }
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "pickup_time_zone", insertable = false, updatable = false)
+    private String pickupTimeZone;
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "pickup_offset_seconds", insertable = false, updatable = false)
+    private Integer pickupOffsetSeconds;
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "return_offset_seconds", insertable = false, updatable = false)
+    private Integer returnOffsetSeconds;
+
+    public String getPickupTimeZone() { return pickupTimeZone; }
+    public ZonedDateTime pickupAtVenue() { return atOffset(rentalPeriod.lower(), pickupOffsetSeconds); }
+    public ZonedDateTime returnAtVenue() { return atOffset(rentalPeriod.upper(), returnOffsetSeconds); }
+
+    private static ZonedDateTime atOffset(ZonedDateTime instant, Integer offsetSeconds) {
+        return instant == null || offsetSeconds == null ? instant
+                : instant.withZoneSameInstant(java.time.ZoneOffset.ofTotalSeconds(offsetSeconds));
+    }
 }

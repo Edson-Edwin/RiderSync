@@ -1,0 +1,74 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:livekit_client/livekit_client.dart' as livekit;
+
+import 'main.dart' show RiderSyncApp;
+import 'services/ride_voice.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(ProviderScope(
+    overrides: [
+      rideVoiceSessionFactoryProvider
+          .overrideWithValue(_LiveKitVoiceSession.new),
+    ],
+    child: const RiderSyncApp(),
+  ));
+}
+
+class _LiveKitVoiceSession implements RideVoiceSession {
+  final _room = livekit.Room();
+  final _interrupted = StreamController<void>.broadcast();
+  late final livekit.EventsListener<livekit.RoomEvent> _events;
+  Future<void>? _closing;
+
+  _LiveKitVoiceSession() {
+    _events = _room.createListener()
+      ..on<livekit.RoomReconnectingEvent>((_) => _interrupt())
+      ..on<livekit.RoomDisconnectedEvent>((_) => _interrupt());
+  }
+
+  void _interrupt() {
+    if (_closing == null) _interrupted.add(null);
+  }
+
+  @override
+  Stream<void> get interrupted => _interrupted.stream;
+
+  @override
+  Future<void> connect(Uri endpoint, String token) async {
+    await _room.connect(endpoint.toString(), token);
+  }
+
+  @override
+  Future<void> setMicrophoneEnabled(bool enabled) async {
+    final participant = _room.localParticipant;
+    if (participant == null || _closing != null) {
+      throw StateError('Ride voice room is unavailable.');
+    }
+    final track = await participant.setMicrophoneEnabled(enabled,
+        audioCaptureOptions:
+            const livekit.AudioCaptureOptions(stopAudioCaptureOnMute: true));
+    if (enabled && (track == null || track.muted)) {
+      throw StateError('Ride voice microphone was not published.');
+    }
+  }
+
+  @override
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
+    await _events.dispose();
+    try {
+      await _room.disconnect();
+    } finally {
+      try {
+        await _room.dispose();
+      } finally {
+        await _interrupted.close();
+      }
+    }
+  }
+}

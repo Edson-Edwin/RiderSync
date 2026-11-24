@@ -19,12 +19,18 @@ from smoke import docker, request, ROOT
 
 FIXTURE = r'''
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+import datetime as dt
 import json
 emails=[]
+grant='7eab6c55-eac7-4e27-b488-1f40b3cb0925'
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*args):pass
  def do_GET(self):
+  if self.path.endswith('/group-sharing/'+grant):
+   self.send_response(204);self.end_headers();return
   if self.path=='/emails':value=emails
+  elif self.path.endswith('/group-sharing/senders'):
+   value=[{'user_id':'rider','grant_id':grant,'expires_at':(dt.datetime.now(dt.timezone.utc)+dt.timedelta(hours=1)).isoformat()}]
   elif self.path.endswith('/membership'):value={'member':self.headers.get('Authorization','').endswith('forbidden')==False,'status':'ACCEPTED'}
   elif self.path.endswith('/participants'):value=[{'user_id':'rider','status':'ACCEPTED'}]
   else:value={'id':'ride-one','creator_id':'rider','title':'Test ride','created_at':'2026-10-14T00:00:00Z'}
@@ -48,8 +54,10 @@ def main():
   subprocess.run(['docker','build','--network','host','-t','ridersync-render-gateway:test',str(ROOT/'gateway')],check=True)
  prefix='rs-realtime-test-'+uuid.uuid4().hex[:8];containers=[];docker('network','create',prefix)
  def start(name,image,env=None,command=(),extra=(),limited=False):
-  name=prefix+'-'+name;values=['run','-d','--name',name,'--network',prefix,'-p','127.0.0.1::8080']
-  if limited:values+=['--memory','512m','--memory-swap','512m','--cpus','0.5']
+  memory='768m' if name=='kafka' else '512m'
+  name=prefix+'-'+name
+  values=['run','-d','--name',name,'--network',prefix,'-p','127.0.0.1::8080',
+          '--memory',memory,'--memory-swap',memory,'--cpus','0.5' if limited else '0.75']
   for key,value in (env or {}).items():values+=['-e',f'{key}={value}']
   docker(*values,*extra,image,*command);containers.append(name);return 'http://127.0.0.1:'+docker('port',name,'8080/tcp').split(':')[-1]
  def base(name):return 'http://127.0.0.1:'+docker('port',prefix+'-'+name,'8080/tcp').split(':')[-1]
@@ -67,6 +75,7 @@ def main():
   start('db','postgres:15-alpine',{'POSTGRES_USER':'test','POSTGRES_PASSWORD':'test','POSTGRES_DB':'test'})
   start('redis','redis:7-alpine')
   start('kafka','confluentinc/cp-kafka:7.4.0',{
+   'KAFKA_HEAP_OPTS':'-Xms128m -Xmx256m',
    'KAFKA_NODE_ID':'1','KAFKA_BROKER_ID':'1','KAFKA_PROCESS_ROLES':'broker,controller','KAFKA_LISTENER_SECURITY_PROTOCOL_MAP':'CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT',
    'KAFKA_LISTENERS':'PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093','KAFKA_ADVERTISED_LISTENERS':f'PLAINTEXT://{prefix}-kafka:9092',
    'KAFKA_CONTROLLER_LISTENER_NAMES':'CONTROLLER','KAFKA_CONTROLLER_QUORUM_VOTERS':f'1@{prefix}-kafka:9093','KAFKA_INTER_BROKER_LISTENER_NAME':'PLAINTEXT',
@@ -98,7 +107,9 @@ def main():
   clock_status,clock=request(realtime,'/api/v1/ws/clock')
   assert clock_status==200 and abs((dt.datetime.fromisoformat(clock['server_time'].replace('Z','+00:00'))-dt.datetime.now(dt.timezone.utc)).total_seconds())<5
   loc={'ride_id':'ride-one','user_id':'rider','latitude':12.9,'longitude':77.6,'timestamp':clock['server_time']}
-  status,result=request(realtime,'/api/v1/ws/broadcast',loc,auth);assert status==200,(status,result)
+  assert request(realtime,'/api/v1/ws/broadcast',loc,auth)[0]==403
+  grant_headers={'X-Ride-Sharing-Grant':'7eab6c55-eac7-4e27-b488-1f40b3cb0925'}
+  status,result=request(realtime,'/api/v1/ws/broadcast',loc,auth,headers=grant_headers);assert status==200,(status,result)
   for _ in range(30):
    status,positions=request(gps,'/api/v1/gps/ride/ride-one',token=auth)
    if status==200 and positions['count']==1:break

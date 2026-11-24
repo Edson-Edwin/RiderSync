@@ -24,7 +24,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
       await page.goto('/rides');
       await page.getByRole('button', { name: 'Safety contacts Save contacts and call them manually' }).click();
       await expect(page).toHaveURL(/\/contacts$/);
-      await expect(page.getByText(safetyLimits, { exact: true })).toBeVisible();
+      const manualSafetyNotice = page.locator('p').filter({ hasText: safetyLimits });
+      await expect(manualSafetyNotice).toBeVisible();
+      await expect(manualSafetyNotice.getByRole('link', { name: 'Request help from safety contacts' })).toHaveAttribute('href', '/sos');
       await expect(page.getByText(/phone number for quick access to manual calling/)).toBeVisible();
       await expect(page.getByText(/notified instantly during automated SOS|real-time SOS safety alerts/)).toHaveCount(0);
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
@@ -47,11 +49,11 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
       await dialog.getByRole('button', { name: /Save Safety Contact/ }).click();
       await expect(dialog).toBeHidden();
       await expect(page.getByRole('link', { name: '+919876543210', exact: true })).toHaveAttribute('href', 'tel:+919876543210');
-      await expect(page.getByText(safetyLimits, { exact: true })).toBeVisible();
+      await expect(manualSafetyNotice).toBeVisible();
       expect(contactWrites).toEqual([{ name: 'Jamie Rider', relationship: 'Friend', phone_number: '+919876543210' }]);
       await page.reload();
       await expect(page.getByRole('link', { name: '+919876543210', exact: true })).toBeVisible();
-      await expect(page.getByText(safetyLimits, { exact: true })).toBeVisible();
+      await expect(manualSafetyNotice).toBeVisible();
       expect(await page.locator('body').evaluate(el => el.scrollWidth)).toBeLessThanOrEqual(viewport.width);
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
       await expect(page.getByRole('heading', { name: /EMERGENCY SAFETY CONTACTS/ })).toBeInViewport();

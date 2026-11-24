@@ -53,6 +53,7 @@ export default function Navbar({ onOpenAuth }) {
     { label: "Explorer", path: "/maps" },
     { label: "Rides", path: "/rides", active: !inRideChat && (location.pathname === '/rides' || location.pathname.startsWith('/rides/')) },
     { label: "Messages", path: "/messages", active: inRideChat || location.pathname === '/messages' },
+    { label: "Clubs", path: "/clubs" },
     { label: "Events", path: "/events" },
     { label: "Rent Bike", path: "/rent" },
     ...(user && user.role === 'ROLE_ADMIN' ? [{ label: "Admin", path: "/admin" }] : []),
@@ -87,7 +88,7 @@ export default function Navbar({ onOpenAuth }) {
         {/* Center: Tabs */}
         <div className="hidden lg:flex items-center">
           {user && (
-            <ul className="flex items-center gap-8">
+            <ul className="flex items-center gap-1 xl:gap-4">
               {navItems.map((item) => {
               const isActive = item.active ?? (item.path === '/rent'
                   ? location.pathname.startsWith('/rent')
@@ -127,6 +128,8 @@ export default function Navbar({ onOpenAuth }) {
 
             </div>
           ) : (
+            <>
+            <Link to="/clubs" className="text-sm font-semibold">Clubs</Link>
             <button
               onClick={onOpenAuth}
               className="bg-black text-white text-[15px] font-medium rounded-2xl hover:bg-zinc-800 transition-colors cursor-pointer shadow-md"
@@ -134,13 +137,14 @@ export default function Navbar({ onOpenAuth }) {
             >
               Start riding
             </button>
+            </>
           )}
         </div>
       </nav>
     </header>
     {user && <MobileNavigation open={mobileMenuOpen} onClose={() => setMobileMenuOpen(false)} onLogout={handleLogout} links={[
-      ...navItems, { label: 'My Garage', path: '/garage' }, { label: 'Emergency Contacts', path: '/contacts' },
-      { label: 'My Profile', path: '/profile' }, { label: 'My Tickets', path: '/my-tickets' },
+      ...navItems, { label: 'Shared locations', path: '/shared-locations' }, { label: 'My Garage', path: '/garage' }, { label: 'Emergency Contacts', path: '/contacts' },
+      { label: 'My Profile', path: '/profile' }, { label: 'Notifications', path: '/notifications' }, { label: 'My Tickets', path: '/my-tickets' },
       { label: 'Agency Portal', path: '/rental-owner/dashboard' },
     ]} />}
     </>

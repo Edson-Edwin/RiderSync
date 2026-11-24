@@ -3,6 +3,10 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+if (file("google-services.json").isFile) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "com.example.roadsync_mobile"
     compileSdk = flutter.compileSdkVersion
@@ -29,6 +33,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (providers.environmentVariable("RIDERSYNC_ANDROID_QA").orNull == "1") {
+                applicationIdSuffix = ".qa"
+            }
+        }
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.

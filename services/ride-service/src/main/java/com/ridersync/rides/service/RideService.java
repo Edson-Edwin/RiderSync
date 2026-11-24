@@ -21,7 +21,9 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Clock;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
 import java.util.ArrayList;
 import java.util.TreeMap;
@@ -37,6 +39,7 @@ import com.ridersync.rides.util.Base58Encoder;
 public class RideService {
 
     private final Clock clock;
+    private final RideDraftService drafts;
     private final RideRepository rideRepository;
     private final WaypointRepository waypointRepository;
     private final RideParticipantRepository participantRepository;
@@ -48,7 +51,8 @@ public class RideService {
     private final org.springframework.transaction.support.TransactionTemplate readTransactions;
     private final org.springframework.transaction.support.TransactionTemplate writeTransactions;
 
-    public RideService(RideRepository rideRepository, WaypointRepository waypointRepository, RideParticipantRepository participantRepository, RideLocationSnapshotRepository locationSnapshotRepository, GraphHopperClient graphHopperClient, RideEventPublisher eventPublisher, JspritOptimizerService optimizerService, AuthServiceClient authServiceClient, org.springframework.transaction.PlatformTransactionManager transactionManager, Clock clock) {
+    public RideService(RideRepository rideRepository, WaypointRepository waypointRepository, RideParticipantRepository participantRepository, RideLocationSnapshotRepository locationSnapshotRepository, GraphHopperClient graphHopperClient, RideEventPublisher eventPublisher, JspritOptimizerService optimizerService, AuthServiceClient authServiceClient, org.springframework.transaction.PlatformTransactionManager transactionManager, Clock clock, RideDraftService drafts) {
+        this.drafts = drafts;
         this.clock = clock;
         this.rideRepository = rideRepository;
         this.waypointRepository = waypointRepository;
@@ -65,11 +69,35 @@ public class RideService {
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public RideDto.RideResponse createRide(UUID creatorId, RideDto.CreateRideRequest request) {
+        return createRide(creatorId,request,null,null);
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public RideDto.RideResponse createRide(UUID creatorId, RideDto.CreateRideRequest request, Long draftRevision, UUID draftRequestId) {
+        if ((draftRevision == null) != (draftRequestId == null) || (draftRevision != null && draftRevision <= 0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide a saved draft revision and publication request ID together.");
+        }
+        if (draftRevision != null) {
+            var previous = writeTransactions.execute(tx -> {
+                var id = drafts.checkPublication(creatorId,draftRevision,draftRequestId);
+                return id == null ? null : getRideById(id,creatorId);
+            });
+            if (previous != null) return previous;
+            RideDraftFields.validateImageUrl(request.getImageUrl());
+        }
         validateDeparture(request, null, true);
         new com.ridersync.rides.domain.RideBriefing().apply(request.getBriefing(),request.getScheduledAt(),clock);
         var itinerary = orderedWaypoints(request.getWaypoints(), null);
         var routeResult = graphHopperClient.calculateRoute(itinerary);
-        return writeTransactions.execute(tx -> persistNewRide(creatorId, request, itinerary, routeResult));
+        return writeTransactions.execute(tx -> {
+            if (draftRevision != null) {
+                var existing = drafts.checkPublication(creatorId,draftRevision,draftRequestId);
+                if (existing != null) return getRideById(existing,creatorId);
+            }
+            var ride = persistNewRide(creatorId,request,itinerary,routeResult);
+            if (draftRevision != null) drafts.finishPublication(creatorId,draftRevision,draftRequestId,ride.getId());
+            return ride;
+        });
     }
 
     private List<RideDto.WaypointRequest> orderedWaypoints(List<RideDto.WaypointRequest> submitted, List<Waypoint> previous) {
@@ -131,9 +159,8 @@ public class RideService {
                 .vehicleProfile(request.getVehicleProfile())
                 .imageUrl(request.getImageUrl())
                 .scheduledAt(request.getScheduledAt())
-                .totalDistanceKm(routeResult.getDistanceKm())
-                .estimatedDurationMin(routeResult.getDurationMin())
                 .build();
+        recordRoute(ride,routeResult);
 
         ride.getBriefing().apply(request.getBriefing(),request.getScheduledAt(),clock);
         ride.setImmediateDeparture("IMMEDIATE".equals(request.getDepartureMode()));
@@ -189,6 +216,10 @@ public class RideService {
         }
         // A route-only edit may retain its original departure, including on older rides.
         if (!planned || departure == null || (previous != null && departure.isEqual(previous))) return;
+        requireFutureDeparture(departure);
+    }
+
+    private void requireFutureDeparture(ZonedDateTime departure) {
         if (!departure.toInstant().truncatedTo(ChronoUnit.MICROS).isAfter(clock.instant())) {
             throw new RideFieldException("scheduled_at", "Choose a future departure date and time, or choose an immediate ride.");
         }
@@ -202,22 +233,32 @@ public class RideService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<RideDto.RideResponse> getAllRides(String status, Boolean mineOnly, UUID userId, int page, int limit, String search, String view) {
+        return getVisibleRides(status, mineOnly, userId, page, limit, search, view, scheduleClock());
+    }
+
+    private List<RideDto.RideResponse> getVisibleRides(String status, Boolean mineOnly, UUID userId, int page,
+            int limit, String search, String view, ZonedDateTime asOf) {
         boolean mine = Boolean.TRUE.equals(mineOnly);
         if (mine && userId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
-        if (page < 0 || page > 100000 || limit < 1 || limit > 100 || search.length() > 200 || !List.of("all", "upcoming", "history").contains(view)) {
+        if (page < 0 || page > 100000 || limit < 1 || limit > 100 || search.length() > 200
+                || !List.of("all", "upcoming", "overdue", "active", "history").contains(view)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid pagination or filters");
         }
-        List<UUID> ids = rideRepository.findVisibleRideIds(status == null || status.isBlank() ? null : status, mine, userId, search.toLowerCase(java.util.Locale.ROOT), view, org.springframework.data.domain.PageRequest.of(page,limit));
+        List<UUID> ids = rideRepository.findVisibleRideIds(status == null || status.isBlank() ? null : status,
+                mine, userId, search.toLowerCase(java.util.Locale.ROOT), view, asOf, org.springframework.data.domain.PageRequest.of(page,limit));
         if (ids.isEmpty()) return List.of();
         Map<UUID,Ride> rides = rideRepository.findAllWithWaypoints(ids).stream().collect(Collectors.toMap(Ride::getId, r -> r));
         Map<UUID,Long> counts = rideRepository.countParticipantsByRideIds(ids).stream().collect(Collectors.toMap(row -> (UUID)row[0], row -> ((Number)row[1]).longValue()));
-        return ids.stream().filter(rides::containsKey).map(id -> mapToRideResponse(rides.get(id), userId, counts.getOrDefault(id,0L))).collect(Collectors.toList());
+        return ids.stream().filter(rides::containsKey)
+                .map(id -> mapToRideResponse(rides.get(id), userId, counts.getOrDefault(id,0L), asOf)).toList();
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Map<String,Object> getRidePage(String status, Boolean mineOnly, UUID userId, int page, int limit, String search, String view) {
-        var data = getAllRides(status, mineOnly, userId, page, limit, search, view);
-        long total = rideRepository.countVisibleRides(status == null || status.isBlank() ? null : status, Boolean.TRUE.equals(mineOnly), userId, search.toLowerCase(java.util.Locale.ROOT), view);
+        ZonedDateTime asOf = scheduleClock();
+        var data = getVisibleRides(status, mineOnly, userId, page, limit, search, view, asOf);
+        long total = rideRepository.countVisibleRides(status == null || status.isBlank() ? null : status,
+                Boolean.TRUE.equals(mineOnly), userId, search.toLowerCase(java.util.Locale.ROOT), view, asOf);
         var ids = data.stream().map(RideDto.RideResponse::getId).toList();
         var joined = userId == null || ids.isEmpty() ? List.<UUID>of() : participantRepository.findAcceptedRideIds(userId, ids);
         return Map.of("data", data, "total", total, "total_pages", (total + limit - 1) / limit, "joined_ids", joined);
@@ -226,14 +267,14 @@ public class RideService {
     @Transactional(readOnly = true)
     public Map<String,Object> getMyStats(UUID userId) {
         if (userId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
-        long total=0, completed=0;
-        double distance=0, duration=0;
-        for (Object[] row : rideRepository.aggregateUserRides(userId)) {
-            long count=((Number)row[1]).longValue(); total+=count;
-            if ("COMPLETED".equals(row[0])) completed+=count;
-            distance+=((Number)row[2]).doubleValue(); duration+=((Number)row[3]).doubleValue();
-        }
-        return Map.of("total",total,"completed",completed,"upcoming",total-completed,"total_distance_km",distance,"total_duration_min",duration);
+        var stats = rideRepository.aggregateUserRides(userId, scheduleClock());
+        return Map.of("total", stats.getTotal(), "completed", stats.getCompleted(), "upcoming", stats.getUpcoming(),
+                "overdue", stats.getOverdue(), "active", stats.getActive(),
+                "total_distance_km", stats.getDistanceKm(), "total_duration_min", stats.getDurationMin());
+    }
+
+    private ZonedDateTime scheduleClock() {
+        return ZonedDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
     }
 
     @Transactional(readOnly = true)
@@ -269,14 +310,14 @@ public class RideService {
     private RideDto.RideResponse persistRideUpdate(UUID rideId, UUID userId, java.time.ZonedDateTime revision, RideDto.CreateRideRequest request,
             List<RideDto.WaypointRequest> itinerary, GraphHopperClient.RouteCalculationResult routeResult) {
         Ride ride = lockUnchangedRide(rideId, userId, revision);
+        var previousPlan = RidePlanSnapshot.capture(ride);
         if (isCreator(ride, userId)) {
             updateRideSettings(ride, request);
         }
         ride.setUpdatedAt(java.time.ZonedDateTime.now());
         ride.setStartLocationName(request.getStartLocationName());
         ride.setEndLocationName(request.getEndLocationName());
-        ride.setTotalDistanceKm(routeResult.getDistanceKm());
-        ride.setEstimatedDurationMin(routeResult.getDurationMin());
+        recordRoute(ride,routeResult);
 
         waypointRepository.deleteByRideId(rideId);
         ride.getWaypoints().clear();
@@ -295,8 +336,15 @@ public class RideService {
             ride.getWaypoints().add(wp);
         }
 
-        ride = rideRepository.save(ride);
+        ride = rideRepository.saveAndFlush(ride);
+        announceChanges(ride,userId,previousPlan);
         return mapToRideResponse(ride, userId);
+    }
+
+    private void announceChanges(Ride ride,UUID user,RidePlanSnapshot previous) {
+        if (!List.of("PLANNED","PUBLISHED","ACTIVE").contains(ride.getStatus())) return;
+        var diff=previous.changesTo(RidePlanSnapshot.capture(ride));
+        if (!diff.isEmpty()) eventPublisher.publishPlanChanged(ride.getId(),user,diff);
     }
 
     private void updateRideSettings(Ride ride, RideDto.CreateRideRequest request) {
@@ -332,12 +380,37 @@ public class RideService {
         if (!List.of("PLANNED","PUBLISHED").contains(ride.getStatus())) throw new ResponseStatusException(HttpStatus.CONFLICT,"The ride has already started or ended.");
         if (!ride.getUpdatedAt().toInstant().equals(expected.toInstant())) throw new ResponseStatusException(HttpStatus.CONFLICT,"The ride changed. Refresh the briefing before saving.");
         if (!patch.isObject() || patch.isEmpty()) throw new RideFieldException("briefing","Supply at least one briefing field.");
+        var previousPlan = RidePlanSnapshot.capture(ride);
         ride.getBriefing().apply(patch,ride.getScheduledAt(),clock);
         var cap = ride.getBriefing().getParticipantCap();
         if (cap != null && cap < participantRepository.countByRideId(rideId))
             throw new RideFieldException("briefing.participant_cap","The cap must include all currently accepted riders and the owner.");
         rideRepository.saveAndFlush(ride);
+        announceChanges(ride,user,previousPlan);
         return mapToRideResponse(ride,user);
+    }
+
+    @Transactional
+    public RideDto.RideResponse updateDeparture(UUID rideId, UUID user, ZonedDateTime expected, ZonedDateTime departure) {
+        Ride ride = rideRepository.findForUpdate(rideId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
+        ensureOwner(ride, user);
+        if (!isUnstarted(ride)) throw new ResponseStatusException(HttpStatus.CONFLICT, "The ride has already started or ended.");
+        if (ride.getUpdatedAt() == null || !ride.getUpdatedAt().isEqual(expected)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The ride changed. Refresh before rescheduling.");
+        }
+        var scheduled = departure.truncatedTo(ChronoUnit.MICROS);
+        requireFutureDeparture(scheduled);
+        ride.getBriefing().validateDeparture(scheduled);
+        if (ride.getScheduledAt() != null && scheduled.isEqual(ride.getScheduledAt())) return mapToRideResponse(ride, user);
+
+        var previousPlan = RidePlanSnapshot.capture(ride);
+        ride.setScheduledAt(scheduled);
+        ride.setImmediateDeparture(false);
+        rideRepository.saveAndFlush(ride);
+        requireFutureDeparture(scheduled);
+        announceChanges(ride, user, previousPlan);
+        return mapToRideResponse(ride, user);
     }
 
     @Transactional
@@ -350,6 +423,9 @@ public class RideService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only ride creator or admin can delete the ride");
         }
 
+        if (!isAdmin && "CANCELLED".equals(ride.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"The cancellation history remains available to ride members.");
+        }
         rideRepository.delete(ride);
     }
 
@@ -360,6 +436,7 @@ public class RideService {
             Ride ride = rideRepository.findByIdWithWaypoints(rideId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
             ensureLeaderAccess(ride, userId);
+            if ("CANCELLED".equals(ride.getStatus())) throw new ResponseStatusException(HttpStatus.CONFLICT,"The ride was cancelled.");
             if (!isCreator(ride, userId) && request != null && (request.getTitle() != null || request.getDescription() != null
                     || request.getPrivacy() != null || request.getVehicleProfile() != null || request.getImageUrl() != null
                     || request.suppliesDeparture())) {
@@ -373,6 +450,7 @@ public class RideService {
         Ride ride = rideRepository.findForUpdate(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
         ensureLeaderAccess(ride, userId);
+        if ("CANCELLED".equals(ride.getStatus())) throw new ResponseStatusException(HttpStatus.CONFLICT,"The ride was cancelled.");
         if (!java.util.Objects.equals(revision, ride.getUpdatedAt())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride changed during route calculation. Reload and retry.");
         return ride;
     }
@@ -391,6 +469,7 @@ public class RideService {
         var result = graphHopperClient.calculateRoute(points);
         return writeTransactions.execute(tx -> {
             Ride ride = lockUnchangedRide(rideId, userId, snapshot.revision());
+            var previousPlan = RidePlanSnapshot.capture(ride);
             Map<UUID, Waypoint> current = ride.getWaypoints().stream().collect(Collectors.toMap(Waypoint::getId, wp -> wp));
             var ids = optimized.stream().map(Waypoint::getId).collect(Collectors.toSet());
             if (optimized.size() != current.size() || !ids.equals(current.keySet())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ride stops changed during optimization. Reload and retry.");
@@ -400,11 +479,11 @@ public class RideService {
             if (!optimized.isEmpty() && !waypoints.getLast().getId().equals(optimized.getLast().getId())) {
                 ride.setEndLocationName(optimized.getLast().getLocationName());
             }
-            ride.setTotalDistanceKm(result.getDistanceKm());
-            ride.setEstimatedDurationMin(result.getDurationMin());
+            recordRoute(ride,result);
             ride.setUpdatedAt(java.time.ZonedDateTime.now());
             ride.getWaypoints().sort(java.util.Comparator.comparingInt(Waypoint::getSequenceOrder));
             rideRepository.saveAndFlush(ride);
+            announceChanges(ride,userId,previousPlan);
             return mapToRideResponse(ride, userId);
         });
     }
@@ -429,6 +508,7 @@ public class RideService {
     }
 
     private RideDto.ParticipantResponse requestSeat(Ride ride, UUID user, Optional<RideParticipant> existing) {
+        ensureNotRemoved(ride.getId(), user);
         if (existing.isPresent()) {
             if (List.of("ACCEPTED","REQUESTED","WAITLISTED").contains(existing.get().getStatus())) {
                 return mapToParticipantResponse(existing.get());
@@ -532,15 +612,29 @@ public class RideService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
         ensureLeaderAccess(ride, inviterId);
 
-        Map<String, Object> user = authServiceClient.getUserByEmail(email);
+        if (!isUnstarted(ride)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This ride is no longer accepting invitations");
+        }
+        if (email == null || email.isBlank() || email.strip().length() > 254) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter the rider's account email");
+        }
+        Map<String, Object> user = authServiceClient.getUserByEmail(email.strip());
         if (user == null || user.get("id") == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found with email: " + email);
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No RiderSync account matches that email");
         }
         UUID inviteeId = UUID.fromString(user.get("id").toString());
+        if (inviteeId.equals(inviterId) || isCreator(ride, inviteeId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "That rider already leads this ride");
+        }
 
         Optional<RideParticipant> existing = participantRepository.findByRideIdAndUserId(rideId, inviteeId);
         if (existing.isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "User is already invited or a member");
+        }
+
+        if (participantRepository.wasRemoved(rideId, inviteeId)) {
+            ensureOwner(ride, inviterId);
+            participantRepository.clearRemoval(rideId, inviteeId);
         }
 
         RideParticipant participant = RideParticipant.builder()
@@ -549,31 +643,67 @@ public class RideService {
                 .role("RIDER")
                 .status("INVITED")
                 .build();
+        participant.recordInvitation(inviterId, ZonedDateTime.now(clock));
         participant = participantRepository.save(participant);
         return mapToParticipantResponse(participant);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<RideDto.InvitationResponse> getMyInvitations(UUID userId) {
-        List<RideParticipant> invitations = participantRepository.findByUserId(userId).stream()
-                .filter(p -> List.of("INVITED","REQUESTED","WAITLISTED").contains(p.getStatus()))
-                .collect(Collectors.toList());
+        List<RideParticipant> candidates = participantRepository.findByUserIdAndStatusIn(userId,
+                List.of("INVITED", "REQUESTED", "WAITLISTED"));
+        if (candidates.isEmpty()) return List.of();
 
-        if (invitations.isEmpty()) return Collections.emptyList();
+        Map<UUID, Ride> rides = rideRepository.findAllById(candidates.stream().map(RideParticipant::getRideId).toList())
+                .stream()
+                .filter(RideService::isUnstarted)
+                .collect(Collectors.toMap(Ride::getId, ride -> ride));
+        List<RideParticipant> pending = candidates.stream()
+                .filter(participant -> rides.containsKey(participant.getRideId()))
+                .sorted(Comparator.comparing(RideService::invitationTime, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(RideParticipant::getId))
+                .toList();
+        if (pending.isEmpty()) return List.of();
 
-        List<UUID> rideIds = invitations.stream().map(RideParticipant::getRideId).collect(Collectors.toList());
-        Map<UUID, Ride> rides = rideRepository.findAllById(rideIds).stream()
-                .collect(Collectors.toMap(Ride::getId, r -> r));
+        List<UUID> senders = pending.stream().map(RideParticipant::getInvitedBy)
+                .filter(Objects::nonNull).distinct().toList();
+        Map<String, String> names = new java.util.HashMap<>();
+        if (!senders.isEmpty()) {
+            var profiles = Optional.ofNullable(authServiceClient.getUsersBatch(senders)).orElseGet(List::of);
+            for (Map<String, Object> profile : profiles) {
+                Object id = profile.get("id");
+                Object name = profile.getOrDefault("full_name", profile.get("fullName"));
+                if (id != null && name instanceof String displayName && !displayName.isBlank()) {
+                    names.put(id.toString(), displayName);
+                }
+            }
+        }
 
-        Map<UUID,Long> positions = participantRepository.waitingPositions(userId).stream()
-                .collect(Collectors.toMap(row -> (UUID) row[0],row -> ((Number) row[1]).longValue()));
-        return invitations.stream().map(p -> {
-            Ride ride = rides.get(p.getRideId());
-            String rideTitle = ride != null ? ride.getTitle() : "Unknown Ride";
-            var item = new RideDto.InvitationResponse(p.getId(), p.getRideId(), rideTitle, "Ride Leader", p.getStatus(), p.getJoinedAt());
-            item.setQueuePosition(positions.get(p.getRideId()));
-            return item;
-        }).collect(Collectors.toList());
+        Map<UUID, Long> positions = pending.stream().anyMatch(p -> "WAITLISTED".equals(p.getStatus()))
+                ? participantRepository.waitingPositions(userId).stream()
+                .collect(Collectors.toMap(row -> (UUID) row[0], row -> ((Number) row[1]).longValue()))
+                : Map.of();
+        return pending.stream().map(participant -> {
+            Ride ride = rides.get(participant.getRideId());
+            return new RideDto.InvitationResponse(participant.getId(), ride.getId(), ride.getTitle(),
+                    names.get(Objects.toString(participant.getInvitedBy(), "")), participant.getStatus(), invitationTime(participant),
+                    positions.get(ride.getId()), ride.getScheduledAt(), ride.getDepartureMode(), meetingSummary(ride));
+        }).toList();
+    }
+
+    private static boolean isUnstarted(Ride ride) {
+        return "PLANNED".equals(ride.getStatus()) || "PUBLISHED".equals(ride.getStatus());
+    }
+
+    private static ZonedDateTime invitationTime(RideParticipant participant) {
+        return participant.getInvitedAt() == null ? participant.getJoinedAt() : participant.getInvitedAt();
+    }
+
+    private static String meetingSummary(Ride ride) {
+        // Only a disclosure hint. Stop names can contain private addresses even on older rides.
+        if ("PRIVATE".equals(ride.getPrivacy())) return "Meeting details are shared with confirmed riders.";
+        if ("PUBLIC".equals(ride.getPrivacy())) return "Open the public ride to review its meeting point.";
+        return "Ask the organizer about the meeting point.";
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -669,6 +799,7 @@ public class RideService {
             ensureLeaderAccess(ride, requesterId);
         }
 
+        ensureNotRemoved(rideId, participantUserId);
         RideParticipant participant = participantRepository.findForUpdate(rideId, participantUserId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Participant not found in this ride"));
 
@@ -722,8 +853,15 @@ public class RideService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot remove the ride creator");
         }
 
+        participantRepository.recordRemoval(rideId, participantUserId);
         participantRepository.deleteByRideIdAndUserId(rideId, participantUserId);
         locationSnapshotRepository.deleteByRideIdAndUserId(rideId, participantUserId);
+    }
+
+    private void ensureNotRemoved(UUID rideId, UUID userId) {
+        if (participantRepository.wasRemoved(rideId, userId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot join this ride. Contact support if you need help.");
+        }
     }
 
     @Transactional
@@ -734,6 +872,7 @@ public class RideService {
 
         ensureOwner(ride, userId);
 
+        if ("CANCELLED".equals(ride.getStatus())) throw new ResponseStatusException(HttpStatus.CONFLICT,"A cancelled ride cannot be reopened.");
         String normalized = normalizeRideStatus(status);
         checkRollCallTransition(rideId, normalized);
         ride.setStatus(normalized);
@@ -775,14 +914,23 @@ public class RideService {
 
     @Transactional(readOnly = true)
     public List<RideLocationSnapshot> getRideLocationSnapshots(UUID rideId, UUID userId) {
-        rideRepository.findById(rideId)
+        Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ride not found"));
-
         if (!isActiveRideMember(rideId, userId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "User is not a valid participant of this ride");
         }
+        if (!"ACTIVE".equalsIgnoreCase(ride.getStatus())) return List.of();
+        // A membership permits live group features. It does not grant access to
+        // another rider's stored measurement after that rider stops sharing.
+        return locationSnapshotRepository.findByRideIdAndUserIdAndObservedAtAfter(
+                        rideId, userId, java.time.ZonedDateTime.now(clock).minusHours(24))
+                .stream().toList();
+    }
 
-        return locationSnapshotRepository.findByRideId(rideId);
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 3600000, initialDelay = 60000)
+    @Transactional
+    public void purgeExpiredLocationSnapshots() {
+        locationSnapshotRepository.deleteObservedBefore(java.time.ZonedDateTime.now(clock).minusHours(24));
     }
 
     private boolean isActiveRideMember(UUID rideId, UUID userId) {
@@ -825,12 +973,22 @@ public class RideService {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported ride status: " + status);
     }
 
+    private static void recordRoute(Ride ride,GraphHopperClient.RouteCalculationResult route) {
+        ride.setTotalDistanceKm(route.getDistanceKm());
+        ride.setEstimatedDurationMin(route.getDurationMin());
+        ride.setRouteProvider(route.getProvider());
+    }
+
     private RideDto.RideResponse mapToRideResponse(Ride ride, UUID requesterId) {
         long count = participantRepository.countByRideId(ride.getId());
         return mapToRideResponse(ride, requesterId, count);
     }
 
     private RideDto.RideResponse mapToRideResponse(Ride ride, UUID requesterId, long participantCount) {
+        return mapToRideResponse(ride, requesterId, participantCount, scheduleClock());
+    }
+
+    private RideDto.RideResponse mapToRideResponse(Ride ride, UUID requesterId, long participantCount, ZonedDateTime asOf) {
         List<RideDto.WaypointResponse> waypointResponses = ride.getWaypoints().stream()
                 .map(wp -> RideDto.WaypointResponse.builder()
                         .id(wp.getId())
@@ -868,9 +1026,19 @@ public class RideService {
                 .createdAt(ride.getCreatedAt())
                 .updatedAt(ride.getUpdatedAt())
                 .build();
+        response.setRouting(com.ridersync.rides.dto.RoutingDetails.saved(ride.getVehicleProfile(),ride.getRouteProvider()));
         response.setBriefing(ride.getBriefing());
         response.setDepartureMode(ride.getDepartureMode());
+        response.setScheduleState(scheduleState(ride, asOf));
         return response;
+    }
+
+    private static String scheduleState(Ride ride, ZonedDateTime asOf) {
+        String status = ride.getStatus();
+        if ("ACTIVE".equals(status) || "CANCELLED".equals(status) || "COMPLETED".equals(status)) return status;
+        if (!isUnstarted(ride)) return "UNKNOWN";
+        if (ride.getScheduledAt() != null) return ride.getScheduledAt().isAfter(asOf) ? "UPCOMING" : "OVERDUE";
+        return "IMMEDIATE".equals(ride.getDepartureMode()) ? "IMMEDIATE" : "UNSCHEDULED";
     }
 
     private String generateJoinCode() {
@@ -912,6 +1080,11 @@ public class RideService {
                 ride.getTotalDistanceKm(),
                 waypointResponses
         );
+        preview.setRouting(com.ridersync.rides.dto.RoutingDetails.saved(ride.getVehicleProfile(),ride.getRouteProvider()));
+        preview.setStatus(ride.getStatus());
+        preview.setScheduledAt(ride.getScheduledAt());
+        preview.setDepartureMode(ride.getDepartureMode());
+        preview.setScheduleState(scheduleState(ride, scheduleClock()));
         preview.setBriefing(ride.getBriefing());
         preview.setParticipantCount((int) participantRepository.countByRideId(ride.getId()));
         return preview;

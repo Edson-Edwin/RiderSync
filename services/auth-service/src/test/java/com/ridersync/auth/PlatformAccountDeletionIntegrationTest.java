@@ -29,11 +29,15 @@ class PlatformAccountDeletionIntegrationTest extends AbstractIntegrationTest {
           CREATE TABLE rental_schema.rental_listings(id uuid PRIMARY KEY,owner_user_id uuid,status text,description text,primary_image_url text,updated_at timestamptz,pickup_address text,pickup_contact text,pickup_instructions text,rental_terms text);
           CREATE TABLE rental_schema.bookings(id uuid PRIMARY KEY,listing_id uuid REFERENCES rental_schema.rental_listings(id),renter_user_id uuid,status text,total_amount numeric,updated_at timestamptz,renter_name text,agency_name text,pickup_address text,pickup_contact text,pickup_instructions text,rental_terms text);
           CREATE TABLE rental_schema.booking_status_history(id bigint PRIMARY KEY);
+          CREATE TABLE rental_schema.handover_photos(id uuid PRIMARY KEY, uploader_id uuid, first_revision integer);
+          CREATE TABLE rental_schema.handover_disputes(booking_id uuid PRIMARY KEY, assigned_reviewer uuid, status text);
+          CREATE TABLE rental_schema.fleet_blocks(id uuid PRIMARY KEY, owner_user_id uuid NOT NULL, note text);
+          CREATE TABLE rental_schema.fleet_block_history(id uuid, owner_user_id uuid NOT NULL, note text);
           CREATE TABLE rental_schema.rental_listing_photos(id uuid,listing_id uuid);
           CREATE TABLE rental_schema.rental_owners(user_id uuid,business_name text);
           CREATE TABLE rental_schema.outbox_events(id uuid,aggregate_type text,aggregate_id text,event_type text,payload text);
           CREATE SCHEMA IF NOT EXISTS events_schema;
-          CREATE TABLE events_schema.events(id uuid PRIMARY KEY,creator_id uuid,status text,visibility text,title text,description text,cover_image_url text,capacity int,attendee_count int,version bigint DEFAULT 1,is_paid boolean DEFAULT false,updated_at timestamptz);
+          CREATE TABLE events_schema.events(id uuid PRIMARY KEY,creator_id uuid,status text,visibility text,title text,description text,cover_image_url text,capacity int,attendee_count int,start_at timestamptz NOT NULL,version bigint DEFAULT 1,is_paid boolean DEFAULT false,updated_at timestamptz);
           CREATE TABLE events_schema.event_attendees(event_id uuid,user_id uuid,status text,created_at timestamptz DEFAULT now(),updated_at timestamptz,PRIMARY KEY(event_id,user_id));
           CREATE TABLE events_schema.event_bookmarks(event_id uuid,user_id uuid);
           CREATE TABLE events_schema.event_tickets(event_id uuid,user_id uuid,price_paid numeric,status text);
@@ -65,13 +69,23 @@ class PlatformAccountDeletionIntegrationTest extends AbstractIntegrationTest {
     }
     private UUID event(UUID owner) {
         UUID event=UUID.randomUUID();
-        db.update("INSERT INTO events_schema.events(id,creator_id,status,visibility,title,capacity,attendee_count) VALUES(?,?,'PUBLISHED','PUBLIC','Private event',1,1)",event,owner);
+        db.update("""
+                INSERT INTO events_schema.events(id,creator_id,status,visibility,title,capacity,attendee_count,start_at)
+                VALUES(?,?,'PUBLISHED','PUBLIC','Private event',1,1,now()+interval '1 day')
+                """,event,owner);
         return event;
     }
     @Test void cleansEveryComponentAndRetriesWithoutDuplicateEmail() {
         User victim=account(), other=account(); UUID id=victim.getId();
         UUID owned=listing(id), pending=booking(owned,other.getId(),"PENDING"), completed=booking(owned,other.getId(),"COMPLETED");
         UUID asRenter=booking(listing(other.getId()),id,"COMPLETED");
+        UUID attached = UUID.randomUUID(), draft = UUID.randomUUID();
+        db.update("INSERT INTO rental_schema.handover_photos VALUES(?,?,1),(?,?,NULL)",attached,id,draft,id);
+        UUID assignedCase = UUID.randomUUID();
+        db.update("INSERT INTO rental_schema.handover_disputes VALUES(?,?,'ESCALATED')", assignedCase, id);
+        UUID block = UUID.randomUUID(), otherBlock = UUID.randomUUID();
+        db.update("INSERT INTO rental_schema.fleet_blocks VALUES(?,?,'Workshop contact'),(?,?,'Walk-in note')", block,id,otherBlock,other.getId());
+        db.update("INSERT INTO rental_schema.fleet_block_history SELECT * FROM rental_schema.fleet_blocks");
         db.update("UPDATE rental_schema.bookings SET renter_name='Pickup rider',pickup_contact='Depot email' WHERE id IN (?,?)",completed,asRenter);
         db.update("UPDATE rental_schema.rental_listings SET pickup_instructions='Private gate' WHERE id=?",owned);
         UUID agency=UUID.randomUUID();
@@ -89,6 +103,11 @@ class PlatformAccountDeletionIntegrationTest extends AbstractIntegrationTest {
         service.adminDeleteUser(id,other.getId());
         service.adminDeleteUser(id,other.getId());
         assertThat(users.existsById(id)).isFalse();
+        assertThat(db.queryForList("SELECT id FROM rental_schema.handover_photos WHERE uploader_id=?", UUID.class,id)).containsExactly(attached);
+        assertThat(db.queryForObject("SELECT assigned_reviewer FROM rental_schema.handover_disputes WHERE booking_id=?", UUID.class, assignedCase)).isNull();
+        for (String table : List.of("rental_schema.fleet_blocks", "rental_schema.fleet_block_history")) {
+            assertThat(db.queryForList("SELECT id FROM " + table + " WHERE id IN (?,?)", UUID.class, block,otherBlock)).containsExactly(otherBlock);
+        }
         assertThat(db.queryForObject("SELECT status FROM rental_schema.bookings WHERE id=?",String.class,pending)).isEqualTo("CANCELLED");
         assertThat(db.queryForObject("SELECT total_amount FROM rental_schema.bookings WHERE id=?",Integer.class,completed)).isEqualTo(500);
         assertThat(db.queryForObject("SELECT status FROM rental_schema.rental_listings WHERE id=?",String.class,owned)).isEqualTo("INACTIVE");
@@ -101,11 +120,27 @@ class PlatformAccountDeletionIntegrationTest extends AbstractIntegrationTest {
         assertThat(db.queryForObject("SELECT status FROM events_schema.events WHERE id=?",String.class,ownEvent)).isEqualTo("DELETED");
         assertThat(db.queryForObject("SELECT status FROM events_schema.event_attendees WHERE event_id=? AND user_id=?",String.class,joined,other.getId())).isEqualTo("GOING");
         assertThat(db.queryForObject("SELECT attendee_count FROM events_schema.events WHERE id=?",Integer.class,joined)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT count(*) FROM events_schema.event_outbox WHERE aggregate_id=? AND event_type='WAITLIST_PROMOTED'",Integer.class,joined)).isEqualTo(1);
         assertThat(db.queryForObject("SELECT sender_name FROM chat_schema.messages WHERE id=?",String.class,message)).isEqualTo("Deleted rider");
         assertThat(db.queryForObject("SELECT metadata::text FROM chat_schema.messages WHERE id=?",String.class,reply)).doesNotContain("Private name","Private text",id.toString());
         assertThat(db.queryForObject("SELECT count(*) FROM auth_schema.refresh_tokens WHERE user_id=?",Integer.class,id)).isZero();
         assertThat(db.queryForObject("SELECT count(*) FROM auth_schema.outbox_events WHERE topic='account.deleted' AND payload::jsonb->>'userId'=?",Integer.class,id.toString())).isEqualTo(1);
         assertThatThrownBy(() -> listing(id)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+    @Test void accountDeletionDoesNotPromoteAfterEventStarts() {
+        User attendee = account(), organizer = account(), waiting = account();
+        UUID started = event(organizer.getId());
+        db.update("UPDATE events_schema.events SET start_at=now()-interval '1 hour' WHERE id=?", started);
+        db.update("INSERT INTO events_schema.event_attendees(event_id,user_id,status) VALUES(?,?,'GOING'),(?,?,'WAITLISTED')",
+                started, attendee.getId(), started, waiting.getId());
+
+        service.adminDeleteUser(attendee.getId(), organizer.getId());
+
+        assertThat(db.queryForObject("SELECT status FROM events_schema.event_attendees WHERE event_id=? AND user_id=?",
+                String.class, started, waiting.getId())).isEqualTo("WAITLISTED");
+        assertThat(db.queryForObject("SELECT attendee_count FROM events_schema.events WHERE id=?", Integer.class, started)).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM events_schema.event_outbox WHERE aggregate_id=? AND event_type='WAITLIST_PROMOTED'",
+                Integer.class, started)).isZero();
     }
     @Test void activeRentalsBlockDeletionWithoutPartialCleanup() {
         User victim=account(), other=account(); UUID listing=listing(victim.getId()); booking(listing,other.getId(),"ACTIVE");

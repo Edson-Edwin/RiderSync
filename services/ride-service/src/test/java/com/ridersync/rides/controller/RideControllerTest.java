@@ -2,43 +2,55 @@ package com.ridersync.rides.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ridersync.rides.dto.RideDto;
+import com.ridersync.rides.security.JwtTokenProvider;
+import com.ridersync.rides.security.SecurityConfig;
+import com.ridersync.rides.service.GroupLocationConsent;
 import com.ridersync.rides.service.RideService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration;
+import org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterAutoConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import com.ridersync.rides.security.JwtTokenProvider;
-
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 
 import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = RideController.class)
-@AutoConfigureMockMvc(addFilters = false) // Disable security filters for unit test
+// Register the production security chain before MockMvc's standalone servlet filters.
+@ImportAutoConfiguration({Jackson2AutoConfiguration.class, SecurityFilterAutoConfiguration.class})
+@Import(SecurityConfig.class)
 @SuppressWarnings("null")
 public class RideControllerTest {
+
+    private static final UUID USER_ID = UUID.fromString("669fcd68-c37f-4c2a-b429-84d780b36686");
+    private static final String TOKEN = "controller-test-token";
 
     @Autowired
     private MockMvc mockMvc;
 
-    @MockBean
+    @MockitoBean
     private RideService rideService;
 
-    @MockBean
+    @MockitoBean
+    private GroupLocationConsent locationConsent;
+
+    @MockitoBean
     private JwtTokenProvider jwtTokenProvider;
 
     @Autowired
@@ -46,20 +58,19 @@ public class RideControllerTest {
 
     @BeforeEach
     public void setup() {
-        UUID mockUserId = UUID.randomUUID();
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(mockUserId, null, List.of())
-        );
+        when(jwtTokenProvider.authenticate(TOKEN)).thenReturn(new JwtTokenProvider.Identity(USER_ID, "ROLE_USER"));
     }
 
     @Test
     void reportsTimeFieldForALocalTimestampWithoutAnOffset() throws Exception {
-        mockMvc.perform(post("/api/v1/rides").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/api/v1/rides")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"scheduled_at\":\"2026-11-20T00:00:00\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.field").value("scheduled_at"))
                 .andExpect(jsonPath("$.message").isNotEmpty());
-        org.mockito.Mockito.verifyNoInteractions(rideService);
+        verifyNoInteractions(rideService);
     }
 
     @Test
@@ -85,9 +96,10 @@ public class RideControllerTest {
                 .status("PLANNED")
                 .build();
 
-        when(rideService.createRide(any(), any(RideDto.CreateRideRequest.class))).thenReturn(response);
+        when(rideService.createRide(eq(USER_ID), any(RideDto.CreateRideRequest.class))).thenReturn(response);
 
         mockMvc.perform(post("/api/v1/rides")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -108,9 +120,10 @@ public class RideControllerTest {
                 .status("ACCEPTED")
                 .build();
 
-        when(rideService.joinRideByCode(eq(joinCode), any())).thenReturn(response);
+        when(rideService.joinRideByCode(joinCode, USER_ID)).thenReturn(response);
 
         mockMvc.perform(post("/api/v1/rides/join-by-code/{code}", joinCode)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("RIDER"))
@@ -127,11 +140,19 @@ public class RideControllerTest {
                 .status("ACTIVE")
                 .build();
 
-        when(rideService.startRide(eq(rideId), any())).thenReturn(response);
+        when(rideService.startRide(rideId, USER_ID)).thenReturn(response);
 
         mockMvc.perform(post("/api/v1/rides/{id}/start", rideId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACTIVE"));
+    }
+
+    @Test
+    void rejectsStartingARideWithoutAuthentication() throws Exception {
+        mockMvc.perform(post("/api/v1/rides/{id}/start", UUID.randomUUID()))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(rideService);
     }
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../core/network/api_client.dart';
+import '../core/storage/secure_storage.dart';
 import '../services/geocoding_service.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/place_picker.dart';
@@ -31,7 +32,9 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
   late final String _publicationKey = _newPublicationKey();
   // A retry replays the original body, even after the event has started.
   Map<String, dynamic>? _pendingPublication;
-  bool _busy = false;
+  bool _busy = false, _checkingVenueTime = false;
+  final _account = SecureStorage.sessionGeneration;
+  bool get _current => mounted && _account == SecureStorage.sessionGeneration;
   String? _error;
   ServerException? _fieldError;
 
@@ -55,7 +58,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
   }
 
   Future<void> _save() async {
-    if (_busy) return;
+    if (_busy || _checkingVenueTime || !_current) return;
     if (_pendingPublication == null) {
       if (!validateEventForm(_form.currentState!)) return;
       if (_visibility == null) {
@@ -89,9 +92,9 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
       final event = await ApiClient.post('/events',
           body: _pendingPublication,
           headers: {'Idempotency-Key': _publicationKey});
-      if (mounted) Navigator.pop(context, event['id'] as String);
+      if (_current) Navigator.pop(context, event['id'] as String);
     } catch (e) {
-      if (!mounted) return;
+      if (!_current) return;
       final status = e is ServerException ? e.statusCode : null;
       final rejected = e is UnauthorizedException ||
           (status != null && status >= 400 && status < 500 && status != 408);
@@ -172,7 +175,11 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                               }))),
             const SizedBox(height: 12),
             EventScheduleFields(
-                key: _scheduleKey, schedule: _schedule, enabled: _editable),
+                key: _scheduleKey,
+                schedule: _schedule,
+                enabled: _editable,
+                onResolving: (checking) =>
+                    setState(() => _checkingVenueTime = checking)),
             const SizedBox(height: 16),
             EventCapacityField(
                 controller: _capacity,
@@ -198,7 +205,8 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
                           color: Theme.of(context).colorScheme.error))),
             const SizedBox(height: 20),
             FilledButton(
-                onPressed: _busy ? null : _save,
+                onPressed:
+                    _busy || _checkingVenueTime || !_current ? null : _save,
                 child: Text(_busy
                     ? 'Publishing…'
                     : _pendingPublication != null

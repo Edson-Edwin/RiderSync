@@ -1,7 +1,14 @@
-import React, { useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import {eventAmount} from '../../lib/bookingMoney';
+import React, { useEffect, useRef, useState } from 'react';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useRefreshAt } from '../../hooks/useRefreshAt';
+import { canPlanEventRental, eventRentalState } from '../../lib/eventRentalSearch';
+import EventRideGroups from './EventRideGroups';
 import { eventVisibility } from './eventVisibility';
+import { hostedEventsPath, isHostedEventsOffset } from './hostedEventNavigation';
+import { venueScheduleLabel } from './venueClock';
+import { eventLifecycle, eventRegistrationHistory } from './eventLifecycle';
 import { eventsApi } from '../../api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -38,17 +45,38 @@ const CATEGORY_ICONS = {
   OTHERS: '▦',
 };
 
-function formatDate(dateStr) {
-  return new Date(dateStr).toLocaleDateString('en-US', {
-    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
-  });
-}
-function formatTime(dateStr) {
-  return new Date(dateStr).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-}
 function formatCount(n) {
   if (n >= 1000) return `${(n / 1000).toFixed(1)}K`;
   return String(n);
+}
+
+const lifecycleMessages = {
+  cancelled: ['Event cancelled', 'This event will no longer take place.'],
+  ended: ['Event has ended', 'Registration is closed.'],
+  started: ['Event has started', 'New registrations are closed.'],
+  unavailable: ['Registration unavailable', 'Check with the organizer for the event status.'],
+};
+
+function EventScheduleDisplay({ event }) {
+  const start = event.start_at ?? event.start_date;
+  const end = event.end_at ?? event.end_date;
+  const timeZone = event.venue_time_zone;
+  const rows = [
+    { label: 'Start', instant: start, venueTime: event.venue_start_at },
+    { label: 'End', instant: end, venueTime: event.venue_end_at },
+  ].filter(row => row.instant).map(row => ({ ...row, ...venueScheduleLabel({ ...row, timeZone }) }));
+
+  return (
+    <section aria-label="Event schedule" style={{ marginBottom: '20px' }}>
+      {rows.map(({ label, instant, venue, device }) => (
+        <div key={label} style={{ marginBottom: '8px', color: '#52525b', fontSize: '13px' }}>
+          {venue && <p><strong>{label} at venue</strong> <time dateTime={instant}>{venue}</time></p>}
+          {device && <p><strong>{label} on your device</strong> <time dateTime={instant}>{device}</time></p>}
+        </div>
+      ))}
+      {!timeZone && <p style={{ color: '#52525b', fontSize: '13px' }}>Venue time zone was not recorded.</p>}
+    </section>
+  );
 }
 
 export default function EventDetail() {
@@ -63,17 +91,33 @@ export default function EventDetail() {
 
 function EventDetailsForViewer({ id, user, onSignIn }) {
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const hostedOffset = state?.hostedEventsOffset;
+  const fromHosted = Boolean(user?.id) && isHostedEventsOffset(hostedOffset);
+  const backPath = fromHosted ? hostedEventsPath(hostedOffset) : '/events';
+  const backLabel = fromHosted ? 'Back to my hosted events' : 'Back to Events';
   const queryClient = useQueryClient();
   const [rsvpLoading, setRsvpLoading] = useState(false);
+  const [rsvpError, setRsvpError] = useState('');
+  const [cancelConfirmed, setCancelConfirmed] = useState(false);
+  const [promoted, setPromoted] = useState(false);
+  const previousRsvp = useRef('');
+  const updatingRsvp = useRef(false);
   const [bookmarkLoading, setBookmarkLoading] = useState(false);
   const [notification, setNotification] = useState(null);
+  const [showGroups,setShowGroups] = useState(false);
   const [manualShareLink, setManualShareLink] = useState('');
 
-  // Fetch event detail
+  const detailKey = ['events', 'detail', id, user?.id ?? null];
+  // Waitlisted riders can see a promotion without leaving this page.
   const { data: event, isFetchedAfterMount, error, refetch } = useQuery({
-    queryKey: ['events', 'detail', id, user?.id ?? null],
+    queryKey: detailKey,
     queryFn: ({ signal }) => eventsApi.getEvent(id, { signal }),
     refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+    refetchInterval: query => user?.id && query.state.data?.rsvp_status === 'WAITLISTED' &&
+      eventLifecycle(query.state.data).state === 'upcoming' ? 15000 : false,
     gcTime: 0,
     retry: false,
   });
@@ -83,32 +127,65 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
     setTimeout(() => setNotification(null), 3000);
   };
 
-  const waitlisted = event?.rsvp_status === 'WAITLISTED';
-  const registered = event?.is_joined || waitlisted;
+  const rsvpStatus = event?.rsvp_status || (event?.is_joined ? 'GOING' : '');
+  const waitlisted = rsvpStatus === 'WAITLISTED';
+  const joined = rsvpStatus === 'GOING';
+  const rejected = rsvpStatus === 'REJECTED';
+  const registered = joined || waitlisted;
+  const { state: lifecycle, nextBoundaryAt } = eventLifecycle(event);
+  const refreshClock = useRefreshAt(nextBoundaryAt);
+  const headline = lifecycleMessages[lifecycle];
+  const closed = lifecycle === 'cancelled' || lifecycle === 'ended';
+  const registrationHistory = closed && user?.id ? eventRegistrationHistory(rsvpStatus) : null;
+  const travelActive = lifecycle === 'upcoming' || lifecycle === 'started';
+  const isFull = event?.capacity != null && event.attendee_count >= event.capacity;
+  const signupOpen = lifecycle === 'upcoming' && (event.registration_open ??
+    (event.visibility !== 'PRIVATE' || event.creator_id === user?.id));
+  const canWaitlist = signupOpen && (event?.waitlist_available ?? true) && !event?.is_paid;
+  const canRespond = !event?.is_paid && !rejected && travelActive && (registered || (signupOpen && (!isFull || canWaitlist)));
+
+  useEffect(() => {
+    if (rsvpStatus === 'GOING' && previousRsvp.current === 'WAITLISTED') setPromoted(true);
+    else if (rsvpStatus !== 'GOING') setPromoted(false);
+    previousRsvp.current = rsvpStatus;
+  }, [rsvpStatus]);
 
   const handleRsvp = async () => {
+    if (!canRespond || updatingRsvp.current) return;
+    const currentState = eventLifecycle(event).state;
+    if (currentState !== 'upcoming' && !(registered && currentState === 'started')) {
+      refreshClock();
+      return;
+    }
     if (!user) {
       onSignIn();
       return;
     }
+    updatingRsvp.current = true;
     setRsvpLoading(true);
+    setRsvpError('');
+    setCancelConfirmed(false);
     try {
-      if (event.is_paid && !registered) {
-        showNotification('Paid checkout is not available yet. No payment has been taken.', 'error');
-      } else if (registered) {
+      // An in-flight detail response must not overwrite a newer confirmed RSVP.
+      await queryClient.cancelQueries({ queryKey: detailKey, exact: true });
+      let status;
+      if (registered) {
         await eventsApi.cancelRsvp(id);
-        showNotification(waitlisted ? 'You have left the waitlist.' : 'You have left this event.');
+        setCancelConfirmed(true);
+        status = 'CANCELLED';
       } else {
-        const registration = await eventsApi.rsvp(id);
-        showNotification(registration?.status === 'WAITLISTED' ? 'You are on the waitlist.' : 'You have joined this event.');
+        const response = await eventsApi.rsvp(id);
+        status = response?.status;
+        if (!['GOING', 'WAITLISTED', 'REJECTED', 'CANCELLED'].includes(status)) {
+          throw new Error('The new RSVP status could not be confirmed. Check the refreshed registration before retrying.');
+        }
       }
-      queryClient.invalidateQueries({ queryKey: ['events'] });
+      queryClient.setQueryData(detailKey, latest => latest && ({ ...latest, rsvp_status: status, is_joined: status === 'GOING' }));
     } catch (err) {
-      const msg = err.message?.includes('expired') ? 'Session expired. Please sign in again.' :
-        err.message?.includes('full') ? 'This event has reached its capacity.' :
-        err.message || 'Failed to update registration. Please try again.';
-      showNotification(msg, 'error');
+      setRsvpError(err.message || 'Failed to update registration. Please try again.');
     } finally {
+      await queryClient.invalidateQueries({ queryKey: ['events'] });
+      updatingRsvp.current = false;
       setRsvpLoading(false);
     }
   };
@@ -141,7 +218,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
       await eventsApi.deleteEvent(id);
       queryClient.invalidateQueries({ queryKey: ['events'], refetchType: 'none' });
       showNotification('Event deleted.');
-      setTimeout(() => navigate('/events'), 1000);
+      setTimeout(() => navigate(backPath), 1000);
     } catch (err) {
       showNotification('Failed to delete event.', 'error');
     }
@@ -160,8 +237,6 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
 
   const isOrganizer = event && user && event.creator_id === user.id;
   const catColor = event ? (CATEGORY_COLORS[event.event_type] || '#10b981') : '#10b981';
-  const isFull = event?.capacity != null && event.attendee_count >= event.capacity;
-
   // Loading state
   if (!isFetchedAfterMount && !error) {
     return (
@@ -183,10 +258,11 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
           <div style={{ fontSize: '48px', marginBottom: '16px' }}>😕</div>
           <h2 style={{ fontSize: '20px', fontWeight: '700', color: '#09090b', marginBottom: '8px' }}>{inaccessible ? 'Event unavailable' : 'Could not load event'}</h2>
           <p style={{ color: '#71717a', marginBottom: '24px' }}>{inaccessible ? 'Check your link and the account you used to register.' : 'Check your connection and try again.'}</p>
+          {cancelConfirmed && <p role="status">Your registration was cancelled.</p>}
           {!user && inaccessible && <button onClick={onSignIn}>Sign in</button>}
           {!inaccessible && <button onClick={() => refetch()}>Try again</button>}
-          <Link to="/events" style={{ padding: '10px 24px', background: '#09090b', color: '#fff', borderRadius: '10px', textDecoration: 'none', fontSize: '14px', fontWeight: '600' }}>
-            Back to Events
+          <Link to={backPath} style={{ padding: '10px 24px', background: '#09090b', color: '#fff', borderRadius: '10px', textDecoration: 'none', fontSize: '14px', fontWeight: '600' }}>
+            {backLabel}
           </Link>
         </div>
       </div>
@@ -213,7 +289,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
       <div style={{ maxWidth: '900px', margin: '0 auto', padding: '24px' }}>
         {/* Back Navigation */}
         <Link
-          to="/events"
+          to={backPath}
           style={{
             display: 'inline-flex', alignItems: 'center', gap: '6px',
             fontSize: '13px', color: '#52525b', textDecoration: 'none',
@@ -226,8 +302,21 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
             <polyline points="15 18 9 12 15 6" />
           </svg>
-          Back to Events
+          {backLabel}
         </Link>
+
+        <h1 style={{ fontSize: 'clamp(22px, 3vw, 30px)', fontWeight: 800, color: '#09090b', fontFamily: 'var(--font-display)', lineHeight: 1.15, marginBottom: '12px' }}>
+          {event.title}
+        </h1>
+        {headline && (
+          <section aria-label="Event status" style={{ border: '1px solid #fcd34d', borderRadius: '12px', background: '#fffbeb', color: '#713f12', padding: '12px 16px', marginBottom: '16px' }}>
+            <div role="status">
+              <h2 style={{ fontSize: '16px', fontWeight: 700 }}>{headline[0]}</h2>
+              <p>{headline[1]}</p>
+              {registrationHistory && <p>{registrationHistory}</p>}
+            </div>
+          </section>
+        )}
 
         {/* Hero Image */}
         <div style={{
@@ -266,28 +355,11 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
 
           {/* Left Column */}
           <div>
-            {/* Title */}
-            <h1 style={{
-              fontSize: 'clamp(22px, 3vw, 30px)', fontWeight: '800',
-              color: '#09090b', fontFamily: 'var(--font-display)',
-              lineHeight: 1.15, letterSpacing: '-0.02em', marginBottom: '12px',
-            }}>
-              {event.title}
-            </h1>
-
-            {/* Meta row */}
+            <EventScheduleDisplay event={event} />
             <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginBottom: '20px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#52525b' }}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2.5"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                <span>{formatDate(event.start_at)}</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#52525b' }}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                <span>{formatTime(event.start_at)}{event.end_at ? ` — ${formatTime(event.end_at)}` : ''}</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#52525b' }}>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#a855f7" strokeWidth="2.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                <span>{formatCount(event.attendee_count)} attending</span>
+                <span>{formatCount(event.attendee_count)} {closed ? 'registered before closing' : 'attending'}</span>
                 {event.capacity && <span style={{ color: '#a1a1aa' }}>/ {event.capacity} capacity</span>}
               </div>
             </div>
@@ -315,7 +387,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
                 Location
               </h2>
-              {event.venue_changed_at && (
+              {travelActive && event.venue_changed_at && (
                 <p role="status"><strong>Venue changed.</strong> Check the updated address and map pin before travelling.</p>
               )}
               {event.location?.location_name && (
@@ -333,7 +405,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                 {event.location?.state && `, ${event.location.state}`}
                 {event.location?.country && `, ${event.location.country}`}
               </div>
-              {event.location?.latitude != null && event.location?.longitude != null && (
+              {travelActive && event.location?.latitude != null && event.location?.longitude != null && (
                 <a
                   href={`https://www.google.com/maps?q=${event.location.latitude},${event.location.longitude}`}
                   target="_blank"
@@ -349,6 +421,16 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
               )}
             </div>
 
+            {user?.id && <section className="event-trip">
+              <Link to={'/events/'+encodeURIComponent(id)+'/trip'}>{travelActive ? 'My private event itinerary' : 'View my saved itinerary'}</Link>
+              {event.is_paid===false && <div className="trip-actions">
+                <Link to={'/events/'+encodeURIComponent(id)+'/ops'}>Event operations</Link>
+                {travelActive && joined && <Link to={'/events/'+encodeURIComponent(id)+'/pass'}>My free entry pass</Link>}
+              </div>}
+              {travelActive && <div><button type="button" aria-expanded={showGroups} onClick={()=>setShowGroups(!showGroups)}>
+                {showGroups?'Close event riding groups':'View event riding groups'}</button></div>}
+              {showGroups && travelActive && <EventRideGroups key={JSON.stringify([id,event.rsvp_status,Boolean(event.is_joined),event.creator_id])} eventId={id} userId={user.id} />}
+            </section>}
             {/* Organizer controls */}
             {isOrganizer && (
               <div style={{
@@ -360,7 +442,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                   <p style={{ fontSize: '13px', color: '#92400e', fontWeight: '600', margin: '0 0 8px 0' }}>You are the organizer</p>
                   <div style={{ display: 'flex', gap: '8px' }}>
                     <button
-                      onClick={() => navigate(`/events/${id}/edit`)}
+                      onClick={() => navigate(`/events/${id}/edit`, fromHosted ? { state: { hostedEventsOffset: hostedOffset } } : undefined)}
                       style={{ padding: '6px 16px', background: '#fff', border: '1px solid #d97706', color: '#d97706', borderRadius: '8px', cursor: 'pointer', fontSize: '12px', fontWeight: '600' }}
                     >
                       Edit Event
@@ -386,8 +468,8 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                   {formatCount(event.attendee_count)}
                 </div>
                 <div style={{ fontSize: '12px', color: '#71717a' }}>
-                  attending
-                  {event.capacity != null && ` · ${Math.max(0, event.capacity - event.attendee_count)} spots left`}
+                  {closed ? 'recorded registrations' : 'attending'}
+                  {signupOpen && event.capacity != null && ` · ${Math.max(0, event.capacity - event.attendee_count)} spots left`}
                 </div>
 
                 {/* Capacity bar */}
@@ -408,42 +490,41 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                 )}
               </div>
 
-              {waitlisted && <p>You are on the waitlist.</p>}
-              {/* Join button */}
-              <button
+              {!closed && <p role="status">
+                {waitlisted ? <><span>You are on the waitlist.</span><br />A place is confirmed only after you move off the waitlist.</> :
+                  joined ? (promoted ? 'A place opened. Your registration is confirmed.' : 'Your place is confirmed.') :
+                  rejected ? 'The organizer declined your waitlist request. Contact them with questions.' :
+                  rsvpStatus === 'CANCELLED' ? 'Your registration was cancelled.' : null}
+              </p>}
+              {rsvpError && !closed && <p role="alert">{rsvpError}</p>}
+              {!registered && !rejected && !event.is_paid && signupOpen && isFull && !canWaitlist &&
+                <p>This event is full and its waitlist is unavailable. Check back for a confirmed place.</p>}
+              {(lifecycle === 'upcoming' || (lifecycle === 'started' && registered && !event.is_paid)) && <button
+                type="button"
                 onClick={handleRsvp}
-                disabled={rsvpLoading || (isFull && !registered)}
+                disabled={!canRespond || rsvpLoading}
                 style={{
                   width: '100%', padding: '12px',
-                  background: registered ? '#f0fdf4' : (isFull ? '#f4f5f8' : '#09090b'),
-                  color: registered ? '#16a34a' : (isFull ? '#a1a1aa' : '#fff'),
+                  background: canRespond ? (registered ? '#f0fdf4' : '#09090b') : '#f4f5f8',
+                  color: canRespond ? (registered ? '#166534' : '#fff') : '#52525b',
                   border: registered ? '1.5px solid #bbf7d0' : '1.5px solid transparent',
-                  borderRadius: '12px', cursor: (rsvpLoading || (isFull && !registered)) ? 'not-allowed' : 'pointer',
-                  fontSize: '14px', fontWeight: '700',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-                  fontFamily: 'var(--font-display)',
-                  transition: 'all 0.15s',
+                  borderRadius: '12px', cursor: (!canRespond || rsvpLoading) ? 'not-allowed' : 'pointer',
+                  fontSize: '14px', fontWeight: '700', fontFamily: 'var(--font-display)',
                 }}
               >
-                {rsvpLoading ? (
-                  <>
-                    <div style={{ width: '14px', height: '14px', border: '2px solid currentColor', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
-                    Processing...
-                  </>
-                ) : waitlisted ? (
-                  'Leave waitlist'
-                ) : event.is_joined ? (
-                  <>✓ {event.is_paid ? 'Ticket Purchased' : 'Joined'} · {event.is_paid ? 'Refund' : 'Leave'}</>
-                ) : isFull ? (
-                  'Event is Full'
-                ) : event.is_paid ? (
-                  `Buy Ticket - $${event.ticket_price}`
-                ) : (
-                  user ? 'Join Event (Free)' : 'Sign in to join'
-                )}
-              </button>
+                {event.is_paid ? 'Paid checkout and refunds unavailable' :
+                  rsvpLoading ? 'Updating registration…' :
+                  waitlisted ? 'Leave waitlist' :
+                  joined ? '✓ Joined · Leave' :
+                  rejected ? 'Waitlist request declined' :
+                  !signupOpen ? 'Registration closed' :
+                  isFull ? (canWaitlist ? (user ? 'Join waitlist' : 'Sign in to join waitlist') : 'Event is full') :
+                  user ? 'Join Event (Free)' : 'Sign in to join'}
+              </button>}
 
               {/* Bookmark button */}
+              {user?.id && travelActive && canPlanEventRental(event) && <button type="button" className="btn-epic-outline"
+                onClick={() => navigate('/rent/bikes',{state:eventRentalState(user.id,id)})}>Find a rental for this event</button>}
               <button
                 onClick={handleBookmark}
                 disabled={bookmarkLoading}
@@ -466,20 +547,6 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
               <h3 style={{ fontSize: '13px', fontWeight: '700', color: '#09090b', marginBottom: '12px', fontFamily: 'var(--font-display)' }}>Event Details</h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <div style={{ display: 'flex', gap: '10px', fontSize: '12px' }}>
-                  <span style={{ color: '#a1a1aa', minWidth: '60px' }}>Start</span>
-                  <span style={{ color: '#09090b', fontWeight: '500' }}>
-                    {formatDate(event.start_at)} at {formatTime(event.start_at)}
-                  </span>
-                </div>
-                {event.end_at && (
-                  <div style={{ display: 'flex', gap: '10px', fontSize: '12px' }}>
-                    <span style={{ color: '#a1a1aa', minWidth: '60px' }}>End</span>
-                    <span style={{ color: '#09090b', fontWeight: '500' }}>
-                      {formatDate(event.end_at)} at {formatTime(event.end_at)}
-                    </span>
-                  </div>
-                )}
-                <div style={{ display: 'flex', gap: '10px', fontSize: '12px' }}>
                   <span style={{ color: '#a1a1aa', minWidth: '60px' }}>Type</span>
                   <span style={{ color: catColor, fontWeight: '700', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em' }}>
                     {CATEGORY_LABELS[event.event_type] || event.event_type}
@@ -491,7 +558,7 @@ function EventDetailsForViewer({ id, user, onSignIn }) {
                     {event.is_paid ? (
                       <>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2.5"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
-                        Paid Ticket (${event.ticket_price})
+                        Ticket price {eventAmount(event.ticket_price_minor,event.currency,event.ticket_price)}
                       </>
                     ) : (
                       <>

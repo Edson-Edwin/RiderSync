@@ -211,6 +211,54 @@ func TestGetEvent(t *testing.T) {
 	}
 }
 
+func TestEventDetailReportsWaitlistAvailability(t *testing.T) {
+	owner := uuid.New()
+	rider := uuid.New()
+	capacity := 1
+	for _, scenario := range []struct {
+		name                   string
+		user                   uuid.UUID
+		visibility             domain.Visibility
+		status                 domain.Status
+		age                    time.Duration
+		paid, rejected, capped bool
+		wantOpen, wantWaitlist bool
+	}{
+		{name: "signed-out public full", visibility: domain.VisibilityPublic, status: domain.StatusPublished, age: time.Hour, capped: true, wantOpen: true, wantWaitlist: true},
+		{name: "unlimited", user: rider, visibility: domain.VisibilityUnlisted, status: domain.StatusPublished, age: time.Hour, wantOpen: true},
+		{name: "private waiting guest", user: rider, visibility: domain.VisibilityPrivate, status: domain.StatusPublished, age: time.Hour, capped: true},
+		{name: "private owner", user: owner, visibility: domain.VisibilityPrivate, status: domain.StatusPublished, age: time.Hour, capped: true, wantOpen: true, wantWaitlist: true},
+		{name: "paid", user: rider, visibility: domain.VisibilityPublic, status: domain.StatusPublished, age: time.Hour, paid: true, capped: true},
+		{name: "event started", user: rider, visibility: domain.VisibilityPublic, status: domain.StatusPublished, age: -time.Hour, capped: true},
+		{name: "cancelled", user: rider, visibility: domain.VisibilityPublic, status: domain.StatusCancelled, age: time.Hour, capped: true},
+		{name: "organizer declined", user: rider, visibility: domain.VisibilityPublic, status: domain.StatusPublished, age: time.Hour, rejected: true, capped: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			id := uuid.New()
+			e := &domain.Event{ID: id, CreatorID: owner, Visibility: scenario.visibility, Status: scenario.status,
+				StartAt: time.Now().Add(scenario.age), IsPaid: scenario.paid, AttendeeCount: 1}
+			if scenario.capped {
+				e.Capacity = &capacity
+			}
+			if scenario.rejected {
+				e.RSVPStatus = "REJECTED"
+			}
+			svc := &MockEventService{GetEventFunc: func(context.Context, uuid.UUID, uuid.UUID) (*domain.Event, error) { return e, nil }}
+			router := setupEventRouter(svc, scenario.user)
+			reply := httptest.NewRecorder()
+			router.ServeHTTP(reply, httptest.NewRequest(http.MethodGet, "/events/"+id.String(), nil))
+			assert.Equal(t, http.StatusOK, reply.Code)
+			assert.Contains(t, reply.Header().Get("Cache-Control"), "no-store")
+			var data map[string]any
+			if assert.NoError(t, json.Unmarshal(reply.Body.Bytes(), &data)) {
+				assert.Equal(t, scenario.wantOpen, data["registration_open"])
+				assert.Equal(t, scenario.wantWaitlist, data["waitlist_available"])
+				assert.Equal(t, e.RSVPStatus, data["rsvp_status"])
+			}
+		})
+	}
+}
+
 func TestUpdateEvent(t *testing.T) {
 	creatorID := uuid.New()
 	otherUserID := uuid.New()

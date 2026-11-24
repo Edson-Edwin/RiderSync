@@ -17,6 +17,8 @@ services:
   dockerContext: ./services/auth-service
   healthCheckPath: /health
   envVars:
+  - key: NOTICE_TRANSPORT
+    value: shared-db
   - key: JWT_SECRET
     generateValue: true
   - key: CORS_ORIGINS
@@ -51,6 +53,8 @@ services:
     value: default
   - key: INTERNAL_API_TOKEN
     generateValue: true
+  - key: BREVO_WEBHOOK_TOKEN
+    sync: false
   - key: BREVO_API_KEY
     sync: false
   - key: EMAIL_FROM
@@ -76,6 +80,8 @@ services:
   dockerContext: ./services/ride-service
   healthCheckPath: /health
   envVars:
+  - key: NOTICE_TRANSPORT
+    value: shared-db
   - key: JWT_SECRET
     fromService:
       type: web
@@ -151,6 +157,16 @@ services:
       type: web
       name: ridersync-auth
       envVarKey: RENDER_EXTERNAL_URL
+  - key: EVENT_SERVICE_URL
+    fromService:
+      type: web
+      name: ridersync-events
+      envVarKey: RENDER_EXTERNAL_URL
+  - key: RENTAL_SERVICE_URL
+    fromService:
+      type: web
+      name: ridersync-rentals
+      envVarKey: RENDER_EXTERNAL_URL
   - key: ROUTING_API_KEY
     sync: false
   - key: KAFKA_CA_PEM
@@ -177,6 +193,8 @@ services:
   dockerContext: ./services/rental-service
   healthCheckPath: /health
   envVars:
+  - key: NOTICE_TRANSPORT
+    value: shared-db
   - key: JWT_SECRET
     fromService:
       type: web
@@ -264,6 +282,8 @@ services:
   dockerContext: ./services/event-service
   healthCheckPath: /health/ready
   envVars:
+  - key: NOTICE_TRANSPORT
+    value: shared-db
   - key: JWT_SECRET
     fromService:
       type: web

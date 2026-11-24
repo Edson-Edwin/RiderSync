@@ -40,7 +40,14 @@ func (h *TicketHandler) CheckoutTicket(c *gin.Context) {
 		return
 	}
 	if errors.Is(err, ticket.ErrPaymentsUnavailable) {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+		var quote *ticket.CheckoutUnavailable
+		response := gin.H{"error": ticket.ErrPaymentsUnavailable.Error(), "code": "PAID_CHECKOUT_UNAVAILABLE", "currency": nil, "ticket_price_minor": nil,
+			"checkout_available": false, "refund_available": false}
+		if errors.As(err, &quote) {
+			response["currency"] = quote.Currency
+			response["ticket_price_minor"] = quote.PriceMinor
+		}
+		c.JSON(http.StatusServiceUnavailable, response)
 		return
 	}
 	if err != nil {

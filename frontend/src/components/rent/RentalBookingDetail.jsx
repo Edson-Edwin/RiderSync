@@ -1,9 +1,22 @@
-import React from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { formatRecordedHandover } from '../../lib/rentalHandoverTime';
+import {recordedMoney} from '../../lib/bookingMoney';
+import React, { useState } from 'react';
+import BookingHandover from './handover/BookingHandover';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { formatPrice, pricingUnitLabel, useBookingDetailQuery } from '../../rentApi';
+import { pricingUnitLabel, useBookingDetailQuery } from '../../rentApi';
 import CancelBookingButton from './CancelBookingButton';
 import './RentalBookingDetail.css';
+
+function HandoverSection({ booking, userId }) {
+  const { hash } = useLocation();
+  const [open, setOpen] = useState(() => hash === '#handover');
+  return <section id="handover" aria-label="Rental handover">
+    <h2>Pickup and return handover</h2>
+    <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Close handover record' : 'Open handover record'}</button>
+    {open && <BookingHandover bookingId={booking.id} userId={userId} />}
+  </section>;
+}
 
 function dateTime(value) {
   if (!Number.isFinite(Date.parse(value))) return 'Time unavailable';
@@ -49,14 +62,15 @@ export default function RentalBookingDetail({ owner = false }) {
       <h2>Reservation</h2>
       <dl>
         <div><dt>Status</dt><dd>{booking.status}</dd></div>
-        <div><dt>Payment</dt><dd>{booking.paymentStatus || 'Unavailable'}</dd></div>
-        <div><dt>Pickup</dt><dd>{dateTime(booking.startTime)}</dd></div>
-        <div><dt>Return</dt><dd>{dateTime(booking.endTime)}</dd></div>
-        <div><dt>Rate</dt><dd>{booking.unitPrice != null ? `${formatPrice(booking.unitPrice)}${pricingUnitLabel(booking.pricingUnit)}` : 'Unavailable'}</dd></div>
-        <div><dt>Total</dt><dd>{formatPrice(booking.totalAmount) || 'Unavailable'}</dd></div>
+        <div><dt>Recorded payment status</dt><dd>{booking.paymentStatus || 'Unavailable'}</dd></div>
+        <div><dt>Pickup</dt><dd>{booking.pickupTimeZone ? formatRecordedHandover(booking.startTime, booking.pickupTimeZone) : dateTime(booking.startTime)}</dd></div>
+        <div><dt>Return</dt><dd>{booking.pickupTimeZone ? formatRecordedHandover(booking.endTime, booking.pickupTimeZone) : dateTime(booking.endTime)}</dd></div>
+        <div><dt>Rate</dt><dd>{booking.unitPrice != null ? `${recordedMoney(booking.unitPrice,booking.currency)}${pricingUnitLabel(booking.pricingUnit)}` : 'Unavailable'}</dd></div>
+        <div><dt>Reservation total</dt><dd>{recordedMoney(booking.totalAmount,booking.currency) || 'Unavailable'}</dd></div>
         <div><dt>Name for pickup</dt><dd>{booking.renterName || 'Pickup name unavailable'}</dd></div>
       </dl>
     </section>
+    <p>Collection, refund and payout records are unavailable. The booking reference identifies the reservation.</p>
     {booking.historicalDetailsAvailable === false && <p className="booking-legacy-note">This booking predates saved pickup details. Confirm the pickup information and terms on file with the provider.</p>}
     <section aria-label="Pickup details">
       <h2>Pickup details</h2>
@@ -67,12 +81,18 @@ export default function RentalBookingDetail({ owner = false }) {
     <section aria-label="Rental terms">
       <h2>Rental terms</h2>
       <p>{booking.rentalTerms || 'No provider terms on file.'}</p>
+      <dl>{[['includedMileage', 'Included mileage'], ['fuelPolicy', 'Fuel policy'], ['pickupHours', 'Pickup and return hours']].map(([field, label]) =>
+        <React.Fragment key={field}><dt>{label}</dt><dd>{booking[field] || 'Not recorded for this booking.'}</dd></React.Fragment>)}</dl>
+      <p>Confirm any proposed deposit, taxes or extra charges separately with the agency before agreeing to them.</p>
       <Link to="/cancellations">Cancellation and refund information</Link>
       <CancelBookingButton booking={booking} />
     </section>
+    {user?.id && ['CONFIRMED','ACTIVE','COMPLETED','CANCELLED','EXPIRED'].includes(booking.status) &&
+      <HandoverSection key={user.id + booking.id} booking={booking} userId={user.id} />}
     <section aria-label="Status history">
       <h2>Status history</h2>
-      {booking.historicalDetailsAvailable === false && <p>Earlier status changes may be unavailable.</p>}
+      <p>Collection, refund and payout records are unavailable. The booking reference identifies the reservation.</p>
+    {booking.historicalDetailsAvailable === false && <p>Earlier status changes may be unavailable.</p>}
       {booking.statusHistory?.length ? <ol>{booking.statusHistory.map((event, i) =>
         <li key={`${event.status}-${event.changedAt}-${i}`}>
           <strong>{event.status}</strong>{event.changedAt && <time dateTime={event.changedAt}>{dateTime(event.changedAt)}</time>}

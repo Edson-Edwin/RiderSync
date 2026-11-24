@@ -7,9 +7,11 @@ import '../core/errors/exceptions.dart';
 import '../core/network/api_client.dart';
 import '../services/api_service.dart';
 import '../services/location_service.dart';
+import '../services/manual_sos_service.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/entity_form.dart';
 import '../theme/app_theme.dart';
+import 'manual_sos_screen.dart';
 
 class EmergencySosScreen extends StatefulWidget {
   const EmergencySosScreen({super.key});
@@ -81,9 +83,17 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
     setState(() => _locating = true);
     try {
       final point = await LocationService.current();
+      final fix = SosFix(
+          point.latitude, point.longitude, point.accuracy, point.timestamp);
+      final now = DateTime.now();
+      if (!fix.usable(now)) {
+        throw const FormatException(
+            'A recent GPS reading with known accuracy is unavailable. You can still call or send a message.');
+      }
       await Clipboard.setData(ClipboardData(
           text:
-              'My location: https://maps.google.com/?q=${point.latitude},${point.longitude}'));
+              'My location: https://maps.google.com/?q=${fix.latitude.toStringAsFixed(5)},${fix.longitude.toStringAsFixed(5)} '
+              '(±${fix.accuracy.ceil()} m, measured ${fix.measured.toUtc().toIso8601String()}, ${now.difference(fix.measured).inSeconds}s before copying).'));
       if (mounted) {
         showMessage(context,
             'Location link copied. Paste it into a message to your contact.');
@@ -129,6 +139,11 @@ class _EmergencySosScreenState extends State<EmergencySosScreen> {
             'Call someone you trust or copy your location to send to them. This screen does not automatically alert contacts or emergency services. Only the number format is checked. Confirm the number with your contact and ask before listing them.',
             style: TextStyle(color: AppTheme.muted)),
         const SizedBox(height: 22),
+        FilledButton.icon(
+            onPressed: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const ManualSosScreen())),
+            icon: const Icon(Icons.sos),
+            label: const Text('Manual help request')),
         OutlinedButton.icon(
             onPressed: _locating ? null : _copyLocation,
             icon: const Icon(Icons.my_location),

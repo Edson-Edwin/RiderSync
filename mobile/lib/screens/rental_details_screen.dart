@@ -1,27 +1,127 @@
+import '../core/errors/exceptions.dart';
 import 'package:flutter/material.dart';
 import '../services/rental_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/rental_date_picker.dart';
+import '../widgets/rental_booking_summary.dart';
+import '../models/rental_pickup_schedule.dart';
 import 'rental_bookings_screen.dart';
 import 'rental_booking_detail_screen.dart';
 import 'rentals_screen.dart';
 
 class RentalDetailsScreen extends StatefulWidget {
   final String id;
-  final String? pickupName;
+  final String? pickupName, searchSelection, searchTermsKey;
+  final RentalTripQuote? searchQuote;
+  final DateTime? suggestedPickup, suggestedReturn;
   final DateTime Function() now;
   const RentalDetailsScreen(
-      {super.key, required this.id, this.pickupName, this.now = DateTime.now});
+      {super.key,
+      required this.id,
+      this.pickupName,
+      this.suggestedPickup,
+      this.suggestedReturn,
+      this.searchSelection,
+      this.searchQuote,
+      this.searchTermsKey,
+      this.now = DateTime.now});
   @override
   State<RentalDetailsScreen> createState() => _RentalDetailsScreenState();
 }
+
+enum _Availability { checking, free, blocked, outsideHours, removed, unknown }
 
 class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
   RentalListing? _listing;
   String? _error, _bookingError;
   bool _loading = true, _busy = false;
   String? _unit;
+  late String? _selection = widget.searchSelection;
+  RentalTripQuote? get _currentSearchQuote => _listing == null ||
+          _start == null ||
+          _end == null ||
+          _selection == null
+      ? null
+      : RentalTripQuote.cheapest(_listing!.rates, _selection!, _start!, _end!);
   DateTime? _start, _end;
+  int _availabilityRevision = 0;
+  _Availability? _availability;
+  RentalAvailability? _checkedTimes;
+  RentalPickupSchedule? _pickupSchedule;
+  bool _scheduleUnreadable = false;
+  bool _refreshingSchedule = false;
+  String? _availabilityMessage;
+
+  bool get _cannotReview =>
+      _scheduleUnreadable ||
+      _refreshingSchedule ||
+      _availability == _Availability.checking ||
+      _availability == _Availability.blocked ||
+      _availability == _Availability.outsideHours ||
+      _availability == _Availability.removed;
+  void _resetAvailability() {
+    _availabilityRevision++;
+    _availability = null;
+    _availabilityMessage = null;
+    _checkedTimes = null;
+  }
+
+  bool _timeField(Object error) =>
+      error is ServerException &&
+      const {'startTime', 'endTime'}.contains(error.field);
+
+  Future<void> _refreshSchedule() async {
+    setState(() => _refreshingSchedule = true);
+    try {
+      final schedule = await RentalService.pickupSchedule(widget.id);
+      if (mounted) {
+        setState(() {
+          _pickupSchedule = schedule;
+          _scheduleUnreadable = false;
+          _resetAvailability();
+        });
+      }
+    } catch (_) {
+      // Keep the retry action available if the published hours cannot be read.
+    } finally {
+      if (mounted) setState(() => _refreshingSchedule = false);
+    }
+  }
+
+  Future<void> _checkAvailability() async {
+    final start = _start, end = _end;
+    if (start == null || end == null || _availability == _Availability.checking)
+      return;
+    final revision = ++_availabilityRevision;
+    setState(() => _availability = _Availability.checking);
+    _Availability result;
+    RentalAvailability? checkedTimes;
+    String? message;
+    try {
+      checkedTimes =
+          await RentalService.checkAvailability(widget.id, start, end);
+      result =
+          checkedTimes.available ? _Availability.free : _Availability.blocked;
+    } catch (error) {
+      if (_timeField(error)) {
+        result = _Availability.outsideHours;
+        message = (error as ServerException).message;
+      } else {
+        result = error is ServerException && error.statusCode == 404
+            ? _Availability.removed
+            : _Availability.unknown;
+      }
+    }
+    if (mounted && revision == _availabilityRevision) {
+      setState(() {
+        _availability = result;
+        _availabilityMessage = message;
+        _checkedTimes = checkedTimes;
+      });
+    }
+  }
+
   Map<String, dynamic>? _booking;
   late final _pickupName = TextEditingController(text: widget.pickupName);
   late final _request = RentalBookingRequest(now: widget.now);
@@ -37,25 +137,61 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool preserveDates = false}) async {
     setState(() {
+      _resetAvailability();
       _loading = true;
       _error = null;
     });
     try {
       final listing = await RentalService.detail(widget.id);
+      RentalPickupSchedule? schedule;
+      var scheduleUnreadable = false;
+      try {
+        schedule =
+            RentalPickupSchedule.fromJson(listing.data['pickupSchedule']);
+      } on FormatException {
+        scheduleUnreadable = true;
+      }
       final pending = await _request.restore(widget.id);
       if (mounted) {
         setState(() {
           _listing = listing;
+          _pickupSchedule = schedule;
+          _scheduleUnreadable = scheduleUnreadable;
           if (pending?.renterName != null) {
             _pickupName.text = pending!.renterName!;
           }
-          _unit = listing.rates.containsKey(pending?.pricingUnit)
-              ? pending!.pricingUnit
-              : listing.rates.keys.firstOrNull;
-          _start = pending?.start.toLocal();
-          _end = pending?.end.toLocal();
+          _start = (pending?.start ??
+                  (preserveDates ? _start : widget.suggestedPickup))
+              ?.toLocal();
+          _end =
+              (pending?.end ?? (preserveDates ? _end : widget.suggestedReturn))
+                  ?.toLocal();
+          if (pending != null)
+            _selection = pending.reviewedQuote?['pricingSelection'] ??
+                pending.pricingUnit;
+          final fresh = _currentSearchQuote;
+          final previous = widget.searchQuote;
+          _unit =
+              pending != null && listing.rates.containsKey(pending.pricingUnit)
+                  ? pending.pricingUnit
+                  : _selection != null
+                      ? fresh?.unit
+                      : preserveDates && listing.rates.containsKey(_unit)
+                          ? _unit
+                          : listing.rates.keys.firstOrNull;
+          if (!preserveDates &&
+              pending == null &&
+              previous != null &&
+              (fresh?.unit != previous.unit ||
+                  fresh?.amounts['totalAmount'] !=
+                      previous.amounts['totalAmount'] ||
+                  (widget.searchTermsKey != null &&
+                      widget.searchTermsKey != listing.data['termsKey']))) {
+            _bookingError =
+                'The trip price or listing terms changed since your search. Review the current details.';
+          }
         });
       }
     } catch (e) {
@@ -66,39 +202,21 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
   }
 
   Future<void> _pickTime(bool pickup) async {
-    final now = widget.now().toLocal();
-    final earliestPickup = now.add(RentalService.pickupLeadTime);
-    final first = pickup || _start == null || _start!.isBefore(earliestPickup)
-        ? earliestPickup
-        : _start!;
-    final current = pickup ? _start : _end;
-    final lastDay = DateTime(now.year + 3, 12, 31);
-    final preferred = current != null && !current.isBefore(first)
-        ? current
-        : (pickup
-            ? now.add(const Duration(hours: 1))
-            : first.add(const Duration(days: 1)));
-    final initial = DateUtils.dateOnly(preferred).isAfter(lastDay)
-        ? DateTime(lastDay.year, lastDay.month, lastDay.day, 23, 59)
-        : preferred;
-    final day = await showDatePicker(
-        context: context,
-        currentDate: now,
-        initialDate: initial,
-        firstDate: DateUtils.dateOnly(first),
-        lastDate: lastDay);
-    if (day == null || !mounted) return;
-    final time = await showTimePicker(
-        context: context, initialTime: TimeOfDay.fromDateTime(initial));
-    if (time == null || !mounted) return;
+    final selected = await pickRentalTime(context,
+        pickup: pickup,
+        now: widget.now(),
+        start: _start,
+        current: pickup ? _start : _end);
+    if (selected == null || !mounted) return;
     setState(() {
-      final selected =
-          DateTime(day.year, day.month, day.day, time.hour, time.minute);
+      _resetAvailability();
       if (pickup) {
         _start = selected;
       } else {
         _end = selected;
       }
+      if (_selection != null && _start != null && _end != null)
+        _unit = _currentSearchQuote?.unit;
       _bookingError = RentalService.periodError(_start, _end, widget.now());
     });
   }
@@ -109,7 +227,7 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
           : null;
 
   Future<void> _book() async {
-    if (_busy || _booking != null) return;
+    if (_busy || _cannotReview || _booking != null) return;
     if (_start == null || _end == null || _unit == null) {
       setState(
           () => _bookingError = 'Choose a rate, pickup time, and return time.');
@@ -128,7 +246,20 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
           () => _bookingError = 'Enter a pickup name of up to 120 characters.');
       return;
     }
-    final estimate = _listing!.rates[_unit]! * _units!;
+    if (_pickupSchedule != null && _availability != _Availability.free) {
+      await _checkAvailability();
+      if (!mounted || _availability != _Availability.free) return;
+    }
+    late final Map<String, String> quote;
+    try {
+      quote = {
+        ...reviewedRentalQuote(_listing!.rates[_unit]!, _units!),
+        if (_selection != null) 'pricingSelection': _selection!
+      };
+    } on FormatException catch (error) {
+      setState(() => _bookingError = error.message);
+      return;
+    }
     final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -144,13 +275,47 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                       const Text(
                           'An earlier request is unconfirmed. Sending changed details starts a separate booking request.'),
                     const SizedBox(height: 12),
-                    Text('Pickup: ${shortDate(_start)}'),
-                    Text('Return: ${shortDate(_end)}'),
+                    Text(
+                        'Pickup: ${shortDate(_start)} · Device time (${_start!.timeZoneName})'),
+                    Text(
+                        'Return: ${shortDate(_end)} · Device time (${_end!.timeZoneName})'),
+                    if (_checkedTimes case final times?
+                        when times.venueZone != null &&
+                            times.pickupLocalTime != null &&
+                            times.returnLocalTime != null) ...[
+                      Text(
+                          'Venue pickup: ${rentalBookingTime(context, times.pickupLocalTime, times.venueZone)}'),
+                      Text(
+                          'Venue return: ${rentalBookingTime(context, times.returnLocalTime, times.venueZone)}'),
+                    ],
+                    if (_pickupSchedule case final schedule?)
+                      Text(
+                          'Published pickup and return hours use ${schedule.timeZone}.')
+                    else
+                      const Text(
+                          'Confirm pickup and return hours with the owner.'),
                     const SizedBox(height: 12),
-                    Text('Estimated total: ${rentalMoney(estimate)}'),
+                    Text('Rental rate (INR): ${quote['unitPrice']} per $_unit'),
+                    Text('Estimated total (INR): ${quote['totalAmount']}'),
+                    for (final term in _listing!.terms.entries)
+                      if (_pickupSchedule == null || term.key != 'Pickup hours')
+                        Text('${term.key}: ${term.value}'),
+                    if (_unit == 'DAILY')
+                      const Text(
+                          'Daily billing uses 24-hour periods from pickup. Partial periods round up.'),
+                    const Text(
+                        'Return by the agreed time. Confirm any late-return grace with the owner.'),
+                    if (_listing!.data['rentalTerms'] case final String terms
+                        when terms.trim().isNotEmpty)
+                      Text('Rental terms: $terms'),
+                    const Text(
+                        'Deposit, taxes and extra charges have no agreed amounts on this request. Review any proposed charges with the agency before confirming them.'),
                     const SizedBox(height: 12),
                     const Text(
-                        'The owner must confirm availability. No payment is collected here.'),
+                        'The owner must confirm availability before pickup. No payment is collected by submitting this request. Wait for a confirmed booking before travelling.'),
+                    const SizedBox(height: 8),
+                    const Text(
+                        'You can cancel a pending request from your bookings. Check deposits, extra charges and confirmed-booking cancellation terms with the provider.'),
                   ]),
               actions: [
                 TextButton(
@@ -162,11 +327,17 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
               ],
             ));
     if (confirmed != true || !mounted) return;
-    await _submit(_start!, _end!, _unit!, renterName: renterName);
+    await _submit(_start!, _end!, _unit!,
+        renterName: renterName,
+        reviewedQuote: quote,
+        reviewedTermsKey: _listing!.data['termsKey'] as String?);
   }
 
   Future<void> _submit(DateTime start, DateTime end, String unit,
-      {String? renterName, String? retryKey}) async {
+      {String? renterName,
+      String? retryKey,
+      Map<String, String>? reviewedQuote,
+      String? reviewedTermsKey}) async {
     if (_busy) return;
     setState(() {
       _busy = true;
@@ -179,10 +350,34 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
           end: end,
           pricingUnit: unit,
           renterName: renterName,
-          retryKey: retryKey);
+          retryKey: retryKey,
+          reviewedQuote: reviewedQuote,
+          reviewedTermsKey: reviewedTermsKey);
       if (mounted) setState(() => _booking = booking);
     } catch (e) {
-      if (mounted) setState(() => _bookingError = friendlyError(e));
+      if (e is ServerException &&
+          const {'reviewedQuote', 'reviewedTermsKey'}.contains(e.field) &&
+          mounted) {
+        await _load(preserveDates: true);
+        if (mounted)
+          setState(() => _bookingError = e.field == 'reviewedTermsKey'
+              ? 'The provider updated the listing terms. Review them before requesting.'
+              : 'The price changed. Review the current rate and total before requesting.');
+      } else if (mounted && _timeField(e)) {
+        await _load(preserveDates: true);
+        if (mounted) {
+          setState(() {
+            _availability = _Availability.outsideHours;
+            _availabilityMessage = (e as ServerException).message;
+          });
+        }
+      } else if (mounted) {
+        setState(() => _bookingError = friendlyError(e));
+        if (e is ServerException && e.statusCode == 409 && e.field == null) {
+          setState(_resetAvailability);
+          await _checkAvailability();
+        }
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -244,12 +439,15 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                     const SizedBox(height: 8),
                                     Text(
                                         'Status: ${_booking!['status'] ?? 'Unknown'}'),
+                                    if (_booking!['startTime'] != null ||
+                                        _booking!['endTime'] != null)
+                                      RentalBookingTimes(_booking!),
                                     if (_booking!['status'] == 'PENDING')
                                       const Text(
                                           'Await the owner’s confirmation before pickup.'),
                                     if (_booking!['totalAmount'] is num)
                                       Text(
-                                          'Total: ${rentalMoney(_booking!['totalAmount'])}'),
+                                          'Reservation total: ${recordedRentalMoney(_booking!['totalAmount'], _booking!['currency'])}'),
                                     const SizedBox(height: 16),
                                     FilledButton(
                                         onPressed: () => Navigator.push(
@@ -285,6 +483,9 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                       Text(terms),
                                       const SizedBox(height: 16),
                                     ],
+                                    for (final term in _listing!.terms.entries)
+                                      Text('${term.key}: ${term.value}'),
+                                    const SizedBox(height: 12),
                                     Text('Plan your rental',
                                         style: Theme.of(context)
                                             .textTheme
@@ -313,6 +514,7 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                               ? null
                                               : (_) => setState(() {
                                                     _unit = rate.key;
+                                                    _selection = rate.key;
                                                     _bookingError =
                                                         RentalService
                                                             .periodError(
@@ -324,7 +526,29 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                     ]),
                                     const SizedBox(height: 16),
                                     Text(
-                                        'Times use your device’s local time. Choose pickup at least ${RentalService.pickupLeadTime.inMinutes} minutes ahead.'),
+                                        'The date pickers use device time. Choose pickup at least ${RentalService.pickupLeadTime.inMinutes} minutes ahead.'),
+                                    if (_pickupSchedule
+                                        case final schedule?) ...[
+                                      const SizedBox(height: 8),
+                                      Text(
+                                          'Pickup and return hours · ${schedule.timeZone}',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleSmall),
+                                      for (final window in schedule.windows)
+                                        Text(window.label),
+                                      const Text(
+                                          'Pickup and return must be during these hours, before closing.'),
+                                    ] else if (_scheduleUnreadable)
+                                      TextButton(
+                                          onPressed: _refreshingSchedule
+                                              ? null
+                                              : _refreshSchedule,
+                                          child: const Text(
+                                              'Published hours could not be read. Reload hours.'))
+                                    else
+                                      const Text(
+                                          'Confirm pickup and return hours with the owner.'),
                                     const SizedBox(height: 8),
                                     OutlinedButton.icon(
                                         onPressed: _busy
@@ -345,6 +569,52 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                         label: Text(_end == null
                                             ? 'Choose return date and time'
                                             : 'Return: ${shortDate(_end)}')),
+                                    if (_start != null &&
+                                        _end != null &&
+                                        RentalService.periodError(
+                                                _start, _end, widget.now()) ==
+                                            null) ...[
+                                      OutlinedButton(
+                                          onPressed: _busy ||
+                                                  _availability ==
+                                                      _Availability.checking
+                                              ? null
+                                              : _checkAvailability,
+                                          child: Text(_availability ==
+                                                  _Availability.checking
+                                              ? 'Checking availability…'
+                                              : _availability == null
+                                                  ? 'Check availability'
+                                                  : 'Recheck availability')),
+                                      if (_availability != null &&
+                                          _availability !=
+                                              _Availability.checking)
+                                        Semantics(
+                                            liveRegion: true,
+                                            child: Text(_availabilityMessage ??
+                                                switch (_availability) {
+                                                  _Availability.free =>
+                                                    'Available for these times at the last check. Requesting a booking will check again.',
+                                                  _Availability.blocked =>
+                                                    'Unavailable for these times. Change pickup or return, or recheck.',
+                                                  _Availability.outsideHours =>
+                                                    'Choose pickup and return within the published hours.',
+                                                  _Availability.removed =>
+                                                    'This listing is no longer available. Choose another bike or recheck.',
+                                                  _ =>
+                                                    'Could not check availability. Retry when connected.',
+                                                })),
+                                      if (widget.searchQuote != null &&
+                                          (_availability ==
+                                                  _Availability.blocked ||
+                                              _availability ==
+                                                  _Availability.removed))
+                                        TextButton(
+                                            onPressed: () =>
+                                                Navigator.pop(context, true),
+                                            child: const Text(
+                                                'Search again for other bikes')),
+                                    ],
                                     if (_units != null) ...[
                                       const SizedBox(height: 16),
                                       Text(
@@ -353,7 +623,7 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                               .textTheme
                                               .titleMedium),
                                       Text(
-                                          '$_units ${_unit == 'HOURLY' ? 'hour(s)' : _unit == 'DAILY' ? 'day(s)' : '30-day period(s)'}. Partial periods round up.',
+                                          '$_units ${_unit == 'HOURLY' ? 'hour(s)' : _unit == 'DAILY' ? '24-hour period(s)' : '30-day period(s)'}. Partial periods round up.',
                                           style: const TextStyle(
                                               color: AppTheme.muted)),
                                     ],
@@ -367,13 +637,15 @@ class _RentalDetailsScreenState extends State<RentalDetailsScreen> {
                                                       AppTheme.accentCrimson))),
                                     const SizedBox(height: 18),
                                     FilledButton(
-                                        onPressed: _busy ? null : _book,
+                                        onPressed: _busy || _cannotReview
+                                            ? null
+                                            : _book,
                                         child: Text(_busy
                                             ? 'Sending request…'
                                             : 'Review booking')),
                                     const SizedBox(height: 10),
                                     const Text(
-                                        'Your request is subject to owner confirmation. No payment is collected in the app.',
+                                        'The owner must confirm availability before pickup. No payment is collected in the app.',
                                         style: TextStyle(
                                             color: AppTheme.muted,
                                             fontSize: 12)),

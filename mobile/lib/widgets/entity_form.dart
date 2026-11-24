@@ -6,12 +6,18 @@ class FormFieldSpec {
   final bool numeric, optional;
   final String? value, hint;
   final FormFieldValidator<String>? validator;
+  final int? maxLength;
+  final String Function(String)? normalize;
+
+  String normalized(String raw) => normalize?.call(raw) ?? raw.trim();
   const FormFieldSpec(this.keyName, this.label,
       {this.numeric = false,
       this.optional = false,
       this.value,
       this.validator,
-      this.hint});
+      this.hint,
+      this.maxLength = 150,
+      this.normalize});
 }
 
 class EntityForm extends StatefulWidget {
@@ -54,10 +60,10 @@ class _EntityFormState extends State<EntityForm> {
     try {
       await widget.onSave({
         for (final f in widget.fields)
-          if (_controllers[f.keyName]!.text.trim().isNotEmpty ||
+          if (f.normalized(_controllers[f.keyName]!.text).isNotEmpty ||
               !f.optional ||
               widget.includeEmptyOptionalFields)
-            f.keyName: _controllers[f.keyName]!.text.trim()
+            f.keyName: f.normalized(_controllers[f.keyName]!.text)
       });
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -91,14 +97,14 @@ class _EntityFormState extends State<EntityForm> {
                                   : f.keyName.contains('phone')
                                       ? TextInputType.phone
                                       : TextInputType.text,
-                              maxLength: 150,
+                              maxLength: f.maxLength,
                               decoration: InputDecoration(
                                   labelText:
                                       '${f.label}${f.optional ? ' (optional)' : ''}',
                                   hintText: f.hint,
                                   counterText: ''),
                               validator: (value) {
-                                final s = value?.trim() ?? '';
+                                final s = f.normalized(value ?? '');
                                 if (s.isEmpty) {
                                   return f.optional
                                       ? null

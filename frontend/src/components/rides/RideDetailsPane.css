@@ -58,3 +58,5 @@
 .ride-rejoin select,.roll-call-field select { width: 100%; min-height: 44px; padding: 8px; color: #111; background: #fff; border: 1px solid #888; border-radius: 6px; font: inherit; }
 .rejoin-plan { border-top: 1px solid #ddd; margin: 12px 0; padding: 8px 0; overflow-wrap: anywhere; }
 .rejoin-plan small { display: block; }
+
+.offline-pack-contact { display: flex; align-items: center; gap: .6rem; min-height: 44px; }

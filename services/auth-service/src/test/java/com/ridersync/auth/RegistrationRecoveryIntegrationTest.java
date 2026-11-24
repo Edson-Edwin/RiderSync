@@ -40,6 +40,18 @@ class RegistrationRecoveryIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void unicodeNameSurvivesPendingRegistrationAndOtpVerification() throws Exception {
+        String email = "unicode-" + UUID.randomUUID() + "@example.com";
+        String name = "അനു  D’Souza";
+        auth.register(new AuthDto.RegisterRequest(email, "test-password-123", " \u00A0" + name + " ", null), "test", "test");
+        assertThat(json.readTree(tokens.findByEmail(email).orElseThrow().getPendingRegistration())
+                .path("full_name").asText()).isEqualTo(name);
+        var registered = auth.verifyOtp(email, latestCode(email), "test", "test");
+        assertThat(registered.getUser().getFullName()).isEqualTo(name);
+        assertThat(users.findByEmail(email).orElseThrow().getFullName()).isEqualTo(name);
+    }
+
+    @Test
     void resendAfterRedisSessionLossAndExpiredCodeCanFinishRegistration() throws Exception {
         String email = register();
         redis.delete("pending_user:" + email);

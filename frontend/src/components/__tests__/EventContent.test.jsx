@@ -5,7 +5,7 @@ import CreateEventForm from '../events/CreateEventForm';
 import { eventsApi, useCreateEventMutation, useUpdateEventMutation } from '../../api';
 
 vi.mock('../../api', () => ({
-  eventsApi: { getEvent: vi.fn() }, useCreateEventMutation: vi.fn(), useUpdateEventMutation: vi.fn(),
+  eventsApi: { getEvent: vi.fn(), resolveVenueSchedule: vi.fn() }, useCreateEventMutation: vi.fn(), useUpdateEventMutation: vi.fn(),
 }));
 const session = vi.hoisted(() => ({ user: { id: 'organizer' } }));
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => session }));
@@ -22,6 +22,9 @@ beforeEach(() => {
   session.user.id = 'organizer';
   window.history.replaceState(null, '');
   eventsApi.getEvent.mockResolvedValue(event);
+  eventsApi.resolveVenueSchedule.mockImplementation(async ({ start_local }) => ({
+    start: [{ instant: `${start_local}:00Z`, venue_time: `${start_local}:00Z` }],
+  }));
   useCreateEventMutation.mockReturnValue({ mutateAsync: create.mockResolvedValue(event) });
   useUpdateEventMutation.mockReturnValue({ mutateAsync: update.mockResolvedValue(event) });
 });
@@ -148,7 +151,7 @@ it('replays a lost publication response with the original key and payload', asyn
     element.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     element.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   });
-  expect(create).toHaveBeenCalledOnce();
+  await waitFor(() => expect(create).toHaveBeenCalledOnce());
   await act(async () => loseResponse(new TypeError('Connection lost')));
   const retry = await screen.findByRole('button', { name: 'Retry publication' });
   expect(form.title).toHaveValue(event.title);

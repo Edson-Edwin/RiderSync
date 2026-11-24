@@ -18,8 +18,10 @@ const API_BASE = rawApiUrl;
 
 let inMemoryToken = null;
 let inMemoryRefreshToken = null;
+let authSession = 0;
 
-export function setAuthToken(token, refreshToken = null) {
+export function setAuthToken(token, refreshToken = null, renewing = false) {
+  const changed = !renewing && token !== inMemoryToken;
   if (!token && inMemoryToken) window.dispatchEvent(new Event('ridersync:logout'));
   inMemoryToken = token;
   if (token) {
@@ -35,6 +37,10 @@ export function setAuthToken(token, refreshToken = null) {
     } else {
       writeBrowserStorage('localStorage', 'ridersync_refresh_token', null);
     }
+  }
+  if (changed) {
+    ++authSession;
+    window.dispatchEvent(new Event('ridersync:auth-session'));
   }
 }
 
@@ -53,17 +59,24 @@ export function getRefreshToken() {
 }
 
 export class APIError extends Error {
-  constructor(message, status = 0, field) {
+  constructor(message, status = 0, field, details) {
     super(message);
     this.name = 'APIError';
     this.status = status;
     this.field = field;
+    if (typeof details?.code === 'string') this.code = details.code;
+    if (Array.isArray(details?.conflicts)) {
+      this.conflicts = details.conflicts;
+      this.hasMore = details.hasMore === true;
+    }
   }
 }
 let pendingRefresh = null;
 
 /** One total deadline covers response bodies, backoff and safe retries. */
 export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 300) {
+  const currentAccount = () => options.accountSession == null || options.accountSession === authSession;
+  if (!currentAccount() || options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   const target = resolveApi(endpoint);
   const token = getAuthToken();
   const timeoutMs = options.timeout || 20000;
@@ -91,14 +104,16 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
       ...options, credentials: options.credentials || (target.split ? 'omit' : (API_BASE.startsWith('http') ? 'include' : 'same-origin')),
       cache: 'no-store', headers, signal: controller.signal,
     });
+    if (!currentAccount()) throw new DOMException('Aborted', 'AbortError');
     const contentType = response.headers?.get('content-type') || '';
     let data = null;
-    if (contentType.includes('application/json')) data = await response.json();
+    if (response.status !== 204 && contentType.includes('application/json')) data = await response.json();
     else if (!response.ok && contentType.includes('text/plain') && response.text) {
       // Go services return useful validation failures as plain text. Keep them
       // inside the same deadline instead of reducing every rejection to a code.
       data = { message: (await response.text()).trim().slice(0, 240) };
     }
+    if (!currentAccount()) throw new DOMException('Aborted', 'AbortError');
     if (response.ok && contentType.includes('text/html')) {
       throw new APIError('Backend is starting or the API address is not configured. Please retry shortly.');
     }
@@ -130,12 +145,12 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
         await new Promise(resolve => setTimeout(resolve, Math.min(delayMs, Math.max(0, deadline - Date.now()))));
         return again(retries - 1, delayMs * 2);
       }
-      throw new APIError(data?.detail || data?.message || data?.error || `API Error (${response.status})`, response.status, data?.field);
+      throw new APIError(data?.detail || data?.message || data?.error || `API Error (${response.status})`, response.status, data?.field, data);
     }
     return data;
   } catch (error) {
     if (error.name === 'AbortError') {
-      if (options.signal?.aborted) throw error;
+      if (options.signal?.aborted || !currentAccount()) throw error;
       throw new APIError('The service is taking too long. Please retry shortly.');
     }
     if (retrySafe && retries > 0 && error.name === 'TypeError') {
@@ -206,7 +221,7 @@ export const AuthAPI = {
       if (getRefreshToken() !== rToken) throw new APIError('The session changed. Please retry.');
       const access = res.accessToken || res.access_token;
       if (!access) throw new APIError('Authentication returned an invalid response. Please retry.');
-      setAuthToken(access, res.refreshToken || res.refresh_token || rToken);
+      setAuthToken(access, res.refreshToken || res.refresh_token || rToken, true);
       return access;
     } finally { clearTimeout(timeout); }
   },
@@ -264,8 +279,8 @@ export const UserAPI = {
 };
 
 export const MotorcycleAPI = {
-  list: async () => {
-    return await apiFetch('/users/me/motorcycles');
+  list: async (options = {}) => {
+    return await apiFetch('/users/me/motorcycles', options);
   },
 
   create: async (motoData) => {
@@ -364,7 +379,7 @@ export const RidesAPI = {
   },
 
   invite: (rideId, inviteData) => apiFetch(`/rides/${rideId}/invite`, { method: 'POST', body: JSON.stringify(inviteData) }),
-  listMyInvitations: () => apiFetch('/rides/invitations/me'),
+  listMyInvitations: options => apiFetch('/rides/invitations/me', options),
   respondToInvitation: async ({ rideId, userId }, status) => apiFetch(
     `/rides/${rideId}/participants/${userId}/${status === 'accepted' ? 'accept' : 'reject'}`, { method: 'POST' }),
 
@@ -417,15 +432,27 @@ export const RidesAPI = {
   end: id => apiFetch(`/rides/${id}/end`, { method: 'POST' }),
 };
 
+const groupSharingPath = (rideId, grantId) => '/rides/' + encodeURIComponent(rideId) + '/group-sharing' +
+  (grantId ? '/' + encodeURIComponent(grantId) : '');
+
 export const TrackingAPI = {
-  createHistoryWriter: ({ signal } = {}) => {
-    const credential = getAuthToken();
+  accountSession: () => authSession,
+  startGroupSharing: (rideId, requestId, options) => apiFetch(groupSharingPath(rideId), {
+    ...options, method: 'POST', timeout: 5000, headers: { 'Idempotency-Key': requestId },
+    body: JSON.stringify({ request_id: requestId, duration_minutes: 60 }),
+  }, 1),
+  checkGroupSharing: (rideId, grantId, options) => apiFetch(groupSharingPath(rideId, grantId), {
+    ...options, timeout: 4000,
+  }, 0),
+  endGroupSharing: (rideId, grantId, options) => apiFetch(groupSharingPath(rideId, grantId), {
+    ...options, method: 'DELETE', timeout: 4000,
+  }, 0),
+  createHistoryWriter: ({ signal, grantId, accountSession = authSession } = {}) => {
     return createLocationHistoryWriter(async ({ rideId, payload }) => {
-      // Queued data belongs to the session that captured it, never a new login.
-      if (signal?.aborted || credential !== getAuthToken()) return;
+      if (signal?.aborted || accountSession !== authSession || !grantId) return;
       await apiFetch(`/rides/${encodeURIComponent(rideId)}/locations`, {
         method: 'POST', body: JSON.stringify({ ...payload, speedKmh: payload.speed_kmh }),
-        timeout: 4000, signal,
+        headers: { 'X-Ride-Sharing-Grant': grantId }, timeout: 4000, signal, accountSession,
       });
     }, { signal, onError: error => console.warn('Location is live; history save failed', error.message) });
   },
@@ -452,6 +479,8 @@ export const TrackingAPI = {
   },
 
   postLocation: async (rideId, locationData, options = {}) => {
+    const { grantId, signal, accountSession = authSession } = options;
+    if (!grantId) throw new APIError('Start sharing with this ride before posting location.');
     const latitude = locationData.latitude ?? locationData.lat;
     const longitude = locationData.longitude ?? locationData.lng ?? locationData.lon;
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) throw new Error('Invalid GPS coordinates');
@@ -462,12 +491,14 @@ export const TrackingAPI = {
       accuracy: Number.isFinite(locationData.accuracy) ? locationData.accuracy : null,
       timestamp: await realtimeClock.timestampFor(locationData.timestamp, options),
     };
+    // The clock sync can outlive the sharing session.
+    if (signal?.aborted || accountSession !== authSession) throw new DOMException('Aborted', 'AbortError');
     // Live visibility must not wait for history storage or depend on its success.
     const live = apiFetch('/ws/broadcast', {
       method: 'POST', body: JSON.stringify({ ...payload, ride_id: rideId }),
-      timeout: 5000, signal: options.signal,
+      headers: { 'X-Ride-Sharing-Grant': grantId }, timeout: 5000, signal, accountSession,
     });
-    const history = options.historyWriter || TrackingAPI.createHistoryWriter({ signal: options.signal });
+    const history = options.historyWriter || TrackingAPI.createHistoryWriter({ signal, grantId, accountSession });
     history.enqueue({ rideId, payload });
     // Only shared live storage determines the acknowledgement. History has its
     // own bounded writer and deadline and cannot delay the next live fix.
@@ -720,6 +751,10 @@ export const RoutingAPI = {
 // EVENTS API (Production-ready)
 // ============================================================================
 export const eventsApi = {
+  resolveVenueSchedule: (input, signal) => apiFetch('/events/schedule/resolve', {
+    method: 'POST', body: JSON.stringify(input), signal, accountSession: authSession,
+  }),
+  listHosted: (offset, options = {}) => apiFetch(`/events/hosted?offset=${offset}`, { ...options, accountSession: authSession }),
   getVenueChanges: (options = {}) => apiFetch('/events/venue-changes', options),
   /**
    * Discover events near a location with search, filter, sort, date, and pagination.

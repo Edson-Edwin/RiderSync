@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../models/contact_phone.dart';
+import '../../../../models/person_name.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/profile_setup_provider.dart';
 import '../widgets/photo_picker.dart';
@@ -105,8 +106,7 @@ class _PersonalInfoStepState extends ConsumerState<PersonalInfoStep> {
             label: 'Full Name *',
             hint: 'Enter your full name',
             prefixIcon: Icons.person_outline,
-            validator: (val) =>
-                val == null || val.isEmpty ? 'Enter your full name' : null,
+            validator: personNameError,
           ),
           const SizedBox(height: 20),
           AuthTextField(

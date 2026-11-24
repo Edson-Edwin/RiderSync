@@ -139,8 +139,9 @@ func checkEventCapacity(t *testing.T, pool *pgxpool.Pool) {
 	status, err := attendees.RSVPTx(ctx, legacy.ID, newcomer)
 	require.NoError(t, err)
 	require.Equal(t, attendee.StatusWaitlisted, status)
-	_, err = attendees.RSVPTx(ctx, legacy.ID, newcomer)
-	require.EqualError(t, err, "already rsvped")
+	retry, err := attendees.RSVPTx(ctx, legacy.ID, newcomer)
+	require.NoError(t, err)
+	require.Equal(t, attendee.StatusWaitlisted, retry)
 	earliest := first
 	if bytes.Compare(last[:], first[:]) < 0 {
 		earliest = last

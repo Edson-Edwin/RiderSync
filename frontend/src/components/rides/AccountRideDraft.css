@@ -1,0 +1,4 @@
+.ride-draft-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .5rem 0 1rem; }
+.ride-draft-controls p { margin: 0; }
+.ride-draft-controls button, .map-draft-controls > button { border: 1px solid currentColor; padding: .4rem .65rem; border-radius: .4rem; }
+.map-draft-controls { position: fixed; bottom: max(.8rem,env(safe-area-inset-bottom)); left: .8rem; max-width: min(27rem,calc(100vw - 5.5rem)); max-height: 30vh; overflow: auto; padding: .6rem; border-radius: .7rem; background: white; color: #172023; z-index: 1400; }

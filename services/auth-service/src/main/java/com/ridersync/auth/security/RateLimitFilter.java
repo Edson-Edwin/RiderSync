@@ -53,7 +53,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
 
         if (request.getRequestURI().startsWith("/api/v1/auth")) {
-            String clientIp = getClientIP(request);
+            boolean sosAck = "/api/v1/auth/sos/ack".equals(request.getRequestURI());
+            // Keep link retries independent from login/OTP traffic. Use the socket peer
+            // for this public endpoint so a caller-supplied forwarding header cannot select a new bucket.
+            String bucket = sosAck ? "rate_limit:sos_ack:" + request.getRemoteAddr() : "rate_limit:" + getClientIP(request);
             long currentTime = System.currentTimeMillis();
             long limit = 100; // 100 requests per minute
             long windowSize = 60000; // 1 minute in milliseconds
@@ -61,7 +64,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             try {
                 Long result = redisTemplate.execute(
                         rateLimitScript,
-                        Collections.singletonList("rate_limit:" + clientIp),
+                        Collections.singletonList(bucket),
                         String.valueOf(currentTime),
                         String.valueOf(limit),
                         String.valueOf(windowSize)

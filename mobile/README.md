@@ -207,8 +207,9 @@ flutter run --dart-define=API_BASE_URL=http://127.0.0.1:18001/api/v1
 
 `up` keeps the services running on an isolated Docker network. The only fixed
 host port is `127.0.0.1:18001`; individual service diagnostic ports are random and
-also bound to loopback. `adb reverse` lets an attached Android device reach this
-loopback gateway. The gateway forwards auth, profiles, rides, map queries,
+also bound to loopback. Application containers have CPU and memory limits, and
+the launcher waits for each one before starting the next. `adb reverse` lets an
+attached Android device reach this loopback gateway. The gateway forwards auth, profiles, rides, map queries,
 rentals, events, tickets, chat and tracking to their corresponding real services.
 Media uploads and retrieval use the real local media service and disposable storage.
 
@@ -253,3 +254,94 @@ Native screenshots and sanitized accessibility snapshots are in
 `mobile/build/device-review/`. The optional `android_ui.py --serial DEVICE`
 helper supports app-scoped `inspect`, `tap LABEL`, `type TEXT`, `swipe up/down`
 and `capture NAME`; it refuses to act when another app covers RiderSync.
+
+From the repository root, run `scripts/testing/live-web-check` after installing
+the frontend dependencies and Playwright Chromium. It starts the same disposable
+backend, serves the production frontend build on loopback, and runs one browser
+worker. The suite checks sign-up and event waitlists, private ride invitations
+and live chat, and unpaid rental cancellation. It removes its Docker test stack
+on exit. Run it separately from the native-device lane.
+
+## Foreground location sharing
+
+In the mobile app, open **Ride together** and tap **Share my location**. Accepted members of that ride can see the GPS positions you send. Sharing uses foreground location permission. Covering RiderSync with another app, locking the screen, or losing the GPS stream pauses sharing. Reopen the app and tap **Share again** to resume. Restarting the app requires a new sharing action. **Stop** ends updates on the device and requests removal of the last marker; if delivery fails the app offers a retry.
+
+Only newly measured locations up to 30 seconds old are sent, with their measurement time. A receiver uses the server-reported fix age. At over 15 seconds it shows a delayed fix, and after 30 seconds it shows a last-known fix. A failed network read also marks existing positions as last known. Stopped riders have no marker. The service retains last-known points for up to 24 hours and filters riders who have lost membership. The foreground contract also applies when using a navigation app alongside RiderSync.
+
+### Physical ride validation
+
+| Device and role | Build and OS | Ride duration | Battery start → end | Mobile data used | Result |
+| --- | --- | --- | --- | --- | --- |
+| Physical Android sender, iPhone receiver | Pending | Unmeasured | Unmeasured | Unmeasured | Awaiting field ride |
+| Physical iPhone sender, Android receiver | Pending | Unmeasured | Unmeasured | Unmeasured | Awaiting field ride |
+
+Use two consenting riders on a multi-hour outdoor ride. A passenger or a stopped rider should record observations. Record the app revision, phone model, OS build, battery-saver setting, elapsed time, charge percentage, and per-app cellular bytes at departure and finish. Run the same route with sharing off for a comparison. Keep individual coordinates, phone numbers and private route details out of the public results.
+
+| Scenario | Evidence to record on both phones |
+| --- | --- |
+| Foreground, stationary, then moving | Wall-clock time of each actual fix, delivery status and receiver marker age |
+| Screen lock, then unlock | Time of lock, transition to delayed/last known, explicit resume and first new measurement |
+| Switch to navigation or take a call | Lifecycle pause, receiver’s last-known marker, visibility of the stop and resume actions |
+| Lose GPS or mobile coverage, then restore | Last received measurement, stale interval and time of first fresh delivered fix |
+| Battery saver enabled | Changes to fix cadence, battery and data use |
+| Stop, leave the ride, or revoke membership | Local collection stops; visible marker is removed or the sender sees an unconfirmed-removal warning |
+| Reboot and reopen | No automatic restart of sharing; a fresh consent action starts the next session |
+
+Until these measurements are available, battery consumption, cellular usage and real-phone behavior across these interruptions remain unverified. See [issue #40](https://github.com/Edson-Edwin/RiderSync/issues/40).
+
+### Manual help requests
+
+Open **Safety contacts → Manual help request**. Select the people you want to contact and review the request. Add GPS only if you want its coordinates, measurement time and accuracy included in the SMS. RiderSync sends the incident service the chosen contact IDs and a retry key. The GPS fix stays on the device until you choose to share the reviewed message.
+
+Open an SMS for each selected contact and send it using your messaging app. An opened composer confirms only the handoff to that app. Acknowledgment is recorded when the recipient follows their individual, expiring link and confirms. Reopen the request to refresh statuses, cancel an accidental request, or mark it resolved. Tell recipients directly about a cancellation if they already got an SMS.
+
+Set the release Dart define `PUBLIC_WEB_ORIGIN` to the deployed HTTPS origin that serves `/sos/respond`. For example, pass `--dart-define=PUBLIC_WEB_ORIGIN=https://your-web-host.example` alongside the deployment's API settings, substituting its actual public web host. Native builds without a configured origin, and devices without data, offer untracked SMS and phone dialing. Saved ride-pack contacts remain usable offline; check their phone numbers before use. SMS and voice calls depend on cellular service.
+
+## Private family location sharing
+
+An accepted rider on an active ride can open **Family location sharing**, choose up to five existing RiderSync accounts by email and grant access for 15, 30 or 60 minutes. The phone requires group sharing to be stopped and removes this ride's previous group marker before starting. Family updates use a separate authenticated endpoint. A viewer signs in and opens **Profile → Location shared with me**. Sending another person a ride or screen URL does not grant access.
+
+The owner's screen requests new foreground fixes while open. Leaving it, locking the phone, or losing GPS/upload access stops collection. Reopening it shows any remaining server grant without restarting GPS. Use **Remove** for one viewer or **Stop for everyone**. If Stop cannot reach the server, the phone stops measuring immediately and shows that removal is unconfirmed. Reopen the owner's screen when connected and retry. After an abrupt app kill, the server stops showing the last point 30 seconds after its measurement. The grant expires at the originally selected time.
+
+The viewer sees the latest valid measurement, with its time, while the account can refresh access. Switching apps, changing accounts, an unsuccessful refresh or local expiry clears displayed coordinates. The app does not save family points to offline packs or export personal GPS tracks. To keep home private, start sharing after departure and stop before returning. Coordinates a recipient has already seen or recorded remain with them.
+
+## Ride planner drafts
+
+The planner saves one unfinished ride per signed-in account and reports whether the account has acknowledged the latest edit. An encrypted device copy keeps pending changes, including partially typed stops and briefing fields, for the same rider after sign-in. The device can queue a discard while offline. The planner presents conflicting account and phone versions before replacing either.
+
+Publishing is a separate action. An interrupted publication keeps its original request identifier so **Retry previous publication** can retrieve the ride already created. Reopening a draft never publishes, sends invitations or enables tracking. An interrupted cover upload requires a new upload on the web or an explicit removal in the mobile planner.
+
+The ride owner's **Duplicate as private draft** action reuses the title, vehicle, ordered stops and structured briefing choices. The new draft has no departure or return time and excludes photos, private notes and invitation data. Review the stop names for addresses before publishing.
+
+## Ride plan updates and optional device alerts
+
+An accepted rider can open **Ride details → Ride plan updates** to read old and new values, acknowledge the current version and review its history. A new version needs its own acknowledgment. Before starting a ride or handing a regroup stop to Maps, the app checks the latest server briefing. A cancelled ride allows acknowledgment of the cancellation and blocks navigation. When disconnected, riders can still open a previously saved offline pack, which shows when it was saved.
+
+Owners and co-leaders can see outstanding recipients and request a reminder. A recorded reminder is an in-app event. Device delivery depends on rider permission, the provider and connectivity. **Profile → Ride update notifications** controls opt-in for this installation. Notifications use generic text. Opening one rechecks access on the signed-in account and never acknowledges the change.
+
+For an FCM-enabled Android build, supply the matching Firebase Android client configuration at `android/app/google-services.json`. Gradle applies the Google Services plugin only when the file exists. For iOS, register the bundle ID in the same Firebase project, add its `GoogleService-Info.plist` to the Runner target's Copy Bundle Resources and enable Push Notifications in the signing profile. For that target, set `CODE_SIGN_ENTITLEMENTS=Runner/Push.entitlements` and `RIDERSYNC_APS_ENVIRONMENT` to `development` or `production` to match the APNs provisioning profile. Configure the APNs key in Firebase. The ride service uses its own server credentials. Builds without a native Firebase client configuration keep the in-app inbox usable.
+
+Before enabling production push, use two signed-in handsets to check first-time permission, denial, foreground banner, background and terminated-app taps, token renewal, offline opt-out, account switch, and removed membership. A device push receipt does not establish that the rider read the announcement. [Firebase client setup](https://firebase.google.com/docs/cloud-messaging/flutter/get-started) and [message handling](https://firebase.google.com/docs/cloud-messaging/flutter/receive-messages)
+
+## Riding clubs and weekly plans
+
+From the sign-in screen, **Browse riding clubs** searches public names. Sign in and open **Rides → Riding clubs** to request membership, accept an invitation or create a club. Accepted members can see the roster and select all club notices, a daily digest or muted notices. Owners and organizers can manage requests, invitations and members. An owner can offer ownership to an accepted member. The recipient must accept before the owner becomes an organizer. Owners can withdraw or replace a pending offer. The last accepted owner can explicitly dissolve the club and its weekly plans.
+
+**Weekly ride plans** lists club occurrences. An organizer can reuse a ride they own for up to twelve weeks on the India club calendar. The mobile app displays dates in the phone's local time zone. Organizers can move, skip or restore individual dates. Copying a future planned date opens the private ride planner for review. If the account already has a draft, the planner asks before replacing it. A club action never checks a rider in, publishes a ride, starts GPS, or cancels a separately published ride.
+
+### Plan travel to an event
+
+Open **Events → event details → My event itinerary** to save an event and link an existing ride or rental booking to your account. Review each item's actual status, pickup or meeting point, times and schedule warnings. When a source changes, use **Save reviewed details** to acknowledge it. Timing conflicts remain visible. Unlinking an item or discarding the itinerary changes only your personal plan. Reopen saved plans in **Events → My event trips**, including when an event is no longer in discovery.
+
+Under **Event group rides**, a ride owner can propose a ride and the event organizer can approve it for confirmed attendees. Attendees open public rides or request an invitation to private rides. The leader reviews the request separately. Either the ride owner or the event organizer can withdraw the listing. A ride owner can also open **Ride details → Manage event listings** to review and withdraw consent even when the original event is private, deleted or temporarily unavailable.
+
+**Find a rental for this event** opens a local review of the pickup area and times. Adjust both for travel and pickup, then search nearby listings. The list shows distance, rates and location. It does not check availability across a date range. Dates carry into the motorcycle's booking form, where the renter reviews and submits a separate request. An unresolved earlier request for that motorcycle reopens with its original dates.
+
+
+### Free event entry and staff
+
+Confirmed guests can open **Events → event details → My entry pass** and show the QR or private RS1 code. Volunteers use **Events → My event staff**, accept their invitation and paste the guest’s code into **Check admission online**. Wait for the server’s result before admitting the guest. An interrupted request can be retried for the same guest and event. An **Already admitted** result means a second admission must be refused.
+
+The event owner can open **Event operations** to invite staff by account ID and change or revoke roles. A check-in volunteer verifies passes. A co-host can also manage RSVPs. An owner can copy the guest CSV after reviewing its contents and clipboard destination. Guests can share their event-specific reference with the host even while waitlisted. The export includes this reference, RSVP status and check-in flags. Paid ticket admission is a separate workflow.
+
+For free events, guests can show a QR pass or copy its manual code. Staff open their assignments from Events, accept the offered role and paste the code for an online check-in. If the connection drops before confirmation, retry the pending check from the same account and device. Supported web browsers also offer camera scanning at the gate.

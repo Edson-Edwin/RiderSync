@@ -5,6 +5,7 @@ import (
 	"crypto/md5"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"math"
 	"net"
@@ -29,7 +30,7 @@ var (
 
 	// Memory-leaking map removed: rate limiting now backed by Redis
 
-	osrmBaseURL   = "http://router.project-osrm.org"
+	osrmBaseURL   = "https://router.project-osrm.org"
 	photonBaseURL = "https://photon.komoot.io"
 
 	// Metrics
@@ -263,21 +264,35 @@ func extractUserIDFromJWT(r *http.Request) string {
 	return bearerUserID(r.Header.Get("Authorization"), jwtSecret)
 }
 
+type Waypoint struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+}
+
+func (point *Waypoint) UnmarshalJSON(data []byte) error {
+	var input struct {
+		Latitude  *float64 `json:"latitude"`
+		Longitude *float64 `json:"longitude"`
+	}
+	if err := json.Unmarshal(data, &input); err != nil || input.Latitude == nil || input.Longitude == nil {
+		return fmt.Errorf("both waypoint coordinates are required")
+	}
+	point.Latitude, point.Longitude = *input.Latitude, *input.Longitude
+	return nil
+}
+
 type FrontendRouteRequest struct {
-	Waypoints []struct {
-		Latitude  float64 `json:"latitude"`
-		Longitude float64 `json:"longitude"`
-	} `json:"waypoints"`
-	VehicleProfile string `json:"vehicle_profile"`
-	Alternatives   int    `json:"alternatives"`
+	Waypoints      []Waypoint `json:"waypoints"`
+	VehicleProfile string     `json:"vehicle_profile"`
+	Alternatives   int        `json:"alternatives"`
 }
 
 func (r *FrontendRouteRequest) Validate() error {
 	if len(r.Waypoints) < 2 {
 		return fmt.Errorf("at least 2 waypoints required, got %d", len(r.Waypoints))
 	}
-	if len(r.Waypoints) > 25 {
-		return fmt.Errorf("maximum 25 waypoints allowed, got %d", len(r.Waypoints))
+	if len(r.Waypoints) > 26 {
+		return fmt.Errorf("maximum 26 waypoints allowed, got %d", len(r.Waypoints))
 	}
 
 	for i, wp := range r.Waypoints {
@@ -294,22 +309,43 @@ func (r *FrontendRouteRequest) Validate() error {
 	}
 
 	// Validate vehicle profile
-	validProfiles := map[string]bool{"car": true, "motorcycle": true, "driving": true, "bike": true, "foot": true}
-	if !validProfiles[r.VehicleProfile] {
-		return fmt.Errorf("invalid vehicle profile: %s", r.VehicleProfile)
+	switch r.VehicleProfile {
+	case "car", "driving", "motorcycle", "cruiser", "adventure", "scooter":
+	case "bike", "foot":
+		return fmt.Errorf("this road provider supports the driving profile only")
+	default:
+		return fmt.Errorf("unsupported vehicle profile")
 	}
 
+	return nil
+}
+
+type routeCoordinates [][]float64
+
+func (coords *routeCoordinates) UnmarshalJSON(data []byte) error {
+	var raw [][]*float64
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	out := make(routeCoordinates, 0, len(raw))
+	for _, point := range raw {
+		if len(point) < 2 || point[0] == nil || point[1] == nil || math.Abs(*point[0]) > 180 || math.Abs(*point[1]) > 90 {
+			return fmt.Errorf("invalid route coordinates")
+		}
+		out = append(out, []float64{*point[0], *point[1]})
+	}
+	*coords = out
 	return nil
 }
 
 type OSRMResponse struct {
 	Code   string `json:"code"`
 	Routes []struct {
-		Distance float64 `json:"distance"`
-		Duration float64 `json:"duration"`
+		Distance *float64 `json:"distance"`
+		Duration *float64 `json:"duration"`
 		Geometry struct {
-			Type        string      `json:"type"`
-			Coordinates [][]float64 `json:"coordinates"`
+			Type        string           `json:"type"`
+			Coordinates routeCoordinates `json:"coordinates"`
 		} `json:"geometry"`
 		Legs []struct {
 			Steps []struct {
@@ -326,14 +362,23 @@ type OSRMResponse struct {
 	} `json:"routes"`
 }
 
+type RoutingDetails struct {
+	RequestedProfile         string `json:"requested_profile"`
+	Provider                 string `json:"provider"`
+	EffectiveProfile         string `json:"effective_profile"`
+	RouteKind                string `json:"route_kind"`
+	MotorcycleAccessVerified bool   `json:"motorcycle_access_verified"`
+}
+
 type FrontendRouteResponse struct {
-	Approximate bool `json:"approximate"`
+	Routing     RoutingDetails `json:"routing"`
+	Approximate bool           `json:"approximate"`
 	Geometry    struct {
 		Type        string      `json:"type"`
 		Coordinates [][]float64 `json:"coordinates"`
 	} `json:"geometry"`
 	DistanceMeters  float64            `json:"distance_meters"`
-	DurationSeconds float64            `json:"duration_seconds"`
+	DurationSeconds float64            `json:"duration_seconds,omitempty"`
 	EtaFormatted    string             `json:"eta_formatted"`
 	Instructions    []RouteInstruction `json:"instructions"`
 }
@@ -374,10 +419,7 @@ func isValidCoordinate(latStr, lonStr string) bool {
 	return true
 }
 
-func generateRouteHash(waypoints []struct {
-	Latitude  float64 `json:"latitude"`
-	Longitude float64 `json:"longitude"`
-}, profile string) string {
+func generateRouteHash(waypoints []Waypoint, profile string) string {
 	coordStr := profile + ":"
 	for _, wp := range waypoints {
 		coordStr += fmt.Sprintf("%f,%f;", wp.Longitude, wp.Latitude)
@@ -413,7 +455,7 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 	routeHash := generateRouteHash(req.Waypoints, req.VehicleProfile)
 
 	// Check Redis Cache
-	cachedRoute, err := rdb.Get(ctx, "route:"+routeHash).Result()
+	cachedRoute, err := rdb.Get(ctx, "route:v2:"+routeHash).Result()
 	if err == nil && cachedRoute != "" {
 		atomic.AddInt64(&cacheHitsTotal, 1)
 		atomic.StoreInt64(&routeLatencyMs, time.Since(start).Milliseconds())
@@ -430,163 +472,21 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 
 	atomic.AddInt64(&cacheMissesTotal, 1)
 
-	// Build coordinate string for OSRM
-	coordStr := ""
-	for i, wp := range req.Waypoints {
-		if i > 0 {
-			coordStr += ";"
-		}
-		coordStr += fmt.Sprintf("%f,%f", wp.Longitude, wp.Latitude)
-	}
-
-	// Map profiles to OSRM supported profiles
-	osrmProfile := req.VehicleProfile
-	if osrmProfile == "car" || osrmProfile == "motorcycle" {
-		osrmProfile = "driving"
-	}
-
-	// Calculate route via OSRM
-	osrmURL := fmt.Sprintf("%s/route/v1/%s/%s?overview=full&geometries=geojson&steps=true",
-		osrmBaseURL, osrmProfile, coordStr)
-
-	client := http.Client{Timeout: 8 * time.Second}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, osrmURL, nil)
-	if err != nil {
-		http.Error(w, "Invalid routing endpoint", 500)
-		return
-	}
-	resp, err := client.Do(request)
-	if resp != nil {
-		defer resp.Body.Close()
-	}
-
-	var frontendResp FrontendRouteResponse
-	var isFallback bool = false
-
-	if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+	frontendResp := fetchRoad(ctx, req)
+	isFallback := frontendResp.Approximate
+	if isFallback {
 		atomic.AddInt64(&routeFailoverTotal, 1)
-		isFallback = true
-		log.Printf("[FALLBACK] OSRM request failed for route %s: %v, using Haversine", routeHash[:8], err)
-
-		dist := 0.0
-		var coords [][]float64
-		for i := 0; i < len(req.Waypoints)-1; i++ {
-			p1 := req.Waypoints[i]
-			p2 := req.Waypoints[i+1]
-			dist += haversine(p1.Latitude, p1.Longitude, p2.Latitude, p2.Longitude)
-			coords = append(coords, []float64{p1.Longitude, p1.Latitude})
-		}
-		coords = append(coords, []float64{req.Waypoints[len(req.Waypoints)-1].Longitude, req.Waypoints[len(req.Waypoints)-1].Latitude})
-
-		frontendResp = FrontendRouteResponse{
-			DistanceMeters: dist,
-			EtaFormatted:   "Estimated (Haversine fallback)",
-		}
-		frontendResp.Geometry.Type = "LineString"
-		frontendResp.Geometry.Coordinates = coords
-		frontendResp.Instructions = []RouteInstruction{
-			{Text: "Start"},
-			{Text: "Continue to destination"},
-			{Text: "Arrive at destination"},
-		}
 	} else {
 		atomic.AddInt64(&routeSuccessTotal, 1)
-		defer resp.Body.Close()
-
-		var osrmResp OSRMResponse
-		if err := json.NewDecoder(resp.Body).Decode(&osrmResp); err != nil || osrmResp.Code != "Ok" || len(osrmResp.Routes) == 0 {
-			atomic.AddInt64(&routeFailoverTotal, 1)
-			isFallback = true
-			log.Printf("[FALLBACK] Failed to parse OSRM response for route %s: %v", routeHash[:8], err)
-
-			dist := 0.0
-			var coords [][]float64
-			for i := 0; i < len(req.Waypoints)-1; i++ {
-				p1 := req.Waypoints[i]
-				p2 := req.Waypoints[i+1]
-				dist += haversine(p1.Latitude, p1.Longitude, p2.Latitude, p2.Longitude)
-				coords = append(coords, []float64{p1.Longitude, p1.Latitude})
-			}
-			coords = append(coords, []float64{req.Waypoints[len(req.Waypoints)-1].Longitude, req.Waypoints[len(req.Waypoints)-1].Latitude})
-
-			frontendResp = FrontendRouteResponse{
-				DistanceMeters: dist,
-				EtaFormatted:   "Estimated (Response parse error)",
-			}
-			frontendResp.Geometry.Type = "LineString"
-			frontendResp.Geometry.Coordinates = coords
-			frontendResp.Instructions = []RouteInstruction{
-				{Text: "Start"},
-				{Text: "Continue to destination"},
-				{Text: "Arrive at destination"},
-			}
-		} else {
-			route := osrmResp.Routes[0]
-
-			mins := int64(route.Duration) / 60
-			hours := mins / 60
-			mins = mins % 60
-			etaStr := fmt.Sprintf("%d mins", mins)
-			if hours > 0 {
-				etaStr = fmt.Sprintf("%d hrs %d mins", hours, mins)
-			}
-
-			frontendResp = FrontendRouteResponse{
-				DistanceMeters:  route.Distance,
-				DurationSeconds: route.Duration,
-				EtaFormatted:    etaStr,
-			}
-			frontendResp.Geometry.Type = route.Geometry.Type
-			frontendResp.Geometry.Coordinates = route.Geometry.Coordinates
-
-			lastIndex := 0
-			for _, leg := range route.Legs {
-				for _, step := range leg.Steps {
-					instruction := strings.TrimSpace(fmt.Sprintf("%s %s %s", step.Maneuver.Type, step.Maneuver.Modifier, step.Name))
-					entry := RouteInstruction{Text: instruction, DistanceMeters: step.Distance, DurationSeconds: step.Duration}
-					if len(step.Maneuver.Location) >= 2 {
-						best := math.Inf(1)
-						index := lastIndex
-						for i := lastIndex; i < len(route.Geometry.Coordinates); i++ {
-							coord := route.Geometry.Coordinates[i]
-							if len(coord) < 2 {
-								continue
-							}
-							d := haversine(coord[1], coord[0], step.Maneuver.Location[1], step.Maneuver.Location[0])
-							if d < best {
-								best = d
-								index = i
-							}
-							if d < 0.1 {
-								break
-							}
-						}
-						if best < 30 {
-							entry.Interval = []int{index, len(route.Geometry.Coordinates) - 1}
-							lastIndex = index
-							if n := len(frontendResp.Instructions); n > 0 && len(frontendResp.Instructions[n-1].Interval) == 2 {
-								frontendResp.Instructions[n-1].Interval[1] = index
-							}
-						}
-					}
-					frontendResp.Instructions = append(frontendResp.Instructions, entry)
-				}
-			}
-			if len(frontendResp.Instructions) == 0 {
-				frontendResp.Instructions = append(frontendResp.Instructions, RouteInstruction{Text: "Continue along route"})
-			}
-		}
 	}
-
-	frontendResp.Approximate = isFallback
 	respJSON, _ := json.Marshal(frontendResp)
 
-	// Cache result (10 days TTL for successful routes, 1 day for fallbacks)
-	ttl := 10 * 24 * time.Hour
+	// Short-lived road data; an outage preview must yield promptly to a recovered provider.
+	ttl := 2 * time.Minute
 	if isFallback {
 		ttl = 30 * time.Second
 	}
-	rdb.Set(ctx, "route:"+routeHash, respJSON, ttl)
+	rdb.Set(ctx, "route:v2:"+routeHash, respJSON, ttl)
 
 	// Async telemetry and metrics
 	latencyMs := time.Since(start).Milliseconds()
@@ -597,6 +497,102 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Cache", "MISS")
 	w.Header().Set("X-Fallback", fmt.Sprintf("%v", isFallback))
 	w.Write(respJSON)
+}
+
+// The configured public OSRM dataset uses the driving profile for all motor vehicles.
+func fetchRoad(ctx context.Context, req FrontendRouteRequest) FrontendRouteResponse {
+	points := make([]string, 0, len(req.Waypoints))
+	for _, p := range req.Waypoints {
+		points = append(points, fmt.Sprintf("%f,%f", p.Longitude, p.Latitude))
+	}
+	address := fmt.Sprintf("%s/route/v1/driving/%s?overview=full&geometries=geojson&steps=true", osrmBaseURL, strings.Join(points, ";"))
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return straightLine(req)
+	}
+	client := http.Client{Timeout: 8 * time.Second}
+	response, err := client.Do(request)
+	if err != nil {
+		return straightLine(req)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return straightLine(req)
+	}
+	var source OSRMResponse
+	if err = json.NewDecoder(io.LimitReader(response.Body, 8<<20)).Decode(&source); err != nil || source.Code != "Ok" || len(source.Routes) == 0 {
+		return straightLine(req)
+	}
+	route := source.Routes[0]
+	if route.Distance == nil || route.Duration == nil || *route.Distance <= 0 || *route.Duration <= 0 ||
+		route.Geometry.Type != "LineString" || len(route.Geometry.Coordinates) < 2 {
+		return straightLine(req)
+	}
+	minutes := int64(math.Ceil(*route.Duration / 60))
+	eta := fmt.Sprintf("%d mins", minutes)
+	if minutes >= 60 {
+		eta = fmt.Sprintf("%d hrs %d mins", minutes/60, minutes%60)
+	}
+	frontendResp := FrontendRouteResponse{
+		Routing:        RoutingDetails{RequestedProfile: req.VehicleProfile, Provider: "osrm", EffectiveProfile: "driving", RouteKind: "road"},
+		DistanceMeters: *route.Distance, DurationSeconds: *route.Duration, EtaFormatted: eta, Instructions: []RouteInstruction{},
+	}
+	frontendResp.Geometry.Type = route.Geometry.Type
+	frontendResp.Geometry.Coordinates = route.Geometry.Coordinates
+	lastIndex := 0
+	for _, leg := range route.Legs {
+		for _, step := range leg.Steps {
+			instruction := strings.TrimSpace(fmt.Sprintf("%s %s %s", step.Maneuver.Type, step.Maneuver.Modifier, step.Name))
+			if instruction == "" || step.Distance < 0 || step.Duration < 0 {
+				continue
+			}
+			entry := RouteInstruction{Text: instruction, DistanceMeters: step.Distance, DurationSeconds: step.Duration}
+			if len(step.Maneuver.Location) >= 2 && math.Abs(step.Maneuver.Location[0]) <= 180 && math.Abs(step.Maneuver.Location[1]) <= 90 {
+				best := math.Inf(1)
+				index := lastIndex
+				for i := lastIndex; i < len(route.Geometry.Coordinates); i++ {
+					coord := route.Geometry.Coordinates[i]
+					if len(coord) < 2 {
+						continue
+					}
+					d := haversine(coord[1], coord[0], step.Maneuver.Location[1], step.Maneuver.Location[0])
+					if d < best {
+						best = d
+						index = i
+					}
+					if d < 0.1 {
+						break
+					}
+				}
+				if best < 30 {
+					entry.Interval = []int{index, len(route.Geometry.Coordinates) - 1}
+					lastIndex = index
+					if n := len(frontendResp.Instructions); n > 0 && len(frontendResp.Instructions[n-1].Interval) == 2 {
+						frontendResp.Instructions[n-1].Interval[1] = index
+					}
+				}
+			}
+			frontendResp.Instructions = append(frontendResp.Instructions, entry)
+		}
+	}
+	return frontendResp
+}
+
+// A line connecting the agreed points has neither road access information nor turn directions.
+func straightLine(req FrontendRouteRequest) FrontendRouteResponse {
+	result := FrontendRouteResponse{
+		Routing:     RoutingDetails{RequestedProfile: req.VehicleProfile, Provider: "haversine", RouteKind: "straight_line"},
+		Approximate: true, EtaFormatted: "Road ETA unavailable", Instructions: []RouteInstruction{},
+	}
+	result.Geometry.Type = "LineString"
+	for i, point := range req.Waypoints {
+		result.Geometry.Coordinates = append(result.Geometry.Coordinates, []float64{point.Longitude, point.Latitude})
+		if i > 0 {
+			previous := req.Waypoints[i-1]
+			result.DistanceMeters += haversine(previous.Latitude, previous.Longitude, point.Latitude, point.Longitude)
+		}
+	}
+	return result
 }
 
 func publishRouteEvent(routeHash, userID string, cacheHit bool, latencyMs int64) {

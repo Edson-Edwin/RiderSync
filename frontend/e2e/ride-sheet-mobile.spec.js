@@ -107,13 +107,27 @@ test('touch content expands before scrolling, and cancellation keeps the ride op
 
 test('sheet keeps sharing controls and map navigation working', async ({ page, context }) => {
   await context.grantPermissions(['geolocation']); await context.setGeolocation({ latitude: 9.93, longitude: 76.26 });
-  await setup(page); await page.goto('/rides/ride-one'); const sheet = sheetFor(page); await expect(sheet).toBeVisible();
+  await setup(page);
+  await page.route('**/api/v1/rides/ride-one', route => route.fulfill({ json: { ...ride, status: 'ACTIVE' } }));
+  await page.route('**/api/v1/rides/ride-one/group-sharing', route => route.fulfill({
+    json: { grant_id: route.request().postDataJSON().request_id, expires_at: new Date(Date.now() + 3600000).toISOString() },
+  }));
+  await page.route('**/api/v1/rides/ride-one/group-sharing/*', route => route.fulfill({ status: 204 }));
+  await page.goto('/rides/ride-one');
+  const sheet = sheetFor(page); await expect(sheet).toBeVisible();
   await sheet.getByRole('button', { name: 'Expand sheet' }).click();
+  const start = sheet.getByRole('button', { name: 'Share with ride members' });
+  await expect(start).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Stop Sharing' })).toHaveCount(0);
+  const consent = page.getByRole('dialog', { name: 'Share precise location with this ride?' });
+  await start.click();
+  await consent.getByRole('button', { name: 'Share for up to 1 hour' }).click();
   await expect(sheet.getByRole('button', { name: 'Stop Sharing' })).toHaveCSS('background-color', 'rgb(220, 38, 38)');
   await sheet.getByRole('button', { name: 'Stop Sharing' }).click();
-  await expect(sheet.getByRole('button', { name: 'GPS Position: OFF' })).toBeVisible();
-  await expect(sheet.getByRole('button', { name: 'GPS Position: OFF' })).toHaveCSS('background-color', 'rgb(0, 0, 0)');
-  await sheet.getByRole('button', { name: 'GPS Position: OFF' }).click(); await expect(sheet.getByRole('button', { name: 'Stop Sharing' })).toBeVisible();
+  await expect(start).toBeVisible();
+  await start.click();
+  await consent.getByRole('button', { name: 'Share for up to 1 hour' }).click();
+  await expect(sheet.getByRole('button', { name: 'Stop Sharing' })).toBeVisible();
   await sheet.getByRole('button', { name: 'View Map' }).click(); await expect(page).toHaveURL(/\/maps\/ride-one$/);
   await expect(page.getByLabel('Ride starting point')).toHaveValue('Kochi');
 });
@@ -145,7 +159,13 @@ test('a new rider joins once and receives chat and exit controls after membershi
   await expect(sheet.getByRole('link', { name: 'Ride group chat' })).toHaveCount(0);
   await expect(sheet.getByRole('button', { name: 'Invite', exact: true })).toHaveCount(0);
   await sheet.getByRole('button', { name: 'Join Ride', exact: true }).click();
-  await expect(sheet.getByRole('button', { name: 'Joining…' })).toBeDisabled(); expect(calls).toBe(1);
+  const briefing = page.getByRole('dialog', { name: 'Review the briefing before joining' });
+  await expect(briefing.getByRole('region', { name: 'Current ride briefing' })).toBeVisible();
+  expect(calls).toBe(0);
+  const confirm = briefing.getByRole('button', { name: 'Confirm join or request' });
+  await confirm.click();
+  await expect(confirm).toBeDisabled();
+  await expect.poll(() => calls).toBe(1);
   complete(); await expect(sheet.getByRole('link', { name: 'Ride group chat' })).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Exit Ride', exact: true })).toBeVisible(); expect(calls).toBe(1);
   await expect(sheet.getByRole('button', { name: 'Invite', exact: true })).toHaveCount(0);

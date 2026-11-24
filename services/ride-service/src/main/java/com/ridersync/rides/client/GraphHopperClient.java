@@ -73,7 +73,7 @@ public class GraphHopperClient {
 
     public RouteCalculationResult calculateRoute(List<RideDto.WaypointRequest> waypoints) {
         if (waypoints == null || waypoints.size() < 2) {
-            return new RouteCalculationResult(0.0, 0.0);
+            return new RouteCalculationResult(null,null,"unavailable");
         }
 
         try {
@@ -84,9 +84,9 @@ public class GraphHopperClient {
                         Map.of("coordinates", coordinates));
                 List<Map<String, Object>> routes = (List<Map<String, Object>>) response.get("routes");
                 Map<String, Object> summary = (Map<String, Object>) routes.get(0).get("summary");
-                return new RouteCalculationResult(((Number) summary.get("distance")).doubleValue() / 1000.0,
-                        ((Number) summary.get("duration")).doubleValue() / 60.0);
+                return new RouteCalculationResult(metric(summary,"distance") / 1000.0,metric(summary,"duration") / 60.0,provider);
             }
+            if (!"graphhopper".equals(provider)) throw new IllegalStateException("Unknown routing provider");
             StringBuilder urlBuilder = new StringBuilder(graphhopperUrl + "/route?profile=car&vehicle=car");
             for (RideDto.WaypointRequest wp : waypoints) {
                 urlBuilder.append("&point=").append(wp.getLatitude()).append(",").append(wp.getLongitude());
@@ -97,13 +97,13 @@ public class GraphHopperClient {
                 List<Map<String, Object>> paths = (List<Map<String, Object>>) response.get("paths");
                 if (!paths.isEmpty()) {
                     Map<String, Object> path = paths.get(0);
-                    Double distanceMeters = ((Number) path.getOrDefault("distance", 0.0)).doubleValue();
-                    Double timeMillis = ((Number) path.getOrDefault("time", 0.0)).doubleValue();
+                    Double distanceMeters = metric(path,"distance");
+                    Double timeMillis = metric(path,"time");
                     
-                    double distanceKm = Math.round((distanceMeters / 1000.0) * 100.0) / 100.0;
-                    double durationMin = Math.round((timeMillis / 60000.0) * 10.0) / 10.0;
+                    double distanceKm = distanceMeters / 1000.0;
+                    double durationMin = timeMillis / 60000.0;
                     
-                    return new RouteCalculationResult(distanceKm, durationMin);
+                    return new RouteCalculationResult(distanceKm,durationMin,provider);
                 }
             }
         } catch (Exception e) {
@@ -113,39 +113,29 @@ public class GraphHopperClient {
         if (!allowEstimates) throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "Road routing is temporarily unavailable");
 
-        // Fallback straight-line distance calculation if GraphHopper container is starting or offline
-        double totalDistanceKm = 0.0;
-        for (int i = 0; i < waypoints.size() - 1; i++) {
-            RideDto.WaypointRequest wp1 = waypoints.get(i);
-            RideDto.WaypointRequest wp2 = waypoints.get(i + 1);
-            totalDistanceKm += haversineDistance(wp1.getLatitude(), wp1.getLongitude(), wp2.getLatitude(), wp2.getLongitude());
-        }
-
-        double totalDurationMin = (totalDistanceKm / 60.0) * 60.0; // Assume 60 km/h average speed
-        return new RouteCalculationResult(Math.round(totalDistanceKm * 100.0) / 100.0, Math.round(totalDurationMin * 10.0) / 10.0);
+        // Local planners can still save agreed stops while the router is unavailable.
+        return new RouteCalculationResult(null,null,"unavailable");
     }
 
-    private double haversineDistance(double lat1, double lon1, double lat2, double lon2) {
-        double R = 6371; // Earth radius in km
-        double dLat = Math.toRadians(lat2 - lat1);
-        double dLon = Math.toRadians(lon2 - lon1);
-        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
-                        Math.sin(dLon / 2) * Math.sin(dLon / 2);
-        double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-        return R * c;
+    private static double metric(Map<String,Object> source,String key) {
+        if (!(source.get(key) instanceof Number number) || !Double.isFinite(number.doubleValue()) || number.doubleValue()<=0)
+            throw new IllegalArgumentException("Invalid route summary");
+        return number.doubleValue();
     }
 
     public static class RouteCalculationResult {
-        private final double distanceKm;
-        private final double durationMin;
+        private final Double distanceKm;
+        private final Double durationMin;
+        private final String provider;
 
-        public RouteCalculationResult(double distanceKm, double durationMin) {
-            this.distanceKm = distanceKm;
-            this.durationMin = durationMin;
+        public RouteCalculationResult(double distanceKm,double durationMin) { this(distanceKm,durationMin,null); }
+        private RouteCalculationResult(Double distanceKm,Double durationMin,String provider) {
+            this.distanceKm=distanceKm;
+            this.durationMin=durationMin;
+            this.provider=provider;
         }
-
-        public double getDistanceKm() { return distanceKm; }
-        public double getDurationMin() { return durationMin; }
+        public Double getDistanceKm() { return distanceKm; }
+        public Double getDurationMin() { return durationMin; }
+        public String getProvider() { return provider; }
     }
 }

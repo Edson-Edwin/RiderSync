@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { distance, routeProgress } from "../lib/navigation";
+import { distance, routeProgress, hasStopCoordinates } from "../lib/navigation";
+
+const stopSignature = stops => JSON.stringify(stops.map(stop => [stop.lat, stop.lon]));
 
 export default function useRideNavigation({
   mapRef,
@@ -37,16 +39,17 @@ export default function useRideNavigation({
     window.speechSynthesis?.cancel();
   }, []);
   useEffect(() => stop, [stop]);
-  const start = useCallback(async () => {
+  const start = useCallback(async (reviewedWaypoints) => {
     if (state.current.busy) return;
     const generation = ++state.current.generation;
     state.current.busy = true;
     setBusy(true);
     setError("");
     try {
+      const plan = reviewedWaypoints ?? latest.current.waypoints;
       if (
-        latest.current.waypoints.length < 2 ||
-        latest.current.waypoints.some((w) => w.lat == null || w.lon == null)
+        plan.length < 2 ||
+        plan.some(w => !hasStopCoordinates(w))
       )
         throw new Error("Choose a start, checkpoints and destination first.");
       if (!navigator.geolocation)
@@ -60,7 +63,7 @@ export default function useRideNavigation({
               coords: {
                 latitude: recent.lat,
                 longitude: recent.lon,
-                accuracy: recent.accuracy ?? 100,
+                accuracy: recent.accuracy,
               },
             }
           : await new Promise((resolve, reject) =>
@@ -71,7 +74,8 @@ export default function useRideNavigation({
               }),
             );
       if (generation !== state.current.generation) return;
-      if (fix.coords.accuracy > 100)
+      if (!hasStopCoordinates({ lat: fix.coords.latitude, lon: fix.coords.longitude }) ||
+          !Number.isFinite(fix.coords.accuracy) || fix.coords.accuracy <= 0 || fix.coords.accuracy > 100)
         throw new Error(
           "GPS accuracy is too low. Move to an open area and try again.",
         );
@@ -80,7 +84,7 @@ export default function useRideNavigation({
         lon: fix.coords.longitude,
         name: "Your current location",
       };
-      const stops = latest.current.waypoints.map((w) => ({ ...w }));
+      const stops = plan.map((w) => ({ ...w }));
       const route = await calculate(mapRef.current, [origin, ...stops], true);
       if (generation !== state.current.generation) return;
       if (!route)
@@ -117,12 +121,26 @@ export default function useRideNavigation({
       }
     }
   }, [calculate, mapRef]);
+  const signature = stopSignature(waypoints);
+  const [gpsStale, setGpsStale] = useState(false);
   useEffect(() => {
-    if (!active || !location || state.current.busy || !state.current.route)
+    if (!active) return;
+    const measured = location?.receivedAt ?? state.current.lastFixAt;
+    const remaining = 15000 - Math.max(0, performance.now() - measured);
+    const expire = () => { setGpsStale(true); window.speechSynthesis?.cancel(); };
+    if (remaining <= 0) { expire(); return; }
+    setGpsStale(false);
+    const timer = setTimeout(expire, remaining);
+    return () => clearTimeout(timer);
+  }, [active, location]);
+  useEffect(() => {
+    if (!active || !location || state.current.busy || !state.current.route ||
+        state.current.failedSignature === signature || stopSignature(state.current.stops) !== signature)
       return;
     const s = state.current,
       now = performance.now();
-    if (location.accuracy > 100) {
+    if (Number.isFinite(location.receivedAt) && now - location.receivedAt >= 15000) return;
+    if (!Number.isFinite(location.accuracy) || location.accuracy <= 0 || location.accuracy > 100) {
       s.off = [];
       setError("GPS accuracy is low. Navigation is waiting for a better fix.");
       return;
@@ -209,8 +227,7 @@ export default function useRideNavigation({
         new SpeechSynthesisUtterance(p.instruction.text),
       );
     }
-  }, [active, location, voiceEnabled, calculate, mapRef]);
-  const signature = JSON.stringify(waypoints.map((w) => [w.lat, w.lon]));
+  }, [active, location, voiceEnabled, calculate, mapRef, signature]);
   useEffect(() => {
     const s = state.current;
     if (
@@ -218,10 +235,20 @@ export default function useRideNavigation({
       s.busy ||
       s.failedSignature === signature ||
       !latest.current.location ||
-      JSON.stringify(s.stops.map((w) => [w.lat, w.lon])) === signature
+      stopSignature(s.stops) === signature
     )
       return;
     const stops = latest.current.waypoints.map((w) => ({ ...w }));
+    setProgress(null);
+    setArrived(false);
+    window.speechSynthesis?.cancel();
+    if (stops.length < 2 || stops.some(stop => !hasStopCoordinates(stop))) {
+      s.failedSignature = signature;
+      setError('The updated plan is missing a stop location. Confirm the agreed stops before continuing.');
+      return;
+    }
+    if (gpsStale || (Number.isFinite(latest.current.location.receivedAt) &&
+        performance.now() - latest.current.location.receivedAt >= 15000)) return;
     let visited = 0;
     while (
       visited < s.next &&
@@ -240,6 +267,7 @@ export default function useRideNavigation({
         if (state.current.generation !== generation) return;
         if (route) {
           s.stops = stops;
+          s.failedSignature = null;
           s.next = visited;
           s.route = route;
           s.progress = null;
@@ -260,6 +288,7 @@ export default function useRideNavigation({
           setBusy(false);
         }
       });
-  }, [signature, active, busy, calculate, mapRef]);
-  return { active, busy, error, progress, arrived, start, stop };
+  }, [signature, active, busy, gpsStale, location, calculate, mapRef]);
+  return { active, busy, error: active && gpsStale ? 'GPS updates paused. Waiting for a fresh position.' : error,
+    progress: active && gpsStale ? null : progress, arrived, start, stop };
 }

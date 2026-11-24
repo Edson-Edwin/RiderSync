@@ -1,0 +1,61 @@
+.hosted-events {
+  max-width: 54rem;
+  color: var(--text-main);
+}
+
+.hosted-events h1 {
+  margin: .65rem 0 1rem;
+  font-size: clamp(1.8rem, 5vw, 2.8rem);
+}
+
+.hosted-events a {
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.hosted-events-list {
+  display: grid;
+  gap: .65rem;
+  padding: 0;
+  list-style: none;
+}
+
+.hosted-events-list li {
+  min-width: 0;
+  padding: .8rem 1rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: .75rem;
+  overflow-wrap: anywhere;
+}
+
+.hosted-events-list h2 {
+  font-size: 1.1rem;
+}
+
+.hosted-events-list p {
+  margin: .3rem 0 0;
+}
+
+.hosted-events-meta,
+.hosted-events-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem .85rem;
+}
+
+.hosted-events-audience,
+.hosted-events button {
+  border: 1px solid var(--border-active);
+  border-radius: .5rem;
+  padding: .2rem .45rem;
+}
+
+.hosted-events button {
+  min-height: 2.5rem;
+}
+
+.hosted-events-pagination {
+  margin-top: 1rem;
+}

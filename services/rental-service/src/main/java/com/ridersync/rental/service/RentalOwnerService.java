@@ -105,7 +105,7 @@ public class RentalOwnerService {
         long confirmedBookings = totals.getConfirmed();
         long activeRentals = totals.getActive();
         long completedRentals = totals.getCompleted();
-        dashboard.setFinancialSummary(new OwnerFinancialSummary(totals.getBookedValue(), totals.getOutstandingAmount()));
+        dashboard.setFinancialSummary(new OwnerFinancialSummary(totals.getBookedValue(), totals.getOutstandingAmount(), totals.getUnknownCurrencyBookings()));
 
         stats.setTotalBikes(totalBikes);
         stats.setActiveListings(activeListings);
@@ -224,7 +224,7 @@ public class RentalOwnerService {
     public RentalOwnerAnalyticsDto getOwnerAnalytics(UUID userId) {
         RentalOwnerAnalyticsDto analytics = new RentalOwnerAnalyticsDto();
         var totals = bookingRepository.summarizeOwner(userId);
-        analytics.setFinancialSummary(new OwnerFinancialSummary(totals.getBookedValue(), totals.getOutstandingAmount()));
+        analytics.setFinancialSummary(new OwnerFinancialSummary(totals.getBookedValue(), totals.getOutstandingAmount(), totals.getUnknownCurrencyBookings()));
         long totalBookings = totals.getTotalBookings();
 
         analytics.setTotalBookings(totalBookings);
@@ -261,14 +261,16 @@ public class RentalOwnerService {
         dto.setPrimaryImageUrl(b.getListing().getPrimaryImageUrl());
         dto.setRenterUserId(b.getRenterUserId());
         if (b.getRentalPeriod() != null) {
-            dto.setStartTime(b.getRentalPeriod().lower());
-            dto.setEndTime(b.getRentalPeriod().upper());
+            dto.setStartTime(b.pickupAtVenue());
+            dto.setEndTime(b.returnAtVenue());
+            dto.setPickupTimeZone(b.getPickupTimeZone());
         }
         dto.setStatus(b.getStatus());
         dto.setPaymentStatus(b.getPaymentStatus());
         dto.setPricingUnit(b.getPricingUnit());
         dto.setUnitPrice(b.getUnitPrice());
         dto.setTotalAmount(b.getTotalAmount());
+        dto.setCurrency(b.getCurrency());
         dto.setCreatedAt(b.getCreatedAt());
         return dto;
     }

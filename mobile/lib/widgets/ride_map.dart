@@ -10,13 +10,17 @@ class RideMap extends StatelessWidget {
   final LatLng? center;
   final MapController? controller;
   final void Function(LatLng)? onTap;
+  final VoidCallback? onUserMove;
+  final VoidCallback? onReady;
   const RideMap(
       {super.key,
       this.route = const [],
       this.markers = const [],
       this.center,
       this.controller,
-      this.onTap});
+      this.onTap,
+      this.onUserMove,
+      this.onReady});
   @override
   Widget build(BuildContext context) => FlutterMap(
           mapController: controller,
@@ -29,6 +33,12 @@ class RideMap extends StatelessWidget {
                       bounds: LatLngBounds.fromPoints(route),
                       padding: const EdgeInsets.all(40))
                   : null,
+              onMapReady: onReady,
+              onPositionChanged: onUserMove == null
+                  ? null
+                  : (_, hasGesture) {
+                      if (hasGesture) onUserMove!();
+                    },
               onTap: onTap == null ? null : (_, point) => onTap!(point)),
           children: [
             TileLayer(
@@ -45,9 +55,15 @@ class RideMap extends StatelessWidget {
                     borderStrokeWidth: 2)
               ]),
             MarkerLayer(markers: markers),
-            const SimpleAttributionWidget(
-                source: Text('© OpenStreetMap contributors'),
-                alignment: Alignment.bottomRight),
+            Align(
+                alignment: Alignment.bottomRight,
+                child: ColoredBox(
+                    color: Theme.of(context).colorScheme.surface,
+                    child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Text('© OpenStreetMap contributors',
+                            textAlign: TextAlign.end,
+                            style: TextStyle(fontSize: 11))))),
           ]);
 }
 

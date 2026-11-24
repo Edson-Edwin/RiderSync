@@ -85,7 +85,7 @@ void main() {
         expect(jsonDecode(request.body), {
           'email': 'rider@example.com',
           'password': 'new-password',
-          'full_name': 'Test Rider',
+          'full_name': "José D'Souza",
           'username': 'rider@example.com'
         });
         return reply({'message': 'Verification sent'});
@@ -99,7 +99,7 @@ void main() {
       });
     });
     await host(tester, SignUpScreen(onAuthSuccess: () => signedIn++));
-    await enter(tester, 'Full name', ' Test Rider ');
+    await enter(tester, 'Full name', " José D'Souza ");
     await enter(tester, 'Email address', ' rider@example.com ');
     await enter(tester, 'Password', 'new-password');
     await tap(tester, 'Create account');

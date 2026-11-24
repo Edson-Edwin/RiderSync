@@ -25,7 +25,7 @@ it.each([
 ])('distinguishes booked totals from an unavailable cash ledger on the %s', (_, View, query) => {
   query.mockReturnValue({ data: {
     ...ownerData, totalRevenue: 1200, paidRevenue: 1200, pendingRevenue: 1200,
-    financialSummary: { bookedValue: 1200, outstandingAmount: 0, collectedAmount: null, refundedAmount: null, payoutAmount: null },
+    financialSummary: { currency:'INR',unknownCurrencyBookings:2, bookedValue: 1200, outstandingAmount: 0, collectedAmount: null, refundedAmount: null, payoutAmount: null },
   } });
   render(<MemoryRouter><View /></MemoryRouter>);
   const summary = within(screen.getByRole('region', { name: 'Booking finances' }));

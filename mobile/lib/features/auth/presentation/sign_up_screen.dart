@@ -3,6 +3,7 @@ import '../domain/password_policy.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/auth_provider.dart';
 import '../../../widgets/app_ui.dart';
+import '../../../models/person_name.dart';
 import '../../../theme/app_theme.dart';
 import 'widgets/auth_scaffold.dart';
 import 'otp_verification_screen.dart';
@@ -39,7 +40,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       await ref.read(authStateProvider.notifier).register(
           email: _email.text.trim(),
           password: _password.text,
-          fullName: _name.text.trim(),
+          fullName: normalizePersonName(_name.text),
           username: _email.text.trim());
       if (mounted) {
         Navigator.push(
@@ -72,9 +73,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                 textCapitalization: TextCapitalization.words,
                 autofillHints: const [AutofillHints.name],
                 decoration: const InputDecoration(labelText: 'Full name'),
-                validator: (s) => s == null || s.trim().length < 2
-                    ? 'Enter your name'
-                    : null),
+                validator: personNameError),
             const SizedBox(height: 16),
             TextFormField(
                 controller: _email,

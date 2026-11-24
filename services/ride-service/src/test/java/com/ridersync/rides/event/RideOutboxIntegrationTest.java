@@ -41,6 +41,7 @@ class RideOutboxIntegrationTest {
         try (var migration = getClass().getResourceAsStream("/db/migration/V7__durable_ride_outbox.sql")) {
             jdbc.execute(new String(migration.readAllBytes(), StandardCharsets.UTF_8));
         }
+        jdbc.execute("CREATE TABLE rides_schema.operational_outbox (LIKE rides_schema.ride_outbox INCLUDING ALL)");
         publisher = new RideEventPublisher(jdbc, new ObjectMapper());
         kafka = mock(KafkaTemplate.class);
         relay = new RideOutboxRelay(jdbc, kafka);
@@ -63,6 +64,17 @@ class RideOutboxIntegrationTest {
         relay.publishPending();
         assertEquals(0, count());
         verify(kafka, times(2)).send("ride.events", ride.toString(), payload);
+    }
+
+    @Test void lifecycleMessagesUseTheirDedicatedTopicAndRecipientKey() {
+        UUID id = UUID.randomUUID(), recipient = UUID.randomUUID();
+        String body = "{\"notice_id\":\"" + id + "\"}";
+        jdbc.update("INSERT INTO rides_schema.operational_outbox(id,aggregate_key,payload) VALUES(?,?,?)",
+                id, recipient.toString(), body);
+        when(kafka.send("operational.notice", recipient.toString(), body)).thenReturn(CompletableFuture.completedFuture(null));
+        relay.publishPending();
+        verify(kafka).send("operational.notice", recipient.toString(), body);
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM rides_schema.operational_outbox", Integer.class));
     }
 
     @Test void concurrentRelaysCannotClaimSamePendingEvent() throws Exception {

@@ -4,6 +4,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/app_ui.dart';
 import '../ride_roll_call_screen.dart';
 import '../ride_rejoin_screen.dart';
+import '../offline_ride_packs_screen.dart';
 import '../../models/ride_briefing.dart';
 import '../../widgets/ride_briefing_fields.dart';
 
@@ -43,6 +44,16 @@ class DetailsTab extends StatelessWidget {
                     builder: (_) =>
                         RideRollCallScreen(ride: ride, userId: memberId!))),
           )),
+        if (memberId != null)
+          Card(
+              child: ListTile(
+            leading: const Icon(Icons.offline_pin_outlined),
+            title: const Text('Prepare offline ride pack'),
+            onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => OfflineRidePackScreen(rideId: ride.id))),
+          )),
         Text('The plan', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 12),
         Text(
@@ -64,22 +75,28 @@ class DetailsTab extends StatelessWidget {
             child: Column(children: [
           ListTile(
               leading: const Icon(Icons.route),
-              title: const Text('Distance'),
-              subtitle: Text(ride.distanceMeters > 0
+              title: Text(ride.routingBasis.straightLine
+                  ? 'Straight-line distance'
+                  : 'Estimated distance'),
+              subtitle: Text(ride.routingBasis.kind != 'unavailable' &&
+                      ride.distanceMeters > 0
                   ? '${(ride.distanceMeters / 1000).toStringAsFixed(1)} km'
                   : 'Not calculated')),
           const Divider(height: 1),
           ListTile(
               leading: const Icon(Icons.schedule),
               title: const Text('Estimated riding time'),
-              subtitle: Text(ride.durationSeconds > 0
+              subtitle: Text(!ride.routingBasis.straightLine &&
+                      ride.routingBasis.kind != 'unavailable' &&
+                      ride.durationSeconds > 0
                   ? '${(ride.durationSeconds / 60).round()} min'
                   : 'Not calculated')),
           const Divider(height: 1),
           ListTile(
               leading: const Icon(Icons.two_wheeler),
               title: const Text('Vehicle'),
-              subtitle: Text(ride.vehicleProfile))
+              subtitle:
+                  Text('${ride.vehicleProfile}\n${ride.routingBasis.label}'))
         ])),
         const SizedBox(height: 24),
         Text('Meet along the way',

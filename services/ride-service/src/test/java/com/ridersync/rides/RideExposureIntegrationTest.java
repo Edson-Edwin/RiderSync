@@ -8,7 +8,7 @@ import com.ridersync.rides.repository.RideParticipantRepository;
 import com.ridersync.rides.repository.RideRepository;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -23,10 +23,13 @@ import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Map;
@@ -44,6 +47,7 @@ import static org.mockito.Mockito.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+@AutoConfigureTestRestTemplate
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"JWT_SECRET=test-only-ride-secret-at-least-32-characters", "spring.jpa.hibernate.ddl-auto=validate", "spring.kafka.listener.auto-startup=false", "spring.kafka.bootstrap-servers=127.0.0.1:1"})
 @Testcontainers
 @SuppressWarnings("null")
@@ -54,12 +58,13 @@ public class RideExposureIntegrationTest {
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);
     }
-    @MockBean KafkaTemplate<String, String> kafka;
-    @MockBean GraphHopperClient router;
-    @MockBean com.ridersync.rides.client.AuthServiceClient auth;
+    @MockitoBean KafkaTemplate<String, String> kafka;
+    @MockitoBean GraphHopperClient router;
+    @MockitoBean com.ridersync.rides.client.AuthServiceClient auth;
     @Autowired RideParticipantRepository participants;
     @Autowired DataSource dataSource;
     @Autowired JdbcTemplate db;
+    @Autowired PlatformTransactionManager transactionManager;
 
 
     @Autowired
@@ -67,6 +72,39 @@ public class RideExposureIntegrationTest {
 
     @Autowired
     private RideRepository rideRepository;
+
+    @Autowired com.ridersync.rides.service.ClubSeriesService clubSeries;
+    @Autowired com.ridersync.rides.service.ClubService clubMembership;
+
+    @Test
+    void riderItineraryChecksRealSourceOwnershipAndNeverCancelsTheOtherLegs() throws Exception {
+        var manager=new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
+        EventTripScenarios.verify(new JdbcTemplate(dataSource),manager);
+        assertThat(restTemplate.getForEntity("/api/v1/rides/me/event-trips",String.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(restTemplate.getForEntity("/api/v1/rides/me/event-trips/"+UUID.randomUUID(),String.class).getStatusCode())
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void clubSeriesProtectRouteTemplatesAndKeepWeeklyExceptionsIndependent() {
+        when(auth.getUsersBatch(anyList())).thenAnswer(call -> call.<List<UUID>>getArgument(0).stream()
+                .map(id -> Map.<String,Object>of("id",id.toString(),"full_name","Test rider","is_verified",true,"is_active",true))
+                .toList());
+        var transactions = new TransactionTemplate(transactionManager);
+        ClubSeriesScenarios.verify(clubSeries, clubMembership, new JdbcTemplate(dataSource), transactions);
+    }
+
+    @Test
+    void eventDirectoryRequiresBothCurrentApprovalsAndConfirmedAttendance() {
+        EventGroupScenarios.verify(new JdbcTemplate(dataSource));
+    }
+
+    @Test
+    void optionalDevicePushHonorsCurrentMembershipConsentAndAcknowledgment() {
+        var transactions = new org.springframework.transaction.support.TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource));
+        com.ridersync.rides.push.RidePushDeliveryTest.verify(new JdbcTemplate(dataSource), transactions);
+    }
 
     @Test
     @DisplayName("Should not expose private rides on public feed")
@@ -140,6 +178,176 @@ public class RideExposureIntegrationTest {
         return new java.util.HashMap<>(Map.of("title", title, "waypoints", List.of(
                 Map.of("sequence_order", 0, "location_name", "Start", "latitude", 9.9, "longitude", 76.2),
                 Map.of("sequence_order", 1, "location_name", "Finish", "latitude", 10.0, "longitude", 76.3))));
+    }
+
+    @Test void privateDraftPreservesPartialInputsAndRejectsStaleDevicesAndUnknownFields() {
+        UUID owner = UUID.randomUUID(), other = UUID.randomUUID();
+        String path = "/me/draft";
+        assertThat(restTemplate.getForEntity("/api/v1/rides" + path, String.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        var empty = call(HttpMethod.GET, path, owner, null);
+        assertThat(empty.getBody().get("revision").longValue()).isZero();
+        assertThat(empty.getBody().get("draft").isNull()).isTrue();
+        assertThat(empty.getBody().get("updated_at").isNull()).isTrue();
+        var stops = List.of(Map.of("id","home","name","Home"), Map.of("id","via","name","Tea","latitude",9.0),
+                Map.of("id","return","name","Home"));
+        var input = Map.of("expected_revision",0,"draft",Map.of("waypoints",stops,"departure_date","2026-",
+                "briefing",Map.of("participant_cap","-"),"cover_upload_pending",true));
+        var saved = call(HttpMethod.PUT,path,owner,input);
+        assertThat(saved.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(saved.getHeaders().getCacheControl()).contains("no-store");
+        assertThat(saved.getBody().at("/draft/waypoints/1/name").asText()).isEqualTo("Tea");
+        assertThat(saved.getBody().at("/draft/waypoints/2/name").asText()).isEqualTo("Home");
+        assertThat(saved.getBody().at("/draft/departure_date").asText()).isEqualTo("2026-");
+        assertThat(call(HttpMethod.GET,path,other,null).getBody().get("draft").isNull()).isTrue();
+        assertThat(call(HttpMethod.PUT,path,owner,input).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(call(HttpMethod.POST,"?draft_revision=1&draft_request_id=" + UUID.randomUUID(),owner,draft("Interrupted cover"))
+                .getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        for (var invalid : List.of(Map.of("creator_id",other),Map.of("briefing",Map.of("token","bad")),
+                Map.of("waypoints",List.of(Map.of("longitude",181))),Map.of("image_url","data:image/png;base64,abc"))) {
+            assertThat(call(HttpMethod.PUT,path,owner,Map.of("expected_revision",1,"draft",invalid)).getStatusCode())
+                    .isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+        assertThat(call(HttpMethod.DELETE,path + "?expected_revision=0",owner,null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        var discarded = call(HttpMethod.DELETE,path + "?expected_revision=1",owner,null);
+        assertThat(discarded.getBody().get("draft").isNull()).isTrue();
+        assertThat(discarded.getBody().get("revision").longValue()).isEqualTo(2L);
+        assertThat(call(HttpMethod.PUT,path,owner,input).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(call(HttpMethod.POST,"?draft_revision=&draft_request_id=",owner,draft("Empty guard")).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        verifyNoInteractions(router);
+    }
+
+    @Test void syncedDraftSupportsPastedHttpsPhotosAndRiderSyncMediaWithoutCredentials() {
+        UUID owner = UUID.randomUUID();
+        String path = "/me/draft";
+        String uploaded = "/api/v1/media/files/0123456789abcdef0123456789abcdef.webp";
+        long revision = 0;
+        for (String url : List.of("https://images.example.in/trips/tea-ride.jpg?width=1200&crop=centre#view", uploaded,
+                "http://localhost:8000" + uploaded)) {
+            var save = call(HttpMethod.PUT,path,owner,Map.of("expected_revision",revision,
+                    "draft",Map.of("title","Ride home", "image_url",url)));
+            assertThat(save.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(save.getBody().at("/draft/image_url").asText()).isEqualTo(url);
+            revision++;
+        }
+        for (String url : List.of("https://rider:secret@images.example.in/cover", "https://rider@images.example.in/cover",
+                "data:image/png;base64,abc","blob:https://images.example.in/photo","//images.example.in/cover","https://")) {
+            assertThat(call(HttpMethod.PUT,path,owner,Map.of("expected_revision",revision,"draft",Map.of("image_url",url)))
+                    .getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+        var unsafe = draft("Unsafe photo");
+        unsafe.put("image_url","data:image/png;base64,abc");
+        assertThat(call(HttpMethod.POST,"?draft_revision=" + revision + "&draft_request_id=" + UUID.randomUUID(),owner,unsafe)
+                .getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        var pending = call(HttpMethod.PUT,path,owner,Map.of("expected_revision",revision,
+                "draft",Map.of("title","Keep the edited title","cover_upload_pending",true,"image_url","")));
+        assertThat(pending.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(pending.getBody().at("/draft/title").asText()).isEqualTo("Keep the edited title");
+        verifyNoInteractions(router);
+    }
+
+    @Test void publicClubDirectoryDoesNotExposeRosterAndModerationLeavesRideAttendanceIntact() {
+        UUID owner=UUID.randomUUID(), applicant=UUID.randomUUID(), invitee=UUID.randomUUID();
+        String name="Hill riders "+owner;
+        when(auth.getUsersBatch(anyList())).thenAnswer(call-> {
+            List<UUID> ids=call.getArgument(0);
+            return ids.stream().map(id->Map.<String,Object>of("id",id,"is_active",true,"is_verified",true,"full_name","Rider "+id)).toList();
+        });
+        when(auth.getUserByEmail("Club@example.test")).thenReturn(Map.of("id",invitee,"email","Club@example.test","full_name","Guest member","is_active",true,"is_verified",true));
+        long ridesBefore=rideRepository.count();
+        var create=Map.of("request_id",UUID.randomUUID(),"name",name);
+        var club=call(HttpMethod.POST,"/clubs",owner,create).getBody();
+        String path="/clubs/"+club.get("id").asText();
+        assertThat(call(HttpMethod.POST,"/clubs",owner,create).getBody().path("id")).isEqualTo(club.get("id"));
+        var publicList=restTemplate.getForEntity("/api/v1/rides/clubs?q="+owner,JsonNode.class);
+        assertThat(publicList.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(publicList.getBody().at("/clubs/0/name").asText()).isEqualTo(name);
+        assertThat(publicList.getBody().at("/clubs/0").has("members")).isFalse();
+        assertThat(restTemplate.getForEntity("/api/v1/rides"+path,JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(call(HttpMethod.POST,path+"/membership/request",applicant,null).getBody().path("members").size()).isZero();
+        assertThat(call(HttpMethod.POST,path+"/members/"+applicant+"/approve",invitee,null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.POST,path+"/members/"+applicant+"/approve",owner,null).getBody().path("members").size()).isEqualTo(2);
+        assertThat(call(HttpMethod.POST,path+"/members/"+applicant+"/promote",owner,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.POST,path+"/invites",applicant,Map.of("email","Club@example.test")).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.GET,"/clubs/me",invitee,null).getBody().at("/clubs/0/my_status").asText()).isEqualTo("INVITED");
+        assertThat(call(HttpMethod.POST,path+"/membership/accept",invitee,null).getBody().path("members").size()).isEqualTo(3);
+        assertThat(call(HttpMethod.PUT,path+"/preferences",invitee,Map.of("frequency","MUTED")).getBody().path("notification_frequency").asText()).isEqualTo("MUTED");
+        assertThat(call(HttpMethod.POST,path+"/members/"+invitee+"/remove",applicant,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.GET,path,invitee,null).getBody().path("members").size()).isZero();
+        assertThat(call(HttpMethod.POST,path+"/membership/request",invitee,null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(call(HttpMethod.POST,path+"/membership/dissolve",owner,null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        var offered=call(HttpMethod.POST,path+"/members/"+applicant+"/transfer",owner,null).getBody();
+        assertThat(offered.path("my_role").asText()).isEqualTo("OWNER");
+        assertThat(offered.path("transfer_offered_to").asText()).isEqualTo(applicant.toString());
+        assertThat(db.queryForObject("SELECT rides_schema.club_ownership_blocks_deletion(?)",Boolean.class,owner)).isTrue();
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> db.queryForObject("SELECT rides_schema.remove_club_account(?)",Object.class,owner));
+        assertThat(call(HttpMethod.GET,path,owner,null).getBody().path("my_role").asText()).isEqualTo("OWNER");
+        assertThat(call(HttpMethod.GET,path,applicant,null).getBody().path("my_ownership_offer").asBoolean()).isTrue();
+        assertThat(call(HttpMethod.POST,path+"/membership/decline-transfer",applicant,null).getBody().path("my_role").asText()).isEqualTo("ORGANIZER");
+        assertThat(call(HttpMethod.POST,path+"/membership/accept-transfer",applicant,null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        call(HttpMethod.POST,path+"/members/"+applicant+"/transfer",owner,null);
+        assertThat(call(HttpMethod.POST,path+"/membership/accept-transfer",applicant,null).getBody().path("my_role").asText()).isEqualTo("OWNER");
+        assertThat(db.queryForObject("SELECT rides_schema.club_ownership_blocks_deletion(?)",Boolean.class,owner)).isFalse();
+        assertThat(call(HttpMethod.POST,path+"/membership/leave",owner,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.POST,path+"/membership/dissolve",applicant,null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(rideRepository.count()).isEqualTo(ridesBefore);
+    }
+
+    @Test void criticalRideEditIsVersionedAndOnlyAcceptedReadersCanAcknowledgeOrReceiveReminders() {
+        UUID owner=UUID.randomUUID(), friend=UUID.randomUUID(), stranger=UUID.randomUUID(), coLeader=UUID.randomUUID();
+        when(router.calculateRoute(anyList())).thenReturn(new GraphHopperClient.RouteCalculationResult(12,30));
+        var body=draft("Sunday");
+        var saved=call(HttpMethod.POST,"",owner,body).getBody();
+        UUID ride=UUID.fromString(saved.get("id").asText());
+        var path="/"+ride;
+        for(var user:List.of(friend,coLeader)) {
+            participants.saveAndFlush(RideParticipant.builder().rideId(ride).userId(user)
+                    .role(user.equals(friend)?"RIDER":"CO_LEADER").status("ACCEPTED").build());
+        }
+        body.put("title","Renamed ride");
+        assertThat(call(HttpMethod.PUT,path,owner,body).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.GET,path+"/updates",owner,null).getBody().get("updates").size()).isZero();
+        body.put("departure_mode","IMMEDIATE");
+        body.put("waypoints",List.of(Map.of("sequence_order",0,"location_name","New gate","latitude",9.91,"longitude",76.2),
+                Map.of("sequence_order",1,"location_name","Finish","latitude",10.0,"longitude",76.3)));
+        assertThat(call(HttpMethod.PUT,path,owner,body).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.GET,path+"/updates",stranger,null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(restTemplate.getForEntity("/api/v1/rides"+path+"/updates",String.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        var feed=call(HttpMethod.GET,path+"/updates",friend,null);
+        assertThat(feed.getBody().at("/updates/0/version").asLong()).isEqualTo(1);
+        assertThat(feed.getBody().at("/updates/0/changes").toString()).contains("DEPARTURE","MEETING_POINT","New gate","Start");
+        assertThat(feed.getBody().at("/updates/0/needs_ack").asBoolean()).isTrue();
+        assertThat(feed.getBody().get("recipients").size()).isZero();
+        var ack=path+"/updates/1/ack";
+        assertThat(call(HttpMethod.POST,ack,friend,Map.of()).getBody().at("/updates/0/acknowledged").asBoolean()).isTrue();
+        assertThat(call(HttpMethod.POST,ack,friend,Map.of()).getStatusCode()).isEqualTo(HttpStatus.OK);
+        var remind=path+"/updates/1/remind";
+        var key=Map.of("request_id",UUID.randomUUID());
+        assertThat(call(HttpMethod.POST,remind,friend,key).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.POST,remind,coLeader,key).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.POST,remind,coLeader,key).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.POST,remind,owner,Map.of("request_id",UUID.randomUUID())).getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        var reminded=db.queryForList("SELECT payload::jsonb->>'userId' FROM rides_schema.ride_outbox WHERE aggregate_key=? AND payload::jsonb->>'eventType'='RIDE_UPDATE_REMINDER'",
+                String.class,ride.toString());
+        assertThat(reminded).containsExactlyInAnyOrder(owner.toString(),coLeader.toString());
+        assertThat(db.queryForObject("SELECT count(*) FROM rides_schema.ride_update_push_queue WHERE ride_id=? AND version=1",
+                Integer.class,ride)).isEqualTo(2);
+        var late=UUID.randomUUID();
+        participants.saveAndFlush(RideParticipant.builder().rideId(ride).userId(late).role("RIDER").status("REQUESTED").build());
+        assertThat(call(HttpMethod.GET,path+"/updates",late,null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        db.update("UPDATE rides_schema.ride_participants SET status='ACCEPTED' WHERE ride_id=? AND user_id=?",ride,late);
+        assertThat(call(HttpMethod.GET,path+"/updates",late,null).getBody().at("/updates/0/needs_ack").asBoolean()).isTrue();
+        var reason=Map.of("reason","Flooded road");
+        assertThat(call(HttpMethod.POST,path+"/cancel",friend,reason).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        var cancelled=call(HttpMethod.POST,path+"/cancel",coLeader,reason);
+        assertThat(cancelled.getBody().at("/updates/0/kind").asText()).isEqualTo("CANCELLED");
+        assertThat(cancelled.getBody().at("/updates/0/changes").toString()).contains("Flooded road");
+        assertThat(call(HttpMethod.POST,path+"/cancel",coLeader,reason).getBody().at("/updates/0/version").asLong()).isEqualTo(2);
+        assertThat(call(HttpMethod.POST,ack,friend,null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        db.update("DELETE FROM rides_schema.ride_participants WHERE ride_id=? AND user_id=?",ride,friend);
+        assertThat(call(HttpMethod.GET,path+"/updates",friend,null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.DELETE,path,owner,null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     }
 
     @Test void invalidWaypointPositionRejectsCreateAndReplacementBeforeRouting() {
@@ -638,7 +846,11 @@ public class RideExposureIntegrationTest {
         var uncapped=patchBriefing(path,owner,details.path("updated_at").asText(),cleared);
         assertThat(uncapped.getStatusCode()).as(uncapped.toString()).isEqualTo(HttpStatus.OK);
         assertThat(call(HttpMethod.GET,path+"/membership",queue.get(2),null).getBody().path("status").asText()).isEqualTo("ACCEPTED");
-        assertThat(db.queryForObject("SELECT count(*) FROM rides_schema.ride_outbox WHERE aggregate_key=? AND payload::json->>'userId'=?",Integer.class,ride.toString(),queue.get(2).toString())).isEqualTo(1);
+        assertThat(db.queryForObject("""
+                SELECT count(*) FROM rides_schema.ride_outbox
+                WHERE aggregate_key=? AND payload::json->>'userId'=?
+                  AND payload::json->>'eventType'='PARTICIPANT_JOINED'
+                """, Integer.class, ride.toString(), queue.get(2).toString())).isEqualTo(1);
     }
 
     @Test void privateRequestsInvitationsAndWaitlistedRidersRespectIdentityApprovalAndCapacity() throws Exception {
@@ -778,5 +990,61 @@ public class RideExposureIntegrationTest {
         assertThat(closed.path("ride_status").asText()).isEqualTo("COMPLETED");
         assertThat(planFor(closed,co).path("status").asText()).isEqualTo("CANCELLED");
         assertThat(rejoinAction(path,co,"ACCEPT",closed.path("revision").asLong(),Map.of()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test void exactFamilyPointRequiresAnActiveInviteAndNeverRevivesAfterMembershipLoss() {
+        UUID source=UUID.randomUUID(), viewer=UUID.randomUUID(), stranger=UUID.randomUUID(), key=UUID.randomUUID();
+        String ridePath=rideWithMembers(UUID.randomUUID(),source,stranger);
+        UUID ride=UUID.fromString(ridePath.substring(1));
+        db.update("UPDATE rides_schema.rides SET status='ACTIVE' WHERE id=?",ride);
+        String email="Family+Ride@example.com";
+        Map<String,Object> person=Map.of("id",viewer.toString(),"email",email,"is_active",true,"is_verified",true);
+        Map<String,Object> rider=Map.of("id",source.toString(),"full_name","Club rider","is_active",true,"is_verified",true);
+        when(auth.getUserByEmail(email)).thenReturn(person);
+        when(auth.getUsersBatch(anyList())).thenReturn(List.of(person,rider));
+
+        String ownerPath=ridePath+"/family-sharing";
+        var body=Map.of("request_id",key,"viewer_emails",List.of(email),"duration_minutes",15);
+        var created=call(HttpMethod.POST,ownerPath,source,body);
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(created.getBody().get("viewers").get(0).get("id").asText()).isEqualTo(viewer.toString());
+        assertThat(call(HttpMethod.POST,ownerPath,source,body).getBody()).isEqualTo(created.getBody());
+        assertThat(call(HttpMethod.POST,ownerPath,source,Map.of("request_id",key,"viewer_emails",List.of(email),"duration_minutes",30))
+                .getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        UUID session=UUID.fromString(created.getBody().get("id").asText());
+        String share="/family-shares/"+session, report=ownerPath+"/"+session+"/point";
+        assertThat(restTemplate.getForEntity("/api/v1/rides"+share,JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(call(HttpMethod.GET,share,stranger,null).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(call(HttpMethod.GET,share,viewer,null).getBody().get("point").isNull()).isTrue();
+        var fix=Map.of("latitude",9.99,"longitude",76.21,"measured_at",java.time.Instant.now().toString());
+        assertThat(call(HttpMethod.PUT,report,source,fix).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        var visible=call(HttpMethod.GET,share,viewer,null);
+        assertThat(visible.getHeaders().getCacheControl()).contains("no-store");
+        assertThat(visible.getBody().get("rider_name").asText()).isEqualTo("Club rider");
+        assertThat(visible.getBody().get("point").get("latitude").asDouble()).isEqualTo(9.99);
+        var list=call(HttpMethod.GET,"/family-shares",viewer,null).getBody();
+        assertThat(list.size()).isOne();
+        assertThat(list.toString()).doesNotContain("latitude","longitude","email");
+        assertThat(db.queryForObject("SELECT count(*) FROM rides_schema.ride_location_snapshots WHERE ride_id=?",Integer.class,ride)).isZero();
+
+        when(auth.getUsersBatch(anyList())).thenReturn(List.of(rider)); // revoked/deleted external account
+        assertThat(call(HttpMethod.GET,share,viewer,null).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        when(auth.getUsersBatch(anyList())).thenReturn(List.of(person,rider));
+        db.update("UPDATE rides_schema.family_share_sessions SET measured_at=now()-interval '40 seconds' WHERE id=?",session);
+        assertThat(call(HttpMethod.GET,share,viewer,null).getBody().get("point").isNull()).isTrue();
+        var late=Map.of("latitude",1,"longitude",2,"measured_at",java.time.Instant.now().minusSeconds(60).toString());
+        assertThat(call(HttpMethod.PUT,report,source,late).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+
+        db.update("DELETE FROM rides_schema.ride_participants WHERE ride_id=? AND user_id=?",ride,source);
+        db.update("INSERT INTO rides_schema.ride_participants(ride_id,user_id,status) VALUES(?,?,'ACCEPTED')",ride,source);
+        assertThat(call(HttpMethod.GET,share,viewer,null).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(call(HttpMethod.POST,ownerPath,source,body).getStatusCode()).isEqualTo(HttpStatus.GONE);
+        assertThat(call(HttpMethod.GET,ownerPath,source,null).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+
+        body=Map.of("request_id",UUID.randomUUID(),"viewer_emails",List.of(email),"duration_minutes",15);
+        var next=call(HttpMethod.POST,ownerPath,source,body).getBody().get("id").asText();
+        assertThat(call(HttpMethod.DELETE,ownerPath+"/"+next+"/viewers/"+viewer,source,null).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(call(HttpMethod.GET,"/family-shares/"+next,viewer,null).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(call(HttpMethod.GET,ownerPath,source,null).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     }
 }

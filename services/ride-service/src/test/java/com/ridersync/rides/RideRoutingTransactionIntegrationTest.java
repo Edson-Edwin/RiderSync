@@ -9,11 +9,12 @@ import com.ridersync.rides.client.AuthServiceClient;
 import com.ridersync.rides.client.GraphHopperClient;
 import com.ridersync.rides.event.RideEventPublisher;
 import com.ridersync.rides.service.JspritOptimizerService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -23,6 +24,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.util.UUID;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import com.ridersync.rides.service.RideFieldException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -32,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.jpa.properties.hibernate.generate_statistics=true"})
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
-@Import(RideService.class)
+@Import({RideService.class, com.ridersync.rides.service.RideDraftService.class})
 @Testcontainers
 @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
 class RideRoutingTransactionIntegrationTest {
@@ -44,14 +46,57 @@ class RideRoutingTransactionIntegrationTest {
     }
     @Autowired RideRepository rides;
     @Autowired RideService service;
-    @MockBean GraphHopperClient graphHopper;
-    @MockBean RideEventPublisher publisher;
-    @MockBean JspritOptimizerService optimizer;
-    @MockBean AuthServiceClient auth;
-    @MockBean Clock clock;
+    @Autowired com.ridersync.rides.service.RideDraftService drafts;
+    @MockitoBean GraphHopperClient graphHopper;
+    @MockitoBean RideEventPublisher publisher;
+    @MockitoBean JspritOptimizerService optimizer;
+    @MockitoBean AuthServiceClient auth;
+    @MockitoBean Clock clock;
     @Autowired JdbcTemplate jdbc;
 
     private static final ZonedDateTime MIDNIGHT = ZonedDateTime.parse("2026-11-20T00:00:00+05:30");
+
+    @BeforeEach
+    void fixedClock() {
+        when(clock.instant()).thenReturn(MIDNIGHT.toInstant());
+        when(clock.getZone()).thenReturn(ZoneOffset.UTC);
+    }
+
+    @Test void publishesDraftAtomicallyAndReplaysLostResponseAfterDepartureWithoutTouchingNextDraft() {
+        UUID owner = UUID.randomUUID(), key = UUID.randomUUID();
+        var editor = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("title","First");
+        drafts.save(owner,0L,editor);
+        var ride = request();
+        ride.setScheduledAt(MIDNIGHT);
+        when(clock.instant()).thenReturn(MIDNIGHT.minusMinutes(1).toInstant());
+        when(graphHopper.calculateRoute(anyList())).thenAnswer(call -> route());
+        var published = service.createRide(owner,ride,1L,key);
+        assertNull(drafts.get(owner).draft());
+        drafts.save(owner,2L,editor.put("title","Next"));
+        when(clock.instant()).thenReturn(MIDNIGHT.plusMinutes(1).toInstant());
+        assertEquals(published.getId(),service.createRide(owner,ride,1L,key).getId());
+        assertEquals("Next",drafts.get(owner).draft().get("title").asText());
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,() -> service.createRide(owner,ride,3L,key));
+        verify(graphHopper,times(1)).calculateRoute(anyList());
+        verify(publisher,times(1)).publishRideCreated(any(),eq(owner),anyString());
+    }
+
+    @Test void concurrentDraftEditDuringRoutingConflictsWithoutCreatingRideOrNotification() {
+        UUID owner = UUID.randomUUID(), key = UUID.randomUUID();
+        var editor = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("title","First");
+        drafts.save(owner,0L,editor);
+        long before = rides.count();
+        when(graphHopper.calculateRoute(anyList())).thenAnswer(call -> {
+            drafts.save(owner,1L,editor.put("title","Edited on mobile"));
+            return route();
+        });
+        var problem = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> service.createRide(owner,request(),1L,key));
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT,problem.getStatusCode());
+        assertEquals(before,rides.count());
+        assertEquals(2L,drafts.get(owner).revision());
+        verifyNoInteractions(publisher);
+    }
 
     @Test void rejectsPastOrAmbiguousSchedulesBeforeRouting() {
         when(clock.instant()).thenReturn(MIDNIGHT.toInstant());

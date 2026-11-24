@@ -8,7 +8,8 @@ import '../models/ride_model.dart';
 import 'ride_details_screen.dart';
 
 class InvitationsScreen extends ConsumerStatefulWidget {
-  const InvitationsScreen({super.key});
+  final String? rideId;
+  const InvitationsScreen({super.key, this.rideId});
   @override
   ConsumerState<InvitationsScreen> createState() => _InvitationsScreenState();
 }
@@ -16,28 +17,62 @@ class InvitationsScreen extends ConsumerStatefulWidget {
 class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
   late Future<List<dynamic>> _future = ApiService.invitations();
   String? _busy;
+  bool _accepting = false;
+
+  Future<void> _refresh() async {
+    final next = ApiService.invitations();
+    setState(() => _future = next);
+    try {
+      await next;
+    } catch (_) {
+      // FutureBuilder displays the refresh failure and retry action.
+    }
+  }
+
+  String _departure(dynamic item) {
+    if (item['departure_mode'] == 'IMMEDIATE') return 'Immediate departure';
+    final departure = DateTime.tryParse(item['scheduled_at']?.toString() ?? '');
+    if (departure == null) return 'Departure time to be confirmed';
+    final local = departure.toLocal();
+    final date = MaterialLocalizations.of(context).formatFullDate(local);
+    final time = TimeOfDay.fromDateTime(local).format(context);
+    return 'Departure $date · $time ${local.timeZoneName}';
+  }
+
   Future<void> _respond(dynamic item, bool accept) async {
     final id = item['ride_id'] as String;
-    setState(() => _busy = id);
+    setState(() {
+      _busy = id;
+      _accepting = accept;
+    });
     try {
       // A private invitation cannot expose the ride until it has been accepted.
       final membership = await ApiService.membership(id);
       final result = await ApiClient.post(
           '/rides/$id/participants/${membership['user_id']}/${accept ? 'accept' : 'reject'}');
+      if (!mounted) return;
       ref.invalidate(ridesProvider);
       ref.invalidate(dashboardStatsProvider);
-      if (!mounted) return;
       setState(() {
         _future = ApiService.invitations();
       });
-      if (accept &&
-          result is Map &&
-          ['REQUESTED', 'WAITLISTED'].contains(result['status'])) {
+      final status = result is Map ? result['status'] : null;
+      showMessage(
+          context,
+          !accept
+              ? 'Invitation declined.'
+              : switch (status) {
+                  'WAITLISTED' => 'You joined the waitlist.',
+                  'REQUESTED' =>
+                    'Place requested. Waiting for organizer approval.',
+                  _ => 'Invitation accepted.',
+                });
+      if (accept && ['REQUESTED', 'WAITLISTED'].contains(status)) {
         Navigator.push(
             context,
             MaterialPageRoute(
                 builder: (_) => RideDetailsScreen(
-                    admissionStatus: result['status'],
+                    admissionStatus: status as String,
                     ride: RideModel(
                         id: id,
                         title: item['ride_title'] ?? 'Ride',
@@ -82,7 +117,12 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: const Text('Ride invitations')),
+      appBar: AppBar(title: const Text('Ride invitations'), actions: [
+        IconButton(
+            onPressed: _busy == null ? _refresh : null,
+            tooltip: 'Refresh invitations',
+            icon: const Icon(Icons.refresh))
+      ]),
       body: FutureBuilder<List<dynamic>>(
           future: _future,
           builder: (context, snap) {
@@ -93,11 +133,16 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
               return StatePanel(
                   title: 'Couldn’t load invitations',
                   message: friendlyError(snap.error!),
-                  onAction: () => setState(() {
-                        _future = ApiService.invitations();
-                      }));
+                  onAction: _refresh);
             }
-            final items = snap.data ?? [];
+            final items = (snap.data ?? [])
+                .where((item) =>
+                    widget.rideId == null || item['ride_id'] == widget.rideId)
+                .toList();
+            if (items.isEmpty && widget.rideId != null)
+              return const StatePanel(
+                  title: 'No current invitation or request for this ride',
+                  message: 'Check My rides if you already joined.');
             if (items.isEmpty) {
               return const StatePanel(
                   icon: Icons.mail_outline,
@@ -113,6 +158,13 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                   final item = items[i];
                   final pending =
                       ['PENDING', 'INVITED'].contains(item['status']);
+                  final inviter = item['inviter_name'] is String
+                      ? (item['inviter_name'] as String).trim()
+                      : '';
+                  final meeting = item['meeting_summary'] is String
+                      ? (item['meeting_summary'] as String).trim()
+                      : '';
+                  final updating = _busy == item['ride_id'];
                   return Card(
                       child: Padding(
                           padding: const EdgeInsets.all(18),
@@ -129,9 +181,16 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                                   'WAITLISTED' => item['queue_position'] == null
                                       ? 'You are on the waitlist.'
                                       : 'Waitlist position ${item['queue_position']}',
-                                  _ =>
-                                    'From ${item['inviter_name'] ?? 'a rider'}'
+                                  _ => inviter.isEmpty
+                                      ? 'Inviter unavailable'
+                                      : 'Invited by $inviter'
                                 }),
+                                if (['REQUESTED', 'WAITLISTED']
+                                        .contains(item['status']) &&
+                                    inviter.isNotEmpty)
+                                  Text('Invited by $inviter'),
+                                Text(_departure(item)),
+                                if (meeting.isNotEmpty) Text(meeting),
                                 const SizedBox(height: 16),
                                 if (pending)
                                   Row(children: [
@@ -140,15 +199,17 @@ class _InvitationsScreenState extends ConsumerState<InvitationsScreen> {
                                             onPressed: _busy != null
                                                 ? null
                                                 : () => _respond(item, false),
-                                            child: const Text('Decline'))),
+                                            child: Text(updating && !_accepting
+                                                ? 'Declining…'
+                                                : 'Decline'))),
                                     const SizedBox(width: 12),
                                     Expanded(
                                         child: FilledButton(
                                             onPressed: _busy != null
                                                 ? null
                                                 : () => _respond(item, true),
-                                            child: Text(_busy == item['ride_id']
-                                                ? 'Joining…'
+                                            child: Text(updating && _accepting
+                                                ? 'Accepting…'
                                                 : 'Accept')))
                                   ])
                                 else if (['REQUESTED', 'WAITLISTED']

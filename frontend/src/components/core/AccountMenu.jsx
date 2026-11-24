@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bike, ShieldCheck, Ticket, UserRound } from 'lucide-react';
+import { Bell, Bike, ShieldCheck, Ticket, UserRound } from 'lucide-react';
 import { UserMenu } from '../arc/user-menu/user-menu';
 import { defaultAvatar } from '../../lib/defaultAvatar';
 import { safeImageUrl } from '../../lib/safeHtml';
@@ -19,7 +19,10 @@ export default function AccountMenu({ user, open, onOpenChange, onSignOut }) {
       showName showTheme={false} open={open} onOpenChange={onOpenChange} onSignOut={onSignOut}
       items={[
         { label: 'Profile', icon: <UserRound size={16} />, onSelect: () => navigate('/profile') },
+        { label: 'Notifications', icon: <Bell size={16} />, onSelect: () => navigate('/notifications') },
         { label: 'Account security', icon: <ShieldCheck size={16} />, onSelect: () => navigate('/profile#account-security') },
+        { label: 'Shared locations', icon: <ShieldCheck size={16} />, onSelect: () => navigate('/shared-locations') },
+        { label: 'SOS · Request help', icon: <ShieldCheck size={16} />, onSelect: () => navigate('/sos') },
         { label: 'My Garage', icon: <Bike size={16} />, onSelect: () => navigate('/garage') },
         { label: 'My Tickets', icon: <Ticket size={16} />, onSelect: () => navigate('/my-tickets') },
       ]} />

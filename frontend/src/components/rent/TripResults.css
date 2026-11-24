@@ -1,0 +1,10 @@
+.rental-trip-results, .rental-trip-empty, .rental-trip-inputs { display:grid; gap:.65rem; margin:.75rem 0; }
+.rental-trip-inputs { display:flex; flex-wrap:wrap; align-items:end; }
+.rental-trip-results button, .rental-trip-empty button, .rental-trip-inputs button, .rental-trip-inputs input { border:1px solid var(--border-color,#a1a1aa); padding:.45rem .7rem; border-radius:.45rem; color:var(--text-main); background:var(--bg-card); }
+.rental-trip-inputs label { display:grid; gap:.3rem; }
+.rental-trip-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr)); gap:1rem; }
+.rental-trip-list { display:grid; gap:.7rem; }
+.rental-comparison { max-width:100%; overflow-x:auto; }
+.rental-comparison table { border-collapse:collapse; width:100%; text-align:start; }
+.rental-comparison th, .rental-comparison td { padding:.5rem; border:1px solid var(--border-color,#d4d4d8); vertical-align:top; }
+.rental-comparison th button { display:block; }

@@ -110,7 +110,7 @@ export default function EmergencyContactsView() {
           </h2>
           <p style={{ color: 'var(--text-sub)', fontSize: '0.95rem' }}>Save people you trust so you can call them yourself when you need help.</p>
           <p style={{ color: 'var(--text-sub)', fontSize: '0.95rem', marginTop: '0.5rem', maxWidth: '680px' }}>
-            RiderSync does not detect crashes or automatically notify contacts or emergency services. Saving a contact does not send an alert.
+            RiderSync does not detect crashes or automatically notify contacts or emergency services. Saving a contact does not send an alert. <a href="/sos">Request help from safety contacts</a>
           </p>
         </div>
         <button onClick={openAddModal} className="btn-epic-pill" style={{ padding: '0.6rem 1.2rem', display: 'flex', gap: '8px', fontSize: '14px', background: 'var(--text-main)', color: '#fff' }}>

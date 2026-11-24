@@ -1,3 +1,13 @@
+// Builds without an FCM project keep using the in-app update inbox.
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies {
+        if (rootProject.file("app/google-services.json").isFile) {
+            classpath("com.google.gms:google-services:4.6.0")
+        }
+    }
+}
+
 allprojects {
     repositories {
         google()

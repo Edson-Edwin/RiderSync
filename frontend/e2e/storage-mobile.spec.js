@@ -145,9 +145,10 @@ test('cookie settings leave map GPS and layer controls clickable on phone and de
     await page.setViewportSize({ width, height: 844 });
     const cookie = page.locator('.storage-consent').getByRole('button', { name: 'Cookie settings', exact: true });
     await expect(cookie).toBeInViewport();
-    await expect(page.getByRole('button', { name: 'My GPS Location', exact: true })).toBeVisible();
+    const localGps = page.getByRole('button', { name: 'Use local GPS', exact: true });
+    await expect(localGps).toBeVisible();
     // A trial click performs hit testing without starting location sharing.
-    await page.getByRole('button', { name: 'My GPS Location', exact: true }).click({ trial: true });
+    await localGps.click({ trial: true });
     await page.getByRole('button', { name: 'Map Layers', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Map Layer Style', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Close map layers', exact: true }).click({ timeout: 6000 });

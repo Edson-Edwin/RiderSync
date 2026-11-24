@@ -27,6 +27,15 @@ public class RideEventPublisher {
         enqueue(rideId, Map.of("eventType", "RIDE_CREATED", "rideId", rideId, "creatorId", creatorId, "title", title));
     }
 
+    public void publishPlanChanged(UUID rideId,UUID actor,java.util.List<com.ridersync.rides.service.RidePlanSnapshot.Change> changes) {
+        try {
+            jdbc.queryForObject("SELECT rides_schema.publish_plan_update(?,?,'PLAN_CHANGED',?::jsonb)",
+                    Long.class,rideId,actor,json.writeValueAsString(changes));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Cannot serialize ride update",e);
+        }
+    }
+
     public void publishRideStatusChanged(UUID rideId, String status) {
         enqueue(rideId, Map.of("eventType", "RIDE_STATUS_CHANGED", "rideId", rideId, "status", status));
     }

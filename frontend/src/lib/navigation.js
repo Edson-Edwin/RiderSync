@@ -112,6 +112,22 @@ export function moveCheckpoint(points, index, direction) {
   return reordered;
 }
 
+function coordinate(value) {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string' && value.trim()) return Number(value);
+  return NaN;
+}
+
+export function hasStopCoordinates(stop) {
+  return Number.isFinite(stop?.lat) && Math.abs(stop.lat) <= 90 &&
+    Number.isFinite(stop?.lon) && Math.abs(stop.lon) <= 180;
+}
+
+export function rideWaypointName(value) {
+  const name = typeof value === 'string' ? value.trim() : '';
+  return Array.from(name).length <= 255 ? name : '';
+}
+
 export function normalizeWaypoints(ride, { keepUnplaced = false } = {}) {
   return [...(ride?.waypoints || [])]
     .sort(
@@ -123,12 +139,11 @@ export function normalizeWaypoints(ride, { keepUnplaced = false } = {}) {
       id: String(w.id || i),
       ...(w.stop_plan !== undefined ? { stop_plan: w.stop_plan } : w.stopPlan !== undefined ? { stop_plan: w.stopPlan } : {}),
       name: w.locationName || w.location_name || w.name || `Stop ${i + 1}`,
-      lat: Number(w.latitude ?? w.lat ?? NaN),
-      lon: Number(w.longitude ?? w.lon ?? w.lng ?? NaN),
+      lat: coordinate(w.latitude ?? w.lat),
+      lon: coordinate(w.longitude ?? w.lon ?? w.lng),
     }))
     .flatMap(point => {
-      if (Number.isFinite(point.lat) && Number.isFinite(point.lon) &&
-          Math.abs(point.lat) <= 90 && Math.abs(point.lon) <= 180) return [point];
+      if (hasStopCoordinates(point)) return [point];
       return keepUnplaced ? [{ ...point, lat: null, lon: null }] : [];
     });
 }

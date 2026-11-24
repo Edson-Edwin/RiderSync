@@ -1,3 +1,4 @@
+import 'notification_inbox_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/app_providers.dart';
@@ -8,11 +9,14 @@ import '../services/live_tracking_controller.dart';
 import '../core/network/api_client.dart';
 import '../models/user_model.dart';
 import '../models/contact_phone.dart';
+import '../models/person_name.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/entity_form.dart';
 import '../widgets/rider_avatar.dart';
 import 'garage_screen.dart';
+import 'ride_push_settings_screen.dart';
+import 'family_sharing_screen.dart';
 import 'emergency_sos_screen.dart';
 import 'invitations_screen.dart';
 import 'messages_screen.dart';
@@ -37,7 +41,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             title: 'Make it yours',
             includeEmptyOptionalFields: true,
             fields: [
-              FormFieldSpec('full_name', 'Full name', value: u.fullName),
+              FormFieldSpec('full_name', 'Full name',
+                  value: u.fullName,
+                  maxLength: null,
+                  normalize: normalizePersonName,
+                  validator: (value) =>
+                      value == normalizePersonName(u.fullName ?? '')
+                          ? null
+                          : personNameError(value)),
               FormFieldSpec('phone_number', 'Phone number',
                   value: u.phoneNumber,
                   optional: true,
@@ -53,6 +64,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   value: u.address, optional: true)
             ],
             onSave: (data) async {
+              if (data['full_name'] == normalizePersonName(u.fullName ?? '')) {
+                data.remove('full_name');
+              }
               final phone = data['phone_number'] as String;
               if (phone == (u.phoneNumber ?? '').trim()) {
                 data.remove('phone_number');
@@ -180,6 +194,24 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   'Your garage',
                   'Motorcycles ready for the road',
                   () => _open(const GarageScreen())),
+              const Divider(height: 1, indent: 56),
+              _row(
+                  Icons.location_on_outlined,
+                  'Location shared with me',
+                  'See rides shared with your account',
+                  () => _open(const FamilyInboxScreen())),
+              const Divider(height: 1, indent: 56),
+              _row(
+                  Icons.notifications_outlined,
+                  'Notifications',
+                  'Trip updates, reminders and delivery preferences',
+                  () => _open(const NotificationInboxScreen())),
+              const Divider(height: 1, indent: 56),
+              _row(
+                  Icons.phone_android_outlined,
+                  'Ride update notifications',
+                  'Manage alerts on this device',
+                  () => _open(const RidePushSettingsScreen())),
               const Divider(height: 1, indent: 56),
               _row(
                   Icons.mail_outline,

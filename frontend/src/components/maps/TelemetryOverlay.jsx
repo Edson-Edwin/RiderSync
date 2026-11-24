@@ -1,4 +1,6 @@
 import useReducedMotion from '../../hooks/useReducedMotion';
+import { Dialog, DialogContent } from '../arc/dialog/dialog';
+import { routeProfileLabel } from '../../lib/routeGuidance';
 import React from 'react';
 import { formatDuration, formatDistance } from '../../lib/navigation';
 import { createPortal } from 'react-dom';
@@ -11,7 +13,7 @@ import {
 } from 'lucide-react';
 
 const TelemetryOverlay = React.memo(({
-  navigation,
+  handoff, navigation,
   isNavigating,
   rideDraft,
   onCancelRideDraft,
@@ -33,7 +35,11 @@ const TelemetryOverlay = React.memo(({
   connectionError,
   sharingStatus,
   sharingError,
+  sharingExpiresAt,
+  lastSharedAt,
+  canShareGps,
   fitAllRiders,
+  follow,
   toggleLiveGpsTracking,
   is3D,
   toggle3D,
@@ -57,12 +63,39 @@ const TelemetryOverlay = React.memo(({
           </button>
           <button type="button" className={`map-live-details-toggle${sharingError || connectionError ? " has-error" : ""}`} aria-label="Live sharing details" aria-expanded={statusExpanded} aria-controls={statusId} onClick={() => setStatusExpanded(value => !value)}>{sharingError || connectionError ? "Issue" : "Details"}</button>
           </div>
+          {isLiveGpsTracking && <p>
+            Audience: Confirmed riders.
+            {sharingExpiresAt && <> Ends at <time dateTime={new Date(sharingExpiresAt).toISOString()}>{new Date(sharingExpiresAt).toLocaleTimeString()}</time>.</>}
+            {lastSharedAt && <> Last sent at <time dateTime={new Date(lastSharedAt).toISOString()}>{new Date(lastSharedAt).toLocaleTimeString()}</time>.</>}
+            {isNavigating && <button type="button" onClick={toggleLiveGpsTracking}>Stop sharing</button>}
+          </p>}
           <div id={statusId} className="map-live-details">
+          {follow?.options.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '.35rem .6rem', marginTop: '.35rem', pointerEvents: 'auto' }}>
+              <label>
+                Follow rider{' '}
+                <select value={follow.targetId} onChange={event => follow.choose(event.target.value)}
+                  style={{ maxWidth: 'min(230px, 54vw)', minHeight: '36px', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '2px 4px', color: '#0f172a', background: '#fff' }}>
+                  <option value="">Choose a confirmed rider</option>
+                  {follow.options.map(rider => <option key={rider.id} value={rider.id}>{rider.name}</option>)}
+                </select>
+              </label>
+              {follow.targetId && <button type="button" onClick={follow.stop}>Stop following</button>}
+              {follow.status && <p style={{ flexBasis: '100%', margin: 0 }}>{follow.status}</p>}
+            </div>
+          )}
           <div style={{ marginTop: 4 }}>
-            {connectionError || (connectionStatus === 'live' ? 'Receiving live rider updates' : connectionStatus === 'refreshing' ? 'Refreshing rider positions every 10 seconds' : 'Connecting to rider updates…')}
+            {connectionError || ({
+              live: 'Receiving live rider updates',
+              refreshing: 'Refreshing rider positions every 10 seconds',
+              waiting: 'Rider locations become available after the ride starts.',
+              unavailable: 'Confirmed ride membership is required to see live locations.',
+              ended: 'Live sharing is closed for this ride.',
+            }[connectionStatus] || 'Connecting to rider updates…')}
           </div>
           <div style={{ marginTop: 4, color: sharingError ? '#b45309' : '#475569' }}>
-            {sharingError || (sharingStatus === 'sharing' ? 'Your location is shared with this ride' : isLiveGpsTracking ? 'Waiting to share your GPS location…' : 'Your location sharing is off')}
+            {sharingError || (sharingStatus === 'sharing' ? 'Your location is shared with this ride' : sharingStatus === 'authorizing' ? 'Checking sharing permission…' :
+              isLiveGpsTracking ? 'Waiting to share your GPS location…' : 'Ride-group sharing is off')}
           </div>
           </div>
         </div>
@@ -97,7 +130,7 @@ const TelemetryOverlay = React.memo(({
                 onClick={onCancelRideDraft}
                 style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', border: 'none', padding: '0.6rem 1rem', borderRadius: '10px', fontSize: '0.85rem', fontWeight: '700', cursor: 'pointer' }}
               >
-                Cancel
+                Back to form
               </button>
             )}
             <button
@@ -140,9 +173,10 @@ const TelemetryOverlay = React.memo(({
             <Navigation size={26} />
           </div>
           <div style={{ flex: 1 }}>
+            <small>{routeProfileLabel(routeResult)} · Motorcycle access unverified</small>
             <div style={{ fontSize: '0.8rem', textTransform: 'uppercase', opacity: 0.8, fontWeight: '700' }}>Next Maneuver</div>
             <div style={{ fontSize: '1.1rem', fontWeight: '800', marginTop: '0.1rem' }}>
-              {navigation?.arrived ? 'You have arrived' : navigation?.busy ? 'Updating your route…' : navigation?.error || navigation?.progress?.instruction?.text || 'Follow the route to your next stop'}
+              {navigation?.error || (navigation?.arrived ? 'You have arrived' : navigation?.busy ? 'Updating your route…' : navigation?.progress?.instruction?.text || 'Follow the route to your next stop')}
             </div>
           </div>
           <button
@@ -154,6 +188,15 @@ const TelemetryOverlay = React.memo(({
         </motion.div>
       )}
 
+      {isNavigating && showInstructionsList && <Dialog open onOpenChange={setShowInstructionsList}>
+        <DialogContent title="Route instructions" description={routeProfileLabel(routeResult) + '. Motorcycle access is unverified.'}>
+          {navigation?.error || navigation?.busy
+            ? <p>{navigation.error || 'Updating the route…'}</p>
+            : routeResult?.instructions?.some(step => step.text)
+              ? <ol>{routeResult.instructions.filter(step => step.text).map((step, index) => <li key={index}>{step.text}</li>)}</ol>
+              : <p>The routing provider supplied no turn instructions.</p>}
+        </DialogContent>
+      </Dialog>}
       {/* NAVIGATION FOOTER */}
       {isNavigating && (
         <motion.div
@@ -163,15 +206,17 @@ const TelemetryOverlay = React.memo(({
         >
           <div>
             <div style={{ fontSize: '1.6rem', fontWeight: '800', color: 'var(--accent-teal)' }}>
-              {formatDuration(navigation?.progress?.remainingSeconds)}
+              {Number.isFinite(navigation?.progress?.remainingSeconds) ? 'Est. ' : ''}{formatDuration(navigation?.progress?.remainingSeconds)}
             </div>
             <div style={{ fontSize: '0.85rem', color: '#94a3b8', marginTop: '0.1rem' }}>
-              {formatDistance(navigation?.progress?.remaining ?? routeResult?.distance_meters ?? 0)} remaining
+              {Number.isFinite(navigation?.progress?.remaining ?? routeResult?.distance_meters)
+                ? formatDistance(navigation?.progress?.remaining ?? routeResult.distance_meters) + ' remaining' : 'Distance unavailable'}
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            {handoff}
+            <button aria-label="Show route instructions"
               onClick={() => setShowInstructionsList(!showInstructionsList)}
               style={{ background: 'rgba(255,255,255,0.15)', color: '#fff', border: 'none', padding: '0.8rem', borderRadius: '14px', cursor: 'pointer' }}
             >
@@ -190,17 +235,19 @@ const TelemetryOverlay = React.memo(({
       {/* Floating Action Dock */}
       {!isNavigating && (
         <div className="fab-dock">
-          <button
+          {(!hasRide || canShareGps || isLiveGpsTracking) && <button
             className={`fab-circle-btn ${isLiveGpsTracking && (!hasRide || sharingStatus === 'sharing') ? 'primary' : ''}`}
             onClick={toggleLiveGpsTracking}
-            title="My GPS Location"
+            aria-label={isLiveGpsTracking ? 'Stop GPS' : hasRide ? 'Share GPS with ride members' : 'Use local GPS'}
+            title={isLiveGpsTracking ? 'Stop GPS' : hasRide ? 'Share GPS with ride members' : 'Use local GPS'}
           >
             <Radio size={20} className={isLiveGpsTracking ? 'animate-pulse' : ''} />
-          </button>
+          </button>}
 
           <button
             className="fab-circle-btn"
             onClick={fitAllRiders}
+            aria-label="Fit all riders"
             title="View All Riders"
           >
             <Users size={20} />

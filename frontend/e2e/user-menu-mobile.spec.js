@@ -11,7 +11,10 @@ test('desktop profile menu supports keyboard navigation, outside dismissal and t
   const menu = page.getByRole('menu', { name: /^Account menu,/ });
   await expect(menu.getByRole('menuitem', { name: 'Profile', exact: true })).toBeFocused();
   await expect(menu.getByText(mobileUser.email, { exact: true })).toBeVisible();
-  await expect(menu.getByRole('menuitem')).toHaveCount(5);
+  await expect(menu.getByRole('menuitem')).toHaveText([
+    'Profile', 'Notifications', 'Account security', 'Shared locations',
+    'SOS · Request help', 'My Garage', 'My Tickets', 'Sign out',
+  ]);
   await page.keyboard.press('End'); await expect(menu.getByRole('menuitem', { name: 'Sign out', exact: true })).toBeFocused();
   await page.keyboard.press('Home'); await expect(menu.getByRole('menuitem', { name: 'Profile', exact: true })).toBeFocused();
   await page.keyboard.press('m'); await expect(menu.getByRole('menuitem', { name: 'My Garage', exact: true })).toBeFocused();
@@ -25,6 +28,8 @@ test('desktop profile menu supports keyboard navigation, outside dismissal and t
   await expect(menu).toHaveCount(0);
   await account(page).focus(); await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('menuitem', { name: 'Profile', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'Notifications', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('menuitem', { name: 'Account security', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');

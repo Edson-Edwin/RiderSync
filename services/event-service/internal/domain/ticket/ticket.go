@@ -23,6 +23,9 @@ type Ticket struct {
 	PaymentIntentID *string      `json:"payment_intent_id,omitempty"`
 	Status          TicketStatus `json:"status"`
 	QRCodeHash      string       `json:"qr_code_hash"`
+	Currency        *string      `json:"currency"`
+	PricePaidMinor  *int64       `json:"price_paid_minor"`
+	RefundAvailable bool         `json:"refund_available"`
 	PricePaid       float64      `json:"price_paid"`
 	CreatedAt       time.Time    `json:"created_at"`
 	UpdatedAt       time.Time    `json:"updated_at"`

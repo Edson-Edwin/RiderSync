@@ -84,7 +84,8 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('paid tickets expose entry QR, cancelled tickets never do',
+  testWidgets(
+      'paid and cancelled historical ticket records never provide entry credentials',
       (tester) async {
     ApiClient.client = MockClient((request) async {
       expect(request.url.path, '/api/v1/users/me/tickets');
@@ -107,11 +108,12 @@ void main() {
       ]);
     });
     await host(tester, const TicketsScreen());
-    expect(find.byType(QrImageView), findsOneWidget);
-    expect(find.text('Scan for entry'), findsOneWidget);
+    expect(find.byType(QrImageView), findsNothing);
+    expect(find.text('Scan for entry'), findsNothing);
     await tester.drag(find.byType(ListView), const Offset(0, -500));
     await tester.pumpAndSettle();
-    expect(find.text('This ticket is not valid for entry.'), findsOneWidget);
+    expect(
+        find.textContaining('paid-event entry pass unavailable'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 

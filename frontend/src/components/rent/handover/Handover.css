@@ -1,0 +1,11 @@
+.rental-handover, .handover-form, .rental-handover section { display: grid; gap: .65rem; min-width: 0; }
+.rental-handover section { padding-block: 1rem; border-top: 1px solid var(--border-color, #d4d4d8); }
+.handover-form label, .condition-record { display: grid; gap: .3rem; }
+.handover-form input, .handover-form select, .handover-form textarea { width: 100%; padding: .5rem; color: inherit; background: var(--bg-main, white); border: 1px solid var(--border-color, #aaa); border-radius: .4rem; }
+.handover-form fieldset { padding: .6rem; min-width: 0; }
+.rental-handover button, .handover-queue button { justify-self: start; border: 1px solid currentColor; padding: .4rem .65rem; border-radius: .4rem; }
+.rental-handover button:disabled { opacity: .55; }
+.handover-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-block: .4rem; }
+.condition-values { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.condition-values dd, .rental-handover p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.handover-evidence { display: block; max-width: 100%; max-height: 25rem; object-fit: contain; margin-block: .5rem; }

@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"github.com/ridersync/platform"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // All GPS routes require membership, including read-only nearby queries.
@@ -41,7 +43,16 @@ func gpsProtected(next http.HandlerFunc) http.HandlerFunc {
 			http.Error(w, "ride_id required", 400)
 			return
 		}
-		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, platform.Env("RIDE_SERVICE_URL", "http://ride-service:8082")+"/api/v1/rides/"+url.PathEscape(ride)+"/membership", nil)
+		if r.URL.Path == "/api/v1/gps/location" && r.Method == http.MethodPost {
+			err := platform.CheckRideLocationGrant(r.Context(), httpClient, gpsRideService(), r.Header.Get("Authorization"), ride, r.Header.Get(platform.RideSharingGrantHeader))
+			if err != nil {
+				writeGPSConsentError(w, err)
+				return
+			}
+			next(w, r)
+			return
+		}
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, gpsRideService()+"/api/v1/rides/"+url.PathEscape(ride)+"/membership", nil)
 		if err != nil {
 			http.Error(w, "Membership unavailable", 503)
 			return
@@ -75,4 +86,33 @@ func gpsProtected(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+
+func gpsRideService() string {
+	return strings.TrimRight(platform.Env("RIDE_SERVICE_URL", "http://ride-service:8082"), "/")
+}
+
+func writeGPSConsentError(w http.ResponseWriter, err error) {
+	if errors.Is(err, platform.ErrSharingDenied) {
+		http.Error(w, "Active ride sharing required", 403)
+		return
+	}
+	http.Error(w, "Sharing consent unavailable", 503)
+}
+
+func consentedGPSPositions(w http.ResponseWriter, r *http.Request, ride string, positions []LocationUpdate) ([]LocationUpdate, bool) {
+	senders, err := platform.RideLocationSenders(r.Context(), httpClient, gpsRideService(), r.Header.Get("Authorization"), ride)
+	if err != nil {
+		writeGPSConsentError(w, err)
+		return nil, false
+	}
+	active := positions[:0]
+	now := time.Now()
+	for _, position := range positions {
+		if senders[position.UserID].Allows(position.GrantID, now) && position.SpeedKmh != -1 {
+			position.GrantID = ""
+			active = append(active, position)
+		}
+	}
+	return active, true
 }

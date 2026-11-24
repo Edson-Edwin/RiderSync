@@ -13,6 +13,16 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
 class HostedRoutingTest {
+    @Test void localPlannerCanKeepStopsWithoutInventingUnavailableRoadTotals() {
+        GraphHopperClient client=new GraphHopperClient("http://unused");
+        var server=MockRestServiceServer.bindTo((RestTemplate)ReflectionTestUtils.getField(client,"restTemplate")).build();
+        var a=new RideDto.WaypointRequest(); a.setLatitude(9.0);a.setLongitude(76.0);
+        var b=new RideDto.WaypointRequest(); b.setLatitude(10.0);b.setLongitude(77.0);
+        server.expect(anything()).andRespond(withSuccess("{\"paths\":[{}]}",MediaType.APPLICATION_JSON));
+        var unknown=client.calculateRoute(List.of(a,b));
+        assertNull(unknown.getDistanceKm());assertNull(unknown.getDurationMin());assertEquals("unavailable",unknown.getProvider());
+        server.verify();
+    }
     @Test
     void usesLongitudeLatitudeAndConvertsRoadUnitsWithOneMatrixRequest() {
         GraphHopperClient client = new GraphHopperClient("http://unused");

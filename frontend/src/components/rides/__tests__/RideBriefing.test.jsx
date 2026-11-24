@@ -6,7 +6,7 @@ import { RidesAPI, RoutingAPI } from '../../../api';
 import { prepareBriefing, stopPlanError, stopPlanPayload } from '../../../lib/rideBriefing';
 
 vi.mock('../../../api', async original => ({ ...await original(), RidesAPI: { create: vi.fn() }, RoutingAPI: { geocode: vi.fn() } }));
-beforeEach(() => { vi.resetAllMocks(); RoutingAPI.geocode.mockResolvedValue({ hits: [{ latitude: 9, longitude: 76 }] }); });
+beforeEach(() => { vi.resetAllMocks(); RoutingAPI.geocode.mockResolvedValue({ results: [{ name: 'Lookout', latitude: 9, longitude: 76 }] }); });
 const change = (text, value) => fireEvent.change(screen.getByLabelText(text), { target: { value } });
 it('publishes optional skills and stop details from the normal planner, preserving zero dwell', async () => {
   render(<CreateRideForm />);
@@ -17,12 +17,15 @@ it('publishes optional skills and stop details from the normal planner, preservi
   fireEvent.click(screen.getByRole('button', { name: 'Next: Route Details' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Add Stopover' }));
   fireEvent.change(screen.getByPlaceholderText('Stopover 1'), { target: { value: 'Lookout' } });
+  const stop = within(screen.getByRole('group', { name: 'Stopover 1' }));
+  fireEvent.click(stop.getByRole('button', { name: 'Find places' }));
+  fireEvent.click(await stop.findByRole('button', { name: /^Lookout/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Plan checkpoint 1' })); change('Stop type', 'REST');
   change('Planned stop time (minutes)', '0'); change('Facilities', 'Water');
   fireEvent.click(screen.getByRole('button', { name: 'Next: Review Ride' }));
   const review = await screen.findByRole('dialog', { name: 'Review your ride' });
   expect(within(review).getByText('New-rider friendly')).toBeInTheDocument();
-  expect(within(review).getByText('Lookout · Rest · 0 min · Water')).toBeInTheDocument();
+  expect(within(review).getByText('Lookout', { exact: true }).closest('li')).toHaveTextContent('Lookout · 9, 76 · Rest · 0 min · Water');
   fireEvent.click(within(review).getByRole('button', { name: 'Publish Ride' }));
   await waitFor(() => expect(RidesAPI.create).toHaveBeenCalledOnce());
   const payload = RidesAPI.create.mock.calls[0][0];

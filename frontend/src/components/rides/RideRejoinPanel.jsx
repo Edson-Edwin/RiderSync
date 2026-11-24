@@ -123,7 +123,7 @@ export default function RideRejoinPanel({ ride, userId }) {
         {plan.status === 'REQUESTED' && <button disabled={busy} onClick={e => ask(e, 'CANCEL', plan)}>Cancel rejoin plan</button>}
       </div>}
       {own && fresh && plan.status === 'ACCEPTED' && validDestination(plan) &&
-        <RejoinDirections key={plan.id + '-' + plan.revision} plan={plan} verify={verify} now={now} vehicleProfile={ride.vehicle_profile || ride.vehicleProfile || 'motorcycle'} />}
+        <RejoinDirections key={plan.id + '-' + plan.revision} plan={plan} ride={ride} userId={userId} verify={verify} now={now} vehicleProfile={ride.vehicle_profile || ride.vehicleProfile || 'motorcycle'} />}
       {!own && manageable && fresh && ongoing(plan.status) && <div className="roll-call-actions">
         <button disabled={busy || !options.length} onClick={e => ask(e, 'PROPOSE', plan, plan.user_id)}>{plan.status === 'REQUESTED' ? 'Propose regroup point' : 'Change regroup point'}</button>
         <button disabled={busy} onClick={e => ask(e, 'CANCEL', plan, plan.user_id)}>Cancel rejoin plan</button>

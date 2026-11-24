@@ -13,6 +13,7 @@ import '../services/api_service.dart';
 import '../services/location_service.dart';
 import '../services/routing_service.dart';
 import '../widgets/app_ui.dart';
+import 'ride_updates_screen.dart';
 
 Future<bool> _openDirections(Uri uri) =>
     launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -382,6 +383,11 @@ class _RideRejoinScreenState extends State<RideRejoinScreen>
 
   Future<void> _directions(RejoinPlan plan) async {
     if (!await _verify(plan) || !mounted) return;
+    if (!await reviewBeforeRideNavigation(context, widget.ride.id,
+            action: 'Open Maps') ||
+        !mounted ||
+        !await _verify(plan) ||
+        !mounted) return;
     try {
       if (await widget.openDirections(plan.directions!)) return;
     } catch (_) {}
@@ -491,7 +497,7 @@ class _RideRejoinScreenState extends State<RideRejoinScreen>
             onPressed: _writing ? null : () => _directions(p),
             child: const Text('Open fixed stop in Maps')),
         const Text(
-            'External directions keep this destination. Check RiderSync for changes when stopped.'),
+            'Google Maps uses driving directions to this fixed stop. Motorcycle access is unverified. Check RiderSync for changes when stopped.'),
         OutlinedButton(
             onPressed: _writing || _routing ? null : () => _estimate(p),
             child:
@@ -500,9 +506,8 @@ class _RideRejoinScreenState extends State<RideRejoinScreen>
         if (_routeError != null) Text(_routeError!),
         if (_route != null && _origin != null && _usable(_origin!)) ...[
           Text(
-              'Estimated route: ${_route!.distanceKm.toStringAsFixed(1)} km${_route!.duration.isEmpty ? ' · travel time unavailable' : ' · about ${_route!.duration}'}'),
-          const Text(
-              'Traffic, stops and road conditions can change this estimate.'),
+              '${_route!.straightLine ? 'Straight-line distance' : 'Estimated route'}: ${_route!.distanceKm.toStringAsFixed(1)} km${_route!.duration.isEmpty ? ' · travel time unavailable' : ' · about ${_route!.duration}'}'),
+          Text(_route!.profileLabel),
           if (_route!.instructions.isNotEmpty)
             ExpansionTile(title: const Text('Route directions'), children: [
               for (final step in _route!.instructions)
