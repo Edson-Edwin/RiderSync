@@ -54,7 +54,8 @@ void main() {
     ApiClient.setBaseUrl('http://localhost/api/v1');
   });
   tearDown(() => ApiClient.client.close());
-  http.Response ok(Object value) => http.Response(jsonEncode(value), 200);
+  http.Response ok(Object value) => http.Response(jsonEncode(value), 200,
+      headers: {'content-type': 'application/json; charset=utf-8'});
   Future<void> host(WidgetTester tester, Widget child,
       {double scale = 1}) async {
     tester.view.physicalSize = const Size(320, 568);
@@ -377,8 +378,18 @@ void main() {
   testWidgets(
       'dated search compares identical intervals and carries the cheapest unit and disclosed terms into review',
       (tester) async {
-    final pickup = DateTime.now().toUtc().add(const Duration(days: 30));
+    final now = DateTime.now().toUtc();
+    final pickup = DateTime.utc(now.year, now.month, now.day + 30, 4, 30);
     final dropoff = pickup.add(const Duration(days: 2));
+    String kolkataTime(DateTime instant) => instant
+        .add(const Duration(hours: 5, minutes: 30))
+        .toIso8601String()
+        .replaceFirst('Z', '+05:30');
+    const zone = 'Asia/Kolkata';
+    final interval = {
+      'startTime': pickup.toIso8601String(),
+      'endTime': dropoff.toIso8601String(),
+    };
     final rows = [
       for (final id in ['Classic', 'Hunter'])
         {
@@ -399,20 +410,58 @@ void main() {
         }
     ];
     Map? bookingRequest;
+    var availabilityChecks = 0;
     ApiClient.client = MockClient((request) async {
-      if (request.url.path.endsWith('/nearby')) {
-        expect(
-            request.url.queryParameters['startTime'], pickup.toIso8601String());
-        expect(
-            request.url.queryParameters['endTime'], dropoff.toIso8601String());
+      final path = request.url.path;
+      if (path == '/api/v1/rent/bikes/nearby' && request.method == 'GET') {
+        expect(request.url.queryParameters, containsPair('pricing', 'ALL'));
+        for (final entry in interval.entries) {
+          expect(request.url.queryParameters,
+              containsPair(entry.key, entry.value));
+        }
         return ok({'data': rows, 'total': 2, 'total_pages': 1});
       }
-      if (request.method == 'POST') {
-        bookingRequest = jsonDecode(request.body);
-        return ok(booking);
+      if (path == '/api/v1/rent/bikes/Hunter/availability' &&
+          request.method == 'GET') {
+        availabilityChecks++;
+        expect(request.url.queryParameters, interval);
+        return ok({
+          'available': true,
+          'pickupLocalTime': kolkataTime(pickup),
+          'returnLocalTime': kolkataTime(dropoff),
+          'pickupTimeZone': zone,
+        });
       }
-      return ok(rows
-          .singleWhere((row) => row['id'] == request.url.pathSegments.last));
+      if (path == '/api/v1/rent/bookings' && request.method == 'POST') {
+        bookingRequest = jsonDecode(request.body);
+        return ok({
+          ...booking,
+          ...interval,
+          'listingId': 'Hunter',
+          'currency': 'INR',
+          'totalAmount': 1200,
+        });
+      }
+      expect(path, '/api/v1/rent/bikes/Hunter');
+      expect(request.method, 'GET');
+      return ok({
+        ...rows.singleWhere((row) => row['id'] == 'Hunter'),
+        'pickupSchedule': {
+          'timeZone': zone,
+          'windows': [
+            for (final day in const [
+              'MONDAY',
+              'TUESDAY',
+              'WEDNESDAY',
+              'THURSDAY',
+              'FRIDAY',
+              'SATURDAY',
+              'SUNDAY',
+            ])
+              {'day': day, 'open': '08:00', 'close': '18:00'},
+          ],
+        },
+      });
     });
     await host(
         tester,
@@ -439,28 +488,51 @@ void main() {
     await tester.tap(find.text('Compare 2 rentals'));
     await tester.pumpAndSettle();
     expect(find.text('Compare rentals'), findsOneWidget);
-    expect(
-        find.descendant(
-            of: find.byType(AlertDialog),
-            matching: find.text('Fuel policy: Full to full')),
-        findsNWidgets(2));
+    for (final line in [
+      'Trip rental: ₹1200.00 · 2 × ₹600.00 per day',
+      'Included distance: 200 km',
+      'Fuel policy: Full to full',
+      'Pickup hours: 08:00–18:00',
+    ]) {
+      expect(
+          find.descendant(
+              of: find.byType(AlertDialog), matching: find.text(line)),
+          findsNWidgets(2));
+    }
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
-    // The second bike is in the current scroll window.
-    await tester.ensureVisible(find.text('Hunter'));
-    await tester.tap(find.text('Hunter'));
+    final hunter = find.text('Hunter');
+    await tester.scrollUntilVisible(hunter, -100,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.tap(hunter);
     await tester.pumpAndSettle();
     await reveal(tester, find.text('Review booking'));
     await tester.tap(find.text('Review booking'));
     await tester.pumpAndSettle();
+    expect(availabilityChecks, 1);
+    expect(
+        find.textContaining(
+            RegExp(r'Venue pickup: .*Asia/Kolkata \(UTC\+05:30\)')),
+        findsOneWidget);
+    expect(
+        find.textContaining(
+            RegExp(r'Venue return: .*Asia/Kolkata \(UTC\+05:30\)')),
+        findsOneWidget);
     expect(find.text('Rental rate (INR): 600.00 per DAILY'), findsOneWidget);
     expect(find.text('Estimated total (INR): 1200.00'), findsOneWidget);
     await tester.tap(find.text('Send request'));
     await tester.pumpAndSettle();
+    expect(bookingRequest?['listingId'], 'Hunter');
     expect(bookingRequest?['pricingUnit'], 'DAILY');
     expect(bookingRequest?['startTime'], pickup.toIso8601String());
     expect(bookingRequest?['endTime'], dropoff.toIso8601String());
-    expect(bookingRequest?['reviewedQuote']['pricingSelection'], 'ALL');
+    expect(bookingRequest?['reviewedQuote'], {
+      'currency': 'INR',
+      'unitPrice': '600.00',
+      'totalAmount': '1200.00',
+      'pricingSelection': 'ALL',
+    });
     expect(bookingRequest?['reviewedTermsKey'], 'terms-1');
   });
 

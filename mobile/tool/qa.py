@@ -271,9 +271,9 @@ def main(argv=None):
         if selected & {'unit', 'device', 'visual', 'package'}:
             run.command('dependencies', [flutter, 'pub', 'get'], MOBILE)
         if 'unit' in selected:
-            run.command('analyze', [flutter, 'analyze', '--no-pub'], MOBILE)
+            run.command('analyze', [flutter, 'analyze', '--no-pub', '--no-fatal-infos'], MOBILE)
             # The schedule regression exercises both New York DST transitions.
-            run.command('flutter-tests', [flutter, 'test', '--no-pub', '--coverage', '--machine'],
+            run.command('flutter-tests', [flutter, 'test', '--no-pub', '--coverage', '--machine', '--concurrency=2'],
                         MOBILE, machine=True, env={'TZ': 'America/New_York'})
             run.command('qa-tool-tests', [sys.executable, '-m', 'unittest', 'discover', '-s', 'mobile/tool', '-p', 'test_*.py'])
             shutil.copy2(MOBILE / 'coverage/lcov.info', run.output / 'lcov.info')

@@ -55,9 +55,15 @@ class RideMap extends StatelessWidget {
                     borderStrokeWidth: 2)
               ]),
             MarkerLayer(markers: markers),
-            const SimpleAttributionWidget(
-                source: Text('© OpenStreetMap contributors'),
-                alignment: Alignment.bottomRight),
+            Align(
+                alignment: Alignment.bottomRight,
+                child: ColoredBox(
+                    color: Theme.of(context).colorScheme.surface,
+                    child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Text('© OpenStreetMap contributors',
+                            textAlign: TextAlign.end,
+                            style: TextStyle(fontSize: 11))))),
           ]);
 }
 

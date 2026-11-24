@@ -124,7 +124,7 @@ class RideModel {
           'UNSCHEDULED' => RideScheduleState.unscheduled,
           _ when departureMode == 'IMMEDIATE' => RideScheduleState.immediate,
           _ when departure == null => RideScheduleState.unscheduled,
-          _ when departure!.isAfter(now) => RideScheduleState.upcoming,
+          _ when departure.isAfter(now) => RideScheduleState.upcoming,
           _ => RideScheduleState.overdue,
         };
       default:

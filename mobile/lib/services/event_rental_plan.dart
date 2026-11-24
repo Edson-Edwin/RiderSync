@@ -32,8 +32,8 @@ class EventRentalPlan {
         : null;
     return EventRentalPlan._(
         name.isEmpty ? 'Event venue' : name,
-        hasPin ? (lat as num).toDouble() : null,
-        hasPin ? (lon as num).toDouble() : null,
+        hasPin ? lat.toDouble() : null,
+        hasPin ? lon.toDouble() : null,
         start,
         end,
         proposedStart != null &&

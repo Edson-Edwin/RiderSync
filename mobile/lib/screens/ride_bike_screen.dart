@@ -40,8 +40,14 @@ class _RideBikeState extends State<RideBikeScreen> {
     session = SecureStorage.sessionChanges.listen((_) {
       if (mounted) setState(() {});
     });
-    choice = readChoice();
-    roster = GarageReadinessService.roster(widget.rideId, page);
+    choice = readChoice()..ignore();
+    roster = GarageReadinessService.roster(widget.rideId, page)..ignore();
+  }
+
+  Future<List<MotorcycleModel>> readGarage() {
+    // A fast failure can arrive before the newly mounted FutureBuilder listens.
+    // It still receives the same error so it can offer a retry.
+    return ApiService.listMotorcycles()..ignore();
   }
 
   Future<Map> readChoice() async {
@@ -53,7 +59,7 @@ class _RideBikeState extends State<RideBikeScreen> {
       revision = data['revision'] as String;
       make.text = data['make'] as String? ?? '';
       model.text = data['model'] as String? ?? '';
-      if (kind == 'GARAGE') garage = ApiService.listMotorcycles();
+      if (kind == 'GARAGE') garage = readGarage();
     }
     return data;
   }
@@ -64,7 +70,7 @@ class _RideBikeState extends State<RideBikeScreen> {
         bike = null;
         make.clear();
         model.clear();
-        if (kind == 'GARAGE') garage = ApiService.listMotorcycles();
+        if (kind == 'GARAGE') garage = readGarage();
       });
 
   Future<void> save() async {
@@ -97,15 +103,16 @@ class _RideBikeState extends State<RideBikeScreen> {
       if (current)
         setState(() {
           message = 'Ride motorcycle saved.';
-          choice = readChoice();
-          roster = GarageReadinessService.roster(widget.rideId, page = 0);
+          choice = readChoice()..ignore();
+          page = 0;
+          roster = GarageReadinessService.roster(widget.rideId, page)..ignore();
         });
     } catch (e) {
       if (current)
         setState(() {
           if (e is ServerException && e.statusCode == 409) {
             message = 'The saved choice changed. Review it and choose again.';
-            choice = readChoice();
+            choice = readChoice()..ignore();
           } else {
             message = friendlyError(e);
           }
@@ -130,7 +137,9 @@ class _RideBikeState extends State<RideBikeScreen> {
           return TextButton(
               onPressed: busy
                   ? null
-                  : () => setState(() => garage = ApiService.listMotorcycles()),
+                  : () => setState(() {
+                        garage = readGarage();
+                      }),
               child: const Text('Garage unavailable. Retry'));
         if (!snap.hasData) return const LinearProgressIndicator();
         final bikes = snap.requireData;
@@ -171,8 +180,9 @@ class _RideBikeState extends State<RideBikeScreen> {
                       return const LinearProgressIndicator();
                     if (snap.hasError)
                       return TextButton(
-                          onPressed: () =>
-                              setState(() => choice = readChoice()),
+                          onPressed: () => setState(() {
+                                choice = readChoice()..ignore();
+                              }),
                           child: Text(
                               '${friendlyError(snap.error!)} Retry choice'));
                     return Column(
@@ -256,6 +266,8 @@ class _RideBikeState extends State<RideBikeScreen> {
                     ]);
                   }),
             ]));
-  void setPage(int value) => setState(() =>
-      roster = GarageReadinessService.roster(widget.rideId, page = value));
+  void setPage(int value) => setState(() {
+        page = value;
+        roster = GarageReadinessService.roster(widget.rideId, page)..ignore();
+      });
 }

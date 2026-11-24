@@ -73,7 +73,7 @@ bool sameDraftValue(dynamic a, dynamic b) {
 class RideDraftService {
   static const _path = '/rides/me/draft';
   static const _vault = FlutterSecureStorage();
-  static Future<void> _writes = Future.value();
+  static Future<void>? _writes;
   static final Map<String, int> _leases = {};
   final int account = SecureStorage.sessionGeneration;
   final void Function() changed;
@@ -142,7 +142,8 @@ class RideDraftService {
         throw const FormatException('Sign in again to save ride drafts.');
       _check();
       // Drain the previous planner's device writes before taking its lease.
-      await _writes;
+      final writes = _writes;
+      if (writes != null) await writes;
       _check();
       _key = 'ride_planner_v1_${base64UrlEncode(utf8.encode(jsonEncode([
             ApiClient.baseUrl,
@@ -180,7 +181,7 @@ class RideDraftService {
       'deleting': deleting,
       'publish': pendingPublish
     });
-    final save = _writes.then((_) async {
+    Future<void> write() async {
       if (_leases[key] != lease) return;
       try {
         await _vault.write(key: key, value: encoded);
@@ -190,8 +191,17 @@ class RideDraftService {
         _notify();
         rethrow;
       }
-    });
-    _writes = save.catchError((Object _) {});
+    }
+
+    final previous = _writes;
+    final save = previous == null
+        ? Future.microtask(write)
+        : previous.then((_) => write());
+    final done = save.catchError((Object _) {});
+    _writes = done;
+    unawaited(done.then((_) {
+      if (identical(_writes, done)) _writes = null;
+    }));
     return save;
   }
 

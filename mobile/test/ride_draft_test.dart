@@ -73,6 +73,28 @@ class DraftServer {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('reopening waits for pending device edits and syncs the newest draft',
+      () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    await account('queued-edits');
+    final server = DraftServer();
+    ApiClient.client = MockClient(server.call);
+    addTearDown(() => ApiClient.client.close());
+    final first = RideDraftService(() {});
+    addTearDown(first.leave);
+    await first.open();
+    first.edit({...emptyRideDraft(), 'title': 'Breakfast ride'});
+    first.edit({...emptyRideDraft(), 'title': 'Coastal breakfast ride'});
+    expect(server.draft, isNull);
+
+    final reopened = RideDraftService(() {});
+    await reopened.open();
+    expect(reopened.draft?['title'], 'Coastal breakfast ride');
+    expect(server.draft, reopened.draft);
+    expect(server.revision, 1);
+    expect(reopened.dirty, isFalse);
+  });
+
   test(
       'autosave recovers incomplete stops and web fields, handles lost saves and explicit conflicts',
       () async {

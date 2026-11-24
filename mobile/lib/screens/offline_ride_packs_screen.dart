@@ -68,7 +68,11 @@ class _OfflineRidePacksScreenState extends State<OfflineRidePacksScreen> {
                           MaterialPageRoute(
                               builder: (_) =>
                                   OfflineRidePackScreen(rideId: p.rideId)));
-                      if (mounted) setState(() => _list = _load());
+                      if (mounted) {
+                        setState(() {
+                          _list = _load();
+                        });
+                      }
                     })
             ]);
           }));

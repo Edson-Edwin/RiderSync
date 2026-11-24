@@ -148,18 +148,25 @@ void main() {
     await t.tap(find.text('Review updated pack'));
     await t.pumpAndSettle();
     expect(find.textContaining('2. Fort Kochi'), findsOneWidget);
+    final packScroll = find.descendant(
+        of: find.byType(OfflineRidePackScreen),
+        matching: find.byType(Scrollable)).first;
     await t.scrollUntilVisible(find.text('Replace saved pack'), 240,
-        scrollable: find.byType(Scrollable));
+        scrollable: packScroll);
     await t.tap(find.text('Replace saved pack'));
     await t.pumpAndSettle();
     expect((await store.read('ride'))!, contains('Fort Kochi'));
     await t.scrollUntilVisible(find.text('Delete offline pack'), 240,
-        scrollable: find.byType(Scrollable));
+        scrollable: packScroll);
     await t.tap(find.text('Delete offline pack'));
     await t.pumpAndSettle();
     await t.tap(find.text('Delete'));
     await t.pumpAndSettle();
     expect(await store.list(), isEmpty);
+    // The vault operation may finish after the dialog animation. Render the
+    // resulting pop and the list's refreshed storage snapshot before asserting.
+    await t.pumpAndSettle();
+    expect(find.byType(OfflineRidePackScreen), findsNothing);
     expect(find.textContaining('No packs saved'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });

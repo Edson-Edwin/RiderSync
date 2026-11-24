@@ -303,6 +303,14 @@ void main() {
     expect(find.text('Manage event'), findsNothing);
   });
 
+  Future<void> reveal(WidgetTester tester, Finder finder,
+      {double delta = 180}) async {
+    await tester.scrollUntilVisible(finder, delta,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(finder.hitTestable(), findsOneWidget);
+  }
+
   Future<void> tapFormItem(WidgetTester tester, Finder finder) async {
     await tester.scrollUntilVisible(finder, 180,
         scrollable: find.byType(Scrollable).first);
@@ -622,6 +630,7 @@ void main() {
         return reply(event);
       });
       Future<void> openEditor() async {
+        await reveal(tester, find.text('Manage event'), delta: -180);
         await tester.tap(find.text('Manage event'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Edit event'));
@@ -642,12 +651,12 @@ void main() {
       await tapFormItem(tester, find.text('Save changes'));
       expect(patches.single.containsKey('capacity'), isTrue);
       expect(patches.single['capacity'], isNull);
-      expect(find.text('2 attending · Unlimited capacity'), findsOneWidget);
+      await reveal(tester, find.text('2 attending · Unlimited capacity'));
       await openEditor();
       expect(tester.widget<TextFormField>(input).controller!.text, isEmpty);
       await tapFormItem(tester, find.text('Save changes'));
       expect(patches.last.containsKey('capacity'), isFalse);
-      expect(find.text('2 attending · Unlimited capacity'), findsOneWidget);
+      await reveal(tester, find.text('2 attending · Unlimited capacity'));
     });
   }
 
@@ -699,7 +708,7 @@ void main() {
         findsOneWidget);
     await saveCapacity('4');
     expect(sent, [1, 4]);
-    expect(find.text('2 attending · 2 of 4 places available'), findsOneWidget);
+    await reveal(tester, find.text('2 attending · 2 of 4 places available'));
   });
 
   testWidgets(
@@ -719,13 +728,13 @@ void main() {
       });
     });
     await host(tester);
-    expect(find.text('Leave waitlist'), findsOneWidget);
+    await reveal(tester, find.text('Leave waitlist'));
     unlimited = true;
     await tester.tap(find.byTooltip('Refresh event'));
     await tester.pumpAndSettle();
-    expect(find.text('3 attending · Unlimited capacity'), findsOneWidget);
-    expect(find.text('Your place is confirmed.'), findsOneWidget);
-    expect(find.text('Cancel my RSVP'), findsOneWidget);
+    await reveal(tester, find.text('3 attending · Unlimited capacity'));
+    await reveal(tester, find.text('Your place is confirmed.'));
+    await reveal(tester, find.text('Cancel my RSVP'));
     expect(find.text('Leave waitlist'), findsNothing);
   });
 

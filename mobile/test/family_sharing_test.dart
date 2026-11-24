@@ -120,7 +120,8 @@ void main() {
   testWidgets(
       'family viewer clears exact location before showing a failed or backgrounded screen',
       (tester) async {
-    var fail = false;
+    Completer<http.Response>? resumedResponse;
+    var pointReads = 0;
     ApiClient.client = MockClient((r) async {
       final now = DateTime.now().toUtc();
       final grant = {
@@ -130,7 +131,9 @@ void main() {
       };
       if (r.url.path.endsWith('/family-shares'))
         return http.Response(jsonEncode([grant]), 200);
-      if (fail) return http.Response('', 403);
+      pointReads++;
+      final pending = resumedResponse;
+      if (pending != null) return pending.future;
       return http.Response(
           jsonEncode({
             ...grant,
@@ -149,13 +152,29 @@ void main() {
     await tester.tap(find.text('Riya'));
     await tester.pumpAndSettle();
     expect(find.textContaining('12.900000'), findsOneWidget);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    final foregroundPointReads = pointReads;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump();
     expect(find.textContaining('12.900000'), findsNothing);
-    fail = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.textContaining('12.900000'), findsNothing);
+    expect(pointReads, foregroundPointReads);
+    final denial = Completer<http.Response>();
+    resumedResponse = denial;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(pointReads, foregroundPointReads + 1);
+    expect(find.textContaining('12.900000'), findsNothing);
+    denial.complete(http.Response('', 403));
     await tester.pumpAndSettle();
     expect(find.textContaining('12.900000'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.textContaining('You do not have permission to do that.'),
+        findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

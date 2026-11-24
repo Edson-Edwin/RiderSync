@@ -285,6 +285,7 @@ class _RentalsScreenState extends State<RentalsScreen> {
                 if (_dated)
                   DropdownButtonFormField<String>(
                       initialValue: _datedSort,
+                      isExpanded: true,
                       decoration:
                           const InputDecoration(labelText: 'Sort rentals'),
                       items: [
@@ -294,7 +295,9 @@ class _RentalsScreenState extends State<RentalsScreen> {
                           'distance': 'Nearest pickup'
                         }.entries)
                           DropdownMenuItem(
-                              value: option.key, child: Text(option.value))
+                              value: option.key,
+                              child: Text(option.value,
+                                  overflow: TextOverflow.ellipsis))
                       ],
                       onChanged: (value) {
                         if (value != null) {

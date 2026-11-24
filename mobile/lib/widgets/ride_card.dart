@@ -147,12 +147,14 @@ class RideCard extends StatelessWidget {
                         const Icon(Icons.circle, size: 6, color: _active),
                         const SizedBox(width: 5),
                       ],
-                      Text(rideStatusLabel(ride),
-                          style: TextStyle(
-                              color: live ? _active : _muted,
-                              fontSize: 12,
-                              fontWeight:
-                                  live ? FontWeight.w600 : FontWeight.w400)),
+                      Flexible(
+                        child: Text(rideStatusLabel(ride),
+                            style: TextStyle(
+                                color: live ? _active : _muted,
+                                fontSize: 12,
+                                fontWeight:
+                                    live ? FontWeight.w600 : FontWeight.w400)),
+                      ),
                     ]),
                   ]),
             ],

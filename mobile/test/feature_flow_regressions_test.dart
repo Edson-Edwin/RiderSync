@@ -434,10 +434,11 @@ void main() {
   });
 
   testWidgets(
-      'co-leader can start and finish while revocation removes the controls',
+      'co-leader reviews before starting and loses finish access as a sweep',
       (tester) async {
     var role = 'CO_LEADER';
     var status = 'PLANNED';
+    final actions = <String>[];
     ApiClient.client = MockClient((request) async {
       if (request.url.path.endsWith('/membership')) {
         return response({
@@ -448,12 +449,23 @@ void main() {
         });
       }
       if (request.url.path.endsWith('/start')) {
+        expect(request.method, 'POST');
+        actions.add('start');
         status = 'ACTIVE';
+        return response({});
+      }
+      if (request.url.path.endsWith('/end')) {
+        expect(request.method, 'POST');
+        actions.add('end');
+        status = 'COMPLETED';
         return response({});
       }
       if (request.url.path.endsWith('/rides/ride')) {
         return response(
             {...ride.toJson(), 'privacy': 'PRIVATE', 'status': status});
+      }
+      if (request.url.path.endsWith('/updates')) {
+        return response({'can_manage': false, 'recipients': [], 'updates': []});
       }
       if (request.url.path.endsWith('/leadership')) {
         return response(
@@ -465,12 +477,30 @@ void main() {
     expect(find.text('Start ride'), findsOneWidget);
     await tester.tap(find.text('Start ride'));
     await tester.pumpAndSettle();
+    expect(actions, isEmpty);
+    final review =
+        find.widgetWithText(AlertDialog, 'Review the current ride plan');
+    await tester
+        .tap(find.descendant(of: review, matching: find.text('Start ride')));
+    await tester.pumpAndSettle();
+    expect(actions, ['start']);
     expect(find.text('Finish ride'), findsOneWidget);
     role = 'SWEEP';
     await tester.tap(find.byTooltip('Refresh ride'));
     await tester.pumpAndSettle();
     expect(find.text('Finish ride'), findsNothing);
     expect(find.text('Live ride map'), findsOneWidget);
+    role = 'CO_LEADER';
+    await tester.tap(find.byTooltip('Refresh ride'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Finish ride'));
+    await tester.pumpAndSettle();
+    expect(find.text('Finish this ride?'), findsOneWidget);
+    expect(actions, ['start']);
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(actions, ['start', 'end']);
+    expect(find.text('Ride recap and arrivals'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

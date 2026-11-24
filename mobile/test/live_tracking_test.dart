@@ -140,29 +140,37 @@ void main() {
     ApiClient.client.close();
   });
   test('slow delivery retains only the latest pending point', () async {
-    final positions = StreamController<Position>();
+    final positions = StreamController<Position>(sync: true);
+    final now = DateTime.now();
+    Position sample(int latitude) => point(latitude.toDouble(),
+        measuredAt: now.subtract(Duration(seconds: 20 - latitude)));
     final sent = <dynamic>[];
     final slow = Completer<http.Response>();
+    final started = Completer<void>();
+    final latest = Completer<void>();
     ApiClient.client = MockClient((r) async {
       if (r.url.path.endsWith('/group-sharing')) return grantFor(r);
       if (r.method == 'DELETE') return http.Response('', 204);
       final body = jsonDecode(r.body);
       sent.add(body);
-      if (body['latitude'] == 10) return slow.future;
+      if (body['latitude'] == 10) {
+        started.complete();
+        return slow.future;
+      }
+      if (body['latitude'] == 19) latest.complete();
       return http.Response('{}', 200);
     });
     final tracker = LiveTrackingController(
-        currentPosition: () async => point(9),
+        currentPosition: () async => sample(9),
         positionStream: () => positions.stream);
     await tracker.start(ride);
-    positions.add(point(10));
-    await Future<void>.delayed(Duration.zero);
+    positions.add(sample(10));
+    await started.future.timeout(const Duration(seconds: 3));
     for (var i = 11; i < 20; i++) {
-      positions.add(point(i.toDouble()));
+      positions.add(sample(i));
     }
-    await Future<void>.delayed(Duration.zero);
     slow.complete(http.Response('{}', 200));
-    await Future<void>.delayed(const Duration(milliseconds: 10));
+    await latest.future.timeout(const Duration(seconds: 3));
     expect(sent.map((j) => j['latitude']).toList(), [9, 10, 19]);
     await tracker.stop();
     expect(sent.map((j) => j['latitude']).toList(), [9, 10, 19]);

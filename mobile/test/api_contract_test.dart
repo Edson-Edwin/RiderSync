@@ -321,7 +321,27 @@ void main() {
   test('route geometry and instructions use routing service response',
       () async {
     ApiClient.client = MockClient((req) async => http.Response(
-        '{"geometry":{"coordinates":[[76,9],[77,10]]},"distance_meters":1500,"eta_formatted":"5 min","instructions":[{"text":"Turn left"}]}',
+        jsonEncode({
+          'geometry': {
+            'type': 'LineString',
+            'coordinates': [
+              [76, 9],
+              [77, 10]
+            ],
+          },
+          'distance_meters': 1500,
+          'eta_formatted': '5 min',
+          'instructions': [
+            {'text': 'Turn left'}
+          ],
+          'routing': {
+            'requested_profile': 'motorcycle',
+            'provider': 'graphhopper',
+            'effective_profile': 'car',
+            'route_kind': 'road',
+            'motorcycle_access_verified': false,
+          },
+        }),
         200));
     final route = await RoutingService.fetchRoute(
         start: const LatLng(9, 76), destination: const LatLng(10, 77));
@@ -329,5 +349,6 @@ void main() {
     expect(route.distanceKm, 1.5);
     expect(route.duration, '5 min');
     expect(route.instructions, ['Turn left']);
+    expect(route.profileLabel, contains('GraphHopper · car routing'));
   });
 }

@@ -49,7 +49,8 @@ void main() {
     ApiClient.client.close();
     ApiClient.onSessionExpired = null;
   });
-  http.Response response(Object data) => http.Response(jsonEncode(data), 200);
+  http.Response response(Object data) => http.Response(jsonEncode(data), 200,
+      headers: {'content-type': 'application/json; charset=utf-8'});
   Future<http.Response> defaults(http.Request req) async {
     if (req.url.path.endsWith('/rides/me/draft')) {
       if (req.method == 'PUT') {
@@ -173,7 +174,7 @@ void main() {
     failed = false;
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
-    expect(find.text('Every ride starts here'), findsOneWidget);
+    expect(find.text('Your garage is empty'), findsOneWidget);
   });
   testWidgets('add motorcycle persists correct fields and refreshes garage',
       (tester) async {
@@ -235,10 +236,14 @@ void main() {
     ApiClient.client = MockClient((req) async {
       if (req.url.path.endsWith('/rsvp')) {
         joined = true;
-        return response({'status': 'CONFIRMED'});
+        return response({'status': 'GOING'});
       }
       if (req.url.path.endsWith('/events/event')) {
-        return response({...event, 'is_joined': joined});
+        return response({
+          ...event,
+          'rsvp_status': joined ? 'GOING' : null,
+          'is_joined': joined,
+        });
       }
       return response({
         'data': [event],
@@ -252,6 +257,12 @@ void main() {
     await tester.tap(find.text('Join event'));
     await tester.pumpAndSettle();
     expect(joined, true);
+    await tester.scrollUntilVisible(find.text('Cancel my RSVP'), 200,
+        scrollable: find
+            .descendant(
+                of: find.byType(EventDetailsScreen),
+                matching: find.byType(Scrollable))
+            .first);
     expect(find.text('Cancel my RSVP'), findsOneWidget);
   });
   testWidgets('chat sends actual message and uses authenticated identity',
@@ -716,9 +727,16 @@ void main() {
             home: RideDetailsScreen(ride: RideModel.fromJson(ride)))));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await tester.ensureVisible(find.text('Chat'));
+    await tester.scrollUntilVisible(find.byType(TabBar), 160,
+        scrollable: find
+            .descendant(
+                of: find.byType(NestedScrollView),
+                matching: find.byType(Scrollable))
+            .first);
+    final chat = find.widgetWithText(Tab, 'Chat');
+    await tester.ensureVisible(chat);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Chat'));
+    await tester.tap(chat);
     await tester.pumpAndSettle();
     tester.view.viewInsets = const FakeViewPadding(bottom: 260);
     addTearDown(tester.view.resetViewInsets);

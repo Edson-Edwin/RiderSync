@@ -47,8 +47,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(
         find.byType(TextField), 'The pickup photo shows the existing damage.');
+    await tester.pump();
     await tester.tap(find.text('Submit'));
     await tester.pumpAndSettle();
+    expect(calls, hasLength(1));
     expect(find.text('The pickup photo shows the existing damage.'),
         findsOneWidget);
     await tester.tap(find.text('Retry'));

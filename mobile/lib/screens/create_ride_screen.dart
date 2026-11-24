@@ -710,6 +710,7 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen>
                     DropdownButtonFormField<String>(
                         key: ValueKey(_vehicle),
                         initialValue: _vehicle,
+                        isExpanded: true,
                         decoration:
                             const InputDecoration(labelText: 'Vehicle profile'),
                         items: [
@@ -729,7 +730,9 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen>
                               _vehicle: _vehicle
                           }.entries)
                             DropdownMenuItem(
-                                value: entry.key, child: Text(entry.value))
+                                value: entry.key,
+                                child: Text(entry.value,
+                                    overflow: TextOverflow.ellipsis))
                         ],
                         onChanged: _locked
                             ? null
