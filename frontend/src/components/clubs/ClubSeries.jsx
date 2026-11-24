@@ -10,12 +10,12 @@ import DecisionDialog from '../core/DecisionDialog';
 import { useAccountRideDraft } from '../rides/AccountRideDraft';
 
 const indianOffset = 330 * 60 * 1000;
-const formatTime = iso => new Date(iso).toLocaleString(undefined, { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) + ' IST';
+export const formatTime = iso => new Date(iso).toLocaleString(undefined, { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) + ' IST';
 function indiaInput(iso) {
   const instant = new Date(iso).getTime();
   return Number.isFinite(instant) ? new Date(instant + indianOffset).toISOString().slice(0,16) : '';
 }
-function indiaInstant(input) {
+export function indiaInstant(input) {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(input)) return null;
   const iso = input + ':00+05:30';
   return indiaInput(iso) === input && Date.parse(iso) > Date.now() ? iso : null;

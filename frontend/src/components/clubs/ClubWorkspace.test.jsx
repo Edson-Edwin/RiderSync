@@ -8,7 +8,7 @@ import { clubApi } from '../../clubApi';
 import { RidesAPI } from '../../api';
 import { useAccountRideDraft } from '../rides/AccountRideDraft';
 
-vi.mock('../../clubApi', () => ({clubApi:Object.fromEntries(['get','discover','mine','membership','invite','moderate','frequency','series','create','createSeries','updateOccurrence','occurrenceDraft'].map(name => [name,vi.fn()]))}));
+vi.mock('../../clubApi', () => ({clubApi:Object.fromEntries(['get','discover','mine','membership','invite','moderate','frequency','series','create','createSeries','updateOccurrence','occurrenceDraft','polls','poll','createPoll','respondToPoll','confirmPoll'].map(name => [name,vi.fn()]))}));
 vi.mock('../../api', () => ({RidesAPI:{listPage:vi.fn()}}));
 vi.mock('../rides/AccountRideDraft', () => ({useAccountRideDraft:vi.fn()}));
 
@@ -21,6 +21,11 @@ const occurrence = {id:'day-one',number:1,scheduled_at:instant,status:'PLANNED',
 const plan = {id:'sunday',title:'Hill loop',occurrences:[occurrence]};
 const dayDraft = {title:'Hill loop',scheduled_at:instant,departure_date:'2099-03-13',departure_time:'05:55',
   privacy:'PRIVATE',send_invites:false,waypoints:[{id:'a',name:'Station',latitude:12,longitude:77},{id:'b',name:'Ridge'}]};
+const poll = {id:'weekend',title:'Breakfast ride',deadline:'2099-03-12T00:00:00Z',status:'OPEN'};
+const pollDetail = {
+  poll, departures:[instant,'2099-03-14T00:25:00Z'], routes:['Hill road','Coastal loop'],
+  departure_votes:[3,1], route_votes:[3,1], responded:3, members:4, missing:[],
+};
 let editor;
 function Planner() { const {search} = useLocation(); return <h1>Planner{search}</h1>; }
 function load(actor=userId, route='/clubs/'+id) {
@@ -41,6 +46,8 @@ beforeEach(() => {
   clubApi.get.mockResolvedValue(club());
   clubApi.series.mockResolvedValue([plan]);
   clubApi.occurrenceDraft.mockResolvedValue({draft:dayDraft});
+  clubApi.polls.mockResolvedValue({polls:[poll], has_more:false});
+  clubApi.poll.mockResolvedValue(pollDetail);
   editor = {load:vi.fn().mockResolvedValue(),snapshot:vi.fn().mockReturnValue({status:'saved',revision:6,draft:{title:'My Kerala trip'}}),replace:vi.fn().mockResolvedValue()};
   useAccountRideDraft.mockReturnValue(editor);
 });
@@ -52,6 +59,76 @@ it('lets guests discover by name without requesting any private club data',async
   expect(screen.getByRole('heading',{name:'Western Ghats'})).toBeVisible();
   click('Sign in to request membership'); expect(ui.signIn).toHaveBeenCalledOnce();
   expect(clubApi.get).not.toHaveBeenCalled(); expect(clubApi.mine).not.toHaveBeenCalled(); expect(clubApi.series).not.toHaveBeenCalled();
+  expect(clubApi.polls).not.toHaveBeenCalled();
+});
+
+it('lets an accepted rider record unavailability without sending hidden selections', async () => {
+  load();
+  fireEvent.click(await screen.findByRole('button',{name:'Show ride polls'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Breakfast ride'}));
+  const slots = await screen.findAllByRole('checkbox');
+  fireEvent.click(slots[0]);
+  fireEvent.change(screen.getByLabelText('Preferred route'), {target:{value:'0'}});
+  expect(screen.queryByRole('button',{name:'Confirm plan and invite riders'})).toBeNull();
+  fireEvent.change(screen.getByLabelText('Your response'), {target:{value:'UNAVAILABLE'}});
+  const saved = {...pollDetail,responded:4,my_response:{decision:'UNAVAILABLE',available_departures:[],route_choice:null}};
+  clubApi.respondToPoll.mockImplementation(async () => {
+    clubApi.poll.mockResolvedValue(saved);
+    return saved;
+  });
+  click('Save response');
+  expect(await screen.findByText('Response saved.')).toBeVisible();
+  expect(clubApi.respondToPoll).toHaveBeenCalledWith(id,poll.id,saved.my_response);
+  expect(screen.getByLabelText('Your response')).toHaveValue('UNAVAILABLE');
+  expect(screen.getByText('4 of 4 club members responded.')).toBeVisible();
+});
+
+it('lets an organizer confirm a different departure and route from the highest votes', async () => {
+  clubApi.get.mockResolvedValue(club('ACCEPTED','OWNER'));
+  clubApi.poll.mockResolvedValue({...pollDetail,missing:[{id:'rider-two',display_name:'Asha'}]});
+  RidesAPI.listPage.mockResolvedValue({data:[
+    {id:'right',title:'Private coastal ride',creator_id:userId,privacy:'PRIVATE',scheduled_at:pollDetail.departures[1]},
+    {id:'wrong',title:'Wrong departure',creator_id:userId,privacy:'PRIVATE',scheduled_at:instant},
+    {id:'public',title:'Public coastal ride',creator_id:userId,privacy:'PUBLIC',scheduled_at:pollDetail.departures[1]},
+  ],pageCount:1});
+  load();
+  fireEvent.click(await screen.findByRole('button',{name:'Show ride polls'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Breakfast ride'}));
+  expect(await screen.findByText('Waiting for Asha.')).toBeVisible();
+  expect(screen.getByText('Hill road · 3 votes')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Final departure'),{target:{value:'1'}});
+  fireEvent.change(screen.getByLabelText('Final route'),{target:{value:'1'}});
+  await screen.findByRole('option',{name:'Private coastal ride'});
+  expect(screen.queryByRole('option',{name:'Wrong departure'})).toBeNull();
+  expect(screen.queryByRole('option',{name:'Public coastal ride'})).toBeNull();
+  fireEvent.change(screen.getByLabelText('Published private ride'),{target:{value:'right'}});
+  const confirmed = {...pollDetail,poll:{...poll,status:'CONFIRMED'},chosen_departure:1,chosen_route:1,ride_id:'right'};
+  clubApi.confirmPoll.mockImplementation(async () => {
+    clubApi.poll.mockResolvedValue(confirmed);
+    return confirmed;
+  });
+  click('Confirm plan and invite riders');
+  expect(await screen.findByRole('heading',{name:'Confirmed plan'})).toBeVisible();
+  expect(screen.getByRole('link',{name:'View confirmed ride'})).toHaveAttribute('href','/rides/right');
+  expect(clubApi.confirmPoll).toHaveBeenCalledWith(id,poll.id,{departure_choice:1,route_choice:1,ride_id:'right'});
+});
+
+it('retries creation with the same request ID after a lost response', async () => {
+  clubApi.get.mockResolvedValue(club('ACCEPTED','OWNER'));
+  clubApi.createPoll.mockRejectedValueOnce(Error('Connection lost')).mockResolvedValueOnce(pollDetail);
+  load();
+  fireEvent.click(await screen.findByRole('button',{name:'Show ride polls'}));
+  fireEvent.click(await screen.findByRole('button',{name:'New ride poll'}));
+  for (const [label,value] of [
+    ['Poll title','Breakfast ride'], ['Voting deadline (India time)','2099-03-12T12:30'],
+    ['Departure 1 (India time)','2099-03-13T06:30'], ['Departure 2 (India time)','2099-03-14T06:30'],
+    ['Route 1','Hill road'], ['Route 2','Coastal loop'],
+  ]) fireEvent.change(screen.getByLabelText(label), {target:{value}});
+  click('Open voting');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Connection lost');
+  click('Open voting');
+  await waitFor(() => expect(clubApi.createPoll).toHaveBeenCalledTimes(2));
+  expect(clubApi.createPoll.mock.calls[0]).toEqual(clubApi.createPoll.mock.calls[1]);
 });
 
 it('shows the new account only its own club status while detail is loading',async () => {

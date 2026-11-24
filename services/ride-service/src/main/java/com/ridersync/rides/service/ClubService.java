@@ -280,7 +280,7 @@ public class ClubService {
     // Some installations migrate rides before auth, so cross-schema FKs may
     // be absent. Match PlatformAccountDeletion's transaction lock before a
     // club mutation to prevent resurrection after its cleanup has committed.
-    private void fenceAccounts(UUID... ids) {
+    void fenceAccounts(UUID... ids) {
         java.util.Arrays.stream(ids).filter(Objects::nonNull).distinct().sorted()
                 .forEach(id -> db.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",
                         Object.class,"account-deletion:"+id));
@@ -320,7 +320,7 @@ public class ClubService {
     private void deleteMember(UUID club,UUID user) {
         db.update("DELETE FROM rides_schema.club_members WHERE club_id=? AND user_id=?",club,user);
     }
-    private void activity(UUID club,UUID actor,String kind,String message) {
+    void activity(UUID club,UUID actor,String kind,String message) {
         db.queryForObject("SELECT rides_schema.add_club_activity(?,?,?,?)",Long.class,club,actor,kind,message);
     }
     private static ResponseStatusException forbidden(){return new ResponseStatusException(FORBIDDEN,"This action requires an authorized club member.");}

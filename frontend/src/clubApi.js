@@ -5,6 +5,8 @@ const part = encodeURIComponent;
 const club = id => `${base}/${part(id)}`;
 const series = id => club(id) + '/series';
 const occurrence = (id, seriesId, occurrenceId) => `${series(id)}/${part(seriesId)}/occurrences/${part(occurrenceId)}`;
+const polls = id => club(id) + '/polls';
+const poll = (id, pollId) => `${polls(id)}/${part(pollId)}`;
 const write = (path, method, body) => apiFetch(path, { method, ...(body ? { body: JSON.stringify(body) } : {}) }, 0);
 
 export const clubApi = {
@@ -21,4 +23,9 @@ export const clubApi = {
   updateOccurrence: (id, seriesId, occurrenceId, payload) => write(occurrence(id, seriesId, occurrenceId), 'PATCH', payload),
   occurrenceDraft: (id, seriesId, occurrenceId, rev, signal) =>
     apiFetch(occurrence(id, seriesId, occurrenceId) + '/draft?expected_revision=' + part(rev), { signal }, 0),
+  polls: (id, before, signal) => apiFetch(polls(id) + (before ? '?before=' + part(before) : ''), { signal }, 0),
+  poll: (id, pollId, signal) => apiFetch(poll(id, pollId), { signal }, 0),
+  createPoll: (id, payload) => write(polls(id), 'POST', payload),
+  respondToPoll: (id, pollId, payload) => write(poll(id, pollId) + '/response', 'PUT', payload),
+  confirmPoll: (id, pollId, payload) => write(poll(id, pollId) + '/confirmation', 'PUT', payload),
 };

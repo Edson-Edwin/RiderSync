@@ -210,3 +210,69 @@ test('a rider signs in on a real unpaid booking receipt and cancellation survive
   await expect(page.getByRole('region', { name: 'Status history' }).getByRole('listitem').last()).toContainText('CANCELLED');
   await expect(page.getByRole('button', { name: 'Cancel Booking' })).toHaveCount(0);
 });
+
+test('a club confirms a voted plan and sends a standard private ride invitation', async ({ page, live }) => {
+  const owner = await live.session(live.accounts.owner);
+  const rider = await live.session(live.accounts.rider);
+  const name = 'Kochi club ' + randomUUID().slice(0, 8);
+  const clubs = '/api/v1/rides/clubs';
+  const club = await (await live.gateway(clubs, {
+    token: owner, method: 'POST', data: { name, request_id: randomUUID() },
+  })).json();
+  const clubPath = clubs + '/' + club.id;
+  await live.gateway(clubPath + '/invites', {
+    token: owner, method: 'POST', data: { email: live.accounts.rider.email },
+  });
+  await live.gateway(clubPath + '/membership/accept', { token: rider, method: 'POST' });
+
+  const departure = Math.floor((Date.now() + 4 * day) / 60000) * 60000;
+  const indiaTime = timestamp => new Date(timestamp + 330 * 60000).toISOString().slice(0, 16);
+  const rideTitle = 'Coastal ride ' + randomUUID().slice(0, 8);
+  const ride = await (await live.gateway('/api/v1/rides', { token: owner, method: 'POST', data: {
+    title: rideTitle, description: 'Disposable club plan verification.', privacy: 'PRIVATE',
+    vehicle_profile: 'motorcycle', scheduled_at: new Date(departure).toISOString(),
+    waypoints: [
+      { sequence_order: 0, location_name: 'Coastal meeting point', latitude: 9, longitude: 76 },
+      { sequence_order: 1, location_name: 'Breakfast stop', latitude: 9.01, longitude: 76.01 },
+    ],
+  } })).json();
+
+  await page.goto('/clubs/' + club.id);
+  await page.getByRole('button', { name: 'Sign in to request membership' }).click();
+  await login(page, live.accounts.owner);
+  await page.getByRole('button', { name: 'Show ride polls' }).click();
+  await page.getByRole('button', { name: 'New ride poll' }).click();
+  const pollTitle = 'Plan our breakfast ride';
+  await page.getByLabel('Poll title').fill(pollTitle);
+  await page.getByLabel('Voting deadline (India time)').fill(indiaTime(departure - day));
+  await page.getByLabel('Departure 1 (India time)').fill(indiaTime(departure));
+  await page.getByLabel('Departure 2 (India time)').fill(indiaTime(departure + day));
+  await page.getByLabel('Route 1', { exact: true }).fill('Coastal loop');
+  await page.getByLabel('Route 2', { exact: true }).fill('Hill route');
+  const opened = page.waitForResponse(response => new URL(response.url()).pathname === clubPath + '/polls'
+    && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Open voting' }).click();
+  const submission = await opened;
+  expect(submission.ok()).toBe(true);
+  const { poll } = await submission.json();
+  await expect(page.getByRole('heading', { name: pollTitle, exact: true })).toBeVisible();
+  const pollPath = clubPath + '/polls/' + poll.id;
+  const vote = await live.gateway(pollPath + '/response', { token: rider, method: 'PUT', data: {
+    decision: 'VOTE', available_departures: [0], route_choice: 0,
+  } });
+  expect(await vote.json()).toMatchObject({ responded: 1, missing: [], route_votes: [1, 0] });
+
+  await page.getByRole('button', { name: pollTitle, exact: true }).click();
+  await page.getByRole('button', { name: pollTitle, exact: true }).click();
+  await expect(page.getByText('Coastal loop · 1 votes', { exact: true })).toBeVisible();
+  await page.getByLabel('Final departure').selectOption('0');
+  await page.getByLabel('Final route').selectOption('0');
+  await page.getByLabel('Published private ride').selectOption({ label: rideTitle });
+  await page.getByRole('button', { name: 'Confirm plan and invite riders' }).click();
+  await expect(page.getByRole('heading', { name: 'Confirmed plan' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'View confirmed ride' })).toHaveAttribute('href', '/rides/' + ride.id);
+  const confirmed = await (await live.gateway(pollPath, { token: rider })).json();
+  expect(confirmed).toMatchObject({ poll: { status: 'CONFIRMED' }, ride_id: null, my_ride_status: 'INVITED' });
+  const invitations = await (await live.gateway('/api/v1/rides/invitations/me', { token: rider })).json();
+  expect(invitations.filter(invitation => invitation.ride_id === ride.id)).toHaveLength(1);
+});

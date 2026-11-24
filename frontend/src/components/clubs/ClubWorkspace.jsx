@@ -5,6 +5,7 @@ import { v4 as uuid } from 'uuid';
 import { clubApi } from '../../clubApi';
 import DecisionDialog from '../core/DecisionDialog';
 import ClubSeries from './ClubSeries';
+import ClubPolls from './ClubPolls';
 import './ClubWorkspace.css';
 
 const statuses = { ACCEPTED: 'Member', INVITED: 'Invited', REQUESTED: 'Request pending', REMOVED: 'Removed' };
@@ -162,6 +163,7 @@ function ClubDetail({ id, userId, onSignIn }) {
           <p>No pending invitations or requests.</p>}
       </section>}
       <ClubSeries clubId={id} userId={userId} manager={manager} onAccessChange={() => query.refetch()} />
+      <ClubPolls key={`${id}:${userId}`} clubId={id} userId={userId} manager={manager} refreshClub={() => query.refetch()} />
       <section className="club-section"><h2>Club updates</h2>
         <label>Notification frequency<select value={detail.notification_frequency || 'ALL'} disabled={busy} onChange={e => {
           const value = e.target.value; void change(() => clubApi.frequency(id,value),'Notification preference saved.');
