@@ -1,12 +1,14 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:roadsync_mobile/core/network/api_client.dart';
 import 'package:roadsync_mobile/core/storage/secure_storage.dart';
+import 'package:roadsync_mobile/main.dart';
 import 'package:roadsync_mobile/models/offline_ride_pack.dart';
 import 'package:roadsync_mobile/models/ride_model.dart';
 import 'package:roadsync_mobile/screens/offline_ride_packs_screen.dart';
@@ -168,6 +170,31 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byType(OfflineRidePackScreen), findsNothing);
     expect(find.textContaining('No packs saved'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a cold start with no network can open the saved plan from Rides',
+      (t) async {
+    final pack = OfflineRidePack.prepare(
+        RideModel.fromJson(ride('Munnar')), [], DateTime.now());
+    await (await OfflinePackStorage.open(ApiClient.baseUrl))
+        .write('ride', pack.encoded);
+    ApiClient.client = MockClient((_) async {
+      throw http.ClientException('offline');
+    });
+    await t.binding.setSurfaceSize(const Size(480, 1500));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+
+    await t.pumpWidget(const ProviderScope(child: RiderSyncApp()));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Offline ride packs'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Hill ride'));
+    await t.pumpAndSettle();
+
+    expect(find.textContaining('1. Kochi'), findsOneWidget);
+    expect(find.textContaining('2. Munnar'), findsOneWidget);
+    expect(find.textContaining('Showing your saved copy'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
