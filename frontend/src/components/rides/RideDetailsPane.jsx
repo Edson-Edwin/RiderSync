@@ -11,6 +11,7 @@ import { admissionMessage, joinLabel, pendingAdmission, stopSummary } from '../.
 import RideBikeChoice from './RideBikeChoice';
 import OwnerEventListings from './OwnerEventListings';
 import OfflineRidePack from './OfflineRidePack';
+import DepartureBoard from './DepartureBoard';
 import UserAvatar from '../core/UserAvatar';
 import { rideScheduleLabel, rideScheduleState } from '../../lib/rideTiming';
 import './RideDetailsPane.css';
@@ -166,6 +167,8 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
     </section>}
     {isMember && user?.id && <OfflineRidePack key={user.id + ':' + selectedRide.id} ride={selectedRide} userId={user.id} />}
     {isMember && rejoinPanel}
+    {isMember && user?.id && !finished && <DepartureBoard key={user.id + ':' + selectedRide.id}
+      ride={selectedRide} userId={user.id} leader={isLeader || memberRole === 'SWEEP'} />}
     {isMember && rollCallPanel}
     <section className="ride-details-section" aria-label="Ride route">
       <h3>Route · {waypoints.length} stops</h3>

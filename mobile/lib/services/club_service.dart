@@ -59,6 +59,7 @@ class ClubNotice {
 }
 
 class ClubWorkspace extends ClubSummary {
+  late final bool reviewsMembership;
   late final List<ClubMember> members;
   late final List<ClubNotice> notices;
   final String? frequency;
@@ -67,6 +68,8 @@ class ClubWorkspace extends ClubSummary {
   ClubWorkspace.fromJson(Map raw)
       : frequency = raw['notification_frequency'],
         super.fromJson(raw) {
+    reviewsMembership = accepted &&
+        (manager || (raw['my_duties'] as List? ?? []).contains('MEMBERSHIP'));
     ownOffer = accepted && raw['my_ownership_offer'] == true;
     pendingOffer =
         accepted && role == 'OWNER' && raw['transfer_pending'] == true;
@@ -74,7 +77,10 @@ class ClubWorkspace extends ClubSummary {
     members = [
       if (accepted)
         for (final m in raw['members'] as List? ?? [])
-          if (manager || m['status'] == 'ACCEPTED') ClubMember.fromJson(m)
+          if (manager ||
+              m['status'] == 'ACCEPTED' ||
+              (reviewsMembership && m['status'] == 'REQUESTED'))
+            ClubMember.fromJson(m)
     ];
     notices = [
       if (accepted)
@@ -82,7 +88,11 @@ class ClubWorkspace extends ClubSummary {
     ];
   }
   List<String> memberActions(ClubMember target, String? self) {
-    if (!manager || self == null || target.id == self || target.role == 'OWNER')
+    if (!reviewsMembership ||
+        self == null ||
+        target.id == self ||
+        target.role == 'OWNER') return [];
+    if (!manager && (target.status != 'REQUESTED' || target.role != 'MEMBER'))
       return [];
     if (role == 'ORGANIZER' && target.role != 'MEMBER') return [];
     return switch (target.status) {

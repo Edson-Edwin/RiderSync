@@ -266,3 +266,29 @@ it.each(['accept','decline'])('requires the offered member to %s ownership',asyn
   expect(clubApi.membership).toHaveBeenCalledWith(id,action+'-transfer');
   expect(screen.queryByRole('heading',{name:'Club ownership offer'})).toBeNull();
 });
+
+it('lets a membership delegate review requests and keeps officer-only controls out of the workspace', async () => {
+  const delegate = {...club(), my_duties: ['MEMBERSHIP']};
+  clubApi.get.mockResolvedValue({...delegate, members:[...delegate.members, {...accepted,user_id:'invited',status:'INVITED',display_name:'Hidden invite'}]});
+  clubApi.moderate.mockResolvedValue({...delegate,members:[accepted]});
+  load();
+  const button = await screen.findByRole('button', {name:'Approve Shri'});
+  expect(screen.queryByText('Hidden invite')).toBeNull();
+  expect(screen.queryByRole('button', {name:'Invite rider'})).toBeNull();
+  expect(screen.queryByRole('button', {name:'Remove Asha'})).toBeNull();
+  expect(screen.queryByRole('button', {name:'Promote Asha'})).toBeNull();
+  fireEvent.click(button);
+  expect(await screen.findByText('Join request approved.')).toBeVisible();
+  expect(clubApi.moderate).toHaveBeenCalledWith(id,'applicant','approve');
+});
+
+it('exposes club tools to accepted members and removes them after switching to a pending account', async () => {
+  const view = load();
+  await screen.findByRole('button',{name:'Open welcome card and buddies'});
+  const headings=['Club duties and volunteers','Club route library','Private incident reporting','Club ledger'];
+  for (const name of headings) expect(screen.getByText(name).closest('details').open).toBe(false);
+  clubApi.get.mockResolvedValue(club('REQUESTED',null));
+  view.account('applicant');
+  await screen.findByRole('button',{name:'Withdraw request'});
+  for (const name of headings) expect(screen.queryByText(name)).toBeNull();
+});

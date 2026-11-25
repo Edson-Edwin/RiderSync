@@ -6,6 +6,11 @@ import { clubApi } from '../../clubApi';
 import DecisionDialog from '../core/DecisionDialog';
 import ClubSeries from './ClubSeries';
 import ClubPolls from './ClubPolls';
+import ClubWelcome from './ClubWelcome';
+import ClubDutyPanel from './ClubDutyPanel';
+import ClubRouteLibrary from './ClubRouteLibrary';
+import ClubIncidents from './ClubIncidents';
+import ClubLedger from './ClubLedger';
 import './ClubWorkspace.css';
 
 const statuses = { ACCEPTED: 'Member', INVITED: 'Invited', REQUESTED: 'Request pending', REMOVED: 'Removed' };
@@ -83,6 +88,7 @@ function ClubDetail({ id, userId, onSignIn }) {
   const detail = query.data;
   const accepted = Boolean(userId && detail?.my_status === 'ACCEPTED' && !query.isError);
   const manager = accepted && ['OWNER','ORGANIZER'].includes(detail.my_role);
+  const canReview = manager || (accepted && detail.my_duties?.includes('MEMBERSHIP'));
   const owner = manager && detail.my_role === 'OWNER';
   const members = accepted && Array.isArray(detail.members) ? detail.members : [];
   async function change(task, message) {
@@ -110,12 +116,14 @@ function ClubDetail({ id, userId, onSignIn }) {
   }
   const membership = action => clubApi.membership(id,action);
   const moderate = (member,action) => clubApi.moderate(id,member.user_id,action);
+  const pendingMember = m => m.status === 'REQUESTED' || (manager && m.status === 'INVITED');
   function memberRow(m) {
     const name = m.display_name || 'Club rider';
+    const canReviewRequest = canReview && m.status === 'REQUESTED' && m.user_id !== userId;
     const eligible = manager && m.user_id !== userId && m.role !== 'OWNER' && (owner || m.role === 'MEMBER');
     return <li key={m.user_id} className="club-row"><div><strong>{name}</strong> <span>{m.status === 'ACCEPTED' ? roles[m.role] : statuses[m.status]}</span></div>
-      {eligible && <div className="club-actions">
-        {m.status === 'REQUESTED' && <><button type="button" disabled={busy} onClick={() => change(() => moderate(m,'approve'),'Join request approved.')}>Approve {name}</button>
+      {(eligible || canReviewRequest) && <div className="club-actions">
+        {canReviewRequest && <><button type="button" disabled={busy} onClick={() => change(() => moderate(m,'approve'),'Join request approved.')}>Approve {name}</button>
           <button type="button" disabled={busy} onClick={e => ask(e,'Decline join request?',name,() => moderate(m,'reject'),'Join request declined.')}>Decline {name}</button></>}
         {owner && m.status === 'ACCEPTED' && <><button type="button" disabled={busy} onClick={e => ask(e,
           m.role === 'ORGANIZER' ? 'Remove organizer role?' : 'Make this member an organizer?',name,
@@ -154,14 +162,19 @@ function ClubDetail({ id, userId, onSignIn }) {
         <p>Waiting for {members.find(m => m.user_id === detail.transfer_offered_to)?.display_name || 'the invited member'} to respond.</p>
         <button disabled={busy} onClick={() => change(() => membership('cancel-transfer'),'Ownership offer cancelled.')}>Cancel ownership offer</button></section>}
       <section className="club-section"><h2>Club members</h2><ul className="club-list">{members.filter(m => m.status === 'ACCEPTED').map(memberRow)}</ul></section>
-      {manager && <section className="club-section"><h2>Invitations and join requests</h2>
-        <form className="club-actions" onSubmit={async e => { e.preventDefault(); if (await change(() => clubApi.invite(id,email.trim()),'Invitation saved for this account.')) setEmail(''); }}>
+      {canReview && <section className="club-section"><h2>{manager ? 'Invitations and join requests' : 'Join requests'}</h2>
+        {manager && <form className="club-actions" onSubmit={async e => { e.preventDefault(); if (await change(() => clubApi.invite(id,email.trim()),'Invitation saved for this account.')) setEmail(''); }}>
           <label>Rider account email<input type="email" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)} /></label>
           <button type="submit" disabled={busy}>Invite rider</button>
-        </form>
-        {members.some(m => ['REQUESTED','INVITED'].includes(m.status)) ? <ul className="club-list">{members.filter(m => ['REQUESTED','INVITED'].includes(m.status)).map(memberRow)}</ul> :
-          <p>No pending invitations or requests.</p>}
+        </form>}
+        {members.some(pendingMember) ? <ul className="club-list">{members.filter(pendingMember).map(memberRow)}</ul> :
+          <p>{manager ? 'No pending invitations or requests.' : 'No pending requests.'}</p>}
       </section>}
+      <ClubWelcome clubId={id} userId={userId} />
+      <ClubRouteLibrary club={detail} userId={userId} />
+      <ClubDutyPanel club={detail} userId={userId} />
+      <ClubIncidents clubId={id} userId={userId} members={members} />
+      <ClubLedger clubId={id} userId={userId} members={members} />
       <ClubSeries clubId={id} userId={userId} manager={manager} onAccessChange={() => query.refetch()} />
       <ClubPolls key={`${id}:${userId}`} clubId={id} userId={userId} manager={manager} refreshClub={() => query.refetch()} />
       <section className="club-section"><h2>Club updates</h2>
@@ -189,7 +202,7 @@ export default function ClubWorkspace({ userId, onSignIn }) {
   const location = useLocation();
   if (clubId && !userId) return <div className="club-workspace"><Link to="/clubs">All clubs</Link>
     <h1>{location.state?.clubName || 'Riding club'}</h1><button type="button" onClick={onSignIn}>Sign in to request membership</button></div>;
-  return <div className="club-workspace">{clubId ? <ClubDetail key={clubId} id={clubId} userId={userId} onSignIn={onSignIn} /> :
+  return <div className="club-workspace">{clubId ? <ClubDetail key={JSON.stringify([userId,clubId])} id={clubId} userId={userId} onSignIn={onSignIn} /> :
     <><h1>Riding clubs</h1>{userId ? <><CreateClub userId={userId} /><ClubList userId={userId} mine /></> :
       <p>Sign in to create a club or request membership. <button type="button" onClick={onSignIn}>Sign in</button></p>}
       <ClubList userId={userId} /></>}</div>;

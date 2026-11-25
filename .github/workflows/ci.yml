@@ -196,11 +196,15 @@ jobs:
       run: |
         args=(-B -U -ntp -Dmaven.wagon.http.retryHandler.count=3 verify)
         log="$RUNNER_TEMP/maven-verify.log"
-        if ! mvn "${args[@]}" > "$log" 2>&1; then
+        mvn_cmd=(mvn)
+        if [[ "${{ matrix.service }}" == 'ride-service' ]]; then
+          mvn_cmd=(bash scripts/with-club-postgres.sh mvn)
+        fi
+        if ! "${mvn_cmd[@]}" "${args[@]}" > "$log" 2>&1; then
           cat "$log"
           # Retry resolution failures through a separately hosted copy of Maven Central.
           grep -Eq 'Non-resolvable parent POM|Could not resolve dependencies|Could not resolve plugin|PluginResolutionException' "$log" || exit 1
-          mvn --settings ../../scripts/ci/maven-central-mirror.xml "${args[@]}"
+          "${mvn_cmd[@]}" --settings ../../scripts/ci/maven-central-mirror.xml "${args[@]}"
         else
           cat "$log"
         fi

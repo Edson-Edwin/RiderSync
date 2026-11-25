@@ -365,7 +365,7 @@ class _CreateSeriesState extends State<_CreateSeries> {
                     final r = await Navigator.push<RideModel>(
                         context,
                         MaterialPageRoute(
-                            builder: (_) => const _SourceRides()));
+                            builder: (_) => const SourceRidePicker()));
                     if (mounted && r != null) setState(() => _source = r);
                   }),
         ListTile(
@@ -401,13 +401,13 @@ class _CreateSeriesState extends State<_CreateSeries> {
       ]));
 }
 
-class _SourceRides extends StatefulWidget {
-  const _SourceRides();
+class SourceRidePicker extends StatefulWidget {
+  const SourceRidePicker({super.key});
   @override
-  State<_SourceRides> createState() => _SourceRidesState();
+  State<SourceRidePicker> createState() => _SourceRidesState();
 }
 
-class _SourceRidesState extends State<_SourceRides> {
+class _SourceRidesState extends State<SourceRidePicker> {
   final _query = TextEditingController();
   List<RideModel> _rides = [];
   final int _account = SecureStorage.sessionGeneration;

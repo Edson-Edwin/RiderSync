@@ -95,6 +95,38 @@ public class RideExposureIntegrationTest {
     }
 
     @Test
+    void clubOfficerCanRespondPrivatelyAndReporterCanReadTheResponseOverHttp() {
+        UUID owner = UUID.randomUUID(), rider = UUID.randomUUID(), observer = UUID.randomUUID();
+        when(auth.getUsersBatch(anyList())).thenAnswer(call -> call.<List<UUID>>getArgument(0).stream()
+                .map(id -> Map.<String,Object>of("id", id.toString(), "full_name", "Club rider",
+                        "is_verified", true, "is_active", true)).toList());
+        if (Boolean.TRUE.equals(db.queryForObject("SELECT to_regclass('auth_schema.users') IS NOT NULL", Boolean.class))) {
+            for (var id : List.of(owner, rider, observer)) {
+                db.update("INSERT INTO auth_schema.users(id,email,hashed_password,is_verified) VALUES(?,?,'unused',true)",
+                        id, id+"@example.test");
+            }
+        }
+        var created = call(HttpMethod.POST, "/clubs", owner, Map.of("name", "Club "+owner, "request_id", UUID.randomUUID()));
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.OK);
+        String club = "/clubs/" + created.getBody().get("id").asText();
+        for (UUID member : List.of(rider, observer)) {
+            assertThat(call(HttpMethod.POST, club+"/membership/request", member, null).getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(call(HttpMethod.POST, club+"/members/"+member+"/approve", owner, null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+        String reports = club+"/incidents", report = reports+"/"+UUID.randomUUID();
+        assertThat(call(HttpMethod.PUT, report, rider, Map.of("category","NEAR_MISS","description","Missed signal",
+                "subject_id",observer,"reviewer_id",owner)).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(call(HttpMethod.GET, reports, observer, null).getBody().size()).isZero();
+        assertThat(call(HttpMethod.PUT, report+"/response", owner, Map.of("response","I have reviewed the report."))
+                .getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        var received = call(HttpMethod.GET, reports, rider, null);
+        assertThat(received.getHeaders().getCacheControl()).contains("no-store");
+        assertThat(received.getBody().at("/0/reviewer_id").asText()).isEqualTo(owner.toString());
+        assertThat(received.getBody().at("/0/response").asText()).isEqualTo("I have reviewed the report.");
+        assertThat(received.getBody().at("/0/responded_at").isTextual()).isTrue();
+    }
+
+    @Test
     void eventDirectoryRequiresBothCurrentApprovalsAndConfirmedAttendance() {
         EventGroupScenarios.verify(new JdbcTemplate(dataSource));
     }

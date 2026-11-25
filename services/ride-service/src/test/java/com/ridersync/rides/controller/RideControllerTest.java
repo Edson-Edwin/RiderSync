@@ -62,6 +62,19 @@ public class RideControllerTest {
     }
 
     @Test
+    void privateDepartureAndClubReadsRequireAnAccount() throws Exception {
+        for (String path : List.of(
+                "/api/v1/rides/" + USER_ID + "/departure-board",
+                "/api/v1/rides/" + USER_ID + "/my-buddies",
+                "/api/v1/rides/clubs/" + USER_ID + "/incidents",
+                "/api/v1/rides/clubs/" + USER_ID + "/ledger/export")) {
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path))
+                    .andExpect(status().isUnauthorized());
+        }
+        verifyNoInteractions(rideService);
+    }
+
+    @Test
     void reportsTimeFieldForALocalTimestampWithoutAnOffset() throws Exception {
         mockMvc.perform(post("/api/v1/rides")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN)

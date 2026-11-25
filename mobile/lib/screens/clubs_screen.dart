@@ -7,6 +7,9 @@ import '../services/api_service.dart';
 import '../services/club_service.dart';
 import '../widgets/app_ui.dart';
 import 'club_series_screen.dart';
+import 'club_tools/duties_routes.dart';
+import 'club_tools/private_records.dart';
+import 'club_tools/ride_welcome.dart';
 
 Future<bool> confirmClubAction(BuildContext context, String title,
         String message, String action) async =>
@@ -321,7 +324,7 @@ class _ClubWorkspaceScreenState extends State<ClubWorkspaceScreen>
         _club = c;
         _error = null;
       });
-      if (c.manager && _me == null) {
+      if (c.reviewsMembership && _me == null) {
         try {
           final user = await ApiService.getProfile();
           if (present && g == _generation) setState(() => _me = user.id);
@@ -353,12 +356,29 @@ class _ClubWorkspaceScreenState extends State<ClubWorkspaceScreen>
       final c = await action();
       if (!present || g != _generation) return;
       setState(() => _club = c);
-      if (c.manager && _me == null) await _load();
+      if (c.reviewsMembership && _me == null) await _load();
     } catch (e) {
       if (present && g == _generation) {
         await _load();
         if (present) setState(() => _error = friendlyError(e));
       }
+    } finally {
+      if (present) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openTool(Widget Function(String actor) page) async {
+    if (!present || _busy || _club?.accepted != true) return;
+    setState(() => _busy = true);
+    try {
+      final actor = _me ?? (await ApiService.getProfile()).id;
+      if (!mounted || !present || _club?.accepted != true) return;
+      _me = actor;
+      await Navigator.push(
+          context, MaterialPageRoute(builder: (_) => page(actor)));
+      if (present) await _load();
+    } catch (e) {
+      if (present) setState(() => _error = friendlyError(e));
     } finally {
       if (present) setState(() => _busy = false);
     }
@@ -519,6 +539,25 @@ class _ClubWorkspaceScreenState extends State<ClubWorkspaceScreen>
                       _load();
                     }
                   }),
+              ExpansionTile(
+                title: const Text('Club tools'),
+                children: [
+                  for (final entry in <String, Widget Function(String)>{
+                    'First ride welcome': (id) =>
+                        ClubWelcomeScreen(clubId: c.id, userId: id),
+                    'Club duties': (id) =>
+                        ClubDutiesScreen(clubId: c.id, userId: id),
+                    'Club route library': (_) => ClubRoutesScreen(clubId: c.id),
+                    'Private incident reports': (id) =>
+                        ClubIncidentScreen(clubId: c.id, userId: id),
+                    'Renewals and expenses': (id) =>
+                        ClubLedgerScreen(clubId: c.id, userId: id),
+                  }.entries)
+                    ListTile(
+                        title: Text(entry.key),
+                        onTap: _busy ? null : () => _openTool(entry.value))
+                ],
+              ),
               DropdownButtonFormField<String>(
                   key: ValueKey(c.frequency),
                   initialValue: clubFrequencies.containsKey(c.frequency)

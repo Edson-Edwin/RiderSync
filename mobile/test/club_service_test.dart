@@ -106,6 +106,16 @@ void main() {
         {...club, 'my_role': 'MEMBER', 'members': members, 'notices': []});
     check(regular.members.length == 3 && !regular.manager,
         'regular member cannot see pending applications');
+    final delegate = ClubWorkspace.fromJson({
+      ...club,
+      'my_role': 'MEMBER',
+      'my_duties': ['MEMBERSHIP'],
+      'members': members
+    });
+    expect(delegate.members.map((m) => m.status), isNot(contains('INVITED')));
+    expect(delegate.memberActions(delegate.members.last, 'm'),
+        ['approve', 'reject']);
+    expect(delegate.memberActions(delegate.members.first, 'm'), isEmpty);
     for (final status in ['NONE', 'REQUESTED', 'INVITED', 'REMOVED']) {
       final outsider = ClubWorkspace.fromJson({
         ...club,

@@ -435,6 +435,8 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen>
                     ],
                 body: TabBarView(children: [
                   DetailsTab(
+                      showDepartureBoard: operator ||
+                          (member && _membership?['role'] == 'SWEEP'),
                       ride: _ride,
                       memberId:
                           member ? _membership!['user_id'] as String? : null,

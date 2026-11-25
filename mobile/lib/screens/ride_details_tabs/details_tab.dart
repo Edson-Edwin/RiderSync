@@ -3,6 +3,7 @@ import '../../models/ride_model.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_ui.dart';
 import '../ride_roll_call_screen.dart';
+import '../club_tools/ride_welcome.dart';
 import '../ride_rejoin_screen.dart';
 import '../offline_ride_packs_screen.dart';
 import '../../models/ride_briefing.dart';
@@ -12,11 +13,37 @@ class DetailsTab extends StatelessWidget {
   final RideModel ride;
   final String? memberId;
   final VoidCallback? onEditBriefing;
+  final bool showDepartureBoard;
   const DetailsTab(
-      {super.key, required this.ride, this.memberId, this.onEditBriefing});
+      {super.key,
+      required this.ride,
+      this.memberId,
+      this.onEditBriefing,
+      this.showDepartureBoard = false});
   @override
   Widget build(BuildContext context) =>
       ListView(padding: const EdgeInsets.all(24), children: [
+        if (memberId != null && showDepartureBoard)
+          Card(
+              child: ListTile(
+                  leading: const Icon(Icons.assignment_outlined),
+                  title: const Text('Departure board and handover'),
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => DepartureBoardScreen(
+                              rideId: ride.id, userId: memberId!))))),
+        if (memberId != null)
+          Card(
+              child: ListTile(
+                  leading: const Icon(Icons.people_outline),
+                  title: const Text('Your departure buddy'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) =>
+                              RideBuddyMeetingScreen(rideId: ride.id))))),
         if (memberId != null && ride.status == 'ACTIVE')
           Card(
               child: ListTile(

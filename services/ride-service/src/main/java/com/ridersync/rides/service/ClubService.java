@@ -27,12 +27,14 @@ public class ClubService {
         this.db=db; this.directory=directory; this.tx=new TransactionTemplate(manager);
     }
 
+    public enum Duty { MEMBERSHIP, ROUTES, VOLUNTEERS, TREASURER }
+
     public record Card(UUID id,String name,String myStatus,String myRole) {}
     public record Directory(List<Card> clubs,boolean hasMore) {}
     public record Member(UUID userId,String displayName,String role,String status) {}
     public record Notice(long id,String kind,String message,Instant createdAt) {}
     public record Detail(UUID id,String name,String myStatus,String myRole,String notificationFrequency,List<Member> members,List<Notice> notices,
-                         boolean myOwnershipOffer,boolean transferPending,UUID transferOfferedTo) {}
+                         boolean myOwnershipOffer,boolean transferPending,UUID transferOfferedTo,List<Duty> myDuties) {}
     private record State(UUID id,String name,String status,String role,String frequency) {
         boolean accepted() { return "ACCEPTED".equals(status); }
         boolean manager() { return accepted() && ("OWNER".equals(role) || "ORGANIZER".equals(role)); }
@@ -93,6 +95,60 @@ public class ClubService {
         if(!state(club,actor,lock).manager()) throw forbidden();
     }
 
+    public void requireOwner(UUID club, UUID actor, boolean lock) {
+        if (lock) fenceAccounts(actor);
+        identity(actor);
+        var member = state(club, actor, lock);
+        if (!member.accepted() || !"OWNER".equals(member.role())) throw forbidden();
+    }
+
+    record Access(String role,List<Duty> duties) {}
+    Access access(UUID club,UUID actor) {
+        identity(actor);
+        var state=state(club,actor,false);
+        if (!state.accepted()) throw forbidden();
+        return new Access(state.role(),effectiveDuties(state,actor));
+    }
+
+    public boolean hasDuty(UUID club,UUID actor,Duty duty) {
+        identity(actor);
+        return effectiveDuties(state(club,actor,false),actor).contains(duty);
+    }
+
+    public void requireDuty(UUID club,UUID actor,Duty duty,boolean lock) {
+        if (lock) fenceAccounts(actor);
+        identity(actor);
+        if (!effectiveDuties(state(club,actor,lock),actor).contains(duty)) throw forbidden();
+    }
+
+    private List<Duty> effectiveDuties(State member,UUID actor) {
+        if (!member.accepted()) return List.of();
+        if ("OWNER".equals(member.role())) return List.of(Duty.values());
+        var duties = java.util.EnumSet.noneOf(Duty.class);
+        if (member.manager()) duties.addAll(List.of(Duty.MEMBERSHIP,Duty.ROUTES,Duty.VOLUNTEERS));
+        duties.addAll(db.query("""
+                SELECT duty FROM rides_schema.club_duties WHERE club_id=? AND user_id=?
+                  AND (expires_at IS NULL OR expires_at > clock_timestamp())
+                """,(rs,n)->Duty.valueOf(rs.getString(1)),member.id(),actor));
+        return List.copyOf(duties);
+    }
+
+    void auditRole(UUID club,UUID actor,UUID target,String action,String duty,Instant expires) {
+        db.update("""
+                INSERT INTO rides_schema.club_role_audit(club_id,actor_id,target_id,action,duty,expires_at)
+                VALUES(?,?,?,?,?,?)
+                """,club,actor,target,action,duty,expires==null?null:java.sql.Timestamp.from(expires));
+    }
+
+    private void auditDeparture(UUID club,UUID actor,UUID target,State member) {
+        if ("ORGANIZER".equals(member.role())) auditRole(club,actor,target,"ENDED","ORGANIZER",null);
+        db.update("""
+                INSERT INTO rides_schema.club_role_audit(club_id,actor_id,target_id,action,duty)
+                SELECT club_id,?,user_id,'ENDED',duty FROM rides_schema.club_duties
+                WHERE club_id=? AND user_id=? AND (expires_at IS NULL OR expires_at>clock_timestamp())
+                """,actor,club,target);
+    }
+
     @Transactional
     public Detail membership(UUID club,UUID actor,String action) {
         fenceAccounts(actor);
@@ -119,6 +175,7 @@ public class ClubService {
             case "leave" -> {
                 if(!before.accepted()) throw conflict("You are not an accepted club member.");
                 if("OWNER".equals(before.role())) throw conflict("Transfer ownership before leaving, or dissolve a club with no other accepted riders.");
+                auditDeparture(club,actor,actor,before);
                 deleteMember(club,actor);
                 activity(club,actor,"MEMBER_LEFT","A rider left the club.");
             }
@@ -133,6 +190,8 @@ public class ClubService {
                 if("accept-transfer".equals(action)) {
                     role(club,senders.get(0),"ORGANIZER");
                     role(club,actor,"OWNER");
+                    auditRole(club,actor,actor,"ACCEPTED_TRANSFER","OWNER",null);
+                    auditRole(club,actor,senders.get(0),"TRANSFERRED","ORGANIZER",null);
                     db.update("UPDATE rides_schema.clubs SET owner_id=? WHERE id=?",actor,club);
                     activity(club,actor,"OWNERSHIP_TRANSFERRED","A rider accepted club ownership.");
                 }
@@ -147,7 +206,7 @@ public class ClubService {
                         SELECT EXISTS(SELECT 1 FROM rides_schema.club_members WHERE club_id=? AND user_id<>? AND status='ACCEPTED')
                         """,Boolean.class,club,actor))) throw conflict("Transfer ownership to an accepted member before leaving.");
                 db.update("DELETE FROM rides_schema.clubs WHERE id=?",club);
-                return new Detail(club,before.name(),"NONE",null,null,List.of(),List.of(),false,false,null);
+                return new Detail(club,before.name(),"NONE",null,null,List.of(),List.of(),false,false,null,List.of());
             }
             default -> throw bad("Unknown membership action.");
         }
@@ -183,7 +242,9 @@ public class ClubService {
         fenceAccounts(actor,target);
         identity(actor);
         var manager=state(club,actor,true);
-        if(!manager.manager() || actor.equals(target)) throw forbidden();
+        boolean requests = ("approve".equals(action) || "reject".equals(action))
+                && effectiveDuties(manager,actor).contains(Duty.MEMBERSHIP);
+        if ((!manager.manager() && !requests) || actor.equals(target)) throw forbidden();
         var member=state(club,target,false);
         boolean owner="OWNER".equals(manager.role());
         if("OWNER".equals(member.role()) || ("ORGANIZER".equals(member.role()) && !owner)) throw forbidden();
@@ -197,6 +258,7 @@ public class ClubService {
             }
             case "remove" -> {
                 if(!member.accepted() && !"INVITED".equals(member.status())) throw conflict("This rider is not a member or invitee.");
+                if (member.accepted()) auditDeparture(club,actor,target,member);
                 db.update("DELETE FROM rides_schema.club_transfer_offers WHERE club_id=? AND target_id=?",club,target);
                 db.update("DELETE FROM rides_schema.club_notices WHERE club_id=? AND user_id=?",club,target);
                 db.update("""
@@ -217,6 +279,7 @@ public class ClubService {
                     String role="promote".equals(action)?"ORGANIZER":"MEMBER";
                     if(!role.equals(member.role())) {
                         role(club,target,role);
+                        auditRole(club,actor,target,"ROLE_CHANGED",role,null);
                         activity(club,actor,"ORGANIZERS_CHANGED","The club organizer team changed.");
                     }
                 }
@@ -244,12 +307,13 @@ public class ClubService {
                 user,club).stream().findFirst().orElseThrow(()->new ResponseStatusException(NOT_FOUND,"Club not found."));
     }
     private Detail view(State state,UUID actor) {
-        if(!state.accepted()) return new Detail(state.id(),state.name(),state.status(),null,null,List.of(),List.of(),false,false,null);
+        if(!state.accepted()) return new Detail(state.id(),state.name(),state.status(),null,null,List.of(),List.of(),false,false,null,List.of());
+        var duties=effectiveDuties(state,actor);
         var members=db.query("""
                 SELECT user_id,display_name,role,status FROM rides_schema.club_members WHERE club_id=?
-                AND (status='ACCEPTED' OR (? AND status IN ('INVITED','REQUESTED')))
+                AND (status='ACCEPTED' OR (? AND status='INVITED') OR (? AND status='REQUESTED'))
                 ORDER BY CASE role WHEN 'OWNER' THEN 0 WHEN 'ORGANIZER' THEN 1 ELSE 2 END,lower(display_name),user_id
-                """,(rs,n)->new Member(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),rs.getString(4)),state.id(),state.manager());
+                """,(rs,n)->new Member(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),rs.getString(4)),state.id(),state.manager(),duties.contains(Duty.MEMBERSHIP));
         var notices=db.query("""
                 WITH inbox AS (
                   SELECT a.*,n.frequency,(a.created_at AT TIME ZONE 'Asia/Kolkata')::date AS local_day
@@ -270,7 +334,7 @@ public class ClubService {
         UUID target=offers.isEmpty()?null:offers.get(0);
         boolean ownerPending="OWNER".equals(state.role()) && target!=null;
         return new Detail(state.id(),state.name(),state.status(),state.role(),state.frequency(),members,notices,
-                actor.equals(target),ownerPending,ownerPending?target:null);
+                actor.equals(target),ownerPending,ownerPending?target:null,duties);
     }
 
     private boolean sharedAccounts() {

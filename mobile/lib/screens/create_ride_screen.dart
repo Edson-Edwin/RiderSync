@@ -138,7 +138,7 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen>
               }
             : copyRideTemplate(template));
     _restore(value);
-    if (widget.clubDraft != null)
+    if (widget.clubDraft?['scheduled_at'] != null)
       _date = DateTime.parse(value['scheduled_at']).toLocal();
     _seedPending = false;
     _drafts.edit(_snapshot());
@@ -605,7 +605,7 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen>
                     if (_seedPending && !_locked && !_drafts.conflict)
                       TextButton(
                           onPressed: _replaceSeed,
-                          child: Text(widget.clubDraft == null
+                          child: Text(widget.clubDraft?['scheduled_at'] == null
                               ? 'Use selected route instead'
                               : 'Use this club date instead')),
                     if (_drafts.draft != null && !_locked && !_drafts.conflict)

@@ -27,6 +27,14 @@ Use one row per real ride, event or booking. Record the city, week, de-identifie
 
 After the first attempt and again after the second opportunity, ask participants to show the last step they completed, where they switched tools and what they would do next time. Invite people who abandoned as well as those who completed. Quote participants only with permission.
 
+## Membership dues and trip expenses
+
+Invite a club that already collects dues to try one renewal cycle. Ask its treasurer to record the due date and amount, confirm a payment they independently received, and reconcile the CSV with their own ledger. Record how many renewals they reconciled, the time spent, any discrepancies, and whether they chose to use RiderSync at the next opportunity.
+
+For one trip with a shared expense, ask riders to choose individually whether to join. Have the organizer and one participating rider check the final shares against the agreed total. Record the number who opted in, any unexpected charges or rounding discrepancies, and whether the organizer uses the ledger on another trip. Keep names, amounts attributable to individuals, exported files and private reports out of pilot notes.
+
+Use repeat adoption and reconciliation outcomes to decide whether to continue the ledger pilot. Payment collection is a separate decision requiring a provider and agreed refund and settlement rules.
+
 ## Decisions after the pilot
 
 These are proposed pilot decision rules. Record the sample size and individual failure reasons alongside each decision.

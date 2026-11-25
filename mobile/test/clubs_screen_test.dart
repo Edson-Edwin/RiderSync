@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:roadsync_mobile/core/network/api_client.dart';
 import 'package:roadsync_mobile/features/auth/presentation/sign_in_screen.dart';
 import 'package:roadsync_mobile/screens/clubs_screen.dart';
+import 'package:roadsync_mobile/screens/club_tools/duties_routes.dart';
 import 'package:roadsync_mobile/screens/create_ride_screen.dart';
 import 'package:roadsync_mobile/services/ride_draft_service.dart';
 
@@ -113,6 +114,55 @@ void main() {
     expect(find.text('Membership removed'), findsOneWidget);
     expect(find.text('Arun'), findsNothing);
     expect(find.text('Accept ownership'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+      'a saved library route opens an editable private draft without a departure date',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues(
+        {'access_token': 'fixture.eyJzdWIiOiJjbHViLXRlc3QifQ.fixture'});
+    final draft = {
+      ...emptyRideDraft(),
+      'title': 'Coast copy',
+      'privacy': 'PRIVATE',
+      'description': 'Fuel · North gate (last ridden 2026-11-01)'
+    };
+    Map? saved;
+    ApiClient.client = MockClient((r) async {
+      final path = r.url.path;
+      final Object? body;
+      if (path.endsWith('/routes')) {
+        body = [
+          {'id': 'r', 'name': 'Coast', 'notes': [], 'revision': 1}
+        ];
+      } else if (path.endsWith('/duties')) {
+        body = {
+          'mine': ['ROUTES']
+        };
+      } else if (path.endsWith('/routes/r/draft')) {
+        expect(r.url.queryParameters['expected_revision'], '1');
+        body = {'draft': draft};
+      } else if (path.endsWith('/me/draft')) {
+        if (r.method == 'PUT') saved = jsonDecode(r.body)['draft'];
+        body = {'draft': saved, 'revision': saved == null ? 0 : 1};
+      } else {
+        return http.Response('{}', 404);
+      }
+      return http.Response(jsonEncode(body), 200);
+    });
+    await tester.pumpWidget(const ProviderScope(
+        child: MaterialApp(home: ClubRoutesScreen(clubId: 'club'))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy to private ride planner'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CreateRideScreen), findsOneWidget);
+    expect(find.text('Coast copy'), findsOneWidget);
+    expect(find.text('Fuel · North gate (last ridden 2026-11-01)'),
+        findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pumpAndSettle();
+    expect(saved?['privacy'], 'PRIVATE');
+    expect(saved?['departure_date'], '');
     await tester.pumpWidget(const SizedBox());
   });
   testWidgets(
