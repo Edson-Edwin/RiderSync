@@ -51,7 +51,7 @@ test('a stopped group records an early departure and accounts for a rider with n
   await expect(end).toBeDisabled();
   await btn('Check in at this stop').click();
   await expect(panel.getByText('3 riders · 2 awaiting confirmation · 0 left early · 0 finished')).toBeVisible();
-  await expect(panel.getByText('Last seen 40 minutes ago')).toBeVisible();
+  await expect(panel.getByText('Last shared location 40 minutes ago')).toBeVisible();
   await expect(btn('Open final check-out')).toBeDisabled();
   await decide('Report Kiran left early', 'Record early departure', 'Kiran told me in person before turning for home.');
   await expect(panel.getByText('3 riders · 1 awaiting confirmation · 1 left early · 0 finished')).toBeVisible();
@@ -98,7 +98,7 @@ test('a late rider reconnects and chooses when to check in without sharing a GPS
   const check = panel.getByRole('button', { name: 'Check in at this stop' });
   await expect(check).toBeEnabled({ timeout: 12000 });
   expect(actions).toEqual(['RSVP_LATE']);
-  await expect(panel.getByText('No last-seen time available')).toBeVisible();
+  await expect(panel.getByText('No shared location available')).toBeVisible();
   await expect(panel.getByRole('heading', { name: 'Group attendance' })).toHaveCount(0);
   await check.click();
   await expect(panel.getByText('Temple gate · Checked in')).toBeVisible();

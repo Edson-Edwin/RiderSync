@@ -13,9 +13,7 @@ import time
 from uuid import UUID
 
 import local_device_backend as local
-
-
-CASES = '/api/v1/users/me/support-cases'
+from support_route_probe import CASES, check_support_route
 QUEUE = '/api/v1/admin/operations/cases'
 RESTORE_DB = 'support_restore'
 
@@ -143,13 +141,15 @@ def rehearse_rollback(state, previous_image, case):
     expect(binding['HostIp'] == '127.0.0.1' and not original['Mounts'],
            'The local auth container must use a loopback port and no mounted data')
     base = state['urls']['gateway']
-    started = time.monotonic()
     local.docker('stop', name)
-    local.ok(base, '/health')
-    outage_status, _ = local.request(base, CASES, token=case['reporter'])
-    expect(outage_status in (502, 504), f'Support route returned {outage_status} during the outage')
+    started = time.monotonic()
+    outage = check_support_route(base, case['reporter'])
+    expect(outage['gateway']['status'] == 'ok', 'Gateway should remain live during the auth outage')
+    support = outage['support']
+    expect(support['status'] in ('timeout', 'connection_error') or support['http_status'] in (502, 503, 504),
+           'The support probe did not detect the isolated outage')
     detected = time.monotonic()
-    print(f'Gateway liveness remained healthy while the account journey returned {outage_status}.', flush=True)
+    print(f'Gateway was live while the support probe reported {support["status"]}.', flush=True)
     env = {}
     for binding in original['Config']['Env']:
         key, value = binding.split('=', 1)
@@ -163,6 +163,8 @@ def rehearse_rollback(state, previous_image, case):
         args += ['-e', f'{key}={value}']
     local.docker(*args, previous_image)
     local.wait_for(state, 'auth', '/health', 120)
+    recovery = check_support_route(base, case['reporter'])
+    expect(all(probe['status'] == 'ok' for probe in recovery.values()), 'Gateway or support failed after rollback')
     report = case['id']
     restored = case_by_id(local.ok(base, CASES, token=case['reporter']), report)
     expect(restored and restored['status'] == 'IN_REVIEW' and restored['appealed'],
@@ -172,8 +174,9 @@ def rehearse_rollback(state, previous_image, case):
     assigned = case_by_id(local.ok(base, f'{QUEUE}?status=IN_REVIEW', token=case['reviewer']), report)
     expect(assigned and assigned['claimed_by_me'], 'Rollback lost the assigned reviewer')
     print('Previous auth image served the restored database with permissions intact.', flush=True)
-    return {'outage_detection': round(detected - started, 3),
-            'rollback_readiness_and_checks': round(time.monotonic() - detected, 3)}
+    return ({'outage_detection': round(detected - started, 3),
+             'rollback_readiness_and_checks': round(time.monotonic() - detected, 3)},
+            {'outage': outage, 'recovery': recovery})
 
 
 def main():
@@ -205,8 +208,8 @@ def main():
             archive.unlink()
             restore_duration = time.monotonic() - started
             expect(before == inventory(db, RESTORE_DB), 'Restored fixture counts differ from the source')
-            timings = rehearse_rollback(state, args.previous_auth_image, case)
-            report.update(status='passed', counts=before, seconds={**case['timings'], **timings,
+            timings, probes = rehearse_rollback(state, args.previous_auth_image, case)
+            report.update(status='passed', counts=before, probes=probes, seconds={**case['timings'], **timings,
                           'backup_and_restore': round(restore_duration, 3)}, incident_communication={
                 'acknowledgment': 'Support case access is temporarily interrupted in the synthetic drill.',
                 'update': 'The gateway is responding. Account support is being checked against the isolated restore.',

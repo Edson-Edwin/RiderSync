@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { RidesAPI } from '../../api';
-import { accountedState, awaitingConfirmation, lastSeenLabel, phaseLabel, rsvpLabel } from '../../lib/rollCall';
+import { accountedState, awaitingConfirmation, phaseLabel, rsvpLabel, sharedLocationAgeLabel } from '../../lib/rollCall';
 import { canLeadRide, participantId, rideRole } from '../../lib/rideRoles';
 import DecisionDialog from '../core/DecisionDialog';
 
@@ -20,7 +20,7 @@ function MemberProgress({ member, snapshot, now }) {
     <span>Finish · {member.finished ? 'Checked out' : 'No check-out recorded'}</span>
     {member.left_early && <span>Left early</span>}
     {member.membership_active === false && <span>No longer in the ride group</span>}
-    <span>{lastSeenLabel(member.last_seen_at, now)}</span>
+    <span>{sharedLocationAgeLabel(member.last_seen_at, now)}</span>
   </>;
 }
 

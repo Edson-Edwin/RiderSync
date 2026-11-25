@@ -21,6 +21,16 @@ Customer support handles account questions, moderation and ride or rental proble
 
 Use the [deployment guide](HOSTING_STEP_BY_STEP.md) for the current backup and rollback procedures. The drill above requires a verified staging environment and named operators.
 
+### Check the support route
+
+Supply a current access token for a dedicated synthetic, non-admin staging account through the `RIDERSYNC_SUPPORT_PROBE_TOKEN` environment variable. Use a secret source with token renewal and keep the account's support history empty for regular checks.
+
+```sh
+python3 mobile/tool/support_route_probe.py "$STAGING_GATEWAY_ORIGIN"
+```
+
+The probe reports gateway liveness and authenticated support access separately. It exits nonzero on either failure and distinguishes rejected credentials from a timed-out response. The JSON output contains status and timing only. During the drill, capture the result before the outage, during the outage and after rollback.
+
 ## Local rehearsal
 
 Use the same local images as the [mobile backend checks](../mobile/README.md). Retain the Docker image ID of the last verified auth deployment before rebuilding the current test image.
