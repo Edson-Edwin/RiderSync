@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { beforeEach, expect, it, vi } from 'vitest';
 import RideRollCallPanel from '../RideRollCallPanel';
 import { RidesAPI } from '../../../api';
-import { accountedState, lastSeenLabel } from '../../../lib/rollCall';
+import { accountedState, sharedLocationAgeLabel } from '../../../lib/rollCall';
 
 vi.mock('../../../api', () => ({ RidesAPI: { rollCall: vi.fn(), recordRollCall: vi.fn() } }));
 const ride = { id: 'monsoon', status: 'ACTIVE', creator_id: 'owner', participants: [
@@ -78,9 +78,9 @@ it('does not infer attendance from an RSVP or a recent signal', () => {
   expect(accountedState(late, 'DEPARTURE')).toBe('Joining late');
   expect(accountedState(late, 'CHECKPOINT')).toBe('Awaiting confirmation');
   expect(accountedState(late, 'FINISH')).toBe('Awaiting confirmation');
-  expect(lastSeenLabel(undefined, Date.now())).toBe('No last-seen time available');
-  expect(lastSeenLabel('2026-10-01T10:10:00Z', Date.parse('2026-10-01T10:00:00Z'))).toBe('Last-seen time unavailable');
-  expect(lastSeenLabel('2026-10-01T10:00:00Z', Date.parse('2026-10-01T10:17:00Z'))).toBe('Last seen 17 minutes ago');
+  expect(sharedLocationAgeLabel(undefined, Date.now())).toBe('No shared location available');
+  expect(sharedLocationAgeLabel('2026-10-01T10:10:00Z', Date.parse('2026-10-01T10:00:00Z'))).toBe('Location update time unavailable');
+  expect(sharedLocationAgeLabel('2026-10-01T10:00:00Z', Date.parse('2026-10-01T10:17:00Z'))).toBe('Last shared location 17 minutes ago');
 });
 
 it('preserves an organizer’s direct report when another rider checks in at the same stop', async () => {

@@ -398,7 +398,7 @@ class _RideRollCallScreenState extends State<RideRollCallScreen>
           'RSVP: ${member.rsvpLabel}',
           if (!member.membershipActive) 'No longer a ride member',
           _attendance(member, call.phase),
-          member.lastSeenLabel(DateTime.now())
+          member.sharedLocationAgeLabel(DateTime.now())
         ].join(' · ')),
         trailing: manual && (!member.confirmed(call.phase) || active)
             ? PopupMenuButton<String>(

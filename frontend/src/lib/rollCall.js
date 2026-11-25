@@ -15,17 +15,17 @@ export function accountedState(member, phase) {
   return 'Awaiting confirmation';
 }
 
-export function lastSeenLabel(timestamp, now) {
-  if (!timestamp) return 'No last-seen time available';
+export function sharedLocationAgeLabel(timestamp, now) {
+  if (!timestamp) return 'No shared location available';
   const age = now - Date.parse(timestamp);
-  if (!Number.isFinite(age) || age < 0) return 'Last-seen time unavailable';
+  if (!Number.isFinite(age) || age < 0) return 'Location update time unavailable';
   const minutes = Math.floor(age / 60000);
-  if (!minutes) return 'Last seen less than a minute ago';
-  if (minutes < 60) return 'Last seen ' + minutes + (minutes === 1 ? ' minute ago' : ' minutes ago');
+  if (!minutes) return 'Last shared location less than a minute ago';
+  if (minutes < 60) return 'Last shared location ' + minutes + (minutes === 1 ? ' minute ago' : ' minutes ago');
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return 'Last seen ' + hours + (hours === 1 ? ' hour ago' : ' hours ago');
+  if (hours < 24) return 'Last shared location ' + hours + (hours === 1 ? ' hour ago' : ' hours ago');
   const days = Math.floor(hours / 24);
-  return 'Last seen ' + days + (days === 1 ? ' day ago' : ' days ago');
+  return 'Last shared location ' + days + (days === 1 ? ' day ago' : ' days ago');
 }
 
 export const awaitingConfirmation = snapshot => (snapshot?.members || []).filter(member => accountedState(member, snapshot.phase) === 'Awaiting confirmation');

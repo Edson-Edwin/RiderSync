@@ -63,10 +63,10 @@ void main() {
     expect(late.status('DEPARTURE'), 'Joining late');
     expect(late.status('CHECKPOINT'), 'Awaiting confirmation');
     expect(late.status('FINISH'), 'Awaiting confirmation');
-    expect(late.lastSeenLabel(DateTime.parse('2026-11-19T09:57:00Z')),
-        'Last seen 22m ago');
-    expect(late.lastSeenLabel(DateTime.parse('2026-11-19T09:34:00Z')),
-        'Last seen time unavailable');
+    expect(late.sharedLocationAgeLabel(DateTime.parse('2026-11-19T09:57:00Z')),
+        'Last shared location 22m ago');
+    expect(late.sharedLocationAgeLabel(DateTime.parse('2026-11-19T09:34:00Z')),
+        'Location update time unavailable');
   });
 
   testWidgets(
@@ -151,7 +151,7 @@ void main() {
     expect(find.text('1 awaiting confirmation'), findsOneWidget);
     expect(find.text('Kiran · Left intentionally'), findsOneWidget);
     expect(find.textContaining('No longer a ride member'), findsOneWidget);
-    expect(find.textContaining('Last seen unknown'), findsWidgets);
+    expect(find.textContaining('No shared location available'), findsWidgets);
     expect(
         tester
             .widget<OutlinedButton>(

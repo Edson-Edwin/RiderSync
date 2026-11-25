@@ -38,14 +38,14 @@ class RollCallMember {
     return 'Awaiting confirmation';
   }
 
-  String lastSeenLabel(DateTime now) {
-    if (lastSeen == null) return 'Last seen unknown';
+  String sharedLocationAgeLabel(DateTime now) {
+    if (lastSeen == null) return 'No shared location available';
     final age = now.difference(lastSeen!);
-    if (age.isNegative) return 'Last seen time unavailable';
-    if (age.inDays >= 1) return 'Last seen ${age.inDays}d ago';
-    if (age.inHours >= 1) return 'Last seen ${age.inHours}h ago';
-    if (age.inMinutes >= 1) return 'Last seen ${age.inMinutes}m ago';
-    return 'Last seen less than a minute ago';
+    if (age.isNegative) return 'Location update time unavailable';
+    if (age.inDays >= 1) return 'Last shared location ${age.inDays}d ago';
+    if (age.inHours >= 1) return 'Last shared location ${age.inHours}h ago';
+    if (age.inMinutes >= 1) return 'Last shared location ${age.inMinutes}m ago';
+    return 'Last shared location less than a minute ago';
   }
 }
 
