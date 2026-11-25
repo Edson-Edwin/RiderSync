@@ -22,8 +22,8 @@ forms support editing, and riders can choose their primary motorcycle.
 
 ## Development
 
-Start the development backend from the repository root using the project's
-development Compose instructions. Its API gateway must be reachable on port
+Start the development backend from the repository root using the
+[local development guide](../docs/local-development.md#run-the-compose-development-stack). Its API gateway must be reachable on port
 8001. Routing also needs a reachable GraphHopper instance with its existing
 working memory settings; this mobile update does not change those settings.
 
