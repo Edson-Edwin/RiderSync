@@ -62,6 +62,10 @@ browser_publication:
 hybrid:
 - tests/render/database_access.py
 - tests/render/runtime_access.sql
+- DB/runtime-access.sql
+- DB/local-logins.sh
+- DB/init-schemas.sql
+- docker-compose.yml
 - docker-bake.ci.hcl
 - .dockerignore
 - services/auth-service/**

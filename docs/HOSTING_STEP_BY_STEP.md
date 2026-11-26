@@ -172,14 +172,14 @@ Java services use this URL and separate credentials:
 
 ~~~dotenv
 SPRING_DATASOURCE_URL=jdbc:postgresql://YOUR_PG_HOST:YOUR_PG_PORT/defaultdb?sslmode=verify-full&sslrootcert=/etc/secrets/postgres-ca.pem
-SPRING_DATASOURCE_USERNAME=avnadmin
+SPRING_DATASOURCE_USERNAME=YOUR_SERVICE_LOGIN
 SPRING_DATASOURCE_PASSWORD=YOUR_RAW_PASSWORD
 ~~~
 
 Events and chat use a Go connection URI:
 
 ~~~dotenv
-DB_URL=postgres://avnadmin:URL_ENCODED_PASSWORD@YOUR_PG_HOST:YOUR_PG_PORT/defaultdb?sslmode=verify-full&sslrootcert=/etc/secrets/postgres-ca.pem
+DB_URL=postgres://YOUR_SERVICE_LOGIN:URL_ENCODED_PASSWORD@YOUR_PG_HOST:YOUR_PG_PORT/defaultdb?sslmode=verify-full&sslrootcert=/etc/secrets/postgres-ca.pem
 ~~~
 
 Only the username/password embedded inside a URI need percent-encoding. For
@@ -193,9 +193,7 @@ python3 -c 'from getpass import getpass; from urllib.parse import quote; print(q
 The output is still a secret. Put it into the URI privately. Keep the unencoded
 password in `SPRING_DATASOURCE_PASSWORD`.
 
-The five applications share one database but create separate schemas:
-`auth_schema`, `rides_schema`, `rental_schema`, `events_schema` and `chat_schema`.
-Their migrations run at startup.
+Run migrations and grant each of the five runtime logins its service group before rollout. Follow the [database release and rotation procedure](../DB/README.adoc).
 
 **Checkpoint:** The extension query succeeds with TLS verification enabled, and
 both connection formats point to the same database.
@@ -341,8 +339,8 @@ a duplicate.
 | --- | --- | --- |
 | Auth | `CORS_ORIGINS` | Your exact Vercel HTTPS origin |
 | Auth | `SPRING_DATASOURCE_URL` | JDBC URL from step 3 |
-| Auth | `SPRING_DATASOURCE_USERNAME` | PostgreSQL username |
-| Auth | `SPRING_DATASOURCE_PASSWORD` | Raw PostgreSQL password |
+| Auth, Rides, Rentals | `SPRING_DATASOURCE_USERNAME` | Individual service login |
+| Auth, Rides, Rentals | `SPRING_DATASOURCE_PASSWORD` | Password of that service login |
 | Auth | `REDIS_HOST` | Valkey hostname |
 | Auth | `REDIS_PORT` | Valkey TLS port |
 | Auth | `REDIS_PASSWORD` | Raw Valkey password |
@@ -353,7 +351,7 @@ a duplicate.
 | Auth | `BREVO_API_KEY` | Brevo API key |
 | Auth | `EMAIL_FROM` | Verified sender address |
 | Rides | `ROUTING_API_KEY` | OpenRouteService API key |
-| Events | `DB_URL` | PostgreSQL URI from step 3 |
+| Events, Chat | `DB_URL` | URI with the individual service login from step 3 |
 | Events | `REDIS_URL` | Valkey TLS URI from step 4 |
 
 Enter values in the UI without surrounding shell quotes.
@@ -423,11 +421,9 @@ Add these environment variables to **both** new services:
 | `CORS_ORIGINS` | Same exact Vercel HTTPS origin(s) as auth |
 | `RIDE_SERVICE_URL` | Actual rides HTTPS origin, currently `https://ridersync-rides.onrender.com` |
 
-For **chat**, also add `DB_URL`: the same Aiven PostgreSQL URI as events, with
+For **chat**, supply the Chat login in `DB_URL` and use
 `sslmode=verify-full&sslrootcert=/etc/secrets/postgres-ca.pem`. Attach the
-`postgres-ca.pem` secret file to chat as described above. Chat creates and uses
-`chat_schema`; do not copy the events-only `DB_SCHEMA` setting. The database user
-needs permission to create that schema and its tables.
+`postgres-ca.pem` secret file. Chat accesses `chat_schema` under the `rs_chat` group.
 
 For **realtime**, also add `REDIS_URL`: the same `rediss://` Aiven Valkey URI used
 by GPS, and set `TELEMETRY_MODE=redis`. This mode does not require Kafka settings.
@@ -859,7 +855,7 @@ Registration, resend and verification use a per-email transaction lock; concurre
 verification can consume a code only once. Unverified legacy accounts cannot log
 in before completing verification.
 
-Deploy auth from `main`; Flyway applies `V7__durable_registration_challenges.sql`.
+Apply Auth migrations through the deployment job before rollout, including `V7__durable_registration_challenges.sql`.
 It adds pending-registration and attempt-count fields and retains only the newest
 challenge where older versions created duplicate email rows. It does not delete
 user accounts. Existing challenges can use their legacy Redis registration data
@@ -911,8 +907,7 @@ A working demo is the first milestone. Before accepting real users:
 7. Load-test representative rides, chat and tracking. Do not derive supported
    user counts from a health check or the small local concurrency regression.
 8. Review access controls, data retention and service-specific database
-   credentials. The demo Blueprint shares database credentials; production
-   isolation needs a deliberate credentials/permissions change.
+   credentials. Rehearse rotation for one service and verify retired sessions are gone.
 9. Keep one instance per service until database budgets, stream distribution and
    consumer/outbox concurrency have been verified for additional replicas.
 

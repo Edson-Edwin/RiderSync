@@ -1,0 +1,51 @@
+= Service database accounts
+
+RiderSync uses one dedicated PostgreSQL database so that deletion can update related services in one transaction. Run migrations as the owner of the application schemas. Use a separate login for each running service.
+
+[cols="1,2,3"]
+|===
+|Service |Inherited group |Runtime access
+
+|Auth |rs_auth |Account data, append-only audit entries, bounded notice import, linked support evidence identifiers, account erasure and orphan repairs
+|Rides |rs_rides |Ride and club data, selected identity columns for participant lookup
+|Rentals |rs_rentals |Rental listings, schedules, bookings and rental outboxes
+|Events |rs_events |Events, admissions, tickets and event outboxes
+|Chat |rs_chat |Messages, reactions, delivery recipients and cleared-chat markers
+|===
+
+The exact grants are in link:runtime-access.sql[runtime-access.sql]. The application accounts have no schema creation or migration-history write permissions. Migration-owned trigger functions enforce integrity during writes and cross-service erasure. Runtime accounts cannot attach or directly execute them. Auth can verify case references and delete or anonymize dependent records without reading message text, GPS coordinates or incident narratives.
+
+== Local Compose
+
+Set distinct, random values for POSTGRES_PASSWORD, AUTH_DB_PASSWORD, RIDES_DB_PASSWORD, RENTALS_DB_PASSWORD, EVENTS_DB_PASSWORD and CHAT_DB_PASSWORD in your ignored env file. This also applies when upgrading an existing checkout. Credential placeholders in the example are only for disposable tests. On startup, schema-java, schema-events and schema-access migrate and grant access before the service containers start. The five runtime logins inherit their own group. Existing login passwords survive a restart. When changing a local password, use the owner's interactive psql password command for the relevant login, update the env file and recreate that service.
+
+== Hosted release order
+
+. Back up and verify restoration of existing data. For a new database, run link:../deploy/aiven/bootstrap.sql[the extension bootstrap] as the deployment owner. Use a deployment account with database ownership or appropriate grants, application object ownership and the ability to provision the group roles. Some managed providers administer login creation and password rotation separately.
+. Build the release's Auth and Events images. Run Auth once as a migration job using the three read-only migration directories, then run Events once in migration mode. Use the same revision for application images, migration directories and grants. Supply the owner's JDBC and Go credentials using protected deployment job secrets. Attach the database CA. For example, with the provider connection settings exported to the local deployment process, and the two release images tagged rs-migrate-java and rs-migrate-events:
++
+[source,sh]
+----
+docker run --rm -e RIDERSYNC_MIGRATION_ROOT=/migrations \
+  -e SPRING_DATASOURCE_URL -e SPRING_DATASOURCE_USERNAME -e SPRING_DATASOURCE_PASSWORD \
+  -v "$PWD/services/auth-service/src/main/resources/db/migration:/migrations/auth_schema:ro" \
+  -v "$PWD/services/ride-service/src/main/resources/db/migration:/migrations/rides_schema:ro" \
+  -v "$PWD/services/rental-service/src/main/resources/db/migration:/migrations/rental_schema:ro" \
+  -v "$PGSSLROOTCERT:/etc/secrets/postgres-ca.pem:ro" rs-migrate-java
+docker run --rm -e RIDERSYNC_MIGRATE_ONLY=true -e DB_SCHEMA=events_schema -e DB_URL \
+  -v "$PGSSLROOTCERT:/etc/secrets/postgres-ca.pem:ro" rs-migrate-events
+psql -X -v ON_ERROR_STOP=1 -1 -f services/chat-service/migrations/schema.sql
+psql -X -v ON_ERROR_STOP=1 -f DB/runtime-access.sql
+----
++
+For these commands, set PGHOST, PGPORT, PGDATABASE, PGUSER, PGSSLMODE=verify-full and PGSSLROOTCERT for psql. Provide its password via a protected password file. Set the certificate path in both container connection strings to /etc/secrets/postgres-ca.pem. The final grant transaction must succeed before promoting code using new tables. It revokes public database TEMP and public schema CREATE, so use a dedicated RiderSync database. In a four-service deployment also create the small Chat schema for cross-service account deletion.
+. Create five ordinary login roles with no ownership, elevated attributes or other memberships. For each, grant exactly one group. For example, create events_release as a login, set its password using the provider or psql's interactive password command, then execute GRANT rs_events TO events_release. Repeat with the matching groups above. Keep the migration credential confined to deployment jobs.
+. Configure each Java service's own SPRING_DATASOURCE_USERNAME and SPRING_DATASOURCE_PASSWORD, with SPRING_FLYWAY_ENABLED=false. Set separate DB_URL secrets on Events and Chat, with MIGRATIONS_ENABLED=false. Use TLS verification on every connection. Start the services and verify a registration, event, booking, ride, chat send and a disposable account deletion.
+. On upgrade from shared administrator credentials, complete migrations and grants as the current object owner. Roll each service onto its scoped login before retiring the old service secret. Confirm pg_stat_activity.usename for each instance. Keep a separate operational recovery account. A rollback application version must support disabling startup DDL under the scoped login. Keep the migrated schema and verify the supported older API contract.
+
+== Rotate one service
+
+. Provision a second ordinary login and grant it the same single group. Generate a new independent secret in the provider secret manager.
+. Check the new login can connect, use its required tables and has no extra role memberships. Update that service's secret and roll its instances. Verify an authenticated request and connection pool health.
+. Disable the old login with ALTER ROLE old_login NOLOGIN. Existing connections survive NOLOGIN. Drain the old instances or, for immediate revocation, terminate connections for that exact login in the target database using pg_terminate_backend. Confirm no remaining old sessions, a rejected new connection for the old login, and successful requests on the new one. Remove the retired login when rollback no longer needs it.
+. The synthetic rehearsal in tests/render/database_access.py runs as part of the Render smoke suite. It checks old and new logins during overlap, the retired login and an already-open session after revocation and draining, per-service privileges and operational notice ingestion. The suite also creates an authenticated support case, audits its reviewer and verifies duplicate account deletion requests produce one receipt.

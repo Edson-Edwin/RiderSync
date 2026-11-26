@@ -42,6 +42,7 @@ def validate_example(text):
     assert values['EMAIL_DELIVERY_MODE'] == 'direct'
     assert values['SPRING_PROFILES_ACTIVE'] == 'render'
     assert values['SPRING_JPA_HIBERNATE_DDL_AUTO'] == 'validate'
+    assert values['MIGRATIONS_ENABLED'] == values['SPRING_FLYWAY_ENABLED'] == 'false'
     return values
 
 
@@ -80,12 +81,18 @@ for file, plan in [('render.hybrid.yaml', 'free'), ('render.hybrid.production.ya
     assert not any(k.startswith('KAFKA_') for k in by_name['ridersync-realtime'])
     assert by_name['ridersync-events']['APP_ENV']['value'] == 'production'
     assert by_name['ridersync-rides']['SPRING_JPA_HIBERNATE_DDL_AUTO']['value'] == 'validate'
+
+for file in ('render.yaml', 'render.production.yaml', 'render.hybrid.yaml', 'render.hybrid.production.yaml'):
+    services = yaml.safe_load((ROOT / file).read_text())['services']
+    by_name = {s['name']: {e['key']: e for e in s['envVars']} for s in services}
     for service in ('auth', 'rides', 'rentals'):
         env = by_name['ridersync-' + service]
         for key in ('SPRING_DATASOURCE_USERNAME', 'SPRING_DATASOURCE_PASSWORD'):
             assert env[key] == {'key': key, 'sync': False}, f'{file}: {service} needs its own DB login'
         assert env['SPRING_FLYWAY_ENABLED']['value'] == 'false'
     for service in ('chat', 'events'):
+        if 'ridersync-' + service not in by_name:
+            continue
         env = by_name['ridersync-' + service]
         assert env['DB_URL'] == {'key': 'DB_URL', 'sync': False}
         assert env['MIGRATIONS_ENABLED']['value'] == 'false'

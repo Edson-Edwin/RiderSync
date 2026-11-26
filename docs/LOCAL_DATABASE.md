@@ -23,7 +23,7 @@ Start a fresh project with `docker compose --env-file .env.example -f docker-com
 
 Deploy Auth with its session-identity endpoint first. Check that a valid test session receives its user ID, and that the same session is rejected after logout. Then deploy consumers with AUTH_SERVICE_URL pointing to that Auth deployment. Ride, Rental, Events and Media need this dependency for signed requests. An unavailable authority should produce a temporary error on those protected paths. Keep readiness and cross-service logout checks in the rollout.
 
-Apply migrations through each service's normal startup. Complete the rides and auth schema upgrades before enabling the new club summaries. Public photo responses now remove metadata. Invalidate existing public photo entries in any upstream cache after rolling out Media. Old immutable copies already stored by client devices can outlive the change.
+Stock Compose applies migrations through schema-java, schema-events and schema-access before the runtime containers start. See the [database operator guide](../DB/README.adoc) for service passwords and existing installations. Complete the rides and auth schema upgrades before enabling the new club summaries. Public photo responses now remove metadata. Invalidate existing public photo entries in any upstream cache after rolling out Media. Old immutable copies already stored by client devices can outlive the change.
 
 ## Event delivery recovery
 

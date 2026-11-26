@@ -19,7 +19,7 @@ are running before a demo.
 Use a NEW empty PostgreSQL database for the first deployment. You can use one
 database with isolated `auth_schema`, `rides_schema`, `rental_schema` and
 `events_schema`. Tables are initialized by Flyway (Java services) and the embedded
-event migration runner. The database user must be allowed to create schemas and
+event migration runner. Run these in a deployment job, then [grant the runtime roles](../DB/README.adoc). Only the deployment owner needs to create schemas and
 install `postgis`, `btree_gist`, `pg_trgm` and `uuid-ossp` extensions. Do not import
 `DB/init-schemas.sql` into this database: it is for the local Docker setup and
 would create tables before their migrations run. For an existing database, migrate

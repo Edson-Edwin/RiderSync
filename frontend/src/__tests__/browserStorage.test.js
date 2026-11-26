@@ -28,3 +28,17 @@ it('uses persistent browser data when it is available', () => {
   expect(sessionStorage.getItem('pendingJoinCode')).toBe('stored-code');
   expect(readBrowserStorage('sessionStorage', 'pendingJoinCode')).toBe('stored-code');
 });
+
+it('keeps a guest invite through sign-in and clears it when its rider leaves', () => {
+  const token = sub => 'fixture.' + btoa(JSON.stringify({ sub })) + '.test';
+  setAuthToken(null, null);
+  writeBrowserStorage('sessionStorage', 'pendingJoinCode', 'guest-invite');
+  setAuthToken(token('alice'));
+  expect(readBrowserStorage('sessionStorage', 'pendingJoinCode')).toBe('guest-invite');
+  setAuthToken(token('bob'));
+  expect(readBrowserStorage('sessionStorage', 'pendingJoinCode')).toBeNull();
+  writeBrowserStorage('sessionStorage', 'pendingJoinCode', 'bob-invite');
+  localStorage.removeItem('ridersync_token');
+  window.dispatchEvent(new StorageEvent('storage', { key: 'ridersync_token' }));
+  expect(readBrowserStorage('sessionStorage', 'pendingJoinCode')).toBeNull();
+});

@@ -89,15 +89,13 @@ settings or an ignored `.env.hybrid` worksheet copied from `.env.hybrid.example`
 Never paste backend credentials into Vercel `VITE_` variables.
 
 For a **new empty database**, run `deploy/aiven/bootstrap.sql` using a TLS-verified
-PostgreSQL connection. Services create their own schemas and run migrations. The hybrid blueprint sets
-Hibernate to validate schemas; Flyway owns Java schema changes.
+PostgreSQL connection. Apply migrations and grants once with the deployment owner, then provision the five service logins. Follow the [release order and rotation procedure](../DB/README.adoc).
 Do not import `DB/init-db.sql` into hosted production. For an existing database,
 first take a backup, test its restoration, and review migration history in staging.
 
 Download the PostgreSQL CA from Aiven. Add a Render secret file named
 `postgres-ca.pem` to auth, rides, rentals, events and chat. Its container path is
-`/etc/secrets/postgres-ca.pem`. Secret-file attachments are per service even when
-DB_URL is shared through a Blueprint reference. Use `sslmode=verify-full` and
+`/etc/secrets/postgres-ca.pem`. Attach the CA individually and set an independent credential for each service. Use `sslmode=verify-full` and
 `sslrootcert=/etc/secrets/postgres-ca.pem` in JDBC and Go connection strings. Encode
 special characters in URI usernames/passwords; JDBC credentials use separate
 variables. Events and chat reject hosted URLs without full certificate verification.
