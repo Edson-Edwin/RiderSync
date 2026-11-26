@@ -39,11 +39,9 @@ Chat adds `chat_schema.messages` to the same database, with a two-connection
 pool. Its schema bootstrap is serialized with an advisory transaction lock.
 Auth/rides/rentals each use three connections and events three: budget at least
 14 application connections plus migration, administration and rolling-deploy
-headroom. Separate credentials per schema are recommended before launch; the
-Blueprint shares existing credentials to support the current single-database
-layout. When separating roles, replace the relevant environment references.
+headroom. Apply migrations once with the deployment owner. Provision an independent login for each running service using the [database operator guide](../DB/README.adoc).
 
-`DB_URL` on events is reused by chat. Use `sslmode=verify-full` and your provider's
+Supply a separate `DB_URL` on Events and Chat. Use `sslmode=verify-full` and your provider's
 CA setup. Hosted chat refuses a plaintext database connection. Configure
 `REDIS_URL` on events using `rediss://default:PASSWORD@HOST:PORT`; GPS and realtime
 reuse it and require TLS in hosted mode. URL-encode passwords. A Valkey/Redis

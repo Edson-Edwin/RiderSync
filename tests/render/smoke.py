@@ -133,24 +133,25 @@ def main():
             except subprocess.CalledProcessError: time.sleep(1)
         else:
             raise RuntimeError('PostgreSQL did not accept TCP connections')
+        from database_access import prepare, verify as verify_db_access
+        runtime_db = prepare(prefix, database)
+        verify_db_access(database, 'test', 'render_test')
         common = {'PORT':'8080', 'AUTH_SERVICE_URL':f'http://{prefix}-auth:8080', 'JWT_SECRET':'test-only-render-jwt-secret-with-at-least-32-characters',
             'CORS_ORIGINS':allowed_origins, 'KAFKA_BOOTSTRAP_SERVERS':kafka+':9092',
             'KAFKA_SECURITY_PROTOCOL':'PLAINTEXT', 'KAFKA_SASL_MECHANISM':'SCRAM-SHA-256',
             'KAFKA_USERNAME':'test', 'KAFKA_PASSWORD':'test', 'KAFKA_CA_PEM':'unused-with-plaintext-test-broker'}
         java = {**common, 'SPRING_PROFILES_ACTIVE':'render',
             'SPRING_DATASOURCE_URL':f'jdbc:postgresql://{database}:5432/render_test',
-            'SPRING_DATASOURCE_USERNAME':'test','SPRING_DATASOURCE_PASSWORD':'test',
             'REDIS_HOST':redis, 'REDIS_PORT':'6379','REDIS_PASSWORD':'','REDIS_SSL':'false',
             'INTERNAL_API_TOKEN':'test-only-internal-token-with-at-least-32-characters'}
-        auth = start('auth', 'ridersync-render-auth:test', {**java, 'BREVO_API_KEY':'fixture-key', 'EMAIL_FROM':'verified@example.com',
+        auth = start('auth', 'ridersync-render-auth:test', {**java, **runtime_db['auth'], 'BREVO_API_KEY':'fixture-key', 'EMAIL_FROM':'verified@example.com',
             'EMAIL_API_URL':f'http://{prefix}-fixture:8080/email',
             'OPERATIONAL_EMAIL_API_URL':'http://127.0.0.1:1/email'}, public=True, limited=True)
-        rides = start('rides', 'ridersync-render-rides:test', {**java,
+        rides = start('rides', 'ridersync-render-rides:test', {**java, **runtime_db['rides'],
             'ROUTING_API_KEY':'fixture-key', 'ROUTING_API_URL':f'http://{prefix}-fixture:8080', 'GEOCODING_API_URL':f'http://{prefix}-fixture:8080'}, public=True, limited=True)
-        rentals = start('rentals', 'ridersync-render-rentals:test', java, public=True, limited=True)
+        rentals = start('rentals', 'ridersync-render-rentals:test', {**java, **runtime_db['rentals']}, public=True, limited=True)
         events = start('events', 'ridersync-render-events:test', {**common,
-            'DB_URL':f'postgresql://test:test@{database}:5432/render_test', 'DB_SCHEMA':'events_schema',
-            'MIGRATIONS_ENABLED':'true', 'REDIS_URL':f'redis://{redis}:6379', 'GOMEMLIMIT':'256MiB'}, public=True, limited=True)
+            **runtime_db['events'], 'DB_SCHEMA':'events_schema', 'REDIS_URL':f'redis://{redis}:6379', 'GOMEMLIMIT':'256MiB'}, public=True, limited=True)
         for name, base, path in [('auth',auth,'/health'),('rides',rides,'/health'),('rentals',rentals,'/health'),('events',events,'/health/ready')]:
             deadline = time.monotonic() + 300
             while True:
@@ -284,11 +285,16 @@ def main():
             time.sleep(1)
         assert pending == '0', 'Kafka outboxes did not drain: '+pending
         print('Kafka: all four durable outboxes acknowledged delivery', flush=True)
+        chat_url = None
         if args.hybrid:
             from hybrid_checks import verify
             # Invited but not accepted rider must not read private realtime data.
-            verify(start, prefix, common, database, redis, rides, token, rider_token, ride_id, owner['user']['id'], query)
+            chat_url = verify(start, prefix, common, runtime_db['chat'], redis, rides, token, rider_token, ride_id, owner['user']['id'], query)
 
+        from database_access import verify_erasure
+        erased = register('erasure@example.com')
+        reviewer = register('reviewer@example.com')
+        verify_erasure(auth, rides, events, chat_url, erased['access_token'], reviewer['access_token'], query)
         print(docker('stats','--no-stream','--format','{{.Name}}: {{.MemUsage}}',*[prefix+'-'+s for s in ['auth','rides','rentals','events']]), flush=True)
         print('PASS: four Render deployment images verified locally; provider TLS/inbox delivery still require live checks.', flush=True)
     except Exception:

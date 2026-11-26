@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -29,8 +30,11 @@ import (
 func main() {
 	observability.InitLogger()
 	defer observability.Sync()
-	if err := validateHostedConfig(); err != nil {
-		zap.L().Fatal("Invalid hosted configuration", zap.Error(err))
+	migrateOnly := os.Getenv("RIDERSYNC_MIGRATE_ONLY") == "true"
+	if !migrateOnly {
+		if err := validateHostedConfig(); err != nil {
+			zap.L().Fatal("Invalid hosted configuration", zap.Error(err))
+		}
 	}
 	zap.L().Info("Starting Event Service")
 
@@ -52,7 +56,7 @@ func main() {
 	// ticketing) — 3 connections is sufficient and reduces PostgreSQL overhead.
 	poolConfig, err := pgxpool.ParseConfig(dbURL)
 	if err != nil {
-		zap.L().Fatal("Failed to parse database URL", zap.Error(err))
+		zap.L().Fatal("Failed to parse database URL")
 	}
 	poolConfig.MaxConns = 3
 	poolConfig.MinConns = 0
@@ -73,10 +77,14 @@ func main() {
 		zap.L().Fatal("Database ping failed", zap.Error(err))
 	}
 	zap.L().Info("Database connected")
-	if os.Getenv("MIGRATIONS_ENABLED") == "true" {
+	if migrateOnly || os.Getenv("MIGRATIONS_ENABLED") == "true" {
 		if err := migrations.Apply(ctx, pool, schema); err != nil {
 			zap.L().Fatal("Database migration failed", zap.Error(err))
 		}
+	}
+
+	if migrateOnly {
+		return
 	}
 
 	// Kafka Outbox Publisher
@@ -119,7 +127,11 @@ func main() {
 	// Setup Gin Router
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
-	r.Use(gin.Recovery())
+	r.Use(gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, _ any) {
+		// The route template is server-defined. Raw request and panic values can contain rider data.
+		zap.L().Error("Event request failed", zap.String("route", c.FullPath()))
+		c.AbortWithStatus(http.StatusInternalServerError)
+	}))
 	if origins := os.Getenv("CORS_ORIGINS"); origins != "" {
 		r.Use(middleware.CORS(origins))
 	}

@@ -10,13 +10,12 @@ from smoke import docker, ok, request
 from publication_recovery import chat_after_lost_response
 
 
-def verify(start, prefix, common, database, redis, rides, token, outsider_token, ride_id, user_id, query):
+def verify(start, prefix, common, chat_db, redis, rides, token, outsider_token, ride_id, user_id, query):
     env = {**common, 'REDIS_URL': f'redis://{redis}:6379',
            'RIDE_SERVICE_URL': f'http://{prefix}-rides:8080', 'TELEMETRY_MODE': 'redis'}
     # No Kafka configuration allowed in either tracking service in this mode.
     env = {k: v for k, v in env.items() if not k.startswith('KAFKA_')}
-    chat = start('chat', 'ridersync-render-chat:test', {**env,
-                 'DB_URL': f'postgres://test:test@{database}:5432/render_test?sslmode=disable'}, public=True, limited=True)
+    chat = start('chat', 'ridersync-render-chat:test', {**env, **chat_db}, public=True, limited=True)
     realtime = start('realtime', 'ridersync-render-realtime:test', env, public=True, limited=True)
 
     def healthy(base):
@@ -159,3 +158,4 @@ def verify(start, prefix, common, database, redis, rides, token, outsider_token,
     assert ok(chat, '/api/v1/chat/messages?ride_id='+ride_id, token=outsider_token)['cleared_through'] == sent['sequence']
     print('PASS: accepted ride group chat, sender identity, delivered/read receipts, authenticated SSE, personal clearing and restart durability', flush=True)
     print('PASS: hybrid actual JWT/membership, durable chat, two SSE viewers, GPS sleeping/restart, stop sharing, Valkey outage and recovery', flush=True)
+    return chat

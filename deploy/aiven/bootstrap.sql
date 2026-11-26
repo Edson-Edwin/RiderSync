@@ -4,5 +4,4 @@ CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA public;
 CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public;
--- Services create and migrate auth_schema, rides_schema, rental_schema,
--- events_schema, and chat_schema themselves. Do not import local init-db.sql.
+-- Continue with the owner-run migration jobs and service grants in DB/README.adoc.

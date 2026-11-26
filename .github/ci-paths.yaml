@@ -46,6 +46,10 @@ browser_publication:
 - .github/ci-paths.yaml
 - scripts/ci/plan.py
 hybrid:
+- DB/runtime-access.sql
+- DB/local-logins.sh
+- DB/init-schemas.sql
+- docker-compose.yml
 - .github/**
 - scripts/ci/**
 - docker-bake.ci.hcl
