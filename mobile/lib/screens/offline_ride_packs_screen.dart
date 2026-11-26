@@ -28,7 +28,83 @@ class OfflineRidePacksScreen extends StatefulWidget {
   State<OfflineRidePacksScreen> createState() => _OfflineRidePacksScreenState();
 }
 
-class _OfflineRidePacksScreenState extends State<OfflineRidePacksScreen> {
+bool _accepted(Map<String, dynamic> membership) =>
+    membership['member'] == true &&
+    (membership['status'] == null || membership['status'] == 'ACCEPTED');
+
+bool _accessDenied(Object error) =>
+    error is ServerException && [403, 404, 410].contains(error.statusCode);
+
+class _OfflineRidePacksScreenState extends State<OfflineRidePacksScreen>
+    with WidgetsBindingObserver {
+  Timer? _retry;
+  bool _checking = false;
+  final _denied = <String>{};
+  String? _storageError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkMemberships());
+    _retry =
+        Timer.periodic(const Duration(seconds: 30), (_) => _checkMemberships());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkMemberships();
+  }
+
+  bool get _visible =>
+      mounted &&
+      ModalRoute.of(context)?.isCurrent == true &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  Future<void> _checkMemberships() async {
+    if (_checking || !_visible) return;
+    _checking = true;
+    try {
+      final store = await OfflinePackStorage.open(ApiService.baseUrl);
+      for (final pack in await _list) {
+        if (!_visible) return;
+        store.checkSession();
+        try {
+          if (_accepted(await ApiService.membership(pack.rideId))) {
+            if (mounted && _denied.contains(pack.rideId)) {
+              setState(() => _denied.remove(pack.rideId));
+            }
+            continue;
+          }
+        } catch (error) {
+          if (!_accessDenied(error))
+            return; // Retain the saved plan without connectivity.
+        }
+        if (!mounted) return;
+        setState(() => _denied.add(pack.rideId));
+        await store.remove(pack.rideId);
+        if (mounted)
+          setState(() {
+            _storageError = null;
+            _list = _load();
+          });
+      }
+    } catch (_) {
+      if (mounted)
+        setState(() => _storageError =
+            'Could not update offline storage. Reopen this list to try again.');
+    } finally {
+      _checking = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _retry?.cancel();
+    super.dispose();
+  }
+
   late Future<List<OfflineRidePack>> _list = _load();
   Future<List<OfflineRidePack>> _load() async {
     final store = await OfflinePackStorage.open(ApiService.baseUrl);
@@ -48,7 +124,10 @@ class _OfflineRidePacksScreenState extends State<OfflineRidePacksScreen> {
             if (!snapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
             }
-            final packs = snapshot.requireData;
+            final packs = snapshot.requireData
+                .where((pack) => !_denied.contains(pack.rideId));
+            if (_storageError != null)
+              return Center(child: Text(_storageError!));
             if (packs.isEmpty) {
               return const Padding(
                   padding: EdgeInsets.all(24),
@@ -162,9 +241,7 @@ class _OfflineRidePackScreenState extends State<OfflineRidePackScreen>
         throw const FormatException('Reopen the pack for this server.');
       }
       final membership = await ApiService.membership(widget.rideId);
-      if (membership['member'] != true ||
-          (membership['status'] != null &&
-              membership['status'] != 'ACCEPTED')) {
+      if (!_accepted(membership)) {
         throw ServerException('You no longer have access to this ride.', 403);
       }
       final ride = await ApiService.getRide(widget.rideId);
@@ -193,8 +270,7 @@ class _OfflineRidePackScreenState extends State<OfflineRidePackScreen>
         _message = null;
       });
     } catch (e) {
-      final denied =
-          e is ServerException && [403, 404, 410].contains(e.statusCode);
+      final denied = _accessDenied(e);
       if (denied) {
         if (mounted) {
           setState(() {

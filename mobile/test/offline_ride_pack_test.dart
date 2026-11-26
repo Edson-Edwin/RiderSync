@@ -111,6 +111,32 @@ void main() {
         isEmpty);
   });
 
+  testWidgets('the open pack list removes a saved title when membership ends',
+      (t) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    var member = true;
+    var checks = 0;
+    ApiClient.client = MockClient((request) async {
+      expect(request.url.path, '/api/v1/rides/ride/membership');
+      checks++;
+      return http.Response(jsonEncode({'member': member}), 200);
+    });
+    final store = await OfflinePackStorage.open(ApiClient.baseUrl);
+    final pack = OfflineRidePack.prepare(
+        RideModel.fromJson(ride('Munnar')), [], DateTime.now());
+    await store.write(pack.rideId, pack.encoded);
+    await t.pumpWidget(const MaterialApp(home: OfflineRidePacksScreen()));
+    await t.pumpAndSettle();
+    expect(find.text('Hill ride'), findsOneWidget);
+    member = false;
+    await t.pump(const Duration(seconds: 30));
+    await t.pumpAndSettle();
+    expect(checks, greaterThanOrEqualTo(2));
+    expect(find.text('Hill ride'), findsNothing);
+    expect(await store.read('ride'), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
       'save selected contacts, reopen with no network, review changed route and delete',
       (t) async {

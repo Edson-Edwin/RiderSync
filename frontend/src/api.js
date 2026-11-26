@@ -39,6 +39,14 @@ function credentialOwner(token, withRole = true) {
   } catch { return null; }
 }
 
+function clearDepartingInvite(previous, next) {
+  if (!previous) return;
+  const owner = credentialOwner(previous, false);
+  if (!next || !owner || owner !== credentialOwner(next, false)) {
+    writeBrowserStorage('sessionStorage', 'pendingJoinCode', null);
+  }
+}
+
 function synchronizeSession() {
   const marker = readCredential(sessionKey);
   const access = readCredential(accessKey);
@@ -54,6 +62,7 @@ function synchronizeSession() {
   } else if (refresh !== blockedRefresh || marker !== storedSession) {
     blockedRefresh = null;
   }
+  if (switched) clearDepartingInvite(inMemoryToken, access);
   if (inMemoryToken && !access) clearPrivateBrowserData();
   storedSession = marker;
   inMemoryToken = access;
@@ -72,6 +81,7 @@ export function setAuthToken(token, refreshToken = null, renewing = false) {
   synchronizeSession();
   const changed = !renewing && token !== inMemoryToken;
   const loggedOut = !token && Boolean(inMemoryToken);
+  if (changed) clearDepartingInvite(inMemoryToken, token);
   if (loggedOut) clearPrivateBrowserData();
   inMemoryToken = token;
   writeBrowserStorage('localStorage', accessKey, token);
