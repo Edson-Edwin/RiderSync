@@ -27,7 +27,6 @@ class BookingAcceptanceIntegrationTest extends AbstractIntegrationTest {
         agency.setName("Acceptance test agency");
         agency = agencies.save(agency);
         RentalListing listing = new RentalListing();
-        listing.setId(UUID.randomUUID());
         listing.setMotorcycleId(UUID.randomUUID());
         listing.setOwnerUserId(owner);
         listing.setAgency(agency);
