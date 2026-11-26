@@ -14,7 +14,7 @@
 | Support reviewer | Auth checks active admin status, case assignment and conflicts. Unassigned queue entries display triage metadata. A general audit query excludes case details. | Compare two reviewers before and after claim. Inspect private-read audit entries and retention. |
 | Platform admin | Auth authorizes account administration and erasure. Possession of a platform role alone grants no club-incident read. | Erase a disposable account through the gateway and retry its bearer credential. |
 
-Database runtime privileges and the migration order are documented in [database operations](../DB/README.adoc). Follow the [signing-key procedure](session-keys.md) when rolling signers or retiring an old key. Privileged PostgreSQL operations, production secrets and host configuration require a deployment operator.
+Database runtime privileges and the migration order are documented in [database operations](../DB/README.adoc). Follow the [signing-key procedure](session-keys.md) when rolling signers or retiring an old key. Before a hosted promotion, provision the distinct login and key secrets, run each service's migrations as the deployment owner and apply the runtime grants. Complete these steps before allowing Render to promote the application. The CI smoke runs against a disposable database and cannot provision the production control plane.
 
 ## Data lifecycle
 
@@ -35,5 +35,20 @@ The local release rehearsal used disposable accounts, PostgreSQL/PostGIS, servic
 | Physical Android and iOS accessibility | Use TalkBack or VoiceOver, large text and the system keyboard. Retry with permissions denied, background suspension, battery saver, force-stop, airplane mode and reconnection. | Device/OS, assistive technology, missed announcements, trapped focus, recovery steps and retest. |
 | Local route accuracy and battery | Follow the urban, highway, rural and hill routes in the [navigation pilot](navigation-field-pilot.md). A stopped rider or passenger records observations. | Time, battery percentage points, charging/brightness, network bytes, missed turns and fresh-fix delay. |
 | Live provider and hosted deployment | On the intended environment, check receipt expiry, provider-confirmed delivery, credential overlap, retirement and erasure with approved test identities. | Revision, provider/environment, timing and sanitized outcome. |
+
+## Evidence recorded on 26 November 2026
+
+| Boundary | Command or fixture | Observed result |
+| --- | --- | --- |
+| Web client | From `frontend`, run `npm test -- --maxWorkers=2`, then lint, formatting, type checks and the production build. | 720 tests passed across 104 files. |
+| Native UI and account storage | From `mobile`, run `TZ=America/New_York flutter test --no-pub --concurrency=1 --reporter expanded`. | 296 passed with zero skips. Static analysis returned zero errors and warnings and 356 informational diagnostics. |
+| Browser interactions | Chromium and mobile WebKit using Playwright. Includes SOS keyboard focus, roll call, location and revocation. | 8 Chromium and 6 WebKit journey checks passed. The integrated Chromium ride-sheet, offline pack and SOS selection also passed all 14 checks. |
+| Connected chat | Run `go test -tags=nomsgpack -count=1 -run TestOpenChatStreamClosesAfterRevocation .` from the chat service. | A second session removed the rider. Its open stream closed on activity and in 15.01 seconds when idle. |
+| Restricted deployments | `tests/render/session_rotation.py`, `tests/render/smoke.py --hybrid --skip-build` and `tests/render/realtime_smoke.py --skip-build` on isolated images. | Rotation overlap/retirement, account erasure, repeat deletion, persisted chat, broker restart, TLS and privacy assertions passed. |
+| Service behavior on PostgreSQL/PostGIS | In each Java service run `bash ../ride-service/scripts/with-club-postgres.sh mvn -o -B -ntp verify`. | 88 Auth, 147 Rides and 70 Rentals tests passed with zero skips. The suite includes erasing an attendee after their event organizer was erased. |
+| Production images | Run Trivy's vulnerability and secret scanners with HIGH and CRITICAL severities. | The AI image initially had 59 package findings. Updating the runtime and HTTP dependencies cleared them. All 11 AI service tests passed on the rebuilt image. |
+| Release orchestration | From the root run `python3 -m unittest discover -s scripts/ci -p 'test_*.py'`; run the mobile tooling suite from `mobile/tool`. | 27 CI tests and 51 mobile tooling tests passed. |
+
+Independent engineering review identified an absent MFA key that allowed startup and CI paths that omitted two database fixtures. A second inspection verified the key validation and CI selections at revision `c97a931`. Field sessions, physical accessibility and hosted rollout are separate evidence requirements.
 
 Use the [mobile QA guide](../mobile/QA.md) to preserve comparable evidence. Reference criteria are [WCAG 2.2](https://www.w3.org/TR/WCAG22/) and [OWASP ASVS](https://asvs.owasp.org/). Field observations and a formal external assessment are outstanding.

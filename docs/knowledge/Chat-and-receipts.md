@@ -9,9 +9,11 @@ tags: [chat, unread, summary, receipts, blue-ticks, privacy]
 
 **Diagnostic for unread summaries.** Use two accounts in a private ride. Have the sender send a fresh message, then have the recipient open the summary without viewing the message in the chat. Inspect the sender's receipt state immediately and after the next client refresh. Finally open the actual message as a positive control. This checks a side effect that a correct-looking summary alone cannot reveal. In a checkout with the summary feature, trace the snapshot read and receipt write independently.
 
-If one account still sees data after leaving, trace membership enforcement on the service and stale state on the client. For routing issues see [Request routing](Request-routing.md).
+A connected chat stream checks membership on activity and every 15 seconds while idle. Under a responsive membership service, the two-session regression observed disconnection on the next event and within one idle poll. Disconnected or exported local data has a separate lifecycle. See [security and accessibility](../security-and-accessibility.md). For routing issues see [Request routing](Request-routing.md).
 
 ## Evidence
+
+- [Open stream regression](../../services/chat-service/stream_revocation_test.go) `TestOpenChatStreamClosesAfterRevocation`
 
 - [Web chat calls](../../frontend/src/chatApi.js) `/chat/receipts`
 - [Group access test](../../services/chat-service/chat_handlers_test.go) `TestChatGroupAPIAndMembership`

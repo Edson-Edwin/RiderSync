@@ -29,4 +29,3 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status); self.send_header('Content-Type','application/json'); self.end_headers()
         self.wfile.write(json.dumps(reply).encode())
 ThreadingHTTPServer(('0.0.0.0',8080),Handler).serve_forever()
-
