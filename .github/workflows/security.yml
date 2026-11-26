@@ -68,3 +68,6 @@ jobs:
           docker run --rm -v "$RUNNER_TEMP/ridersync-scan:/results" "$TRIVY" image --input /results/image.tar \
             --scanners vuln,secret --severity HIGH,CRITICAL --format json --output /results/image-findings.json
           python3 scripts/ci/security-findings.py "$RUNNER_TEMP/ridersync-scan/image-findings.json"
+      - name: Verify the frontend image keeps private URLs out of its logs
+        if: matrix.unit == 'frontend'
+        run: python3 frontend/scripts/check-image-privacy.py local-review:frontend
