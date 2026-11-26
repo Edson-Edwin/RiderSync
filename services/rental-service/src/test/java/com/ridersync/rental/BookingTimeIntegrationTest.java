@@ -147,6 +147,7 @@ class BookingTimeIntegrationTest extends AbstractIntegrationTest {
     private HttpHeaders headers(UUID user) {
         var secret = "test-jwt-secret-at-least-32-characters-long-for-testing".getBytes(StandardCharsets.UTF_8);
         var token = Jwts.builder().subject(user.toString()).claim("role", "ROLE_USER")
+                .expiration(new java.util.Date(System.currentTimeMillis() + 60_000))
                 .signWith(Keys.hmacShaKeyFor(secret)).compact();
         var headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);

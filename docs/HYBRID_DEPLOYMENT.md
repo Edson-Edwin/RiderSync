@@ -130,11 +130,9 @@ outbox rows are deleted; monitor pending count and oldest age on all four outbox
 
 Connect the repository and branch `main`, choose New > Blueprint, and
 specify the chosen hybrid YAML path. Review the service list and plan before Apply.
-Enter prompted values using `.env.hybrid.example` as the reference. Render generates
-`JWT_SECRET` and `INTERNAL_API_TOKEN` on auth; references share them automatically.
+Enter prompted values using `.env.hybrid.example` as the reference. Auth receives the private session signer, plus the distinct MFA and SOS secrets. Go verification services receive the public key ring.
 Automatic deploys wait for CI checks to pass (`autoDeployTrigger: checksPass`).
-All services must use the same JWT signing secret. Preserve it when updating a
-Blueprint, otherwise users need to sign in again.
+Use the [session key rollout and rotation procedure](session-keys.md) before changing the issuer or retiring old verification keys.
 
 Set `CORS_ORIGINS` to the exact Vercel HTTPS origin, without `/` or `/api/v1`.
 Use comma-separated explicit origins for additional allowed sites. Do not use `*`.
@@ -174,7 +172,7 @@ The guide covers token creation, GitHub settings, first deployment and console c
 and the `/service` entrypoint. The pinned CLI adapter disables Catalyst Authentication so GPS can validate
 RiderSync JWTs, and sets 512 MB on each upload. Enter the values from
 `deploy/catalyst/.env.example` in the correct AppSail environment. Set
-`APP_ENV=production`, `TELEMETRY_MODE=redis`, the same JWT secret as Render auth,
+`APP_ENV=production`, `TELEMETRY_MODE=redis`, the public verification keys from Render Auth,
 the shared Aiven Valkey URL, frontend CORS origin and rides HTTPS origin.
 The service honors `X_ZOHO_CATALYST_LISTEN_PORT` ahead of `PORT`.
 

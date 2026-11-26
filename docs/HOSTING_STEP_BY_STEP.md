@@ -362,10 +362,7 @@ For CORS, use `https://YOUR_PROJECT.vercel.app`, without a trailing slash, path 
 wildcard. For two approved origins, use a comma-separated list. A changing Vercel
 preview URL must be explicitly allowed if you want to test from that URL.
 
-The Blueprint generates `JWT_SECRET` and `INTERNAL_API_TOKEN` on auth, shares the
-appropriate values across services, and sets service-to-service URLs. Preserve
-these generated values across updates. Do not independently generate a different
-JWT secret for each service.
+Configure the private signer on Auth and its public verification ring on the token verifiers. Preserve existing MFA and SOS secrets during upgrades. See the [session key provisioning and rotation procedure](session-keys.md).
 
 ### Attach the database CA to five services
 
@@ -422,7 +419,7 @@ Add these environment variables to **both** new services:
 | `APP_ENV` | `production` |
 | `GOMEMLIMIT` | `256MiB` |
 | `GOGC` | `60` |
-| `JWT_SECRET` | Exact existing value from Render auth |
+| `JWT_VERIFICATION_KEYS` | Public key ring from Render auth |
 | `CORS_ORIGINS` | Same exact Vercel HTTPS origin(s) as auth |
 | `RIDE_SERVICE_URL` | Actual rides HTTPS origin, currently `https://ridersync-rides.onrender.com` |
 
@@ -641,7 +638,7 @@ Vercel until the health checks pass.
 | `APP_ENV` | `production` |
 | `TELEMETRY_MODE` | `redis` |
 | `PORT` | `9000` |
-| `JWT_SECRET` | Copy the **same generated value** from Render auth |
+| `JWT_VERIFICATION_KEYS` | Public key ring from Render auth |
 | `CORS_ORIGINS` | Same exact frontend origin as Render |
 | `RIDE_SERVICE_URL` | Actual Render rides HTTPS origin |
 | `REDIS_URL` | Same Aiven TLS URI used by Render realtime |
@@ -795,7 +792,7 @@ sharing the demo with other people.
 | Kafka publish is unauthorized | Check service-user topic permissions and exact topic names |
 | Kafka topic creation fails | Free plan permits five topics; check for pre-existing sample or legacy topics |
 | Browser CORS error | Match exact current frontend origin, including scheme; omit trailing slash and wildcard |
-| JWT works on Render but not Catalyst | Copy auth's actual signing secret to the correct AppSail environment |
+| JWT works on Render but not Catalyst | Copy Auth's public verification keys to the correct AppSail environment and restart GPS |
 | GPS readiness fails | Check Valkey TLS connectivity and environment values |
 | GPS/chat `503` despite healthy storage | Rides may be sleeping or unavailable; check its logs and membership requests |
 | AppSail upload/start fails | Check CLI account/project, archive path, Linux AMD64 image, `/service` entrypoint, port 9000 and the required environment variables |
@@ -1019,7 +1016,7 @@ establish that the current events client works with Aiven Kafka 4.x.
 - [ ] Exactly five business Kafka topics exist.
 - [ ] Real Brevo email delivery and OpenRouteService routing succeed.
 - [ ] Six Render services and Catalyst GPS pass their health checks.
-- [ ] All services use the same JWT signing secret.
+- [ ] Only Auth receives the private signer. Each Go verifier trusts the current public key ring.
 - [ ] Vercel has seven correct public origins and has been rebuilt.
 - [ ] Two-user business, privacy, chat, tracking and cold-start checks pass.
 - [ ] Usage limits and Catalyst credit balance are monitored.

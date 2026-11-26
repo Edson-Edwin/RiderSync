@@ -65,8 +65,6 @@ graphhopper:
 auth-service:
   url: ${AUTH_SERVICE_URL:http://auth-service:8081}
 
-jwt:
-  secret: ${JWT_SECRET}
 
 event-trip:
   event-url: ${EVENT_SERVICE_URL:http://event-service:8090}

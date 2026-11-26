@@ -2,7 +2,6 @@ package com.ridersync.rides.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ridersync.rides.dto.RideDto;
-import com.ridersync.rides.security.JwtTokenProvider;
 import com.ridersync.rides.security.SecurityConfig;
 import com.ridersync.rides.service.GroupLocationConsent;
 import com.ridersync.rides.service.RideService;
@@ -50,8 +49,6 @@ public class RideControllerTest {
     @MockitoBean
     private GroupLocationConsent locationConsent;
 
-    @MockitoBean
-    private JwtTokenProvider jwtTokenProvider;
     @MockitoBean private com.ridersync.rides.security.SessionAuthority authority;
 
     @Autowired
@@ -60,7 +57,6 @@ public class RideControllerTest {
     @BeforeEach
     public void setup() {
         when(authority.current(TOKEN)).thenReturn(new com.ridersync.rides.security.SessionAuthority.Current(USER_ID,"ROLE_USER"));
-        when(jwtTokenProvider.authenticate(TOKEN)).thenReturn(new JwtTokenProvider.Identity(USER_ID, "ROLE_USER"));
     }
 
     @Test

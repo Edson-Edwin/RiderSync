@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/ridersync/platform/identity"
 	"log"
 	"net"
 	"net/http"
@@ -65,8 +66,8 @@ func main() {
 	if err := platform.ValidateWeb(); err != nil {
 		log.Fatal(err)
 	}
-	if len(os.Getenv("JWT_SECRET")) < 32 {
-		log.Fatal("JWT_SECRET must be at least 32 characters")
+	if err := identity.CheckConfig(os.Getenv("JWT_SECRET")); err != nil {
+		log.Fatal(err)
 	}
 	rootCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

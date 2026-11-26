@@ -55,7 +55,7 @@ public class RideExposureIntegrationTest {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     private com.ridersync.rides.security.SessionAuthority authority;
     @org.springframework.beans.factory.annotation.Autowired
-    private com.ridersync.rides.security.JwtTokenProvider tokenProvider;
+    private com.ridersync.rides.security.FixtureSessionTokens tokenProvider;
 
     @org.junit.jupiter.api.BeforeEach void activeFixtureSessions() {
         org.mockito.Mockito.when(authority.current(org.mockito.ArgumentMatchers.anyString())).thenAnswer(call->{

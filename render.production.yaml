@@ -11,10 +11,18 @@ services:
   dockerContext: ./services/auth-service
   healthCheckPath: /health
   envVars:
+  - key: SPRING_FLYWAY_ENABLED
+    value: 'false'
   - key: NOTICE_TRANSPORT
     value: shared-db
-  - key: JWT_SECRET
-    generateValue: true
+  - key: JWT_SIGNING_PRIVATE_KEY
+    sync: false
+  - key: JWT_VERIFICATION_KEYS
+    sync: false
+  - key: MFA_ENCRYPTION_KEY
+    sync: false
+  - key: SOS_SIGNING_KEY
+    sync: false
   - key: CORS_ORIGINS
     sync: false
   - key: KAFKA_BOOTSTRAP_SERVERS
@@ -67,13 +75,10 @@ services:
   dockerContext: ./services/ride-service
   healthCheckPath: /health
   envVars:
+  - key: SPRING_FLYWAY_ENABLED
+    value: 'false'
   - key: NOTICE_TRANSPORT
     value: shared-db
-  - key: JWT_SECRET
-    fromService:
-      type: web
-      name: ridersync-auth
-      envVarKey: JWT_SECRET
   - key: CORS_ORIGINS
     fromService:
       type: web
@@ -106,15 +111,9 @@ services:
       name: ridersync-auth
       envVarKey: SPRING_DATASOURCE_URL
   - key: SPRING_DATASOURCE_USERNAME
-    fromService:
-      type: web
-      name: ridersync-auth
-      envVarKey: SPRING_DATASOURCE_USERNAME
+    sync: false
   - key: SPRING_DATASOURCE_PASSWORD
-    fromService:
-      type: web
-      name: ridersync-auth
-      envVarKey: SPRING_DATASOURCE_PASSWORD
+    sync: false
   - key: REDIS_HOST
     fromService:
       type: web
@@ -171,6 +170,8 @@ services:
   dockerContext: ./services/rental-service
   healthCheckPath: /health
   envVars:
+  - key: SPRING_FLYWAY_ENABLED
+    value: 'false'
   - key: AUTH_SERVICE_URL
     fromService:
       type: web
@@ -178,11 +179,6 @@ services:
       envVarKey: RENDER_EXTERNAL_URL
   - key: NOTICE_TRANSPORT
     value: shared-db
-  - key: JWT_SECRET
-    fromService:
-      type: web
-      name: ridersync-auth
-      envVarKey: JWT_SECRET
   - key: CORS_ORIGINS
     fromService:
       type: web
@@ -215,15 +211,9 @@ services:
       name: ridersync-auth
       envVarKey: SPRING_DATASOURCE_URL
   - key: SPRING_DATASOURCE_USERNAME
-    fromService:
-      type: web
-      name: ridersync-auth
-      envVarKey: SPRING_DATASOURCE_USERNAME
+    sync: false
   - key: SPRING_DATASOURCE_PASSWORD
-    fromService:
-      type: web
-      name: ridersync-auth
-      envVarKey: SPRING_DATASOURCE_PASSWORD
+    sync: false
   - key: REDIS_HOST
     fromService:
       type: web
@@ -265,11 +255,11 @@ services:
       envVarKey: RENDER_EXTERNAL_URL
   - key: NOTICE_TRANSPORT
     value: shared-db
-  - key: JWT_SECRET
+  - key: JWT_VERIFICATION_KEYS
     fromService:
       type: web
       name: ridersync-auth
-      envVarKey: JWT_SECRET
+      envVarKey: JWT_VERIFICATION_KEYS
   - key: CORS_ORIGINS
     fromService:
       type: web
@@ -301,7 +291,7 @@ services:
   - key: DB_SCHEMA
     value: events_schema
   - key: MIGRATIONS_ENABLED
-    value: 'true'
+    value: 'false'
   - key: GOMEMLIMIT
     value: 256MiB
   - key: GOGC
@@ -326,11 +316,11 @@ services:
     value: 256MiB
   - key: GOGC
     value: '60'
-  - key: JWT_SECRET
+  - key: JWT_VERIFICATION_KEYS
     fromService:
       type: web
       name: ridersync-auth
-      envVarKey: JWT_SECRET
+      envVarKey: JWT_VERIFICATION_KEYS
   - key: CORS_ORIGINS
     fromService:
       type: web
@@ -392,11 +382,11 @@ services:
     value: 256MiB
   - key: GOGC
     value: '60'
-  - key: JWT_SECRET
+  - key: JWT_VERIFICATION_KEYS
     fromService:
       type: web
       name: ridersync-auth
-      envVarKey: JWT_SECRET
+      envVarKey: JWT_VERIFICATION_KEYS
   - key: CORS_ORIGINS
     fromService:
       type: web
@@ -452,17 +442,19 @@ services:
   dockerfilePath: ./services/chat-service/Dockerfile
   dockerContext: .
   envVars:
+  - key: MIGRATIONS_ENABLED
+    value: 'false'
   - key: APP_ENV
     value: production
   - key: GOMEMLIMIT
     value: 256MiB
   - key: GOGC
     value: '60'
-  - key: JWT_SECRET
+  - key: JWT_VERIFICATION_KEYS
     fromService:
       type: web
       name: ridersync-auth
-      envVarKey: JWT_SECRET
+      envVarKey: JWT_VERIFICATION_KEYS
   - key: CORS_ORIGINS
     fromService:
       type: web
@@ -474,10 +466,7 @@ services:
       name: ridersync-rides
       envVarKey: RENDER_EXTERNAL_URL
   - key: DB_URL
-    fromService:
-      type: web
-      name: ridersync-events
-      envVarKey: DB_URL
+    sync: false
   healthCheckPath: /health/ready
 - type: worker
   name: ridersync-notifications

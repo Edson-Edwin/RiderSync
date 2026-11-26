@@ -14,19 +14,15 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.Collections;
-import java.util.UUID;
 import org.springframework.lang.NonNull;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
-    private final JwtTokenProvider tokenProvider;
-
     private final SessionAuthority sessions;
 
-    public JwtAuthenticationFilter(JwtTokenProvider tokenProvider, SessionAuthority sessions) {
+    public JwtAuthenticationFilter(SessionAuthority sessions) {
         this.sessions = sessions;
-        this.tokenProvider = tokenProvider;
     }
 
     @Override
@@ -35,14 +31,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         
         String jwt = getJwtFromRequest(request);
 
-        JwtTokenProvider.Identity identity = StringUtils.hasText(jwt) ? tokenProvider.authenticate(jwt) : null;
-        if (request.getHeader("Authorization") != null && identity == null) {
+        if (request.getHeader("Authorization") != null && !StringUtils.hasText(jwt)) {
             SecurityContextHolder.clearContext();
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             return;
         }
-        if (identity != null) {
-            UUID userId = identity.userId();
+        if (StringUtils.hasText(jwt)) {
             SessionAuthority.Current current;
             try {
                 current = sessions.current(jwt);
@@ -51,7 +45,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
                 return;
             }
-            if (current == null || !userId.equals(current.userId())) {
+            if (current == null || current.userId() == null) {
                 SecurityContextHolder.clearContext();
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                 return;
@@ -62,7 +56,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
 
             UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
-                    userId, null, Collections.singletonList(new SimpleGrantedAuthority(role)));
+                    current.userId(), null, Collections.singletonList(new SimpleGrantedAuthority(role)));
             authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 
             SecurityContextHolder.getContext().setAuthentication(authentication);

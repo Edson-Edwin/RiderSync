@@ -26,6 +26,6 @@ The existing startup migration adds message sequences/sender names, recipient re
 
 ## Rollout and verification
 
-Deploy the updated chat service before the frontend. The frontend checks chat contract `version: 2` before enabling sending. Ensure `VITE_CHAT_API_URL`, `RIDE_SERVICE_URL`, shared JWT secret, allowed frontend origin, and database TLS configuration match the environment. Proxies must allow unbuffered SSE; repository Nginx configurations support it. No new paid infrastructure is required. Free sleeping services can still introduce startup delays.
+Deploy the updated chat service before the frontend. The frontend checks chat contract `version: 2` before enabling sending. Ensure `VITE_CHAT_API_URL`, `RIDE_SERVICE_URL`, public JWT verification keys, allowed frontend origin, and database TLS configuration match the environment. Proxies must allow unbuffered SSE; repository Nginx configurations support it. No new paid infrastructure is required. Free sleeping services can still introduce startup delays.
 
 Verification includes real PostgreSQL race tests for receipts, clear boundaries, pagination and concurrent retries, transport/session unit tests, mobile Chromium/WebKit browser tests, and the hybrid deployment smoke test against actual chat/auth/ride Docker images. The smoke test verifies accepted-member access, authenticated SSE, receipts and personal clear persistence after restart. CI runs these on affected changes. Changes pushed to `microservices` do not by themselves establish that production has deployed them.
