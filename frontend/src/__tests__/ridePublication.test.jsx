@@ -61,3 +61,43 @@ it('allows a corrected request after definitive validation failure', async () =>
   await expect(RidesAPI.create({ ...payload, title: 'Corrected' })).resolves.toEqual({ id: 'updated' });
   expect(fetch.mock.calls[0][1].headers['Idempotency-Key']).not.toBe(fetch.mock.calls[1][1].headers['Idempotency-Key']);
 });
+
+it('removes private offline records on explicit logout while preserving preferences', async () => {
+  localStorage.setItem('ridersync.offline-pack.v1.first.ride', 'contact-selection');
+  localStorage.setItem('ridersync:unsaved-draft:/api/v1/rides:first:publication', 'draft');
+  sessionStorage.setItem('sos-pending:first', 'contact-selection');
+  sessionStorage.setItem('ridersync:ride-draft:first:ride', 'stops');
+  localStorage.setItem('ridersync_rental_view', 'list');
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(TypeError('offline')));
+  await expect(RidesAPI.create(payload)).rejects.toThrow();
+  expect(RidesAPI.pendingPublication()).not.toBeNull();
+  setAuthToken(null, null);
+  expect(localStorage.getItem('ridersync.offline-pack.v1.first.ride')).toBeNull();
+  expect(localStorage.getItem('ridersync:unsaved-draft:/api/v1/rides:first:publication')).toBeNull();
+  expect(sessionStorage.getItem('sos-pending:first')).toBeNull();
+  expect(sessionStorage.getItem('ridersync:ride-draft:first:ride')).toBeNull();
+  expect(localStorage.getItem('ridersync_rental_view')).toBe('list');
+  signIn('first');
+  expect(RidesAPI.pendingPublication()).toBeNull();
+});
+
+it('discards a publication waiting for a browser lock when the rider logs out', async () => {
+  let release;
+  const original = Object.getOwnPropertyDescriptor(navigator, 'locks');
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: {
+    request: (_scope, reserve) => new Promise(resolve => { release = resolve; }).then(reserve),
+  } });
+  try {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const pending = RidesAPI.create(payload);
+    setAuthToken(null, null);
+    release();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(Object.keys(localStorage).filter(key => key.startsWith('ridersync:ride-publication:'))).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    if (original) Object.defineProperty(navigator, 'locks', original);
+    else delete navigator.locks;
+  }
+});

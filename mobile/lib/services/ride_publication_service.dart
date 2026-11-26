@@ -100,7 +100,8 @@ class RidePublicationService {
         }
         if (job == null) {
           job = {'key': newRequestId(), 'body': body};
-          await _storage.write(key: scope, value: jsonEncode(job));
+          await SecureStorage.writePrivateDraft(
+              scope, jsonEncode(job), generation);
         }
       }
       checkAccount();

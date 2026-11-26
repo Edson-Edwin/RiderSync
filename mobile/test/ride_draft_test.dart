@@ -189,7 +189,8 @@ void main() {
     } catch (_) {}
     check(first.pendingPublish != null && aliceServer.posts == 1,
         'unknown publish must retain its receipt key');
-    await SecureStorage.clearTokens();
+    // A direct switch keeps each account's pending intent isolated. Explicit
+    // logout clears private offline data (covered by offline_ride_pack_test).
     await account('bob');
     ApiClient.client = MockClient(bobServer.call);
     final other = RideDraftService(() {});

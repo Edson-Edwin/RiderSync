@@ -50,15 +50,17 @@ it('requires selection and confirmation, permits backing out, and retries an amb
   expect(await screen.findByRole('button', { name: 'Review help request' })).toBeDisabled();
   fireEvent.click(await screen.findByRole('checkbox', { name: /Anita/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Review help request' }));
+  expect(screen.getByRole('heading', { name: 'Confirm your help request' })).toHaveFocus();
   expect(sosApi.create).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Back to contacts' }));
+  expect(screen.getByRole('heading', { name: 'Choose safety contacts' })).toHaveFocus();
   fireEvent.click(screen.getByRole('button', { name: 'Review help request' }));
   fireEvent.click(screen.getByRole('button', { name: 'Create help request' }));
   await screen.findByText(/Couldn’t confirm creation/);
   const retry = screen.getByRole('button', { name: 'Retry same request' });
   await waitFor(() => expect(retry).toBeEnabled());
   fireEvent.click(retry);
-  await screen.findByRole('heading', { name: 'Open help request' });
+  expect(await screen.findByRole('heading', { name: 'Open help request' })).toHaveFocus();
   const [key, ids] = sosApi.create.mock.calls[0];
   expect(key).toMatch(/^[0-9a-f-]{36}$/i);
   expect(ids).toEqual(['a']);

@@ -93,10 +93,10 @@ Uri sosComposer(String number, String body) {
 }
 
 const sosStatusLabels = {
-  'REQUESTED': 'Ready to message',
+  'REQUESTED': 'Request prepared · sending and delivery unconfirmed',
   'COMPOSER_OPENED': 'SMS composer opened · delivery unconfirmed',
-  'COMPOSER_FAILED': 'SMS composer failed to open',
-  'ACKNOWLEDGED': 'Recipient acknowledged',
+  'COMPOSER_FAILED': 'SMS composer failed to open · delivery unconfirmed',
+  'ACKNOWLEDGED': 'Acknowledged via contact link',
   'OPEN': 'Open',
   'CANCELLED': 'Cancelled',
   'RESOLVED': 'Resolved',
@@ -186,7 +186,7 @@ class ManualSosService {
     }
     if (generation != SecureStorage.sessionGeneration)
       throw const FormatException('Reopen SOS for this account.');
-    await _storage.write(key: key, value: jsonEncode(draft));
+    await SecureStorage.writePrivateDraft(key, jsonEncode(draft), generation);
     if (generation != SecureStorage.sessionGeneration)
       throw const FormatException('Reopen SOS for this account.');
     final result =

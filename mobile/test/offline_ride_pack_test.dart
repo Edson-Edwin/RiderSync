@@ -88,8 +88,22 @@ void main() {
     expect(await (await OfflinePackStorage.open(ApiClient.baseUrl)).list(),
         isEmpty);
     await expectLater(s.write('ride', 'stale'), throwsFormatException);
+    final generation = SecureStorage.sessionGeneration;
+    for (final key in [
+      'sos_request_fixture',
+      'ride_planner_v1_fixture',
+      'ride-publication:fixture',
+      'event_door_fixture',
+      'rental_retry_fixture'
+    ]) {
+      await SecureStorage.writePrivateDraft(key, 'private', generation);
+    }
     await SecureStorage.clearTokens();
-    expect(await vault.read(key: 'unrelated_setting'), 'keep');
+    await expectLater(
+        SecureStorage.writePrivateDraft(
+            'sos_request_fixture', 'stale', generation),
+        throwsFormatException);
+    expect(await vault.readAll(), {'unrelated_setting': 'keep'});
     expect(
         (await const FlutterSecureStorage().readAll())
             .keys
@@ -150,9 +164,11 @@ void main() {
     await t.tap(find.text('Review updated pack'));
     await t.pumpAndSettle();
     expect(find.textContaining('2. Fort Kochi'), findsOneWidget);
-    final packScroll = find.descendant(
-        of: find.byType(OfflineRidePackScreen),
-        matching: find.byType(Scrollable)).first;
+    final packScroll = find
+        .descendant(
+            of: find.byType(OfflineRidePackScreen),
+            matching: find.byType(Scrollable))
+        .first;
     await t.scrollUntilVisible(find.text('Replace saved pack'), 240,
         scrollable: packScroll);
     await t.tap(find.text('Replace saved pack'));

@@ -224,9 +224,8 @@ class EventCheckIn {
             'Retry the previous guest’s unconfirmed check first.');
       final attempt = held ?? EntryAttempt(code, newRequestId());
       if (held == null)
-        await _vault.write(
-            key: key,
-            value: jsonEncode({'code': attempt.code, 'id': attempt.id}));
+        await SecureStorage.writePrivateDraft(
+            key, jsonEncode({'code': attempt.code, 'id': attempt.id}), _session);
       if (!current) throw UnauthorizedException();
       String status;
       try {

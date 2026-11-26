@@ -17,3 +17,27 @@ export function writeBrowserStorage(store, key, value) {
     fallback.delete(id);
   } catch { fallback.set(id, value ?? null); }
 }
+
+// These entries can contain an itinerary, contact selection, or pending private write.
+const privatePrefixes = [
+  'ridersync.offline-pack.v1.', 'ridersync:ride-publication:', 'ridersync:unsaved-draft:',
+  'ridersync:ride-draft:', 'sos-pending:', 'ridersync:rental-booking:', 'ridersync-event-admission:',
+];
+
+export function clearPrivateBrowserData() {
+  for (const store of ['localStorage', 'sessionStorage']) {
+    const keys = new Set();
+    for (const id of fallback.keys()) {
+      if (id.startsWith(store + ':')) keys.add(id.slice(store.length + 1));
+    }
+    try {
+      const storage = window[store];
+      for (let i = 0; i < storage.length; i++) keys.add(storage.key(i));
+    } catch { /* The tab can still clear its in-memory fallback. */ }
+    for (const key of keys) {
+      if (key && privatePrefixes.some(prefix => key.startsWith(prefix))) {
+        writeBrowserStorage(store, key, null);
+      }
+    }
+  }
+}

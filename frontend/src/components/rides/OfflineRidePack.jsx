@@ -3,6 +3,8 @@ import { EmergencyContactAPI, RidesAPI } from '../../api';
 import { readBrowserStorage, writeBrowserStorage } from '../../lib/browserStorage';
 import { offlineItinerary, offlinePackFile, packContacts, packDigest } from '../../lib/offlineRidePack';
 
+const membershipLeaseMs = 30_000;
+
 function readReceipt(key) {
   try {
     const data = JSON.parse(readBrowserStorage('localStorage', key));
@@ -30,20 +32,36 @@ export default function OfflineRidePack({ ride, userId }) {
   useEffect(() => {
     let current = true;
     setSnapshot(null); setError('');
-    if (checking && online) {
+    if (!checking || !online) return;
+    const expiresAt = Date.now() + membershipLeaseMs;
+    const refreshAccess = () => {
+      current = false;
+      setSnapshot(null);
+      if (document.visibilityState !== 'hidden') setRefresh(i => i + 1);
+    };
+    const timer = setTimeout(refreshAccess, membershipLeaseMs);
+    window.addEventListener('focus', refreshAccess);
+    document.addEventListener('visibilitychange', refreshAccess);
+    if (document.visibilityState !== 'hidden') {
       Promise.all([
         RidesAPI.get(ride.id), RidesAPI.membership(ride.id),
         EmergencyContactAPI.list().then(packContacts).catch(() => null),
       ]).then(([latest, membership, contacts]) => {
-        if (!current) return;
-        if (String(latest?.id) !== String(ride.id) || !membership?.member || String(membership.user_id) !== String(userId)) {
+        if (!current || Date.now() >= expiresAt) return;
+        if (String(latest?.id) !== String(ride.id) || membership?.member !== true
+            || (membership.status && membership.status !== 'ACCEPTED') || String(membership.user_id) !== String(userId)) {
           throw new Error('An accepted place on this ride is required to prepare the pack.');
         }
         const itinerary = offlineItinerary(latest);
-        setSnapshot({ itinerary, contacts, preparedAt: new Date().toISOString() });
+        setSnapshot({ itinerary, contacts, expiresAt, preparedAt: new Date().toISOString() });
       }).catch(failure => { if (current) setError(failure.message || 'Could not check this ride. Reconnect and try again.'); });
     }
-    return () => { current = false; };
+    return () => {
+      current = false;
+      clearTimeout(timer);
+      window.removeEventListener('focus', refreshAccess);
+      document.removeEventListener('visibilitychange', refreshAccess);
+    };
   }, [checking, online, refresh, ride.id, ride.updated_at, ride.updatedAt, userId]);
   useEffect(() => {
     let current = true, url;
@@ -63,7 +81,11 @@ export default function OfflineRidePack({ ride, userId }) {
   const omitted = snapshot?.contacts ? selected.filter(id => !snapshot.contacts.some(contact => contact.id === id && contact.phone)).length : 0;
   const toggle = id => setSelected(ids => ids.includes(id) ? ids.filter(i => i !== id) : [...ids, id]);
   const download = event => {
-    if (!ready || !navigator.onLine) { event.preventDefault(); return; }
+    if (!ready || !navigator.onLine || Date.now() >= snapshot.expiresAt) {
+      event.preventDefault();
+      setRefresh(i => i + 1);
+      return;
+    }
     const next = { digest: file.digest, preparedAt: snapshot.preparedAt, selectedIds: file.selectedIds };
     writeBrowserStorage('localStorage', key, JSON.stringify(next)); setReceipt(next);
   };
@@ -72,7 +94,7 @@ export default function OfflineRidePack({ ride, userId }) {
   };
   return <section className="ride-details-section" aria-label="Offline ride pack">
     <h3>Offline ride pack</h3>
-    <p>Download the stop order, coordinates, briefing and contacts you select. Open the HTML file from Downloads when you lose signal.</p>
+    <p>Download the stop order, coordinates, briefing and contacts you select. Open the HTML file from Downloads when you lose signal. The file stays on this device after logout. Delete it from Downloads on a shared device.</p>
     {receipt && <div>
       <p>Last download requested {new Date(receipt.preparedAt).toLocaleString()} · version {receipt.digest.slice(0, 12)}.</p>
       {ready && <p role="status">{receipt.digest === file.digest ? 'Your last export matches the latest check.' : 'The route, briefing or selected contacts differ from your last download. Download a new copy.'}</p>}

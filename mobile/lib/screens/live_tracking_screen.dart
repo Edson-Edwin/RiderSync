@@ -473,6 +473,9 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
                       child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            if (offline > 0)
+                              const Text(
+                                  'Last known shows the last GPS fix. Check roll call for an explicit check-in.'),
                             Text(ride.title,
                                 style: Theme.of(context).textTheme.titleLarge),
                             Wrap(spacing: 8, children: [
