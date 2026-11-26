@@ -32,10 +32,18 @@ export function forgetRidePublication(scope, key) {
  * @param {object | undefined} payload
  * @param {(body: string, key: string) => Promise<{id: string}>} send
  * @param {string} [retryKey]
+ * @param {() => void} [checkSession]
  */
-export async function publishRide(scope, payload, send, retryKey) {
+export async function publishRide(
+  scope,
+  payload,
+  send,
+  retryKey,
+  checkSession,
+) {
   if (!scope) throw Error('Sign in before publishing a ride.');
   const reserve = () => {
+    checkSession?.();
     let job = pendingRidePublication(scope);
     if (retryKey !== undefined) {
       if (!job || job.key !== retryKey)

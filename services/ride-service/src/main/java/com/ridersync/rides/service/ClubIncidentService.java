@@ -23,10 +23,10 @@ public class ClubIncidentService {
 
     public ClubIncidentService(JdbcTemplate db, ClubService clubs) { this.db = db; this.clubs = clubs; }
 
-    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
+    @Transactional
     public List<Report> list(UUID club, UUID actor) {
         clubs.requireMember(club,actor,false);
-        return visible(club,actor,null);
+        return recordReads(club, actor, visible(club,actor,null));
     }
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
@@ -36,10 +36,32 @@ public class ClubIncidentService {
         return query(club,actor,null,true,25,25L*page);
     }
 
-    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    @Transactional
     public Report detail(UUID club,UUID actor,UUID id) {
         clubs.requireMember(club,actor,false);
-        return visible(club,actor,id).stream().findFirst().orElseThrow(ClubIncidentService::missing);
+        return recordReads(club, actor, visible(club,actor,id)).stream().findFirst().orElseThrow(ClubIncidentService::missing);
+    }
+
+    private List<Report> recordReads(UUID club, UUID actor, List<Report> reports) {
+        var assigned = reports.stream().filter(report -> actor.equals(report.reviewerId())).toList();
+        if (!assigned.isEmpty()) {
+            db.batchUpdate("""
+                    INSERT INTO rides_schema.club_incident_access(report_id,club_id,reviewer_id,access_day)
+                    VALUES(?,?,?,(statement_timestamp() AT TIME ZONE 'UTC')::date)
+                    ON CONFLICT (report_id,reviewer_id,access_day) DO UPDATE
+                    SET last_read_at=clock_timestamp(),read_count=club_incident_access.read_count+1
+                    """, assigned, 25, (statement, report) -> {
+                statement.setObject(1, report.id());
+                statement.setObject(2, club);
+                statement.setObject(3, actor);
+            });
+        }
+        return reports;
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelayString = "PT1H", initialDelayString = "PT1H")
+    public void purgeAccessHistory() {
+        db.update("DELETE FROM rides_schema.club_incident_access WHERE last_read_at < now() - interval '90 days'");
     }
 
     private List<Report> visible(UUID club,UUID actor,UUID id) {

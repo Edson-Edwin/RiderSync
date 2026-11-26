@@ -1,10 +1,12 @@
-.sos-page { max-width: 44rem; margin-inline: auto; padding: 2rem 1rem 4rem; color: var(--text-main); }
+.sos-page { min-width: 0; overflow-wrap: anywhere; max-width: 44rem; margin-inline: auto; padding: 2rem 1rem 4rem; color: var(--text-main); }
 .sos-page h1, .sos-page h2, .sos-page h3 { margin: 1.2rem 0 .5rem; }
 .sos-page p { margin: .65rem 0; }
 .sos-page section, .sos-recipient { margin-block: 1.2rem; border-top: 1px solid var(--border, #737373); padding-top: .5rem; }
-.sos-page fieldset { margin-block: .8rem; padding: .7rem; }
+.sos-page fieldset { min-inline-size: 0; margin-block: .8rem; padding: .7rem; }
 .sos-page label { display: block; padding-block: .4rem; }
 .sos-page textarea { display: block; width: 100%; margin-block: .4rem; padding: .5rem; font: inherit; }
 .sos-page button, .sos-actions a, .sos-call { display: inline-flex; align-items: center; min-height: 44px; padding: .45rem .8rem; font: inherit; border: 1px solid currentColor; border-radius: .35rem; }
 .sos-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-block: .65rem; }
-.sos-page :is(a, button, input, textarea):focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+.sos-page :is(a, button, input, textarea, select, h2):focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+.sos-page :is(button, textarea, input, select, a) { box-sizing: border-box; max-inline-size: 100%; }
+.sos-page label:has(input[type="checkbox"]) { display: flex; gap: .5rem; align-items: center; min-height: 44px; }

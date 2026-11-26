@@ -86,6 +86,7 @@ public class SupportCaseService {
                 "appealed,appeal_reason,original_outcome,original_resolution,revision,created_at,updated_at,"+ROUTING+
                 " FROM auth_schema.support_cases WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 100",user);
     }
+    @Transactional
     public Object queue(UUID actor,String status,int page,boolean paginate) {
         if(!Set.of("OPEN","IN_REVIEW","RESOLVED","REJECTED").contains(status)||page<0||page>100000)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
@@ -98,10 +99,27 @@ public class SupportCaseService {
         var rows=db.queryForList("SELECT support_cases.id,category,status,appealed,revision,created_at,updated_at,"+ROUTING+
                 ",coalesce(reviewer_id=staff.id,false) AS claimed_by_me,(status IN ('OPEN','IN_REVIEW') AND "+AVAILABLE+") AS claimable,"+
                 fields+from+" ORDER BY (category IN ('MODERATION','DISPUTE')) DESC,created_at,support_cases.id LIMIT 25 OFFSET ?",actor,status,page*25);
+        // Audit only records for which this reviewer received private fields.
+        var disclosed = rows.stream().filter(row -> Boolean.TRUE.equals(row.get("claimed_by_me")))
+                .map(row -> (UUID) row.get("id")).toList();
+        if (!disclosed.isEmpty()) {
+            db.batchUpdate("""
+                    INSERT INTO auth_schema.audit_log(id, actor_id, action, target_id)
+                    VALUES(gen_random_uuid(), ?, 'CASE_VIEWED', ?)
+                    """, disclosed, 25, (statement, id) -> {
+                statement.setObject(1, actor);
+                statement.setString(2, id.toString());
+            });
+        }
         if(!paginate) return rows;
         long total=db.queryForObject("SELECT count(*)"+from,Long.class,actor,status);
         return Map.of("items",rows,"page_count",(total+24)/25);
     }
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelayString = "PT1H", initialDelayString = "PT1H")
+    public void purgeAccessHistory() {
+        db.queryForObject("SELECT auth_schema.purge_expired_case_views()", Long.class);
+    }
+
     @Transactional
     public boolean claim(UUID actor,UUID id) {
         int changed=db.update("UPDATE auth_schema.support_cases SET reviewer_id=staff.id,status='IN_REVIEW',revision=revision+1,updated_at=now()"+

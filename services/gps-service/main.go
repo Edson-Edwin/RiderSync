@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/ridersync/platform"
+	"github.com/ridersync/platform/identity"
 	"log"
 	"math"
 	"net"
@@ -251,11 +252,8 @@ func main() {
 	}
 
 	jwtSecret = os.Getenv("JWT_SECRET")
-	if jwtSecret == "" {
-		log.Fatal("FATAL: JWT_SECRET environment variable must be set")
-	}
-	if len(jwtSecret) < 32 {
-		log.Fatal("FATAL: JWT_SECRET must be at least 32 characters long")
+	if err := identity.CheckConfig(jwtSecret); err != nil {
+		log.Fatal(err)
 	}
 
 	redisAddr := platform.Env("REDIS_URL", os.Getenv("REDIS_ADDR"))

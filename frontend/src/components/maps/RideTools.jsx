@@ -43,6 +43,7 @@ export function RiderDetails({ rider, connection, onClose }) {
           ? "Live connection"
           : "Connection recovering · positions may be delayed"}
       </p>
+      {rider.offline && <p>Check roll call for an explicit check-in.</p>}
       {!rider.offline && <p>{Number(rider.speed).toFixed(1)} km/h</p>}
     </aside>
   );

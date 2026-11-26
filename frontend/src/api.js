@@ -1,5 +1,5 @@
 import { pendingRidePublication, publishRide, forgetRidePublication } from './lib/ridePublication';
-import { readBrowserStorage, writeBrowserStorage } from './lib/browserStorage';
+import { clearPrivateBrowserData, readBrowserStorage, writeBrowserStorage } from './lib/browserStorage';
 import { usePagedRows } from './hooks/usePagedRows';
 import { readPage } from './lib/pagination';
 import { createApiRouter } from './apiRouting';
@@ -54,6 +54,7 @@ function synchronizeSession() {
   } else if (refresh !== blockedRefresh || marker !== storedSession) {
     blockedRefresh = null;
   }
+  if (inMemoryToken && !access) clearPrivateBrowserData();
   storedSession = marker;
   inMemoryToken = access;
   inMemoryRefreshToken = refresh;
@@ -71,6 +72,7 @@ export function setAuthToken(token, refreshToken = null, renewing = false) {
   synchronizeSession();
   const changed = !renewing && token !== inMemoryToken;
   const loggedOut = !token && Boolean(inMemoryToken);
+  if (loggedOut) clearPrivateBrowserData();
   inMemoryToken = token;
   writeBrowserStorage('localStorage', accessKey, token);
   if (refreshToken !== null || !token || changed) {
@@ -399,7 +401,10 @@ function submitRidePublication(rideData, key) {
       if (accountSession !== authSession) throw new DOMException('Account changed.', 'AbortError');
       throw error;
     }
-  }, key);
+  }, key, () => {
+    synchronizeSession();
+    if (accountSession !== authSession) throw new DOMException('Account changed.', 'AbortError');
+  });
 }
 
 export const RidesAPI = {

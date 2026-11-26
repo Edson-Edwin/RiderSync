@@ -20,7 +20,16 @@ public class SessionAuthority {
         var requests=new JdkClientHttpRequestFactory(http);
         requests.setReadTimeout(Duration.ofSeconds(3));
         this.client = new RestTemplate(requests);
-        this.endpoint = origin.replaceAll("/+$","") + "/api/v1/auth/session-identity";
+        var uri = java.net.URI.create(origin);
+        String host = uri.getHost();
+        boolean loopback = host != null && (host.equals("localhost") || host.equals("127.0.0.1") || host.equals("[::1]"));
+        boolean localService = host != null && host.matches("[a-zA-Z][a-zA-Z0-9-]*");
+        if (host == null || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
+                || (!uri.getPath().isEmpty() && !uri.getPath().equals("/"))
+                || !("https".equals(uri.getScheme()) || ("http".equals(uri.getScheme()) && (loopback || localService)))) {
+            throw new IllegalArgumentException("Configure an HTTPS Auth origin or a local service origin");
+        }
+        this.endpoint = uri.resolve("/api/v1/auth/session-identity").toString();
     }
 
     public Current current(String jwt) {

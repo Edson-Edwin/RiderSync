@@ -4,6 +4,7 @@ import (
 	"github.com/gin-gonic/gin"
 	jwt "github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/ridersync/platform/identity"
 	"github.com/ridersync/platform/session"
 	"net/http"
 	"os"
@@ -18,12 +19,9 @@ type jwtClaims struct {
 	jwt.RegisteredClaims
 }
 
-func verifyHMACJWT(tokenStr, secret string) (*jwtClaims, error) {
+func verifyJWT(tokenStr, secret string) (*jwtClaims, error) {
 	claims := &jwtClaims{}
-	_, err := jwt.ParseWithClaims(tokenStr, claims, func(*jwt.Token) (interface{}, error) {
-		return []byte(secret), nil
-	}, jwt.WithValidMethods([]string{"HS256", "HS384", "HS512"}), jwt.WithExpirationRequired())
-	if err != nil {
+	if err := identity.Verify(tokenStr, secret, claims); err != nil {
 		return nil, err
 	}
 	return claims, nil
@@ -31,11 +29,8 @@ func verifyHMACJWT(tokenStr, secret string) (*jwtClaims, error) {
 
 func getJWTSecret() string {
 	s := os.Getenv("JWT_SECRET")
-	if s == "" {
-		panic("JWT_SECRET environment variable must be set")
-	}
-	if len(s) < 32 {
-		panic("JWT_SECRET must be at least 32 characters long")
+	if err := identity.CheckConfig(s); err != nil {
+		panic(err)
 	}
 	return s
 }
@@ -51,7 +46,7 @@ func AuthRequired() gin.HandlerFunc {
 		}
 
 		tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
-		claims, err := verifyHMACJWT(tokenStr, secret)
+		claims, err := verifyJWT(tokenStr, secret)
 		if err != nil {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 			return

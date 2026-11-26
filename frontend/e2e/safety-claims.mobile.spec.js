@@ -72,3 +72,26 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
     });
   });
 }
+
+test.describe('SOS keyboard review at 320px', () => {
+  test.use({ viewport: { width: 320, height: 640 }, reducedMotion: 'reduce' });
+  test('a rider can review and return with large text', async ({ page }) => {
+    await installMobileFixtures(page);
+    await page.route('**/api/v1/users/me/sos', route => route.fulfill({ contentType: 'application/json', body: 'null' }));
+    await page.goto('/sos');
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    const contact = page.getByRole('checkbox', { name: /Emergency Contact/ });
+    await contact.focus();
+    await contact.press('Space');
+    await expect(contact).toBeChecked();
+    const review = page.getByRole('button', { name: 'Review help request' });
+    await review.focus();
+    await review.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Confirm your help request' })).toBeFocused();
+    expect(await page.locator('.sos-page').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const back = page.getByRole('button', { name: 'Back to contacts' });
+    await back.focus();
+    await back.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Choose safety contacts' })).toBeFocused();
+  });
+});

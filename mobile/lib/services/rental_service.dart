@@ -507,8 +507,8 @@ class RentalBookingRequest {
         attempt = PendingRentalRequest(key, listingId, start, end, pricingUnit,
             renterName, reviewedQuote, reviewedTermsKey);
         // Save before sending so a terminated app can recover a committed booking.
-        await _storage.write(
-            key: name, value: jsonEncode({'key': key, ...attempt.body}));
+        await SecureStorage.writePrivateDraft(
+            name, jsonEncode({'key': key, ...attempt.body}), generation);
         pending = attempt;
       }
       _checkSession(generation, backend);

@@ -56,6 +56,14 @@ class ClubSafetyLedgerPostgresTest {
             assertNull(reports.summaries(club,officer,0).get(0).description());
             assertTrue(reports.summaries(club,officer,1).isEmpty());
             assertEquals("Private fixture",reports.detail(club,officer,id).description());
+            reports.detail(club,rider,id);
+            String readCount = "SELECT read_count FROM rides_schema.club_incident_access WHERE report_id=? AND reviewer_id=?";
+            assertEquals(2L, db.queryForObject(readCount, Long.class, id, officer));
+            assertEquals(1L, db.queryForObject(readCount, Long.class, subjectReport, officer));
+            assertEquals(0, db.queryForObject("SELECT count(*) FROM rides_schema.club_incident_access WHERE reviewer_id<>?", Integer.class, officer));
+            db.update("UPDATE rides_schema.club_incident_access SET last_read_at=now()-interval '91 days' WHERE report_id=?", subjectReport);
+            reports.purgeAccessHistory();
+            assertEquals(1, db.queryForObject("SELECT count(*) FROM rides_schema.club_incident_access", Integer.class));
             denied(HttpStatus.NOT_FOUND,()->reports.detail(club,owner,id));
             denied(HttpStatus.NOT_FOUND,()->tx.executeWithoutResult(s->reports.respond(club,owner,id,"wrong reviewer")));
             tx.executeWithoutResult(s->clubs.moderate(club,owner,officer,"demote"));

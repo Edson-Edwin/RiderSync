@@ -6,13 +6,14 @@ import { installMobileFixtures, mobileRide, mobileUser } from './fixtures/mobile
 test('a saved pack reopens offline and a rider sees a changed stop after reconnecting', async ({ page, browser }, testInfo) => {
   await installMobileFixtures(page);
   await page.routeWebSocket('**/ws/tracking?**', () => {});
+  let member = true;
   let destination = 'Hill gate';
   const ride = () => ({ ...mobileRide, briefing: { required_gear: 'Rain jacket' }, waypoints: [
     { sequence_order: 0, location_name: 'Bus stand', latitude: 10.1, longitude: 76.1 },
     { sequence_order: 1, location_name: destination, latitude: 10.2, longitude: 76.2 },
   ] });
   await page.route('**/api/v1/rides/ride-one', r => r.fulfill({ json: ride() }));
-  await page.route('**/api/v1/rides/ride-one/membership', r => r.fulfill({ json: { user_id: mobileUser.id, member: true, status: 'ACCEPTED' } }));
+  await page.route('**/api/v1/rides/ride-one/membership', r => r.fulfill({ json: { user_id: mobileUser.id, member, status: member ? 'ACCEPTED' : 'REMOVED' } }));
   await page.goto('/rides/ride-one');
   await page.getByRole('button', { name: 'Expand sheet' }).click();
   const panel = page.getByRole('region', { name: 'Offline ride pack' });
@@ -50,4 +51,12 @@ test('a saved pack reopens offline and a rider sees a changed stop after reconne
   await expect(panel.getByText(/differ from your last download/)).toBeVisible();
   await panel.getByRole('button', { name: 'Forget download record' }).click();
   await expect(panel.getByText(/Last download requested/)).toHaveCount(0);
+  await page.clock.install();
+  await panel.getByRole('button', { name: 'Prepare offline pack' }).click();
+  const link = panel.getByRole('link', { name: 'Download offline ride pack' });
+  await expect(link).toBeVisible();
+  member = false;
+  await page.clock.fastForward(30_001);
+  await expect(link).toHaveCount(0);
+  await expect(panel.getByRole('alert')).toContainText('An accepted place');
 });

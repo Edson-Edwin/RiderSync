@@ -1,4 +1,15 @@
 services:
+  session-keys:
+    image: postgis/postgis:15-3.3
+    network_mode: none
+    entrypoint: ["/bin/sh", "/init-keys.sh", "/keys/private", "/keys/public"]
+    environment:
+      IMPORT_MFA_KEY: ${MFA_ENCRYPTION_KEY:-${JWT_SECRET:-}}
+      IMPORT_SOS_KEY: ${SOS_SIGNING_KEY:-${JWT_SECRET:-}}
+    volumes:
+      - ./deploy/identity/init-keys.sh:/init-keys.sh:ro
+      - jwt_private:/keys/private
+      - jwt_public:/keys/public
   postgres:
     image: postgis/postgis:15-3.3
     container_name: ${COMPOSE_PROJECT_NAME}-postgres
@@ -19,6 +30,61 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  schema-java:
+    build:
+      context: ./services/auth-service
+    environment:
+      RIDERSYNC_MIGRATION_ROOT: /migrations
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-roadsync_db}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_FLYWAY_OUT_OF_ORDER: ${SPRING_FLYWAY_OUT_OF_ORDER:-false}
+    volumes:
+      - ./services/auth-service/src/main/resources/db/migration:/migrations/auth_schema:ro
+      - ./services/ride-service/src/main/resources/db/migration:/migrations/rides_schema:ro
+      - ./services/rental-service/src/main/resources/db/migration:/migrations/rental_schema:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [roadsync_network]
+
+  schema-events:
+    build:
+      context: .
+      dockerfile: services/event-service/Dockerfile
+    environment:
+      RIDERSYNC_MIGRATE_ONLY: "true"
+      DB_URL: postgres://${POSTGRES_USER:-roadsync}@postgres:5432/${POSTGRES_DB:-roadsync_db}?sslmode=disable
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      DB_SCHEMA: events_schema
+    depends_on:
+      schema-java:
+        condition: service_completed_successfully
+    networks: [roadsync_network]
+
+  schema-access:
+    image: postgis/postgis:15-3.3
+    entrypoint: [/bin/sh, -ec]
+    command: ["psql -X -v ON_ERROR_STOP=1 -1 -f /setup/chat.sql && psql -X -v ON_ERROR_STOP=1 -f /setup/access.sql && /bin/sh /setup/logins.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-roadsync}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-roadsync_db}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD in your local env file}
+      RIDES_DB_PASSWORD: ${RIDES_DB_PASSWORD:?Set RIDES_DB_PASSWORD in your local env file}
+      RENTALS_DB_PASSWORD: ${RENTALS_DB_PASSWORD:?Set RENTALS_DB_PASSWORD in your local env file}
+      EVENTS_DB_PASSWORD: ${EVENTS_DB_PASSWORD:?Set EVENTS_DB_PASSWORD in your local env file}
+      CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD:?Set CHAT_DB_PASSWORD in your local env file}
+    volumes:
+      - ./services/chat-service/migrations/schema.sql:/setup/chat.sql:ro
+      - ./DB/runtime-access.sql:/setup/access.sql:ro
+      - ./DB/local-logins.sh:/setup/logins.sh:ro
+    depends_on:
+      schema-events:
+        condition: service_completed_successfully
+    networks: [roadsync_network]
 
   gateway:
     image: nginx:alpine
@@ -98,16 +164,22 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8081:8081"
+    volumes:
+      - jwt_public:/run/ridersync/public:ro
+      - jwt_private:/run/ridersync/private:ro
     environment:
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-}
       BREVO_WEBHOOK_TOKEN: ${BREVO_WEBHOOK_TOKEN:-}
       BREVO_API_KEY: ${BREVO_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-roadsync_db}
-      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_DATASOURCE_USERNAME: rs_auth_login
+      SPRING_FLYWAY_ENABLED: "false"
+      SPRING_DATASOURCE_PASSWORD: ${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD in your local env file}
       SPRING_DATA_REDIS_HOST: redis
-      JWT_SECRET: ${JWT_SECRET}
+      JWT_VERIFICATION_KEYS_FILE: /run/ridersync/public/JWT_VERIFICATION_KEYS
+      JWT_SIGNING_PRIVATE_KEY_FILE: /run/ridersync/private/signer.pk8
+      SPRING_CONFIG_IMPORT: configtree:/run/ridersync/private/
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8081/health"]
@@ -121,8 +193,10 @@ services:
           memory: 512m
           cpus: '1.0'
     depends_on:
-      postgres:
-        condition: service_healthy
+      session-keys:
+        condition: service_completed_successfully
+      schema-access:
+        condition: service_completed_successfully
     networks:
       - roadsync_network
 
@@ -137,12 +211,12 @@ services:
       - "127.0.0.1:8082:8082"
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-roadsync_db}
-      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_DATASOURCE_USERNAME: rs_rides_login
+      SPRING_FLYWAY_ENABLED: "false"
+      SPRING_DATASOURCE_PASSWORD: ${RIDES_DB_PASSWORD:?Set RIDES_DB_PASSWORD in your local env file}
       SPRING_DATA_REDIS_HOST: redis
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       GRAPHHOPPER_URL: ${GRAPHHOPPER_URL:-http://host.docker.internal:8989}
-      JWT_SECRET: ${JWT_SECRET}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-}
       AUTH_SERVICE_URL: http://auth-service:8081
     deploy:
@@ -153,8 +227,8 @@ services:
     depends_on:
       auth-service:
         condition: service_healthy
-      postgres:
-        condition: service_healthy
+      schema-access:
+        condition: service_completed_successfully
       kafka:
         condition: service_started
     networks:
@@ -167,22 +241,22 @@ services:
     restart: unless-stopped
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-roadsync_db}
-      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_DATASOURCE_USERNAME: rs_rentals_login
+      SPRING_FLYWAY_ENABLED: "false"
+      SPRING_DATASOURCE_PASSWORD: ${RENTALS_DB_PASSWORD:?Set RENTALS_DB_PASSWORD in your local env file}
       SPRING_DATA_REDIS_HOST: redis
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       SPRING_FLYWAY_SCHEMAS: rental_schema
       SPRING_FLYWAY_DEFAULT_SCHEMA: rental_schema
       AUTH_SERVICE_URL: http://auth-service:8081
-      JWT_SECRET: ${JWT_SECRET}
     deploy:
       resources:
         limits:
           memory: 512m
           cpus: '1.0'
     depends_on:
-      postgres:
-        condition: service_healthy
+      schema-access:
+        condition: service_completed_successfully
       kafka:
         condition: service_started
       redis:
@@ -198,6 +272,11 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8087:8087"
+    depends_on:
+      session-keys:
+        condition: service_completed_successfully
+    volumes:
+      - jwt_public:/run/ridersync/public:ro
     environment:
       PORT: 8087
       AUTH_SERVICE_URL: http://auth-service:8081
@@ -205,7 +284,7 @@ services:
       KAFKA_BROKER: kafka:29092
       OSRM_BASE_URL: ${OSRM_BASE_URL:-https://router.project-osrm.org}
       PHOTON_BASE_URL: ${PHOTON_BASE_URL:-https://photon.komoot.io}
-      JWT_SECRET: ${JWT_SECRET}
+      JWT_VERIFICATION_KEYS_FILE: /run/ridersync/public/JWT_VERIFICATION_KEYS
     deploy:
       resources:
         limits:
@@ -225,9 +304,13 @@ services:
     environment:
       AUTH_SERVICE_URL: http://auth-service:8081
       PORT: 8088
-      JWT_SECRET: ${JWT_SECRET}
+      JWT_VERIFICATION_KEYS_FILE: /run/ridersync/public/JWT_VERIFICATION_KEYS
       MEDIA_DIR: /app/uploads
+    depends_on:
+      session-keys:
+        condition: service_completed_successfully
     volumes:
+      - jwt_public:/run/ridersync/public:ro
       - media_data:/app/uploads
     networks:
       - roadsync_network
@@ -266,17 +349,21 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8083:8083"
+    volumes:
+      - jwt_public:/run/ridersync/public:ro
     environment:
       PORT: 8083
       REDIS_ADDR: redis:6379
       KAFKA_BROKER: kafka:29092
-      JWT_SECRET: ${JWT_SECRET}
+      JWT_VERIFICATION_KEYS_FILE: /run/ridersync/public/JWT_VERIFICATION_KEYS
     deploy:
       resources:
         limits:
           memory: 128m
           cpus: '0.5'
     depends_on:
+      session-keys:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       kafka:
@@ -292,11 +379,13 @@ services:
     restart: unless-stopped
     ports:
       - "8084:8084"
+    volumes:
+      - jwt_public:/run/ridersync/public:ro
     environment:
       PORT: 8084
       REDIS_ADDR: redis:6379
       KAFKA_BROKER: kafka:29092
-      JWT_SECRET: ${JWT_SECRET}
+      JWT_VERIFICATION_KEYS_FILE: /run/ridersync/public/JWT_VERIFICATION_KEYS
       RIDE_SERVICE_URL: http://ride-service:8082
     deploy:
       resources:
@@ -304,6 +393,8 @@ services:
           memory: 128m
           cpus: '0.5'
     depends_on:
+      session-keys:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       kafka:
@@ -319,15 +410,20 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8085:8085"
+    volumes:
+      - jwt_public:/run/ridersync/public:ro
     environment:
+      MIGRATIONS_ENABLED: "false"
       PORT: 8085
-      DB_URL: postgres://${POSTGRES_USER:-roadsync}@postgres:5432/${POSTGRES_DB:-roadsync_db}?sslmode=disable
-      PGPASSWORD: ${POSTGRES_PASSWORD}
-      JWT_SECRET: ${JWT_SECRET}
+      DB_URL: postgres://rs_chat_login@postgres:5432/${POSTGRES_DB:-roadsync_db}?sslmode=disable
+      PGPASSWORD: ${CHAT_DB_PASSWORD:?Set CHAT_DB_PASSWORD in your local env file}
+      JWT_VERIFICATION_KEYS_FILE: /run/ridersync/public/JWT_VERIFICATION_KEYS
       RIDE_SERVICE_URL: http://ride-service:8082
     depends_on:
-      postgres:
-        condition: service_healthy
+      session-keys:
+        condition: service_completed_successfully
+      schema-access:
+        condition: service_completed_successfully
     networks:
       - roadsync_network
 
@@ -352,24 +448,28 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8090:8090"
+    volumes:
+      - jwt_public:/run/ridersync/public:ro
     environment:
       AUTH_SERVICE_URL: http://auth-service:8081
       PORT: 8090
-      DB_URL: postgres://${POSTGRES_USER:-roadsync}@postgres:5432/${POSTGRES_DB:-roadsync_db}?sslmode=disable
+      DB_URL: postgres://rs_events_login@postgres:5432/${POSTGRES_DB:-roadsync_db}?sslmode=disable
       DB_SCHEMA: events_schema
-      MIGRATIONS_ENABLED: "true"
-      PGPASSWORD: ${POSTGRES_PASSWORD}
+      MIGRATIONS_ENABLED: "false"
+      PGPASSWORD: ${EVENTS_DB_PASSWORD:?Set EVENTS_DB_PASSWORD in your local env file}
       REDIS_ADDR: redis:6379
       KAFKA_BROKER: kafka:29092
-      JWT_SECRET: ${JWT_SECRET}
+      JWT_VERIFICATION_KEYS_FILE: /run/ridersync/public/JWT_VERIFICATION_KEYS
     deploy:
       resources:
         limits:
           memory: 128m
           cpus: '0.5'
     depends_on:
-      postgres:
-        condition: service_healthy
+      session-keys:
+        condition: service_completed_successfully
+      schema-access:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       kafka:
@@ -394,6 +494,8 @@ services:
 
 
 volumes:
+  jwt_private:
+  jwt_public:
   media_data:
   postgres_data:
   redis_data:

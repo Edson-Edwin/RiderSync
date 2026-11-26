@@ -167,9 +167,11 @@ class _ManualSosScreenState extends State<ManualSosScreen>
       await showDialog<bool>(
               context: context,
               builder: (ctx) => AlertDialog(
+                      scrollable: true,
+                      insetPadding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 20),
                       title: Text(title),
-                      content:
-                          SingleChildScrollView(child: SelectableText(details)),
+                      content: SelectableText(details),
                       actions: [
                         TextButton(
                             onPressed: () => Navigator.pop(ctx, false),
@@ -356,8 +358,13 @@ class _ManualSosScreenState extends State<ManualSosScreen>
               ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(r.name),
-                  subtitle: Text(
-                      '${r.phone}\n${sosStatusLabels[r.status] ?? r.status}'),
+                  subtitle: Semantics(
+                      liveRegion: true,
+                      label:
+                          '${r.name}: ${sosStatusLabels[r.status] ?? 'Delivery unconfirmed'}. ${r.phone}',
+                      excludeSemantics: true,
+                      child: Text(
+                          '${r.phone}\n${sosStatusLabels[r.status] ?? 'Delivery unconfirmed'}')),
                   trailing: open &&
                           _online &&
                           trusted &&

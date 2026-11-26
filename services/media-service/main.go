@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ridersync/platform/identity"
 	"github.com/ridersync/platform/session"
 	"io"
 	"log"
@@ -33,8 +34,8 @@ func mediaDirectory() string {
 }
 
 func main() {
-	if len(os.Getenv("JWT_SECRET")) < 32 {
-		log.Fatal("JWT_SECRET must be at least 32 characters")
+	if err := identity.CheckConfig(os.Getenv("JWT_SECRET")); err != nil {
+		log.Fatal(err)
 	}
 	if err := os.MkdirAll(mediaDirectory(), 0750); err != nil {
 		log.Fatal(err)

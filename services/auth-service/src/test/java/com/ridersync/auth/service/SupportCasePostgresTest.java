@@ -38,7 +38,7 @@ class SupportCasePostgresTest {
                 INSERT INTO auth_schema.audit_log(id,actor_id,action,target_id,detail)
                 VALUES(?,?,'CASE_RESOLVED',?,'Legacy reviewer response')
                 """, UUID.randomUUID(), reviewer, legacy.toString());
-            migrate(db, "V18__private_support_review.sql");
+            migrate(db, "V18__private_support_review.sql", "V21__expire_private_support_reads.sql");
             assertEquals(reviewer, db.queryForObject(
                     "SELECT reviewer_id FROM auth_schema.support_cases WHERE id=?", UUID.class, legacy));
 
@@ -102,6 +102,13 @@ class SupportCasePostgresTest {
             assertFalse(service.claim(winner, caseId));
             assertEquals("Private note", rows(service, winner, "IN_REVIEW").getFirst().get("description"));
             assertNull(rows(service, other, "IN_REVIEW").getFirst().get("description"));
+            var accesses = db.queryForList("""
+                SELECT actor_id,detail FROM auth_schema.audit_log WHERE action='CASE_VIEWED' AND target_id=?
+                """, caseId.toString());
+            assertEquals(List.of(Map.of("actor_id",winner,"detail","")), accesses);
+            db.update("UPDATE auth_schema.audit_log SET created_at=now()-interval '91 days' WHERE action='CASE_VIEWED'");
+            service.purgeAccessHistory();
+            assertEquals(0, db.queryForObject("SELECT count(*) FROM auth_schema.audit_log WHERE action='CASE_VIEWED'",Integer.class));
             assertTrue(service.own(outsider).isEmpty());
             assertEquals("Private note", service.own(reporter).stream()
                     .filter(row -> caseId.equals(row.get("id"))).findFirst().orElseThrow().get("description"));

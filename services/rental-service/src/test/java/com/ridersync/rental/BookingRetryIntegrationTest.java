@@ -166,6 +166,7 @@ class BookingRetryIntegrationTest extends AbstractIntegrationTest {
         var headers = new HttpHeaders();
         var secret = "test-jwt-secret-at-least-32-characters-long-for-testing".getBytes(StandardCharsets.UTF_8);
         headers.setBearerAuth(Jwts.builder().subject(actor.toString()).claim("role", "ROLE_USER")
+                .expiration(new java.util.Date(System.currentTimeMillis() + 60_000))
                 .signWith(Keys.hmacShaKeyFor(secret)).compact());
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set("Idempotency-Key", key);

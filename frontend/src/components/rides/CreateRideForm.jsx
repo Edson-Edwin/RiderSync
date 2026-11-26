@@ -353,8 +353,10 @@ function CreateRideEditor({
               <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#374151', marginBottom: '6px' }}>
                 Ride Cover Image (Optional)
               </label>
+              <p id="ride-cover-privacy">Anyone with the image link can view this cover, including covers on private rides.</p>
               <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <label style={{
+                <label className="ride-cover-upload" style={{
+                  position: 'relative',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '8px',
@@ -371,7 +373,8 @@ function CreateRideEditor({
                   <input
                     type="file"
                     accept="image/*"
-                    style={{ display: 'none' }}
+                    aria-describedby="ride-cover-privacy"
+                    style={{ position: 'absolute', inset: 0, width: '100%', opacity: 0, cursor: 'pointer' }}
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (!file) return;
@@ -392,6 +395,8 @@ function CreateRideEditor({
                   <ImageIcon size={15} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af' }} />
                   <input
                     type="url"
+                    aria-label="Cover image URL"
+                    aria-describedby="ride-cover-privacy"
                     placeholder="Or paste cover image URL (https://...)"
                     maxLength={2048}
                     value={coverInput}

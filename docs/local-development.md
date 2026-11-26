@@ -52,7 +52,7 @@ For work on the Compose services or their Nginx routing, use Docker Compose from
 test -f .env || cp .env.example .env
 ```
 
-Set a random `JWT_SECRET` of at least 32 characters, a strong local `POSTGRES_PASSWORD`, and a separate shared `INTERNAL_API_TOKEN` for private garage lookups. Generate each secret separately, for example with `openssl rand -hex 32`. Configure the providers required by the journey you plan to test. The Compose file references GraphHopper for routing and expects that dependency to be reachable.
+Compose provisions session signing keys in private and public volumes. Set strong service database passwords and a separate `INTERNAL_API_TOKEN` for private garage lookups. See [session key storage](session-keys.md). Generate each secret separately, for example with `openssl rand -hex 32`. Configure the providers required by the journey you plan to test. The Compose file references GraphHopper for routing and expects that dependency to be reachable.
 
 ```sh
 docker compose config --quiet

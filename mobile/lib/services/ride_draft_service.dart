@@ -184,7 +184,7 @@ class RideDraftService {
     Future<void> write() async {
       if (_leases[key] != lease) return;
       try {
-        await _vault.write(key: key, value: encoded);
+        await SecureStorage.writePrivateDraft(key, encoded, account);
         localError = false;
       } catch (_) {
         localError = true;

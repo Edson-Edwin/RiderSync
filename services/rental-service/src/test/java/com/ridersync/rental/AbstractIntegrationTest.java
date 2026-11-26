@@ -15,7 +15,7 @@ public abstract class AbstractIntegrationTest {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     private com.ridersync.rental.security.SessionAuthority authority;
     @org.springframework.beans.factory.annotation.Autowired
-    private com.ridersync.rental.security.JwtTokenProvider tokenProvider;
+    private com.ridersync.rental.security.FixtureSessionTokens tokenProvider;
 
     @org.junit.jupiter.api.BeforeEach void activeFixtureSessions() {
         org.mockito.Mockito.when(authority.current(org.mockito.ArgumentMatchers.anyString())).thenAnswer(call->{

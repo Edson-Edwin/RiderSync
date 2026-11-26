@@ -15,29 +15,16 @@ import static org.mockito.Mockito.*;
 
 class JwtIdentityTest {
     private static final String SECRET="performance-test-secret-at-least-thirty-two-bytes";
-    private final JwtTokenProvider provider=new JwtTokenProvider(SECRET);
     @AfterEach void clearSecurity() { SecurityContextHolder.clearContext(); }
     private String token(String subject, String role, long expiry) {
         return Jwts.builder().subject(subject).claim("role",role).expiration(new Date(expiry))
             .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8))).compact();
     }
-    @Test void completeIdentityRequiresTheSameValidSignatureExpiryAndUser() {
-        UUID id=UUID.randomUUID();
-        var jwt=token(id.toString(),"ROLE_ADMIN",System.currentTimeMillis()+60000);
-        var identity=provider.authenticate(jwt);
-        assertEquals(id,identity.userId()); assertEquals("ROLE_ADMIN",identity.role());
-        assertNull(provider.authenticate(token(id.toString(),"ROLE_USER",1)));
-        assertNull(provider.authenticate(token("invalid-subject","ROLE_USER",System.currentTimeMillis()+60000)));
-        assertNull(provider.authenticate("not.a.token"));
-        var wrong=Jwts.builder().subject(id.toString()).signWith(Keys.hmacShaKeyFor("another-secret-at-least-thirty-two-bytes-long".getBytes(StandardCharsets.UTF_8))).compact();
-        assertNull(provider.authenticate(wrong));
-    }
     @Test void oneVerifiedIdentityBuildsThePrincipal() throws Exception {
         UUID id=UUID.randomUUID(); var jwt=token(id.toString(),"ROLE_ADMIN",System.currentTimeMillis()+60000);
-        var checked=spy(provider);
         var sessions=mock(SessionAuthority.class);
         when(sessions.current(jwt)).thenReturn(new SessionAuthority.Current(id,"ROLE_ADMIN"));
-        var filter=new JwtAuthenticationFilter(checked,sessions);
+        var filter=new JwtAuthenticationFilter(sessions);
         var request=new MockHttpServletRequest(); request.addHeader("Authorization","Bearer "+jwt);
         var response=new MockHttpServletResponse();
         filter.doFilter(request,response,(req,res) -> {
@@ -46,22 +33,24 @@ class JwtIdentityTest {
             assertTrue(principal.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN")));
             assertEquals(id,principal.getPrincipal());
         });
-        verify(checked,times(1)).authenticate(jwt);
-        verify(checked,never()).validateToken(anyString());
-        verify(checked,never()).getUserIdFromToken(anyString());
-        verify(checked,never()).getRoleFromToken(anyString());
+        verify(sessions).current(jwt);
     }
     @Test void signedTokenCannotReachAProtectedHandlerAfterRevocationOrDuringAuthorityOutage() throws Exception {
         UUID id=UUID.randomUUID(); String jwt=token(id.toString(),"ROLE_ADMIN",System.currentTimeMillis()+60000);
         var sessions=mock(SessionAuthority.class);
         when(sessions.current(jwt)).thenReturn(null).thenThrow(new org.springframework.web.client.ResourceAccessException("offline"));
-        var filter=new JwtAuthenticationFilter(provider,sessions);
+        var filter=new JwtAuthenticationFilter(sessions);
         for(int status: new int[]{401,503}) {
             var request=new MockHttpServletRequest(); request.addHeader("Authorization","Bearer "+jwt);
             var response=new MockHttpServletResponse();
             filter.doFilter(request,response,(req,res)->fail("revoked or unverified session reached handler"));
             assertEquals(status,response.getStatus());
         }
+    }
+
+    @Test void authorityRequiresTrustedTransportForRemoteOrigins() {
+        assertThrows(IllegalArgumentException.class, () -> new SessionAuthority("http://public.example.invalid"));
+        assertDoesNotThrow(() -> new SessionAuthority("https://auth.example.invalid"));
     }
 
     @Test void authorityReadsTheHttpWireIdentityAndRejectsAnExpiredSession() throws Exception {
@@ -91,14 +80,4 @@ class JwtIdentityTest {
         } finally { server.stop(0); }
     }
 
-    @Test void sharedParserDoesNotMixConcurrentUsers() throws Exception {
-        try (var pool=java.util.concurrent.Executors.newFixedThreadPool(4)) {
-            var pending=new java.util.ArrayList<java.util.concurrent.Future<?>>();
-            for (int i=0;i<40;i++) {
-                UUID id=UUID.randomUUID(); String jwt=token(id.toString(),"ROLE_USER",System.currentTimeMillis()+60000);
-                pending.add(pool.submit(() -> assertEquals(id,provider.authenticate(jwt).userId())));
-            }
-            for (var request:pending) request.get(10,java.util.concurrent.TimeUnit.SECONDS);
-        }
-    }
 }

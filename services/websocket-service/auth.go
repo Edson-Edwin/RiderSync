@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ridersync/platform/identity"
 	"io"
 	"log"
 	"net/http"
@@ -12,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	jwt "github.com/golang-jwt/jwt/v5"
 	"github.com/ridersync/platform"
 	"golang.org/x/sync/singleflight"
 )
@@ -39,13 +39,7 @@ func parseAuthToken(token string) (AuthClaims, error) {
 		return AuthClaims{}, errors.New("missing bearer token")
 	}
 	claims := &AuthClaims{}
-	parsed, err := jwt.ParseWithClaims(token, claims, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-		}
-		return []byte(getConfig().JWTSecret), nil
-	}, jwt.WithValidMethods([]string{"HS256", "HS384", "HS512"}), jwt.WithExpirationRequired())
-	if err != nil || !parsed.Valid {
+	if err := identity.Verify(token, getConfig().JWTSecret, claims); err != nil {
 		return AuthClaims{}, errors.New("invalid bearer token")
 	}
 	if strings.TrimSpace(claims.UserID) == "" {

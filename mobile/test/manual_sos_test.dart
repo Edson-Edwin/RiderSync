@@ -92,18 +92,34 @@ void main() {
       requests.add(req.method);
       throw http.ClientException('offline');
     });
+    t.view.physicalSize = const Size(320, 640);
+    t.view.devicePixelRatio = 1;
+    t.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
     await t.pumpWidget(const MaterialApp(home: ManualSosScreen()));
     await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Untracked SMS or call'), 180,
+        scrollable: find.byType(Scrollable).first);
     expect(find.text('Untracked SMS or call'), findsOneWidget);
+    await t.scrollUntilVisible(find.byType(TextField), 120,
+        scrollable: find.byType(Scrollable).first);
     await t.enterText(find.byType(TextField), '+91 9123456780');
-    final review = find.text('Review untracked SMS');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pumpAndSettle();
+    final review = find.bySemanticsLabel('Review untracked SMS');
+    await t.scrollUntilVisible(find.text('Review untracked SMS'), 120,
+        scrollable: find.byType(Scrollable).first);
     await t.ensureVisible(review);
     await t.tap(review);
     await t.pumpAndSettle();
     expect(find.text('Review SMS to +919123456780'), findsOneWidget);
     expect(find.text('I need help. Please call me as soon as you can.'),
         findsOneWidget);
-    await t.tap(find.text('Go back'));
+    final cancel = find.bySemanticsLabel('Go back');
+    await t.ensureVisible(cancel);
+    await t.tap(cancel);
     await t.pumpAndSettle();
     expect(requests, everyElement('GET'));
     await t.pumpWidget(const SizedBox());

@@ -132,6 +132,9 @@ func handleChatEvents(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-events:
+			if err := requireRideMember(r, user, ride); err != nil {
+				return
+			}
 			if !send("event: update\ndata: {}\n\n") {
 				return
 			}

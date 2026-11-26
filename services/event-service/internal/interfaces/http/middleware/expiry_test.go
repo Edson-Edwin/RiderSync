@@ -17,7 +17,7 @@ func TestExpiredAndMissingExpiryRejected(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := verifyHMACJWT(token, secret); err == nil {
+		if _, err := verifyJWT(token, secret); err == nil {
 			t.Fatal("invalid time claims accepted")
 		}
 	}

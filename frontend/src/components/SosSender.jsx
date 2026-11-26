@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { v4 as uuid } from 'uuid';
 import { EmergencyContactAPI } from '../api';
@@ -9,7 +9,7 @@ import { normalizePhoneNumber } from '../lib/phoneNumber';
 import './Sos.css';
 
 const recipientStatus = {
-  REQUESTED: 'Requested · delivery unconfirmed',
+  REQUESTED: 'Request prepared · sending and delivery unconfirmed',
   COMPOSER_OPENED: 'SMS draft requested · delivery unconfirmed',
   COMPOSER_FAILED: 'SMS draft failed to open · delivery unconfirmed',
   ACKNOWLEDGED: 'Acknowledged via contact link',
@@ -93,7 +93,7 @@ function Recipient({ recipient, active, location, now, record, busy }) {
   }
   return <article className="sos-recipient">
     <h3>{recipient.name}</h3>
-    <p role="status">{recipientStatus[recipient.status] || 'Delivery unconfirmed'}</p>
+    <p role="status" aria-label={`Help request for ${recipient.name}`} aria-atomic="true">{recipientStatus[recipient.status] || 'Delivery unconfirmed'}</p>
     {phone && <a href={`tel:${phone}`}>Call {recipient.name} · {phone}</a>}
     {active && recipient.status !== 'ACKNOWLEDGED' && <>
       <label>Message for {recipient.name}<textarea ref={preview} readOnly value={message} rows={4} /></label>
@@ -155,6 +155,17 @@ export default function SosSender({ userId }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
+  const focusStep = useRef(false);
+  const stepHeading = useCallback(node => {
+    if (node && focusStep.current) {
+      node.focus();
+      focusStep.current = false;
+    }
+  }, []);
+  function changeReview(next) {
+    focusStep.current = true;
+    setReview(next);
+  }
   const latest = useQuery({
     queryKey, queryFn: ({ signal }) => sosApi.latest(signal), staleTime: 0, gcTime: 0, retry: false,
     refetchOnWindowFocus: true, refetchOnReconnect: true,
@@ -217,13 +228,14 @@ export default function SosSender({ userId }) {
     const request = pending || { id: uuid(), contacts: selected, createdAt: Date.now() };
     writeBrowserStorage('sessionStorage', recoveryKey, JSON.stringify(request));
     setPending(request);
+    focusStep.current = true;
     mutate(() => sosApi.create(request.id, request.contacts), 'Couldn’t confirm creation. Check status or retry the same request.').then(success => {
       if (success) {
         writeBrowserStorage('sessionStorage', recoveryKey, null);
         setPending(null);
         setReview(false);
         setAnother(false);
-      }
+      } else focusStep.current = false;
     });
   }
   function close(status) {
@@ -250,7 +262,7 @@ export default function SosSender({ userId }) {
     {error && <p role="alert">{error}</p>}
     {!open && (!online || latest.isError || contacts.isError) && <DirectContact contacts={contacts.data || []} location={location} setLocation={setLocation} now={now} />}
     {incident && <section aria-label="Request status">
-      <h2>{{ OPEN: 'Open help request', EXPIRED: 'Request expired', CANCELLED: 'Request cancelled', RESOLVED: 'Request resolved' }[effectiveStatus] || 'Request status unavailable'}</h2>
+      <h2 ref={stepHeading} tabIndex={-1}>{{ OPEN: 'Open help request', EXPIRED: 'Request expired', CANCELLED: 'Request cancelled', RESOLVED: 'Request resolved' }[effectiveStatus] || 'Request status unavailable'}</h2>
       {open && Number.isFinite(expires) && <p>Contact links expire at <time dateTime={incident.expires_at}>{new Date(expires).toLocaleString()}</time>.</p>}
       {open && <><p>Review each message, open its SMS draft, then press Send in your messaging app. A draft does not confirm delivery. You can also call or copy the message. Anyone who receives a forwarded link can acknowledge it, so call the contact to verify who responded.</p>
         <LocationChoice location={location} now={now} setLocation={setLocation} /></>}
@@ -262,14 +274,14 @@ export default function SosSender({ userId }) {
     </section>}
     {drafting && online && <section aria-label="Prepare a request">
       {review ? <>
-        <h2>Confirm your help request</h2>
+        <h2 key="review" ref={stepHeading} tabIndex={-1}>Confirm your help request</h2>
         <p>Prepare a private reply link for each selected contact. You choose when to send each message.</p>
         <ul>{selected.map(id => <li key={id}>{contacts.data?.find(c => c.id === id)?.name || 'Selected safety contact'}</li>)}</ul>
         <p>{describeLocation(location, now) || 'Your message will omit your location.'}</p>
         <div className="sos-actions"><button type="button" disabled={busy || !online} onClick={create}>{pending ? 'Retry same request' : 'Create help request'}</button>
-          {!pending && <button type="button" disabled={busy} onClick={() => setReview(false)}>Back to contacts</button>}</div>
+          {!pending && <button type="button" disabled={busy} onClick={() => changeReview(false)}>Back to contacts</button>}</div>
       </> : <>
-        <h2>Choose safety contacts</h2>
+        <h2 key="contacts" ref={stepHeading} tabIndex={-1}>Choose safety contacts</h2>
         {contacts.isLoading && <p role="status">Loading safety contacts…</p>}
         {contacts.isError && <><p role="alert">Couldn’t load your safety contacts.</p><button type="button" onClick={() => contacts.refetch()}>Retry loading contacts</button></>}
         {contacts.isSuccess && !contacts.data?.length && <p>Add a trusted contact to prepare a message.</p>}
@@ -280,7 +292,7 @@ export default function SosSender({ userId }) {
           }} /> {contact.name} · {contact.phone_number}</label>)}</fieldset>
         <a href="/contacts">Manage safety contacts</a>
         {!contacts.isError && <LocationChoice location={location} now={now} setLocation={setLocation} />}
-        <button type="button" disabled={!selected.length || !online} onClick={() => { setReview(true); setError(''); }}>Review help request</button>
+        <button type="button" disabled={!selected.length || !online} onClick={() => { changeReview(true); setError(''); }}>Review help request</button>
       </>}
     </section>}
   </div>;

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/ridersync/platform"
+	"github.com/ridersync/platform/identity"
 	"log"
 	"net"
 	"net/http"
@@ -54,8 +55,8 @@ func main() {
 	if platform.Hosted() && cfg.RedisAddr == "" {
 		log.Fatal("REDIS_URL required")
 	}
-	if len(cfg.JWTSecret) < 32 {
-		log.Fatal("JWT_SECRET must be set and contain at least 32 bytes")
+	if err := identity.CheckConfig(cfg.JWTSecret); err != nil {
+		log.Fatal(err)
 	}
 	if hub.redisClient == nil && cfg.RedisAddr != "" {
 		hub.Close()

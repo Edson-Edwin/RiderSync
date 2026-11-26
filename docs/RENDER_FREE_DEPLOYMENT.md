@@ -66,15 +66,12 @@ Push the code and `render.yaml` to the `microservices` branch. In Render, choose
 **New > Blueprint**, connect this repository, select that branch and use
 `render.yaml`. Confirm all FOUR web services have the **Free** plan.
 
-Render prompts for every `sync: false` variable. Supply PostgreSQL, Redis, Kafka,
-email and CORS values on auth once: the Blueprint references them from the other
-services. It generates a shared JWT secret and a separate internal-call token on
-auth and copies them where needed. The public auth URL is wired automatically
+Render prompts for every `sync: false` variable. Supply each runtime service's own database credentials. Enter the private signer, verification keys, MFA key and SOS key on Auth. The Blueprint copies the public verification keys to Events and references the internal-call token where needed. The public auth URL is wired automatically
 from `RENDER_EXTERNAL_URL`; you do not need to guess a hostname before creation.
 
 | Variable | Value |
 | --- | --- |
-| `JWT_SECRET` | Generated on auth and shared automatically across all four services |
+| `JWT_SIGNING_PRIVATE_KEY`, `JWT_VERIFICATION_KEYS` | Private signer on Auth; public verification keys on Auth and Events. See [session keys](session-keys.md). |
 | `INTERNAL_API_TOKEN` | Generated on auth and shared automatically with rides |
 | `CORS_ORIGINS` | Exact Vercel/custom frontend origin, e.g. `https://ridersync.edsonedwinninan.online`; comma-separated if multiple; no trailing slash or wildcard |
 | `SPRING_DATASOURCE_URL` | `jdbc:postgresql://HOST:PORT/DATABASE?sslmode=require` on the three Java services |
@@ -95,7 +92,7 @@ Internal user lookups require `X-Service-Token`; this secret belongs only in bac
 environment settings. Hostnames in this guide are examples, not reserved names.
 If you rotate a referenced secret manually, resync the Blueprint so the copies in
 the other services update too. For manual service creation without the Blueprint,
-use identical JWT secrets everywhere and identical internal tokens on auth/rides.
+supply the public verification keys to Events and the same internal-call token to Auth and Rides.
 
 `sslmode=require` encrypts PostgreSQL traffic but does not authenticate the server
 certificate. For verified identity, upload the database CA as a Render Secret File

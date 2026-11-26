@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/ridersync/platform/identity"
 	"net/url"
 	"os"
 	"strings"
@@ -11,8 +12,8 @@ func validateHostedConfig() error {
 	if os.Getenv("APP_ENV") != "production" {
 		return nil
 	}
-	if len(os.Getenv("JWT_SECRET")) < 32 {
-		return fmt.Errorf("JWT_SECRET must contain at least 32 bytes")
+	if err := identity.CheckConfig(os.Getenv("JWT_SECRET")); err != nil {
+		return err
 	}
 	for _, raw := range strings.Split(os.Getenv("CORS_ORIGINS"), ",") {
 		origin, err := url.Parse(strings.TrimSpace(raw))

@@ -68,14 +68,27 @@ for file, plan in [('render.hybrid.yaml', 'free'), ('render.hybrid.production.ya
                 ref = entry['fromService']
                 assert ref['name'] in names, f'{file}: dangling service ref'
                 assert ref['envVarKey'] == 'RENDER_EXTERNAL_URL' or ref['envVarKey'] in by_name[ref['name']]
-        if service['name'] != 'ridersync-auth':
-            assert env['JWT_SECRET']['fromService']['name'] == 'ridersync-auth'
+        assert 'JWT_SECRET' not in env
+        if service['name'] == 'ridersync-auth':
+            assert all(env[key].get('sync') is False for key in ('JWT_SIGNING_PRIVATE_KEY','JWT_VERIFICATION_KEYS','MFA_ENCRYPTION_KEY','SOS_SIGNING_KEY'))
+        else:
+            assert not {'JWT_SIGNING_PRIVATE_KEY','MFA_ENCRYPTION_KEY','SOS_SIGNING_KEY'} & env.keys()
+            if service['name'] not in {'ridersync-rides', 'ridersync-rentals'}:
+                assert env['JWT_VERIFICATION_KEYS']['fromService']['envVarKey'] == 'JWT_VERIFICATION_KEYS'
     assert by_name['ridersync-auth']['EMAIL_DELIVERY_MODE']['value'] == 'direct'
     assert by_name['ridersync-realtime']['TELEMETRY_MODE']['value'] == 'redis'
     assert not any(k.startswith('KAFKA_') for k in by_name['ridersync-realtime'])
     assert by_name['ridersync-events']['APP_ENV']['value'] == 'production'
     assert by_name['ridersync-rides']['SPRING_JPA_HIBERNATE_DDL_AUTO']['value'] == 'validate'
-    assert by_name['ridersync-chat']['DB_URL']['fromService']['name'] == 'ridersync-events'
+    for service in ('auth', 'rides', 'rentals'):
+        env = by_name['ridersync-' + service]
+        for key in ('SPRING_DATASOURCE_USERNAME', 'SPRING_DATASOURCE_PASSWORD'):
+            assert env[key] == {'key': key, 'sync': False}, f'{file}: {service} needs its own DB login'
+        assert env['SPRING_FLYWAY_ENABLED']['value'] == 'false'
+    for service in ('chat', 'events'):
+        env = by_name['ridersync-' + service]
+        assert env['DB_URL'] == {'key': 'DB_URL', 'sync': False}
+        assert env['MIGRATIONS_ENABLED']['value'] == 'false'
 
 topics = json.loads((ROOT/'deploy/aiven/topics.json').read_text())['topics']
 assert len(topics) == len(set(topics)) == 5
@@ -83,5 +96,5 @@ assert 'ride-telemetry' not in topics
 catalyst = (ROOT/'deploy/catalyst/.env.example').read_text()
 assert 'TELEMETRY_MODE=redis' in catalyst and 'APP_ENV=production' in catalyst
 assert not any(line.startswith(('KAFKA_', 'DB_URL=')) for line in catalyst.splitlines())
-print('PASS: six Render services, shared credentials, five Kafka topics, HTTP-only Catalyst GPS')
+print('PASS: six Render services, separate database logins, five Kafka topics, HTTP-only Catalyst GPS')
 print('PASS: hybrid worksheet covers manual inputs, uses verified TLS and contains placeholder credentials')
