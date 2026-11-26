@@ -111,6 +111,9 @@ class PipelineTests(unittest.TestCase):
 
     def test_shared_inputs_select_their_consumers(self):
         cases = {
+            'deploy/identity/init-keys.sh': ['pipeline'],
+            'tests/render/database_access.py': ['hybrid'],
+            'tests/render/runtime_access.sql': ['hybrid'],
             'scripts/ci/download-go-modules.sh': ['all-go', 'pipeline'],
             'go.work.sum': ['all-go', 'catalyst'],
             'scripts/ci/maven-central-mirror.xml': ['all-java', 'pipeline'],

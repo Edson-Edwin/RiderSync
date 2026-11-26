@@ -4,6 +4,7 @@ full:
 - .github/ci-paths.yaml
 - scripts/ci/plan.py
 pipeline:
+- deploy/identity/**
 - .github/workflows/*.yml
 - .github/workflows/*.yaml
 - .github/*paths.yaml
@@ -59,6 +60,8 @@ browser_publication:
 - tests/render/smoke.py
 - tests/render/publication_recovery.py
 hybrid:
+- tests/render/database_access.py
+- tests/render/runtime_access.sql
 - docker-bake.ci.hcl
 - .dockerignore
 - services/auth-service/**

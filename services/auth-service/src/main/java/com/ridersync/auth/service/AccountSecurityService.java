@@ -50,6 +50,9 @@ public class AccountSecurityService {
     this.redis = redis;
     this.outbox = outbox;
     this.json = json;
+    if (key == null || key.isBlank() || key.getBytes(StandardCharsets.UTF_8).length < 32) {
+      throw new IllegalArgumentException("MFA encryption key must be at least 32 bytes.");
+    }
     encryptionKey = hashBytes("ridersync-mfa-v1:" + key);
   }
 
