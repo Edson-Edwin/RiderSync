@@ -1,5 +1,6 @@
-import fnmatch
+import glob
 import json
+import os
 from pathlib import Path
 import unittest
 import subprocess
@@ -11,9 +12,22 @@ ROOT = Path(__file__).resolve().parents[2]
 FILTERS = yaml.safe_load((ROOT / '.github/ci-paths.yaml').read_text())
 
 
-def selected(path):
-    return plan([key for key, patterns in FILTERS.items()
-                 if any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)])
+def selected(*paths):
+    with tempfile.TemporaryDirectory() as directory:
+        for path in paths:
+            file = Path(directory, path)
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.touch()
+        matches = []
+        for key, patterns in FILTERS.items():
+            included, excluded = set(), set()
+            for pattern in patterns:
+                files = glob.glob(pattern.lstrip('!'), root_dir=directory,
+                                  recursive=True, include_hidden=True)
+                (excluded if pattern.startswith('!') else included).update(files)
+            if (included - excluded).intersection(paths):
+                matches.append(key)
+        return plan(matches)
 
 
 class PipelineTests(unittest.TestCase):
@@ -56,6 +70,26 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(result['hybrid'], 'false')
         self.assertEqual(result['catalyst'], 'false')
 
+    def test_frontend_unit_changes_use_one_runner_and_mixed_changes_keep_both_browsers(self):
+        unit = 'frontend/src/hooks/__tests__/useRideChat.test.jsx'
+        cases = [
+            ([unit], ['unit']),
+            (['frontend/src/lib/phoneNumber.test.js'], ['unit']),
+            (['frontend/src/setupTests.js', 'docs/HOSTING_STEP_BY_STEP.md'], ['unit']),
+            ([unit, 'frontend/src/api.js'], ['chromium', 'webkit-mobile']),
+            (['frontend/package-lock.json'], ['chromium', 'webkit-mobile']),
+            (['frontend/e2e/fixtures/test.js'], ['chromium', 'webkit-mobile']),
+            (['frontend/playwright.config.js'], ['chromium', 'webkit-mobile']),
+            (['.github/ci-paths.yaml'], ['chromium', 'webkit-mobile']),
+            (['docs/guide.md'], []),
+        ]
+        for paths, expected in cases:
+            with self.subTest(paths=paths):
+                result = selected(*paths)
+                self.assertEqual(json.loads(result['frontend_projects']), expected)
+                self.assertEqual('test-frontend' in json.loads(result['required']), bool(expected))
+        self.assertEqual(json.loads(plan([], full=True)['frontend_projects']), ['chromium', 'webkit-mobile'])
+
     def test_auth_change_tests_auth_and_hybrid(self):
         result = selected('services/auth-service/src/main/AuthService.java')
         self.assertEqual(json.loads(result['java']), ['auth-service'])
@@ -65,23 +99,71 @@ class PipelineTests(unittest.TestCase):
 
     def test_shared_go_change_covers_dependents(self):
         result = selected('services/platform/kafka.go')
-        self.assertEqual(json.loads(result['go']), GO)
+        dependents = [service for service in GO if 'github.com/ridersync/platform' in
+                      (ROOT / 'services' / service / 'go.mod').read_text()]
+        self.assertEqual(json.loads(result['go']), dependents)
         for key in ['hybrid', 'realtime', 'catalyst']:
             self.assertEqual(result[key], 'true')
 
-    def test_workflow_and_build_config_changes_get_full_validation(self):
-        for path in ['.github/workflows/ci.yml', '.github/ci-paths.yaml',
-                     'scripts/ci/download-go-modules.sh', 'docker-bake.ci.hcl']:
-            result = selected(path)
-            self.assertEqual(json.loads(result['go']), GO)
-            self.assertEqual(json.loads(result['java']), JAVA)
-            self.assertEqual(result['frontend'], 'true')
-            self.assertEqual(result['hybrid'], 'true')
+    def test_changes_to_selection_get_full_validation(self):
+        for path in ['.github/workflows/ci.yml', '.github/ci-paths.yaml', 'scripts/ci/plan.py']:
+            self.assertEqual(selected(path), plan([], full=True))
+
+    def test_shared_inputs_select_their_consumers(self):
+        cases = {
+            'scripts/ci/download-go-modules.sh': ['all-go', 'pipeline'],
+            'go.work.sum': ['all-go', 'catalyst'],
+            'scripts/ci/maven-central-mirror.xml': ['all-java', 'pipeline'],
+            'docker-bake.ci.hcl': ['hybrid', 'realtime'],
+            '.dockerignore': ['hybrid', 'realtime', 'catalyst'],
+            'scripts/ci/test_pipeline.py': ['pipeline'],
+            '.github/workflows/mobile-qa.yml': ['pipeline'],
+            'deploy/catalyst/ci/cli.cjs': ['catalyst', 'pipeline'],
+            'services/ride-service/src/main/resources/db/migration/V2.sql':
+                ['auth-service', 'ride-service', 'hybrid'],
+        }
+        for path, expected in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(selected(path), plan(expected))
+        self.assertEqual(json.loads(selected('scripts/ci/download-go-modules.sh')['go']), GO)
+        self.assertEqual(json.loads(selected('pom.xml')['java']), JAVA)
+
+    def test_service_tests_skip_deployment_and_keep_mixed_changes_covered(self):
+        gps_test = 'services/gps-service/grid_test.go'
+        self.assertEqual(selected(gps_test), plan(['gps-service']))
+        self.assertEqual(selected('services/platform/kafka_test.go'), plan(['platform']))
+        self.assertEqual(selected('services/auth-service/src/test/java/AccountTest.java'),
+                         plan(['auth-service']))
+        self.assertEqual(selected('services/gps-service/AGENTS.md'), plan([]))
+        self.assertEqual(selected(gps_test, 'services/gps-service/grid.go'),
+                         plan(['gps-service', 'hybrid', 'realtime', 'catalyst']))
+        workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
+        for step in workflow['jobs']['changes']['steps']:
+            if step.get('with', {}).get('filters') == '.github/ci-paths.yaml':
+                self.assertEqual(step['with']['predicate-quantifier'], 'some-with-excludes')
 
     def test_docs_skip_expensive_jobs_and_manual_runs_test_all(self):
         self.assertEqual(selected('docs/HOSTING_STEP_BY_STEP.md'), plan([]))
         self.assertEqual(json.loads(plan([], full=True)['go']), GO)
         self.assertEqual(json.loads(plan([], full=True)['java']), JAVA)
+
+    def test_ready_rejects_failed_missing_or_unexpectedly_skipped_work(self):
+        gate = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())['jobs']['ci-ready']
+        all_jobs = set(gate['needs'])
+        self.assertEqual(set(json.loads(plan([], full=True)['required'])), all_jobs - {'changes'})
+        outputs = selected('services/ai-service/main.py')
+        needs = {name: {'result': 'skipped'} for name in all_jobs}
+        needs['changes'] = {'result': 'success', 'outputs': outputs}
+        for status in ['success', 'failure', 'skipped', 'cancelled', 'missing']:
+            with self.subTest(status=status):
+                if status == 'missing':
+                    del needs['test-python']
+                else:
+                    needs['test-python'] = {'result': status}
+                result = subprocess.run(['bash', '-ec', gate['steps'][0]['run']],
+                                        env={**os.environ, 'RESULTS': json.dumps(needs)},
+                                        capture_output=True)
+                self.assertEqual(result.returncode == 0, status == 'success', result.stderr)
 
     def test_catalyst_token_stays_in_the_deployment_environment(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
@@ -94,24 +176,33 @@ class PipelineTests(unittest.TestCase):
                 self.assertNotIn('secrets.CATALYST_TOKEN', str(job))
         self.assertFalse((ROOT / '.github/workflows/catalyst-gps.yml').exists())
 
-    def test_catalyst_packaging_creates_valid_project_json(self):
+    def test_catalyst_exports_to_the_archive_consumed_by_the_upload(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
-        step = next(step for step in workflow['jobs']['deploy-gps']['steps']
-                    if step.get('name') == 'Package the tested revision')
-        write_json = next(line for line in step['run'].splitlines() if line.startswith('printf '))
+        steps = {s.get('name'): s for s in workflow['jobs']['deploy-gps']['steps']}
+        prepare = steps['Prepare the Catalyst package directory']
+        build = steps['Build the GPS release archive']['with']
+        upload = steps['Upload GPS to Catalyst Development']
+        archive = Path(upload['working-directory'], 'ridersync-gps.tar')
+        self.assertEqual(build['outputs'], f'type=oci,dest={archive}')
+        self.assertEqual(build['platforms'], 'linux/amd64')
+        self.assertIn(f'--source docker-archive://{archive.name}', upload['run'])
         with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory) / 'build/catalyst-gps'
-            target.mkdir(parents=True)
-            subprocess.run(['bash', '-euc', write_json], cwd=directory, check=True)
-            self.assertEqual(json.loads((target / 'catalyst.json').read_text()), {})
+            subprocess.run(['bash', '-euc', prepare['run']], cwd=directory, check=True)
+            config = Path(directory, archive.parent, 'catalyst.json')
+            self.assertEqual(json.loads(config.read_text()), {})
 
     def test_cloud_runner_and_actions_are_pinned(self):
         for path in (ROOT / '.github/workflows').glob('*.yml'):
             workflow = yaml.safe_load(path.read_text())
             for job_id, job in workflow['jobs'].items():
                 if 'runs-on' in job:
-                    expected = '${{ matrix.os }}' if path.name == 'ci.yml' and job_id == 'test-frontend' else 'ubuntu-24.04'
-                    self.assertEqual(job['runs-on'], expected)
+                    if path.name == 'ci.yml' and job_id == 'test-frontend':
+                        self.assertEqual(job['runs-on'],
+                                         "${{ matrix.project == 'webkit-mobile' && 'macos-15' || 'ubuntu-24.04' }}")
+                        self.assertEqual(job['strategy']['matrix']['project'],
+                                         '${{ fromJSON(needs.changes.outputs.frontend_projects) }}')
+                    else:
+                        self.assertEqual(job['runs-on'], 'ubuntu-24.04')
                 for step in job.get('steps', []):
                     if 'uses' in step:
                         self.assertRegex(step['uses'], r'^[\w/-]+@[0-9a-f]{40}$')
@@ -119,7 +210,9 @@ class PipelineTests(unittest.TestCase):
     def test_change_detection_has_history_without_saved_credentials(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
         checkout = workflow['jobs']['changes']['steps'][0]['with']
-        self.assertEqual(checkout['fetch-depth'], 0)
+        self.assertEqual(checkout['fetch-depth'], "${{ github.event_name == 'push' && '0' || '1' }}")
+        self.assertEqual(set(checkout['sparse-checkout'].splitlines()), {
+            '/.github/ci-paths.yaml', '/scripts/ci/plan.py'})
         self.assertFalse(checkout['persist-credentials'])
 
     def test_no_laptop_or_registry_publish_in_workflows(self):

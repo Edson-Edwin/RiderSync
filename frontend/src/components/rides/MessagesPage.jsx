@@ -5,6 +5,7 @@ import { MessageCircle, Navigation, RefreshCw, Search } from 'lucide-react';
 import { ChatAPI } from '../../chatApi';
 import { useAuth } from '../../context/AuthContext';
 import UserAvatar from '../core/UserAvatar';
+import UnreadSummary from './UnreadSummary';
 import SkeletonReveal from '../core/SkeletonReveal';
 import { SwipeActions, SwipeActionsRow } from '../arc/swipe-actions/swipe-actions';
 import '../arc/foundation.css';
@@ -82,6 +83,7 @@ export default function MessagesPage() {
             <span className="conversation-meta">{time && <time dateTime={group.last_message.timestamp} title={new Date(group.last_message.timestamp).toLocaleString()}>{time}</time>}
               {group.unread_count > 0 && <span className="conversation-unread" aria-label={`${group.unread_count} unread messages`}>{group.unread_count > 99 ? '99+' : group.unread_count}</span>}</span>
           </Link>
+          {group.unread_count > 0 && <UnreadSummary key={user.id + group.ride_id} rideId={group.ride_id} />}
         </SwipeActionsRow>;
       })}
     </SwipeActions>}

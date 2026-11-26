@@ -1,16 +1,32 @@
-# Shared dependencies deliberately select every affected service.
+# A change to selection or orchestration exercises every main CI lane.
+full:
+- .github/workflows/ci.yml
+- .github/ci-paths.yaml
+- scripts/ci/plan.py
+pipeline:
+- .github/workflows/*.yml
+- .github/workflows/*.yaml
+- .github/*paths.yaml
+- scripts/ci/**
+- deploy/catalyst/**
+- deploy/aiven/topics.json
+- render.hybrid*.yaml
+- .env.hybrid.example
+- services/*/Dockerfile
+- services/*/go.mod
 frontend:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - frontend/**
+- '!**/AGENTS.md'
+- '!frontend/src/**/*.test.js'
+- '!frontend/src/**/*.test.jsx'
+- '!frontend/src/setupTests.js'
+frontend-unit:
+- frontend/src/**/*.test.js
+- frontend/src/**/*.test.jsx
+- frontend/src/setupTests.js
 python:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/ai-service/**
+- '!**/AGENTS.md'
 browser_publication:
 - frontend/scripts/browser-publication.cjs
 - frontend/src/api.js
@@ -42,12 +58,7 @@ browser_publication:
 - deploy/compose.hold-ride-publication.yaml
 - tests/render/smoke.py
 - tests/render/publication_recovery.py
-- .github/workflows/ci.yml
-- .github/ci-paths.yaml
-- scripts/ci/plan.py
 hybrid:
-- .github/**
-- scripts/ci/**
 - docker-bake.ci.hcl
 - .dockerignore
 - services/auth-service/**
@@ -58,13 +69,19 @@ hybrid:
 - services/chat-service/**
 - services/gps-service/**
 - services/websocket-service/**
-- tests/render/**
-- deploy/**
+- tests/render/smoke.py
+- tests/render/publication_recovery.py
+- tests/render/hybrid_checks.py
+- tests/render/provider_fixture.py
+- deploy/aiven/**
+- deploy/catalyst/.env.example
 - render*.yaml
 - .env.hybrid.example
+- '!services/**/*_test.go'
+- '!services/*/src/test/**'
+- '!**/AGENTS.md'
 realtime:
-- .github/**
-- scripts/ci/**
+- deploy/compose.hold-ride-publication.yaml
 - docker-bake.ci.hcl
 - .dockerignore
 - services/platform/**
@@ -73,109 +90,83 @@ realtime:
 - services/websocket-service/**
 - services/notification-service/**
 - gateway/**
-- tests/render/**
-- deploy/**
+- tests/render/smoke.py
+- tests/render/publication_recovery.py
+- tests/render/realtime_smoke.py
+- deploy/aiven/**
+- deploy/catalyst/.env.example
 - render*.yaml
+- '!services/**/*_test.go'
+- '!services/*/src/test/**'
+- '!**/AGENTS.md'
 catalyst:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
+# The release comparison also runs independently of the CI baseline.
+- .github/workflows/ci.yml
+- .github/ci-paths.yaml
+- scripts/ci/plan.py
 - .dockerignore
 - services/gps-service/**
 - services/platform/**
 - deploy/catalyst/**
 - go.work
 - go.work.sum
-platform:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
-- services/platform/**
-- services/platform/**
+- '!services/**/*_test.go'
+- '!services/*/src/test/**'
+- '!**/AGENTS.md'
+all-go:
 - go.work
 - go.work.sum
+- scripts/ci/download-go-modules.sh
+platform:
+- services/platform/**
+- '!**/AGENTS.md'
 chat-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/chat-service/**
 - services/platform/**
-- go.work
-- go.work.sum
+- '!**/AGENTS.md'
+- '!services/platform/**/*_test.go'
 event-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
-- services/event-service/**
 - services/platform/**
-- go.work
-- go.work.sum
+- services/event-service/**
+- '!**/AGENTS.md'
+- '!services/platform/**/*_test.go'
 gps-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/gps-service/**
 - services/platform/**
-- go.work
-- go.work.sum
+- '!**/AGENTS.md'
+- '!services/platform/**/*_test.go'
 media-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
-- services/media-service/**
 - services/platform/**
-- go.work
-- go.work.sum
+- services/media-service/**
+- '!**/AGENTS.md'
+- '!services/platform/**/*_test.go'
 notification-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/notification-service/**
 - services/platform/**
-- go.work
-- go.work.sum
+- '!**/AGENTS.md'
+- '!services/platform/**/*_test.go'
 routing-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
-- services/routing-service/**
 - services/platform/**
-- go.work
-- go.work.sum
+- services/routing-service/**
+- '!**/AGENTS.md'
+- '!services/platform/**/*_test.go'
 websocket-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/websocket-service/**
 - services/platform/**
-- go.work
-- go.work.sum
+- '!**/AGENTS.md'
+- '!services/platform/**/*_test.go'
+all-java:
+- services/ride-service/scripts/with-club-postgres.sh
+- scripts/ci/java-test-coverage.py
+- pom.xml
+- scripts/ci/maven-central-mirror.xml
 auth-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/auth-service/**
-- pom.xml
+- services/ride-service/src/main/resources/db/migration/**
+- '!**/AGENTS.md'
 rental-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/rental-service/**
-- pom.xml
+- '!**/AGENTS.md'
 ride-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/ride-service/**
-- pom.xml
+- '!**/AGENTS.md'

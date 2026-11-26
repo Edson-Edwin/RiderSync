@@ -8,7 +8,7 @@ This document describes the implemented gates. Use the reports for the current c
 
 The [Mobile QA workflow](../.github/workflows/mobile-qa.yml) checks out Flutter at the exact revision `99889603182d2a9bb69504c3befbcda77e6c0c27`. Use that revision locally when reproducing CI. The workflow uses Ubuntu 24.04, Temurin Java 21, Node.js 22, Python 3, the committed Dart/npm dependency locks, and Docker Buildx for the isolated services. Android jobs run Google APIs x86_64 emulators on **API 31 and API 35**, with KVM, independently of the ARM64 release packaging check.
 
-Install Flutter and Android SDK tools and accept their licenses before running locally. Put `flutter` and `adb` on `PATH`, or pass `--flutter /path/to/flutter` and `--adb /path/to/adb`. Backend lanes need a running Docker engine with sufficient memory for the application services. Visual checks need Node/npm and Chromium dependencies; the runner installs frontend npm dependencies and Playwright Chromium. On a fresh Linux host, install Chromium system dependencies using `npx playwright install --with-deps chromium` from `frontend/`.
+Install Flutter and Android SDK tools and accept their licenses before running locally. Put `flutter` and `adb` on `PATH`, or pass `--flutter /path/to/flutter` and `--adb /path/to/adb`. Backend lanes need a running Docker engine with sufficient memory for the application services. Visual checks need Node/npm and Chromium dependencies; the runner installs frontend npm dependencies and Playwright Chromium. On a fresh Linux host, run `python3 mobile/tool/qa.py visual --install-browser-deps` to include Chromium system libraries.
 
 An authorized physical Android phone is optional: CI uses emulators. For a phone, enable USB debugging, authorize the host, and select its serial explicitly. The device lane installs and runs the integration-test app, so use a test device/profile rather than relying on an existing app session.
 
@@ -75,7 +75,7 @@ Do not run competing backend/device suites against the same local launcher state
 
 The local runner exposes `--min-coverage` and `--max-apk-mb` for investigation. CI uses 70 and 25 respectively; lowering a local threshold does not meet the standard gate. Test failure must be fixed or explicitly reported, not converted into a skip to make the build green.
 
-The package lane produces `mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` and split debug information under `mobile/build/symbols/`. CI includes both in the quality artifact. Its API URL points to local QA. This verifies release packaging and size, not production endpoint configuration, signing, or store readiness.
+The package lane produces `mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` and split debug information under `mobile/build/symbols/`. CI includes both in the quality artifact when it selects the package check. Its API URL points to local QA. This verifies release packaging and size, not production endpoint configuration, signing, or store readiness.
 
 ## Coverage matrix
 
@@ -159,7 +159,7 @@ Ensure the device port reverse still exists. Prefer a new complete `qa.py device
 
 Start triage with the first failing stage in `summary.md`, then its log and related report. A missing prerequisite or incomplete screenshot bundle is a failed run, not evidence that feature assertions passed. Preserve failure evidence before rerunning into a new directory. The Android CI job also captures an emulator screenshot and filtered Flutter/AndroidRuntime logcat on failure.
 
-CI runs quality checks and both Android versions on relevant pushes/PRs, nightly, and by manual dispatch. Artifacts are retained for 14 days as `mobile-quality-evidence` and `mobile-android-<api>-evidence`. The aggregate **Mobile QA Ready** job requires both the quality job and Android matrix to succeed; configure branch protection to require that check.
+On pushes and pull requests, shared app changes select the quality checks and both Android versions. A device backend change selects both emulators. Widget tests and goldens select the analyzer, tests and coverage. Changes to the frontend npm lockfile, Flutter web shell or browser smoke script select the Flutter web build and Chromium checks. A change spanning both groups runs both on one runner. Shared app changes also run the release APK size check. Nightly and manual runs exercise every lane. The same full suite runs when a push lacks a usable baseline or GitHub cannot supply a complete pull request file list. Artifacts are retained for 14 days as `mobile-quality-evidence` and `mobile-android-<api>-evidence`. Branch protection can require **Mobile QA Ready**. It verifies that each selected lane passed. If change detection succeeds and both lanes were correctly skipped, GitHub reports the named check as skipped without allocating another runner.
 
 ## Checks still requiring device/provider validation
 

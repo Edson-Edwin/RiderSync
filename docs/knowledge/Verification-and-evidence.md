@@ -1,0 +1,27 @@
+---
+tags: [testing, qa, ci, playwright, android, offline, benchmark, evidence]
+---
+# Verification and field evidence
+
+Pick a test whose observation can disprove the claim. A pure rule or component failure usually has a cheap local regression. When the claim depends on another account, persisted data, a phone radio or a provider, include that boundary in the evidence.
+
+| Claim | Discriminating check |
+| --- | --- |
+| Summarizing a message preserves its unread state | Observe the sender's receipts in a second session after the recipient opens the summary and after a refresh. [Chat and receipts](Chat-and-receipts.md) |
+| Cached stops are usable after a loss of connectivity | Check the ordered stops after a fresh app start, then separately verify airplane mode and reconnection on a phone. |
+| A club can account for riders faster | Measure actual stops with a real group. [Roll call](Location-and-roll-call.md) |
+| CI selects the correct work for a change | Run the planner tests, inspect the filtered paths, then verify the hosted workflow when the claim concerns a hosted runner. |
+
+For a small local CI check, run this from the repository root:
+
+```sh
+python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+```
+
+Record the revision and any relevant working-tree changes, the exact command, outcome, and environment. Record skips and fixture boundaries. Keep measured runtimes comparable by recording workload, units and device or host. The mobile QA guide describes the separate backend, device, visual and packaging lanes.
+
+## Evidence
+
+- [CI planner](../../scripts/ci/plan.py) `def plan(`
+- [CI planner tests](../../scripts/ci/test_pipeline.py) `unittest`
+- [Mobile QA commands and evidence](../../mobile/QA.md) `backend`

@@ -1,0 +1,9 @@
+# Deployment configuration
+
+Use the [hybrid deployment guide](../docs/HYBRID_DEPLOYMENT.md) to identify the affected hosting topology. The hybrid manifests connect six Render services to the Catalyst GPS application and Aiven PostgreSQL/PostGIS, Valkey and Kafka. Trace a configuration change from its example worksheet and provider manifest to the code that consumes it.
+
+- Keep service references, environment variable names, health routes, TLS CA paths and Docker build contexts aligned across the applicable free and production manifests. Use placeholders in example files. Put actual credentials in the provider secret store.
+- Check `aiven/bootstrap.sql` and `aiven/topics.json` when changing database ownership or topic provisioning. Check the owning service's migrations and producers/consumers against the corresponding change.
+- For Catalyst changes, inspect `catalyst/ci/` and the `deploy-gps` job in [CI](../.github/workflows/ci.yml). Preserve stale-revision detection and the account, region and health checks. For changes to the root Compose manifest, validate interpolation with `docker compose --env-file .env.example config --quiet`. For Bake changes, check that the CI target names, build contexts and image tags still match the consuming smoke tests.
+- From the repository root, run `python3 scripts/ci/validate-hybrid.py` with PyYAML installed. For the Catalyst wrapper run `npm ci --ignore-scripts --prefix deploy/catalyst/ci`, `npm test --prefix deploy/catalyst/ci` and `python3 -m unittest discover -s deploy/catalyst/ci -p 'test_*.py'`. For a service topology change, the isolated Docker integration command is `python3 tests/render/smoke.py --hybrid`.
+- Treat applying a provider manifest, changing a live database, and triggering a release as deployment actions. Record the target environment and tested revision when performing an authorized rollout.

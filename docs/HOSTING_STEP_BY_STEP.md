@@ -930,16 +930,20 @@ notification worker. Do not advertise undeployed optional features.
 
 ### Cloud-only CI/CD operation
 
-- All Actions jobs use GitHub-hosted Ubuntu 24.04 runners, explicitly selected to
-  avoid the upcoming `ubuntu-latest` OS migration. Actions use Node 24 runtimes
-  and are pinned to reviewed release commit SHAs. Vercel and Render build from
+- Chromium and frontend unit tests run on Ubuntu 24.04 in parallel with mobile
+  WebKit on macOS 15. The other jobs use Ubuntu 24.04. Actions are pinned to
+  reviewed release commit SHAs. Vercel and Render build from
   GitHub directly; Actions no longer builds or publishes unused GHCR images.
-- `.github/ci-paths.yaml` selects service tests. A frontend-only change runs
-  frontend tests and a production build without building backend containers.
-  Shared Go code selects dependent services. CI/tooling changes select all suites.
+- `.github/ci-paths.yaml` selects service tests. Changes confined to frontend
+  unit tests or their setup run the npm audit, unit suite and production build
+  on Ubuntu. Frontend app and browser changes also run the two Playwright projects.
+  Shared Go code selects the platform module and its consumers. Changes to the
+  main workflow or its selection rules run every main CI lane. Tool-specific
+  changes run the jobs that use those tools.
 - Pushes compare against the last successful CI run on the same branch, so a
   skipped queued run cannot hide untested changes. With no successful baseline,
-  all suites run. Documentation-only changes still validate pipeline configuration.
+  all suites run. A change under `docs/` alone runs the selection and status
+  checks. CI tooling, browser tests and Docker suites each have their own filters.
 - Maven, npm, pip and Go dependencies are cached. Docker Bake caches each test
   image separately in GitHub Actions; tests still execute on every selected run.
   A cache export failure is nonfatal; build or test failures remain fatal.

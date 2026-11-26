@@ -54,6 +54,19 @@ func TestChatGroupAPIAndMembership(t *testing.T) {
 		handler(w, r)
 		return w
 	}
+	for _, body := range []string{
+		`{"ride_id":"ride","content":"   "}`,
+		`{"ride_id":"ride","content":"` + strings.Repeat("a", 2049) + `"}`,
+		`{"ride_id":"ride","content":"reply","metadata":{"reply_to":"missing-message"}}`,
+	} {
+		w := call(handleMessages, "one", "POST", "/chat/messages", body)
+		if w.Code != 400 {
+			t.Fatalf("invalid content or reply accepted: %d %s", w.Code, w.Body.String())
+		}
+		if len(store.messages["ride"]) != 0 || len(store.receipts) != 0 {
+			t.Fatal("invalid message created stored state")
+		}
+	}
 	w := call(handleMessages, "one", "POST", "/chat/messages", `{"ride_id":"ride","content":"Hello 👋","sender_id":"victim","sender_name":"forged","timestamp":"1900-01-01T00:00:00Z"}`)
 	var message ChatMessage
 	if err := json.Unmarshal(w.Body.Bytes(), &message); err != nil || w.Code != 201 {

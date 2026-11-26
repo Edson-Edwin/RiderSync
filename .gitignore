@@ -61,6 +61,10 @@ data/
 *.jpg
 *.svg
 *.md
+!AGENTS.md
+!docs/knowledge/*.md
+/docs/knowledge/.obsidian/
+/docs/knowledge/.trash/
 !mobile/README.md
 !docs/RENDER_FREE_DEPLOYMENT.md
 *.puml

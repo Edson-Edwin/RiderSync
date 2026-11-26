@@ -2,10 +2,8 @@ name: Mobile QA
 
 on:
   pull_request:
-    paths: ['mobile/**', 'services/**', 'tests/render/**', 'gateway/**', 'frontend/package*.json', 'go.work*', 'docker-bake.ci.hcl', '.github/workflows/mobile-qa.yml']
   push:
     branches: [main, develop, microservices]
-    paths: ['mobile/**', 'services/**', 'tests/render/**', 'gateway/**', 'frontend/package*.json', 'go.work*', 'docker-bake.ci.hcl', '.github/workflows/mobile-qa.yml']
   schedule:
     - cron: '25 2 * * *'
   workflow_dispatch:
@@ -14,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-qa-${{ github.ref }}
+  group: mobile-qa-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -22,44 +20,109 @@ env:
   FLUTTER_REVISION: 99889603182d2a9bb69504c3befbcda77e6c0c27
 
 jobs:
+  changes:
+    name: Select mobile checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    env:
+      # GitHub's PR files API stops at 3,000 files. An unknown count also
+      # requires a full run because the changed-file list may be incomplete.
+      USE_PR_FILES: ${{ github.event_name == 'pull_request' && github.event.pull_request.changed_files > 0 && github.event.pull_request.changed_files < 3000 }}
+    outputs:
+      quality: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.shared == 'true' || steps.filter.outputs.quality == 'true' || steps.filter.outputs.unit == 'true' || steps.filter.outputs.visual == 'true' }}
+      all_quality: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.shared == 'true' || steps.filter.outputs.quality == 'true' }}
+      unit: ${{ steps.filter.outputs.unit }}
+      visual: ${{ steps.filter.outputs.visual }}
+      android: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.shared == 'true' || steps.filter.outputs.android == 'true' }}
+    steps:
+      - name: Find the last passing push for this branch
+        id: base
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          sha=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/mobile-qa.yml/runs" \
+            -f branch="$BRANCH" -f event=push -f status=success -f per_page=1 \
+            --jq '.workflow_runs[0].head_sha // empty')
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      # PRs use the changed-files API. Pushes compare with the last passing
+      # branch run so cancelling an earlier build cannot discard its changes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: env.USE_PR_FILES == 'true' || steps.base.outputs.sha != ''
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/mobile-ci-paths.yaml
+          persist-credentials: false
+      - name: Use the baseline only if it belongs to this revision's history
+        id: compare
+        if: github.event_name == 'push' && steps.base.outputs.sha != ''
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: |
+          if git merge-base --is-ancestor "$BASE" HEAD; then
+            echo "sha=$BASE" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d
+        id: filter
+        if: env.USE_PR_FILES == 'true' || steps.compare.outputs.sha != ''
+        with:
+          filters: .github/mobile-ci-paths.yaml
+          predicate-quantifier: some-with-excludes
+          base: ${{ steps.compare.outputs.sha || github.ref }}
   quality:
+    needs: changes
+    if: needs.changes.outputs.quality == 'true'
     name: Flutter, accessibility, visuals and APK budget
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /mobile/
+            /frontend/
+            /tests/render/
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: flutter/flutter
           ref: ${{ env.FLUTTER_REVISION }}
           path: .flutter-sdk
+          # Flutter derives its version from release tags and history.
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Configure Flutter SDK
         run: echo "$GITHUB_WORKSPACE/.flutter-sdk/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
+        if: needs.changes.outputs.all_quality == 'true'
         with:
           distribution: temurin
           java-version: '21'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        if: needs.changes.outputs.all_quality == 'true' || needs.changes.outputs.visual == 'true'
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Android SDK licenses
+        if: needs.changes.outputs.all_quality == 'true'
         run: yes | flutter doctor --android-licenses > /dev/null || test "${PIPESTATUS[1]}" -eq 0
       - name: Unit, widget, accessibility and coverage gate
+        if: needs.changes.outputs.all_quality == 'true' || needs.changes.outputs.unit == 'true'
         run: python3 mobile/tool/qa.py unit
-      - name: Browser setup
-        working-directory: frontend
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
       - name: Responsive visual checks
-        run: python3 mobile/tool/qa.py visual
+        if: needs.changes.outputs.all_quality == 'true' || needs.changes.outputs.visual == 'true'
+        run: python3 mobile/tool/qa.py visual --install-browser-deps
       - name: Release build and 25 MB ARM64 budget
+        if: needs.changes.outputs.all_quality == 'true'
         run: python3 mobile/tool/qa.py package
       - name: Publish QA evidence
         if: always()
@@ -79,6 +142,8 @@ jobs:
             mobile/build/symbols/**
 
   android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     name: Android ${{ matrix.api }} real-service end-to-end
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -95,7 +160,9 @@ jobs:
           repository: flutter/flutter
           ref: ${{ env.FLUTTER_REVISION }}
           path: .flutter-sdk
+          # Flutter derives its version from release tags and history.
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Configure Flutter SDK
         run: echo "$GITHUB_WORKSPACE/.flutter-sdk/bin" >> "$GITHUB_PATH"
@@ -164,13 +231,29 @@ jobs:
 
   ready:
     name: Mobile QA Ready
-    if: always()
-    needs: [quality, android]
+    # An explicitly empty successful plan needs no additional runner.
+    if: >-
+      always() && !(needs.changes.result == 'success' &&
+      needs.changes.outputs.quality == 'false' && needs.quality.result == 'skipped' &&
+      needs.changes.outputs.android == 'false' && needs.android.result == 'skipped')
+    needs: [changes, quality, android]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require every mobile lane to pass
         env:
+          SELECTION_RESULT: ${{ needs.changes.result }}
+          QUALITY: ${{ needs.changes.outputs.quality }}
+          ANDROID: ${{ needs.changes.outputs.android }}
           QUALITY_RESULT: ${{ needs.quality.result }}
           ANDROID_RESULT: ${{ needs.android.result }}
-        run: test "$QUALITY_RESULT" = success && test "$ANDROID_RESULT" = success
+        run: |
+          test "$SELECTION_RESULT" = success
+          require_lane() {
+            case "$2/$3" in
+              true/success|false/skipped) return 0 ;;
+              *) echo "$1 selected=$2 result=$3" >&2; return 1 ;;
+            esac
+          }
+          require_lane quality "$QUALITY" "$QUALITY_RESULT"
+          require_lane android "$ANDROID" "$ANDROID_RESULT"

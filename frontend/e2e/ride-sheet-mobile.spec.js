@@ -1,25 +1,11 @@
 import { test, expect } from './fixtures/test';
-import { installMobileFixtures, mobileRide, mobileUser } from './fixtures/mobile';
+import { mobileRide } from './fixtures/mobile';
+import { participants, ride, sheetFor, setup } from './fixtures/rideSheet';
 
 test.beforeEach(({ page }) => {
   page.on('pageerror', error => console.log(`Browser exception: ${error.stack}`));
   page.on('console', message => { if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) console.log(`Browser error: ${message.text()}`); });
 });
-
-const participants = [
-  { user_id: mobileUser.id, full_name: mobileUser.full_name, status: 'ACCEPTED' },
-  { user_id: 'friend', full_name: 'Anita Rider', status: 'ACCEPTED' },
-];
-const ride = { ...mobileRide, privacy: 'PRIVATE', join_code: 'RIDE123', vehicle_profile: 'motorcycle', participants,
-  waypoints: [{ id: 'finish', sequence_order: 2, location_name: 'Munnar', latitude: 10.08, longitude: 77.06 },
-    { id: 'start', sequence_order: 0, location_name: 'Kochi', latitude: 9.93, longitude: 76.26 },
-    { id: 'stop', sequence_order: 1, location_name: 'Meeting cafe', latitude: 10.0, longitude: 76.8 }] };
-const sheetFor = page => page.getByRole('dialog', { name: ride.title, exact: true });
-async function setup(page) {
-  await installMobileFixtures(page);
-  await page.route('**/api/v1/rides/ride-one', route => route.fulfill({ json: ride }));
-  await page.route('**/api/v1/rides/ride-one/participants', route => route.fulfill({ json: participants }));
-}
 
 for (const width of [320, 390, 1280]) {
   test(`ride sheet at ${width}px shows riders directly with coloured avatars and returns focus`, async ({ page }) => {
@@ -86,23 +72,6 @@ test('dragging the handle changes detents and dismisses without activating ride 
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, 835, { steps: 20 }); await page.mouse.up();
   await expect(sheet).toHaveCount(0); await expect(page).toHaveURL(/\/rides$/);
-});
-
-test('touch content expands before scrolling, and cancellation keeps the ride open', async ({ page, browserName, context }) => {
-  test.skip(browserName !== 'chromium', 'Native touch input fixture uses Chromium CDP.');
-  await page.setViewportSize({ width: 390, height: 844 }); await page.emulateMedia({ reducedMotion: 'reduce' });
-  await setup(page); await page.goto('/rides/ride-one'); const sheet = sheetFor(page); await expect(sheet).toBeVisible();
-  const cdp = await context.newCDPSession(page);
-  const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x: 180, y }] });
-  await touch('touchStart', 690); await touch('touchMove', 675); await touch('touchMove', 480); await touch('touchMove', 280); await touch('touchEnd');
-  await expect(sheet.getByRole('button', { name: 'Collapse sheet' })).toBeVisible();
-  const body = sheet.locator('[data-sheet-body]'); await body.evaluate(el => { el.scrollTop = 200; });
-  await touch('touchStart', 550); await touch('touchMove', 530); await touch('touchMove', 300); await touch('touchEnd');
-  await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(200);
-  await body.evaluate(el => { el.scrollTop = 0; });
-  await touch('touchStart', 350); await touch('touchMove', 370); await touch('touchMove', 550); await touch('touchCancel');
-  await expect(sheet).toBeVisible(); await expect(sheet.getByRole('button', { name: 'Collapse sheet' })).toBeVisible();
-  await cdp.detach();
 });
 
 test('sheet keeps sharing controls and map navigation working', async ({ page, context }) => {

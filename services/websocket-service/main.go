@@ -16,28 +16,26 @@ import (
 )
 
 type Config struct {
-	Port            string
-	JWTSecret       string
-	RideServiceURL  string
-	AllowedOrigins  string
-	RedisAddr       string
-	ReadTimeout     time.Duration
-	WriteTimeout    time.Duration
-	IdleTimeout     time.Duration
-	BroadcastWindow time.Duration
+	Port           string
+	JWTSecret      string
+	RideServiceURL string
+	AllowedOrigins string
+	RedisAddr      string
+	ReadTimeout    time.Duration
+	WriteTimeout   time.Duration
+	IdleTimeout    time.Duration
 }
 
 func getConfig() Config {
 	return Config{
-		Port:            strings.TrimSpace(getEnv("PORT", "8084")),
-		JWTSecret:       strings.TrimSpace(getEnv("JWT_SECRET", "")),
-		RideServiceURL:  strings.TrimRight(strings.TrimSpace(getEnv("RIDE_SERVICE_URL", "")), "/"),
-		AllowedOrigins:  strings.TrimSpace(getEnv("ALLOWED_ORIGINS", "*")),
-		RedisAddr:       strings.TrimSpace(getEnv("REDIS_URL", getEnv("REDIS_ADDR", ""))),
-		ReadTimeout:     10 * time.Second,
-		WriteTimeout:    0, // SSE writes receive a per-write deadline in the handler.
-		IdleTimeout:     120 * time.Second,
-		BroadcastWindow: 2 * time.Minute,
+		Port:           strings.TrimSpace(getEnv("PORT", "8084")),
+		JWTSecret:      strings.TrimSpace(getEnv("JWT_SECRET", "")),
+		RideServiceURL: strings.TrimRight(strings.TrimSpace(getEnv("RIDE_SERVICE_URL", "")), "/"),
+		AllowedOrigins: strings.TrimSpace(getEnv("ALLOWED_ORIGINS", "*")),
+		RedisAddr:      strings.TrimSpace(getEnv("REDIS_URL", getEnv("REDIS_ADDR", ""))),
+		ReadTimeout:    10 * time.Second,
+		WriteTimeout:   0, // SSE writes receive a per-write deadline in the handler.
+		IdleTimeout:    120 * time.Second,
 	}
 }
 

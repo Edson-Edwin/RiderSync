@@ -27,9 +27,7 @@ type AuthClaims struct {
 }
 
 type SSEClient struct {
-	id    string
 	ride  string
-	user  string
 	ch    chan LocationBroadcast
 	close func()
 }

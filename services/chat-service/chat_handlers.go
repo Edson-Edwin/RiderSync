@@ -205,6 +205,10 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if r.URL.Query().Get("scope") == "unread_snapshot" {
+		writeUnreadSnapshot(w, r, ride, user)
+		return
+	}
 	beforeSequence := int64(0)
 	if raw := r.URL.Query().Get("before_sequence"); raw != "" {
 		value, err := strconv.ParseInt(raw, 10, 64)

@@ -76,7 +76,7 @@ func TestBroadcastIngest_ValidMemberBroadcast(t *testing.T) {
 	if _, exists := hub.rooms[rideID]; !exists {
 		hub.rooms[rideID] = make(map[*SSEClient]bool)
 	}
-	client := &SSEClient{ride: rideID, user: userID, ch: clientChan}
+	client := &SSEClient{ride: rideID, ch: clientChan}
 	hub.rooms[rideID][client] = true
 	hub.Unlock()
 	defer func() {
@@ -198,13 +198,10 @@ func TestDistributedMultiPodBroadcast(t *testing.T) {
 
 	rideID := "ride-cross-pod-1"
 	userID1 := "rider-on-pod-1"
-	userID2 := "rider-on-pod-2"
 
 	clientChanPod2 := make(chan LocationBroadcast, 10)
 	clientPod2 := &SSEClient{
-		id:   "client-pod-2",
 		ride: rideID,
-		user: userID2,
 		ch:   clientChanPod2,
 	}
 
@@ -424,7 +421,7 @@ func TestVerifyRideMembership(t *testing.T) {
 
 func TestHubRegisterUnregister(t *testing.T) {
 	h := newHub("")
-	client := &SSEClient{ride: "ride1", user: "user1", ch: make(chan LocationBroadcast, 10)}
+	client := &SSEClient{ride: "ride1", ch: make(chan LocationBroadcast, 10)}
 
 	h.Register(client)
 	h.RLock()

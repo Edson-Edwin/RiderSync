@@ -37,7 +37,7 @@ func TestHandleWebSocketIngest(t *testing.T) {
 	if _, exists := hub.rooms[rideID]; !exists {
 		hub.rooms[rideID] = make(map[*SSEClient]bool)
 	}
-	client := &SSEClient{ride: rideID, user: userID, ch: clientChan}
+	client := &SSEClient{ride: rideID, ch: clientChan}
 	hub.rooms[rideID][client] = true
 	hub.Unlock()
 	defer func() {

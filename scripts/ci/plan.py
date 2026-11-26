@@ -6,18 +6,38 @@ import os
 GO = ['platform', 'chat-service', 'event-service', 'gps-service', 'media-service',
       'notification-service', 'routing-service', 'websocket-service']
 JAVA = ['auth-service', 'rental-service', 'ride-service']
-FLAGS = ['browser_publication', 'frontend', 'python', 'hybrid', 'realtime', 'catalyst']
+FLAGS = ['browser_publication', 'frontend', 'python', 'hybrid', 'realtime', 'catalyst', 'pipeline']
+JOBS = {'frontend': 'test-frontend', 'python': 'test-python', 'go': 'test-go',
+        'java': 'test-java', 'hybrid': 'test-hybrid-deployment',
+        'realtime': 'test-realtime-deployment', 'pipeline': 'test-pipeline'}
 
 
 def plan(matches, full=False, gps_pending=False):
-    selected = set(GO + JAVA + FLAGS if full else matches)
+    selected = set(GO + JAVA + FLAGS if full or 'full' in matches else matches)
+    projects = []
+    if 'frontend' in selected:
+        projects = ['chromium', 'webkit-mobile']
+    elif 'frontend-unit' in selected:
+        selected.add('frontend')
+        projects = ['unit']
+    if 'all-go' in selected:
+        selected.update(GO)
+    if 'all-java' in selected:
+        selected.update(JAVA)
     if 'browser_publication' in selected:
         selected.add('hybrid')
     if gps_pending:
         selected.add('catalyst')
+    go = [key for key in GO if key in selected]
+    java = [key for key in JAVA if key in selected]
+    if go:
+        selected.add('go')
+    if java:
+        selected.add('java')
     return {**{key: str(key in selected).lower() for key in FLAGS},
-            'go': json.dumps([key for key in GO if key in selected]),
-            'java': json.dumps([key for key in JAVA if key in selected])}
+            'frontend_projects': json.dumps(projects),
+            'go': json.dumps(go), 'java': json.dumps(java),
+            'required': json.dumps([job for key, job in JOBS.items() if key in selected])}
 
 
 if __name__ == '__main__':

@@ -1,0 +1,6 @@
+.unread-summary { font-size: 0.875rem; line-height: 1.5; overflow-wrap: anywhere; }
+.unread-summary > button { background: transparent; border: 0; color: var(--accent); min-height: 44px; padding: 0 4px; font-weight: 600; }
+.unread-summary [aria-live] { border-inline-start: 2px solid var(--accent); padding: 0 12px; margin: 4px 0 12px; }
+.unread-summary p, .unread-summary li { margin-block: 5px; }
+.unread-summary small { color: var(--text-muted); }
+.unread-summary summary { cursor: pointer; }

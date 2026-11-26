@@ -1,0 +1,49 @@
+# Shared app/build inputs exercise Flutter quality and both Android API levels.
+shared:
+  - '.github/workflows/mobile-qa.yml'
+  - '.github/mobile-ci-paths.yaml'
+  - 'mobile/.metadata'
+  - 'mobile/pubspec*'
+  - 'mobile/lib/**'
+  - 'mobile/assets/**'
+  - 'mobile/android/**'
+  - 'mobile/integration_test/**'
+  - 'mobile/tool/qa.py'
+  - 'mobile/tool/local_device_backend.py'
+  - 'mobile/tool/backend_smoke.py'
+  - 'mobile/tool/android_ui.py'
+  - 'tests/render/smoke.py'
+
+quality:
+  - 'mobile/ios/**'
+
+unit:
+  - 'mobile/analysis_options.yaml'
+  - 'mobile/test/**'
+  - 'mobile/tool/*.py'
+  - 'mobile/**/*.dart'
+  - 'mobile/tool/*.dart.template'
+
+visual:
+  - 'mobile/web/**'
+  - 'mobile/tool/browser_smoke.cjs'
+  - 'frontend/package*.json'
+  - 'frontend/.npmrc'
+
+android:
+  - 'mobile/tool/start_ci_emulator.sh'
+  - '.dockerignore'
+  - 'docker-bake.ci.hcl'
+  - 'services/auth-service/**'
+  - 'services/ride-service/**'
+  - 'services/rental-service/**'
+  - 'services/event-service/**'
+  - 'services/gps-service/**'
+  - 'services/chat-service/**'
+  - 'services/websocket-service/**'
+  - 'services/media-service/**'
+  - 'services/platform/**'
+  # These inputs belong to service CI and do not ship in the mobile backend.
+  - '!services/**/*_test.go'
+  - '!services/*/src/test/**'
+  - '!services/*/AGENTS.md'

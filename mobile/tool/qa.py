@@ -252,6 +252,8 @@ def build_backend(run):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('lane', choices=LANES, nargs='?', default='unit')
+    parser.add_argument('--install-browser-deps', action='store_true',
+                        help='Also install Chromium system libraries for visual checks on a fresh runner')
     parser.add_argument('--flutter')
     parser.add_argument('--adb')
     parser.add_argument('--device', help='Explicit authorized adb serial; auto-select only if exactly one is connected')
@@ -371,8 +373,11 @@ def main(argv=None):
             run.check('native-evidence', lambda: native_evidence(native_output))
         if 'visual' in selected:
             run.command('browser-dependencies', ['npm', 'ci'], ROOT / 'frontend', timeout=600)
-            run.command('chromium', ['npx', 'playwright', 'install', 'chromium'], ROOT / 'frontend', timeout=600)
-            run.command('web-build', [flutter, 'build', 'web', '--release', '--no-web-resources-cdn'], MOBILE, timeout=600)
+            install = ['npx', 'playwright', 'install']
+            if args.install_browser_deps:
+                install.extend(['--with-deps', '--only-shell'])
+            run.command('chromium', [*install, 'chromium'], ROOT / 'frontend', timeout=600)
+            run.command('web-build', [flutter, 'build', 'web', '--release'], MOBILE, timeout=600)
             run.command('browser-smoke', ['node', 'mobile/tool/browser_smoke.cjs'])
             shutil.copytree(MOBILE / 'build/visual-review', run.output / 'screenshots')
         if 'package' in selected:

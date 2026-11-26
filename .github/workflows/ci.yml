@@ -14,7 +14,7 @@ name: RiderSync CI
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   changes:
@@ -25,7 +25,10 @@ jobs:
       pull-requests: read
       actions: read
     outputs:
+      pipeline: ${{ steps.plan.outputs.pipeline }}
+      required: ${{ steps.plan.outputs.required }}
       frontend: ${{ steps.plan.outputs.frontend }}
+      frontend_projects: ${{ steps.plan.outputs.frontend_projects }}
       python: ${{ steps.plan.outputs.python }}
       browser_publication: ${{ steps.plan.outputs.browser_publication }}
       hybrid: ${{ steps.plan.outputs.hybrid }}
@@ -37,66 +40,74 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-        fetch-depth: 0
+        fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /.github/ci-paths.yaml
+          /scripts/ci/plan.py
     - name: Compare pushes with the last successful branch run
       id: base
       if: ${{ github.event_name == 'push' }}
       env:
         GH_TOKEN: ${{ github.token }}
         BRANCH: ${{ github.ref_name }}
+        GPS_ENABLED: ${{ vars.CATALYST_GPS_ENABLED }}
       run: |
         base=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
           -f branch="$BRANCH" -f status=success -f per_page=50 \
           --jq '[.workflow_runs[] | select(.event != "pull_request")][0].head_sha // empty')
-        echo "sha=$base" >> "$GITHUB_OUTPUT"
-        if [ "$BRANCH" = 'main' ]; then
+        # Force-pushes can leave a successful baseline outside the current history.
+        if [ -n "$base" ] && git merge-base --is-ancestor "$base" HEAD; then
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+        fi
+        if [ "$BRANCH" = 'main' ] && [ "$GPS_ENABLED" = 'true' ]; then
           gps=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
             -f name=catalyst-gps-release -f per_page=100 \
             --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")] | sort_by(.created_at) | last | .workflow_run.head_sha // empty')
-          echo "gps=$gps" >> "$GITHUB_OUTPUT"
+          if [ -n "$gps" ] && git merge-base --is-ancestor "$gps" HEAD; then
+            echo "gps=$gps" >> "$GITHUB_OUTPUT"
+          fi
         fi
     - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
       id: filter
-      # GitHub's PR file list is capped at 3,000; run all checks for an incomplete or unknown diff.
+      # The PR files API is capped at 3,000. Use a full run for an unknown or large diff.
       if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.changed_files > 0 && github.event.pull_request.changed_files < 3000) || steps.base.outputs.sha != '' }}
       with:
         filters: .github/ci-paths.yaml
+        predicate-quantifier: some-with-excludes
         base: ${{ steps.base.outputs.sha || github.ref }}
     - name: Detect GPS changes since its last healthy release
       id: gps-filter
-      if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      if: ${{ steps.base.outputs.gps != '' && steps.base.outputs.gps != steps.base.outputs.sha }}
       uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
       with:
         filters: .github/ci-paths.yaml
-        base: ${{ steps.base.outputs.gps || github.ref }}
+        predicate-quantifier: some-with-excludes
+        base: ${{ steps.base.outputs.gps }}
     - name: Select affected test jobs
       id: plan
       env:
         MATCHED_FILTERS: ${{ steps.filter.outputs.changes || '[]' }}
         FULL_RUN: ${{ steps.filter.outcome == 'skipped' }}
-        GPS_PENDING: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && (steps.base.outputs.gps == '' || steps.gps-filter.outputs.catalyst == 'true') }}
+        GPS_PENDING: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CATALYST_GPS_ENABLED == 'true' && (steps.base.outputs.gps == '' || steps.gps-filter.outputs.catalyst == 'true') }}
       run: python3 scripts/ci/plan.py
     timeout-minutes: 5
   test-frontend:
-    name: Test Frontend
+    name: Test Frontend (${{ matrix.project }})
     needs: changes
     if: ${{ needs.changes.outputs.frontend == 'true' }}
     # Use the macOS WebKit port for mobile WebGL; Linux WPE stalls animation frames.
     strategy:
       fail-fast: false
       matrix:
-        include:
-        - project: chromium
-          os: ubuntu-24.04
-          browser: chromium-headless-shell
-        - project: webkit-mobile
-          os: macos-15
-          browser: webkit
-    runs-on: ${{ matrix.os }}
+        project: ${{ fromJSON(needs.changes.outputs.frontend_projects) }}
+    runs-on: ${{ matrix.project == 'webkit-mobile' && 'macos-15' || 'ubuntu-24.04' }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+        sparse-checkout-cone-mode: false
+        sparse-checkout: /frontend/
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: '22'
@@ -105,16 +116,16 @@ jobs:
     - working-directory: ./frontend
       run: npm ci --no-audit
     - working-directory: ./frontend
-      if: matrix.project == 'chromium'
+      if: matrix.project != 'webkit-mobile'
       run: npm audit --audit-level=high
     - working-directory: ./frontend
-      if: matrix.project == 'chromium'
+      if: matrix.project != 'webkit-mobile'
       run: |
         npm run lint
         npm run typecheck
         npm run format:check
     - working-directory: ./frontend
-      if: matrix.project == 'chromium'
+      if: matrix.project != 'webkit-mobile'
       run: npm run test
       env:
         VITE_API_URL: https://gateway.example
@@ -125,13 +136,18 @@ jobs:
         VITE_GPS_API_URL: https://gps.example
         VITE_REALTIME_API_URL: https://realtime.example
         VITE_CHAT_API_URL: https://chat.example
-    # Playwright builds and serves the production bundle for each browser.
     - working-directory: ./frontend
-      run: npx playwright install --with-deps ${{ matrix.browser }}
+      if: matrix.project == 'unit'
+      run: npm run build
     - working-directory: ./frontend
+      if: matrix.project != 'unit'
+      run: npx playwright install --with-deps ${{ matrix.project == 'webkit-mobile' && 'webkit' || 'chromium-headless-shell' }}
+    - working-directory: ./frontend
+      if: matrix.project != 'unit'
+      # Playwright's webServer builds and serves the production bundle.
       run: npm run test:e2e -- --project=${{ matrix.project }} --reporter=line
     - name: Keep browser failure traces
-      if: ${{ failure() }}
+      if: ${{ failure() && matrix.project != 'unit' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: frontend-browser-failures-${{ matrix.project }}
@@ -151,6 +167,11 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /services/${{ matrix.service }}/
+          /services/platform/
+          /scripts/ci/download-go-modules.sh
     - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
       with:
         go-version-file: services/${{ matrix.service }}/go.mod
@@ -158,14 +179,14 @@ jobs:
         cache-dependency-path: |
           services/${{ matrix.service }}/go.sum
           services/platform/go.sum
+    - name: Install media codec tools
+      if: matrix.service == 'media-service'
+      run: command -v convert >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y imagemagick)
     - name: Download Go dependencies (retry transport errors)
       working-directory: services/${{ matrix.service }}
       env:
         GOWORK: 'off'
       run: bash ../../scripts/ci/download-go-modules.sh
-    - name: Install media codec tools
-      if: matrix.service == 'media-service'
-      run: command -v convert >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y imagemagick)
     - name: Run Go Tests
       working-directory: services/${{ matrix.service }}
       env:
@@ -182,6 +203,8 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+        sparse-checkout-cone-mode: false
+        sparse-checkout: /services/ai-service/
     - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
       with:
         python-version: '3.11'
@@ -205,6 +228,12 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /services/${{ matrix.service }}/
+          /services/ride-service/src/main/resources/db/migration/
+          /services/ride-service/scripts/
+          /scripts/ci/
     - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
       with:
         java-version: '21'
@@ -287,8 +316,6 @@ jobs:
     - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
       with:
         python-version: '3.11'
-    - run: python3 -m pip install PyYAML==6.0.3
-    - run: python3 scripts/ci/validate-hybrid.py
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       if: needs.changes.outputs.browser_publication == 'true'
       with:
@@ -324,6 +351,7 @@ jobs:
   test-pipeline:
     name: Validate CI and Catalyst tooling
     needs: changes
+    if: ${{ needs.changes.outputs.pipeline == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -365,9 +393,14 @@ jobs:
         python3 - <<'PYCODE'
         import json, os
         results = json.loads(os.environ['RESULTS'])
-        failed = [name for name, job in results.items() if job['result'] not in ('success', 'skipped')]
-        if failed:
-            raise SystemExit('Required checks failed or were cancelled: ' + ', '.join(failed))
+        if results['changes']['result'] != 'success':
+            raise SystemExit('CI change detection did not succeed.')
+        required = {'changes', *json.loads(results['changes']['outputs']['required'])}
+        for name in required | results.keys():
+            expected = 'success' if name in required else 'skipped'
+            actual = results.get(name, {}).get('result', 'missing')
+            if actual != expected:
+                raise SystemExit(f'{name}: expected {expected}, got {actual}')
         print('All selected checks passed.')
         PYCODE
   deploy-gps:
@@ -403,6 +436,12 @@ jobs:
       with:
         ref: ${{ github.sha }}
         persist-credentials: false
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /.dockerignore
+          /deploy/catalyst/ci/
+          /services/gps-service/
+          /services/platform/
     - name: Validate deployment settings
       if: ${{ steps.candidate.outputs.current == 'true' }}
       env:
@@ -422,23 +461,23 @@ jobs:
       if: ${{ steps.candidate.outputs.current == 'true' }}
     - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       if: ${{ steps.candidate.outputs.current == 'true' }}
-    - name: Build cached GPS image without a registry
+    - name: Prepare the Catalyst package directory
+      if: ${{ steps.candidate.outputs.current == 'true' }}
+      run: |
+        mkdir -p build/catalyst-gps
+        printf '{}\n' > build/catalyst-gps/catalyst.json
+    - name: Build the GPS release archive
       if: ${{ steps.candidate.outputs.current == 'true' }}
       uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:
         context: .
         file: services/gps-service/Dockerfile
         platforms: linux/amd64
-        load: true
+        outputs: type=oci,dest=build/catalyst-gps/ridersync-gps.tar
+        provenance: mode=min
         tags: ridersync-gps:${{ github.sha }}
         cache-from: type=gha,scope=ci-gps
         cache-to: type=gha,scope=ci-gps,mode=max,ignore-error=true
-    - name: Package the tested revision
-      if: ${{ steps.candidate.outputs.current == 'true' }}
-      run: |
-        mkdir -p build/catalyst-gps
-        docker save --output build/catalyst-gps/ridersync-gps.tar "ridersync-gps:$GITHUB_SHA"
-        printf '{}\n' > build/catalyst-gps/catalyst.json
     - name: Check revision is still current
       if: ${{ steps.candidate.outputs.current == 'true' }}
       env:

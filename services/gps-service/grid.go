@@ -33,18 +33,6 @@ func getGridCell(lat, lon float64) string {
 	return fmt.Sprintf("%d:%d", latGrid, lonGrid)
 }
 
-func getNeighborCells(lat, lon float64) []string {
-	latGrid := int(math.Floor(lat / gridCellSize))
-	lonGrid := int(math.Floor(lon / gridCellSize))
-	var cells []string
-	for i := -1; i <= 1; i++ {
-		for j := -1; j <= 1; j++ {
-			cells = append(cells, fmt.Sprintf("%d:%d", latGrid+i, lonGrid+j))
-		}
-	}
-	return cells
-}
-
 func (g *SpatialGrid) getShard(cellID string) *gridShard {
 	var hash uint32
 	for i := 0; i < len(cellID); i++ {

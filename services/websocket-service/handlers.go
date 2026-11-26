@@ -9,7 +9,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -145,7 +144,7 @@ func handleSSETrackingStream(w http.ResponseWriter, r *http.Request) {
 	}
 	streamCtx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	client := &SSEClient{id: strconv.FormatInt(time.Now().UnixNano(), 10), ride: ride, user: claims.UserID, ch: make(chan LocationBroadcast, 1), close: cancel}
+	client := &SSEClient{ride: ride, ch: make(chan LocationBroadcast, 1), close: cancel}
 	if !hub.Register(client) {
 		http.Error(w, "Live stream capacity reached", http.StatusServiceUnavailable)
 		return
