@@ -90,12 +90,13 @@ public class PlatformAccountDeletion {
         }
         rentals(id,orphan);
         events(id,orphan);
+        // The receipt trigger removes quoted previews before owned rooms disappear.
+        db.update("INSERT INTO auth_schema.account_deletions(user_id,policy,ride_cleanup_version) VALUES(?,?,?) ON CONFLICT DO NOTHING", id,
+                orphan ? "repair-legacy-retain-active-v1" : "cancel-unstarted-retain-history-v1",installed("rides_schema.rides")?1:0);
         chat(id, ownedRides);
         eraseCoreRideData(id);
         db.update("DELETE FROM auth_schema.otp_tokens WHERE email=?", user.getEmail());
         db.update("DELETE FROM auth_schema.outbox_events WHERE topic IN ('otp.requested','password.reset.requested','security.login') AND payload::jsonb->>'email'=?", user.getEmail());
-        db.update("INSERT INTO auth_schema.account_deletions(user_id,policy,ride_cleanup_version) VALUES(?,?,?) ON CONFLICT DO NOTHING", id,
-                orphan ? "repair-legacy-retain-active-v1" : "cancel-unstarted-retain-history-v1",installed("rides_schema.rides")?1:0);
         return true;
     }
 
@@ -161,10 +162,10 @@ public class PlatformAccountDeletion {
             """,UUID.class);
         for(UUID id:ids) transactions.executeWithoutResult(tx->{
             db.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",Object.class,"account-deletion:"+id);
+            db.queryForObject("SELECT set_config('ridersync.account_cleanup',?,true)",String.class,id.toString());
             // Claim and cleanup commit together. A failure rolls back the version for retry.
             if(db.update("UPDATE auth_schema.account_deletions SET ride_cleanup_version=1 WHERE user_id=? AND ride_cleanup_version=0",id)==0)
                 return;
-            db.queryForObject("SELECT set_config('ridersync.account_cleanup',?,true)",String.class,id.toString());
             chat(id,lockOwnedRides(id));
             eraseCoreRideData(id);
         });
@@ -337,10 +338,15 @@ public class PlatformAccountDeletion {
 
     private void chat(UUID id, List<UUID> ownedRides) {
         if (!installed("chat_schema.messages")) return;
-        // Remove reply previews and mentions before redacting their source.
-        db.update("UPDATE chat_schema.messages SET metadata=metadata-'reply'-'reply_to' WHERE metadata->>'reply_to' IN (SELECT id FROM chat_schema.messages WHERE sender_id=?)", id.toString());
-        db.update("UPDATE chat_schema.messages SET metadata=jsonb_set(metadata,'{mentions}',(metadata->'mentions')-?,false) WHERE jsonb_typeof(metadata->'mentions')='array' AND jsonb_exists(metadata->'mentions',?)", id.toString(), id.toString());
-        db.update("UPDATE chat_schema.messages SET sender_id='deleted-account',sender_name='Deleted rider',content='[Message removed]',metadata='{}',idempotency_key=NULL,pinned=false WHERE sender_id=?", id.toString());
+        if (!Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS(SELECT FROM pg_catalog.pg_trigger
+                    WHERE tgrelid='auth_schema.account_deletions'::regclass
+                      AND tgfoid=to_regprocedure('auth_schema.scrub_erased_chat_sender()')
+                      AND tgenabled IN ('O','A'))
+                """, Boolean.class))) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Chat account erasure is temporarily unavailable. Try again after the database upgrade.");
+        }
         for (UUID ride : ownedRides) {
             db.update("DELETE FROM chat_schema.messages WHERE ride_id=?", ride.toString());
             if (installed("chat_schema.cleared_chats")) db.update("DELETE FROM chat_schema.cleared_chats WHERE ride_id=?",ride.toString());

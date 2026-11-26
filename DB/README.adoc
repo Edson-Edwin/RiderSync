@@ -13,7 +13,7 @@ RiderSync uses one dedicated PostgreSQL database so that deletion can update rel
 |Chat |rs_chat |Messages, reactions, delivery recipients and cleared-chat markers
 |===
 
-The exact grants are in link:runtime-access.sql[runtime-access.sql]. The application accounts have no schema creation or migration-history write permissions. Migration-owned trigger functions enforce integrity during writes and cross-service erasure. Runtime accounts cannot attach or directly execute them. Auth can verify case references and delete or anonymize dependent records without reading message text, GPS coordinates or incident narratives.
+The exact grants are in link:runtime-access.sql[runtime-access.sql]. The application accounts have no schema creation or migration-history write permissions. Migration-owned trigger functions enforce integrity during writes and cross-service erasure. Runtime accounts cannot attach or directly execute them. Auth can verify case references and delete or anonymize dependent records without reading message text, quoted reply text, meeting coordinates, GPS coordinates or incident narratives. A receipt trigger scrubs message metadata under the account-deletion transaction lock.
 
 == Local Compose
 
@@ -42,6 +42,8 @@ For these commands, set PGHOST, PGPORT, PGDATABASE, PGUSER, PGSSLMODE=verify-ful
 . Create five ordinary login roles with no ownership, elevated attributes or other memberships. For each, grant exactly one group. For example, create events_release as a login, set its password using the provider or psql's interactive password command, then execute GRANT rs_events TO events_release. Grant CONNECT on the specific database directly to each service login, for example GRANT CONNECT ON DATABASE defaultdb TO events_release. PostgreSQL group memberships span the cluster. Use distinct login names for each environment and keep CONNECT off the group roles. Repeat with the matching groups above. Keep the migration credential confined to deployment jobs.
 . Configure each Java service's own SPRING_DATASOURCE_USERNAME and SPRING_DATASOURCE_PASSWORD, with SPRING_FLYWAY_ENABLED=false. Set separate DB_URL secrets on Events and Chat, with MIGRATIONS_ENABLED=false. Use TLS verification on every connection. Start the services and verify a registration, event, booking, ride, chat send and a disposable account deletion.
 . On upgrade from shared administrator credentials, complete migrations and grants as the current object owner. Roll each service onto its scoped login before retiring the old service secret. Confirm pg_stat_activity.usename for each instance. Keep a separate operational recovery account. A rollback application version must support disabling startup DDL under the scoped login. Keep the migrated schema and verify the supported older API contract.
+
+When upgrading an existing scoped deployment to Auth V22, apply the versioned migration first. It installs the transactional Chat erasure trigger and keeps the old Auth binary functional with its existing grants. Roll all Auth instances to the V22-aware application, then run runtime-access.sql to revoke direct access to message metadata. Auth returns a temporary error for chat-linked erasure if the required trigger is absent. Existing receipts with ride_cleanup_version=0 are scrubbed when the repair transaction claims them.
 
 == Rotate one service
 
