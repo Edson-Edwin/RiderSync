@@ -246,8 +246,17 @@ public class PlatformAccountDeletion {
                 db.update("UPDATE events_schema.events SET status='DELETED',visibility='PRIVATE',title='Deleted event',description=NULL,cover_image_url=NULL,version=version+1,updated_at=now() WHERE id=?", eventId);
             }
             db.update("DELETE FROM events_schema.event_attendees WHERE event_id=? AND user_id=?", eventId, id);
-            // Recompute under the event row lock, using the same lock as RSVP.
-            db.update("UPDATE events_schema.events e SET attendee_count=(SELECT count(*) FROM events_schema.event_attendees a WHERE a.event_id=e.id AND a.status='GOING'),version=version+1,updated_at=now() WHERE e.id=?", eventId);
+            // Archived events keep their final version. A legacy event with a missing
+            // organizer will be archived by that organizer's own reconciliation.
+            int available = db.update("""
+                    UPDATE events_schema.events e
+                    SET attendee_count=(SELECT count(*) FROM events_schema.event_attendees a
+                                        WHERE a.event_id=e.id AND a.status='GOING'),
+                        version=version+1,updated_at=now()
+                    WHERE e.id=? AND e.status<>'DELETED'
+                      AND EXISTS(SELECT 1 FROM auth_schema.users u WHERE u.id=e.creator_id)
+                    """,eventId);
+            if (available == 0) continue;
             var promoted = db.queryForList("UPDATE events_schema.event_attendees a SET status='GOING',updated_at=now() WHERE a.event_id=? AND a.user_id=(SELECT w.user_id FROM events_schema.event_attendees w JOIN events_schema.events e ON e.id=w.event_id WHERE w.event_id=? AND w.status='WAITLISTED' AND e.capacity IS NOT NULL AND e.attendee_count<e.capacity AND NOT e.is_paid AND e.status='PUBLISHED' AND e.start_at>clock_timestamp() ORDER BY w.created_at,w.user_id LIMIT 1) RETURNING a.user_id", eventId, eventId);
             if (!promoted.isEmpty()) {
                 db.update("UPDATE events_schema.events SET attendee_count=attendee_count+1 WHERE id=?", eventId);

@@ -127,6 +127,37 @@ class PlatformAccountDeletionIntegrationTest extends AbstractIntegrationTest {
         assertThat(db.queryForObject("SELECT count(*) FROM auth_schema.outbox_events WHERE topic='account.deleted' AND payload::jsonb->>'userId'=?",Integer.class,id.toString())).isEqualTo(1);
         assertThatThrownBy(() -> listing(id)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
+    @Test void deletingAnAttendeeAfterTheOrganizerPreservesTheArchivedEvent() {
+        User organizer = account(), attendee = account(), waiting = account(), admin = account();
+        UUID archived = event(organizer.getId());
+        db.update("INSERT INTO events_schema.event_attendees(event_id,user_id,status) VALUES(?,?,'GOING'),(?,?,'WAITLISTED')",
+                archived, attendee.getId(), archived, waiting.getId());
+
+        service.adminDeleteUser(organizer.getId(), admin.getId());
+        Long archiveVersion = db.queryForObject("SELECT version FROM events_schema.events WHERE id=?", Long.class, archived);
+        service.adminDeleteUser(attendee.getId(), admin.getId());
+
+        assertThat(deletion.completed(attendee.getId())).isTrue();
+        assertThat(db.queryForObject("SELECT status FROM events_schema.events WHERE id=?", String.class, archived)).isEqualTo("DELETED");
+        assertThat(db.queryForObject("SELECT version FROM events_schema.events WHERE id=?", Long.class, archived)).isEqualTo(archiveVersion);
+        assertThat(db.queryForList("SELECT status FROM events_schema.event_attendees WHERE event_id=?", String.class, archived))
+                .containsExactly("WAITLISTED");
+        assertThat(db.queryForObject("SELECT count(*) FROM events_schema.event_outbox WHERE aggregate_id=? AND event_type='WAITLIST_PROMOTED'",
+                Integer.class, archived)).isZero();
+    }
+    @Test void attendeeErasureCanPrecedeRepairOfAMissingOrganizer() {
+        User organizer = account(), attendee = account(), admin = account();
+        UUID orphaned = event(organizer.getId());
+        db.update("INSERT INTO events_schema.event_attendees(event_id,user_id,status) VALUES(?,?,'GOING')", orphaned, attendee.getId());
+        db.update("DELETE FROM auth_schema.users WHERE id=?", organizer.getId());
+
+        service.adminDeleteUser(attendee.getId(), admin.getId());
+        assertThat(deletion.completed(attendee.getId())).isTrue();
+        assertThat(db.queryForObject("SELECT count(*) FROM events_schema.event_attendees WHERE event_id=?", Integer.class, orphaned)).isZero();
+        deletion.reconcileOrphans();
+        assertThat(deletion.completed(organizer.getId())).isTrue();
+        assertThat(db.queryForObject("SELECT status FROM events_schema.events WHERE id=?", String.class, orphaned)).isEqualTo("DELETED");
+    }
     @Test void accountDeletionDoesNotPromoteAfterEventStarts() {
         User attendee = account(), organizer = account(), waiting = account();
         UUID started = event(organizer.getId());
