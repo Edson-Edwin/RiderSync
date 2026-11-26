@@ -43,5 +43,8 @@ for app in auth rides rentals events chat; do
     if [ "$needs_password" = t ]; then
         printf '%s\n%s\n' "$password" "$password" | psql -Xq -v ON_ERROR_STOP=1 -c "\\password $role"
     fi
-    psql -Xq -v ON_ERROR_STOP=1 -c "GRANT rs_${app} TO $role"
+    psql -Xq -v ON_ERROR_STOP=1 <<SQL
+GRANT rs_${app} TO $role;
+SELECT format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), '$role') \gexec
+SQL
 done
