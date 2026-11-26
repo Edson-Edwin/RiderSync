@@ -98,3 +98,4 @@ backup/
 !docs/critical-workflows.md
 !docs/session-keys.md
 !docs/security-and-accessibility.md
+!docs/audits/*.md
