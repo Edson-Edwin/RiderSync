@@ -38,15 +38,17 @@ The local release rehearsal used disposable accounts, PostgreSQL/PostGIS, servic
 
 ## Evidence recorded on 26 November 2026
 
+The integrated code and configuration revision was `d99cbfafc3b5200f95f2c3733ad0162873a36b3c`. The browser engines ran on Linux, and the database tests used disposable PostgreSQL/PostGIS instances.
+
 | Boundary | Command or fixture | Observed result |
 | --- | --- | --- |
 | Web client | From `frontend`, run `npm test -- --maxWorkers=2`, then lint, formatting, type checks and the production build. | 720 tests passed across 104 files. |
 | Native UI and account storage | From `mobile`, run `TZ=America/New_York flutter test --no-pub --concurrency=1 --reporter expanded`. | 296 passed with zero skips. Static analysis returned zero errors and warnings and 356 informational diagnostics. |
 | Browser interactions | Chromium and mobile WebKit using Playwright. Includes SOS keyboard focus, roll call, location and revocation. | 8 Chromium and 6 WebKit journey checks passed. The integrated Chromium ride-sheet, offline pack and SOS selection also passed all 14 checks. |
 | Connected chat | Run `go test -tags=nomsgpack -count=1 -run TestOpenChatStreamClosesAfterRevocation .` from the chat service. | A second session removed the rider. Its open stream closed on activity and in 15.01 seconds when idle. |
-| Restricted deployments | `tests/render/session_rotation.py`, `tests/render/smoke.py --hybrid --skip-build` and `tests/render/realtime_smoke.py --skip-build` on isolated images. | Rotation overlap/retirement, account erasure, repeat deletion, persisted chat, broker restart, TLS and privacy assertions passed. |
+| Restricted deployments | `tests/render/session_rotation.py`, `tests/render/smoke.py --hybrid --browser-publication` and `tests/render/realtime_smoke.py --skip-build` on isolated images. | Rotation overlap/retirement, account erasure, repeat deletion, persisted chat, broker restart, TLS and privacy assertions passed. Chromium recovered one persisted ride after a lost success response. The local 0.1 CPU/service fixture completed 100 GPS reads with 10 workers and a p95 of 4.599 seconds per read. |
 | Service behavior on PostgreSQL/PostGIS | In each Java service run `bash ../ride-service/scripts/with-club-postgres.sh mvn -o -B -ntp verify`. | 88 Auth, 147 Rides and 70 Rentals tests passed with zero skips. The suite includes erasing an attendee after their event organizer was erased. |
-| Production images | Run Trivy's vulnerability and secret scanners with HIGH and CRITICAL severities. | The AI image initially had 59 package findings. Updating the runtime and HTTP dependencies cleared them. All 11 AI service tests passed on the rebuilt image. |
+| Production images | Run Trivy's vulnerability and secret scanners with HIGH and CRITICAL severities. | The AI image initially had 59 package findings. Updating the runtime and HTTP dependencies cleared them. All 11 AI service tests passed on the rebuilt image. Scans of the source tree and all 13 production application image types reported zero HIGH or CRITICAL vulnerabilities and zero secret matches at those severities, using the database updated on 26 November 2026 at 07:04 UTC. |
 | Release orchestration | From the root run `python3 -m unittest discover -s scripts/ci -p 'test_*.py'`; run the mobile tooling suite from `mobile/tool`. | 27 CI tests and 51 mobile tooling tests passed. |
 
 Independent engineering review identified an absent MFA key that allowed startup and CI paths that omitted two database fixtures. A second inspection verified the key validation and CI selections at revision `c97a931`. Field sessions, physical accessibility and hosted rollout are separate evidence requirements.
