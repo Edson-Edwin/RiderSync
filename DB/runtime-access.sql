@@ -116,8 +116,10 @@ GRANT SELECT (user_id), DELETE ON events_schema.event_bookmarks TO rs_auth;
 GRANT SELECT (user_id,event_id,price_paid,status), DELETE ON events_schema.event_tickets TO rs_auth;
 GRANT INSERT (aggregate_type,aggregate_id,event_type,payload) ON events_schema.event_outbox TO rs_auth;
 
-GRANT SELECT (id,ride_id,sender_id,sequence,metadata), UPDATE (sender_id,sender_name,content,metadata,idempotency_key,pinned),
-    DELETE ON chat_schema.messages TO rs_auth;
+-- Retire the old direct metadata grants when upgrading a previously provisioned role.
+REVOKE SELECT (metadata), UPDATE (sender_id,sender_name,content,metadata,idempotency_key,pinned)
+    ON chat_schema.messages FROM rs_auth;
+GRANT SELECT (id,ride_id,sender_id,sequence), DELETE ON chat_schema.messages TO rs_auth;
 GRANT SELECT (user_id), DELETE ON chat_schema.reactions,chat_schema.message_recipients TO rs_auth;
 GRANT SELECT (user_id,ride_id,through_sequence), DELETE ON chat_schema.cleared_chats TO rs_auth;
 COMMIT;
