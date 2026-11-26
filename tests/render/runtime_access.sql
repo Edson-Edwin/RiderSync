@@ -7,6 +7,8 @@ BEGIN
             ('rentals','rental_schema'),('events','events_schema'),('chat','chat_schema')) AS roles(app,ns) LOOP
         IF has_schema_privilege('rs_'||service,nsp,'CREATE')
            OR has_database_privilege('rs_'||service,current_database(),'TEMP')
+           OR has_database_privilege('rs_'||service,current_database(),'CONNECT')
+           OR NOT has_database_privilege('rs_'||service||'_login',current_database(),'CONNECT')
            OR EXISTS (SELECT FROM pg_roles WHERE rolname='rs_'||service||'_login'
                       AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls))
            OR (SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.member

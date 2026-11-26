@@ -53,21 +53,24 @@ def prepare(network, container):
 def verify(container, owner, db):
     psql(container, owner, db, (Path(__file__).with_name('runtime_access.sql')).read_text())
 
-    def login(role, password, accepted):
+    def login(role, password, expected_denial=None):
         cmd = ['docker', 'exec', '-e', 'PGPASSWORD', container, 'psql', '-XqAt', '-h', '127.0.0.1',
                '-U', role, '-d', db, '-c', "SELECT has_table_privilege(current_user,'rides_schema.rides','INSERT')"]
         result = subprocess.run(cmd, env={**os.environ, 'PGPASSWORD': password}, text=True, capture_output=True)
-        if accepted:
+        if expected_denial is None:
             assert result.returncode == 0 and result.stdout.strip() == 't', 'Replacement login lacks service access'
         else:
-            assert result.returncode != 0 and 'not permitted to log in' in result.stderr, 'Retired login accepted'
+            assert result.returncode != 0 and expected_denial in result.stderr, 'Expected a denied connection'
 
     roles = ['rs_rotation_' + secrets.token_hex(8) for _ in range(2)]
     passwords = [secrets.token_hex(24) for _ in roles]
     try:
         for role, password in zip(roles, passwords):
             psql(container, owner, db, f"CREATE ROLE {role} LOGIN PASSWORD '{password}'; GRANT rs_rides TO {role};")
-            login(role, password, True)
+            login(role, password, 'permission denied for database')
+            psql(container, owner, db, f"SELECT format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), '{role}') "
+                                       "\\gexec")
+            login(role, password)
         # Keep an authenticated connection open across NOLOGIN, then drain that exact login.
         cmd = ['docker', 'exec', '-i', '-e', 'PGPASSWORD', container, 'psql', '-XqAt', '-h', '127.0.0.1',
                '-U', roles[0], '-d', db]
@@ -78,7 +81,7 @@ def verify(container, owner, db):
                 old.stdin.flush()
                 backend = int(old.stdout.readline())
                 psql(container, owner, db, f'ALTER ROLE {roles[0]} NOLOGIN')
-                login(roles[0], passwords[0], False)
+                login(roles[0], passwords[0], 'not permitted to log in')
                 old.stdin.write("SELECT 1;\n")
                 old.stdin.flush()
                 assert old.stdout.readline().strip() == '1', 'Expected the existing session to require draining'
@@ -89,9 +92,12 @@ def verify(container, owner, db):
             finally:
                 if old.poll() is None:
                     old.kill()
-        login(roles[1], passwords[1], True)
+        login(roles[1], passwords[1])
     finally:
-        psql(container, owner, db, f'DROP ROLE IF EXISTS {roles[0]}, {roles[1]}')
+        # Remove the per-database grants before the disposable cluster roles.
+        psql(container, owner, db, f"SELECT format('REVOKE CONNECT ON DATABASE %I FROM %I', current_database(), rolname) "
+                                   f"FROM pg_roles WHERE rolname IN ('{roles[0]}','{roles[1]}') \\gexec\n"
+                                   f"DROP ROLE IF EXISTS {roles[0]}, {roles[1]};")
     print('database: runtime privileges, notice transfer and overlapping login rotation passed', flush=True)
 
 

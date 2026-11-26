@@ -2,7 +2,8 @@
 -- Group roles never log in. Runtime logins inherit exactly one group. No app owns a table.
 \set ON_ERROR_STOP on
 BEGIN;
-SELECT format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database()) \gexec
+-- Roles are cluster-wide. Grant CONNECT to each environment's login, never to the shared role group.
+SELECT format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', current_database()) \gexec
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 DO $$
 DECLARE entry record;
