@@ -93,3 +93,4 @@ backup/
 /services/websocket-service/websocket-service
 !docs/critical-workflows.md
 !docs/session-keys.md
+!docs/security-and-accessibility.md

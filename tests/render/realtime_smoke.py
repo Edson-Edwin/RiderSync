@@ -7,7 +7,6 @@ import base64
 import datetime as dt
 import hashlib
 import http.client
-import hmac
 import json
 from pathlib import Path
 import subprocess
@@ -41,11 +40,17 @@ class Handler(BaseHTTPRequestHandler):
   self.send_response(201);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(b'{"messageId":"fixture"}')
 ThreadingHTTPServer(('0.0.0.0',8080),Handler).serve_forever()
 '''
-SECRET='isolated-realtime-test-secret-at-least-32-bytes'
-def token():
+def fixture_identity():
  def enc(data):return base64.urlsafe_b64encode(data).rstrip(b'=').decode()
- data=enc(b'{"alg":"HS256","typ":"JWT"}')+'.'+enc(json.dumps({'sub':'rider','exp':int(time.time())+3600}).encode())
- return data+'.'+enc(hmac.new(SECRET.encode(),data.encode(),hashlib.sha256).digest())
+ with tempfile.TemporaryDirectory(prefix='rs-fixture-identity-') as directory:
+  key=Path(directory)/'private.pem'
+  subprocess.run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048','-out',str(key)],check=True,capture_output=True)
+  public=subprocess.check_output(['openssl','pkey','-in',str(key),'-pubout','-outform','DER'])
+  header={'alg':'RS256','typ':'JWT','kid':enc(hashlib.sha256(public).digest())}
+  claims={'sub':'rider','exp':int(time.time())+3600}
+  payload=enc(json.dumps(header).encode())+'.'+enc(json.dumps(claims).encode())
+  signed=subprocess.run(['openssl','dgst','-sha256','-sign',str(key)],input=payload.encode(),capture_output=True,check=True)
+  return base64.b64encode(public).decode(),payload+'.'+enc(signed.stdout)
 def main():
  parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--skip-build',action='store_true');args=parser.parse_args()
  if not args.skip_build:
@@ -90,14 +95,15 @@ def main():
    except subprocess.CalledProcessError:time.sleep(1)
   for topic in ['ride-telemetry','otp.requested','password.reset.requested','security.login','notification.dlq']:
    docker('exec',prefix+'-kafka','kafka-topics','--bootstrap-server',prefix+'-kafka:9092','--create','--if-not-exists','--topic',topic,'--partitions','1','--replication-factor','1')
-  common={'PORT':'8080','JWT_SECRET':SECRET,'CORS_ORIGINS':'https://frontend.example','RIDE_SERVICE_URL':f'http://{prefix}-fixture:8080','REDIS_URL':f'redis://{prefix}-redis:6379','KAFKA_BOOTSTRAP_SERVERS':prefix+'-kafka:9092'}
+  public_key,auth=fixture_identity()
+  common={'PORT':'8080','JWT_VERIFICATION_KEYS':public_key,'CORS_ORIGINS':'https://frontend.example','RIDE_SERVICE_URL':f'http://{prefix}-fixture:8080','REDIS_URL':f'redis://{prefix}-redis:6379','KAFKA_BOOTSTRAP_SERVERS':prefix+'-kafka:9092'}
   chat=start('chat','ridersync-render-chat:test',{**common,'DB_URL':f'postgres://test:test@{prefix}-db:5432/test?sslmode=disable'},limited=True)
   gps=start('gps','ridersync-render-gps:test',common,limited=True)
   realtime=start('realtime','ridersync-render-realtime:test',common,limited=True)
   notifications=start('notifications','ridersync-render-notifications:test',{**common,'BREVO_API_KEY':'fixture','EMAIL_FROM':'test@example.com','EMAIL_API_URL':f'http://{prefix}-fixture:8080/email'},limited=True)
   for url in [chat,gps,realtime]:healthy(url,'/health/ready')
   healthy(notifications)
-  auth=token();body={'ride_id':'ride-one','content':'survives a restart'};headers={'Idempotency-Key':'client-message-1'}
+  body={'ride_id':'ride-one','content':'survives a restart'};headers={'Idempotency-Key':'client-message-1'}
   status,first=request(chat,'/api/v1/chat/messages',body,auth,headers=headers);assert status==201,(status,first)
   status,retry=request(chat,'/api/v1/chat/messages',body,auth,headers=headers);assert status==201 and retry['id']==first['id']
   assert request(chat,'/api/v1/chat/messages',{**body,'content':'conflicting retry'},auth,headers=headers)[0]==409
@@ -178,7 +184,10 @@ location / {{ proxy_pass http://{prefix}-fixture:8080; }}
    conn=http.client.HTTPConnection('127.0.0.1',int(gateway.rsplit(':',1)[1]),timeout=10)
    conn.request('GET','/api/v1/ws/ingest?token='+auth,headers={'Connection':'Upgrade','Upgrade':'websocket','Sec-WebSocket-Version':'13','Sec-WebSocket-Key':base64.b64encode(b'0123456789abcdef').decode(),'Origin':'https://frontend.example'})
    upgraded=conn.getresponse();assert upgraded.status==101,upgraded.status;conn.close()
-   assert auth not in docker('logs',prefix+'-gateway')
+   marker='private-fixture-'+uuid.uuid4().hex
+   request(gateway,'/api/v1/rides/code/'+marker+'?private='+marker,token=auth,headers={'User-Agent':marker,'Referer':'https://frontend.example/'+marker})
+   gateway_logs = subprocess.run(['docker','logs',prefix+'-gateway'],check=True,capture_output=True,text=True)
+   assert marker not in gateway_logs.stdout+gateway_logs.stderr and auth not in gateway_logs.stdout+gateway_logs.stderr
    print('PASS: gateway upstream TLS verification, chat routing, SSE flush, WebSocket upgrade, CORS and token-safe logs',flush=True)
    print(docker('stats','--no-stream','--format','{{.Name}} {{.MemUsage}}',*[prefix+'-'+n for n in ['chat','gps','realtime','notifications','gateway']]),flush=True)
   print('PASS: realtime deployment smoke suite',flush=True)

@@ -1,0 +1,70 @@
+name: Security checks
+on:
+  pull_request:
+    branches: [main, microservices]
+  push:
+    branches: [main, microservices]
+  schedule:
+    - cron: '37 3 * * 2'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  TRIVY: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb # 0.76.2
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Review dependencies and secrets in the checked-out source
+        run: |
+          mkdir -p "$RUNNER_TEMP/ridersync-scan"
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/ridersync-scan:/results" "$TRIVY" fs /src \
+            --skip-dirs /src/.git --scanners vuln,secret --severity HIGH,CRITICAL \
+            --format json --output /results/source-findings.json
+          python3 scripts/ci/security-findings.py "$RUNNER_TEMP/ridersync-scan/source-findings.json"
+  images:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {unit: auth-service, context: services/auth-service}
+          - {unit: ride-service, context: services/ride-service}
+          - {unit: rental-service, context: services/rental-service}
+          - {unit: event-service, context: .}
+          - {unit: chat-service, context: .}
+          - {unit: gps-service, context: .}
+          - {unit: websocket-service, context: .}
+          - {unit: notification-service, context: .}
+          - {unit: routing-service, context: .}
+          - {unit: media-service, context: .}
+          - {unit: ai-service, context: services/ai-service}
+          - {unit: frontend, context: frontend}
+          - {unit: gateway, context: gateway}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Inspect the built image including OS packages
+        env:
+          UNIT: ${{ matrix.unit }}
+          BUILD_CONTEXT: ${{ matrix.context }}
+        run: |
+          dockerfile="services/$UNIT/Dockerfile"
+          case "$UNIT" in frontend|gateway) dockerfile="$UNIT/Dockerfile";; esac
+          docker build -f "$dockerfile" -t "local-review:$UNIT" "$BUILD_CONTEXT"
+          mkdir -p "$RUNNER_TEMP/ridersync-scan"
+          docker save -o "$RUNNER_TEMP/ridersync-scan/image.tar" "local-review:$UNIT"
+          docker run --rm -v "$RUNNER_TEMP/ridersync-scan:/results" "$TRIVY" image --input /results/image.tar \
+            --scanners vuln,secret --severity HIGH,CRITICAL --format json --output /results/image-findings.json
+          python3 scripts/ci/security-findings.py "$RUNNER_TEMP/ridersync-scan/image-findings.json"
