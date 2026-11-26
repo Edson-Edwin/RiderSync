@@ -77,22 +77,26 @@ class _OfflineRidePacksScreenState extends State<OfflineRidePacksScreen>
             continue;
           }
         } catch (error) {
-          if (!_accessDenied(error))
-            return; // Retain the saved plan without connectivity.
+          if (!_accessDenied(error)) {
+            // Retain the saved plan without connectivity.
+            return;
+          }
         }
         if (!mounted) return;
         setState(() => _denied.add(pack.rideId));
         await store.remove(pack.rideId);
-        if (mounted)
+        if (mounted) {
           setState(() {
             _storageError = null;
             _list = _load();
           });
+        }
       }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => _storageError =
             'Could not update offline storage. Reopen this list to try again.');
+      }
     } finally {
       _checking = false;
     }
@@ -126,8 +130,9 @@ class _OfflineRidePacksScreenState extends State<OfflineRidePacksScreen>
             }
             final packs = snapshot.requireData
                 .where((pack) => !_denied.contains(pack.rideId));
-            if (_storageError != null)
+            if (_storageError != null) {
               return Center(child: Text(_storageError!));
+            }
             if (packs.isEmpty) {
               return const Padding(
                   padding: EdgeInsets.all(24),
