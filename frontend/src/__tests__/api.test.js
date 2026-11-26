@@ -34,6 +34,55 @@ describe('apiFetch base logic', () => {
     expect(res.success).toBe(true);
   });
 
+  it('discards a pending write after an account switch without retrying it', async () => {
+    setAuthToken('rider-a', 'refresh-a');
+    let finish;
+    fetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const write = apiFetch('/rides', {method: 'POST', body: '{}'});
+    setAuthToken('rider-b', 'refresh-b');
+    finish(new Response('', {status: 401}));
+    await expect(write).rejects.toMatchObject({name: 'AbortError'});
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['replace','remove'])('fences a pending write when a legacy tab performs %s', async action => {
+    setAuthToken('rider-a','refresh-a');
+    let finish;
+    fetch.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+    const write = apiFetch('/rides', {method:'POST',body:'{}'});
+    if (action === 'replace') localStorage.setItem('ridersync_token','rider-b');
+    else localStorage.removeItem('ridersync_token');
+    // The fetch may settle before the browser delivers the storage event.
+    finish(new Response('', {status:401}));
+    await expect(write).rejects.toMatchObject({name:'AbortError'});
+    expect(fetch).toHaveBeenCalledTimes(1);
+    // An old tab may not have overwritten or removed its refresh key yet.
+    await expect(AuthAPI.refresh()).rejects.toMatchObject({status:401});
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps pending work for the same subject when a legacy tab refreshes', async () => {
+    const token = issued => 'fixture.'+btoa(JSON.stringify({sub:'same',role:'USER',iat:issued}))+'.sig';
+    setAuthToken(token(1),'refresh-a');
+    let finish;
+    fetch.mockImplementationOnce(() => new Promise(resolve => {finish=resolve;}))
+      .mockResolvedValueOnce(new Response('{"ok":true}',{headers:{'Content-Type':'application/json'}}));
+    const write = apiFetch('/rides', {method:'POST',body:'{}'});
+    localStorage.setItem('ridersync_token',token(2));
+    localStorage.setItem('ridersync_refresh_token','renewed');
+    window.dispatchEvent(new StorageEvent('storage',{key:'ridersync_token'}));
+    finish(new Response('',{status:401}));
+    await expect(write).resolves.toEqual({ok:true});
+    expect(fetch.mock.calls[1][1].headers.Authorization).toBe('Bearer '+token(2));
+  });
+
+  it('clears the old refresh credential when the new session has only an access token', async () => {
+    setAuthToken('rider-a', 'refresh-a');
+    setAuthToken('rider-b');
+    await expect(AuthAPI.refresh()).rejects.toMatchObject({status:401});
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('throws an error with message from JSON on 400 Bad Request', async () => {
     global.fetch.mockResolvedValueOnce({
       ok: false,

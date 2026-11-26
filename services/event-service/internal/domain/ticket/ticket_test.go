@@ -39,7 +39,7 @@ func TestTicketCreation(t *testing.T) {
 		ID:              id,
 		EventID:         eventID,
 		UserID:          userID,
-		PurchaseDate:    now,
+		PurchaseDate:    &now,
 		PaymentIntentID: &paymentIntentID,
 		Status:          StatusPaid,
 		QRCodeHash:      "hash123",
@@ -57,7 +57,7 @@ func TestTicketCreation(t *testing.T) {
 	if ticket.UserID != userID {
 		t.Errorf("Expected UserID %v, got %v", userID, ticket.UserID)
 	}
-	if ticket.PurchaseDate != now {
+	if ticket.PurchaseDate == nil || !ticket.PurchaseDate.Equal(now) {
 		t.Errorf("Expected PurchaseDate %v, got %v", now, ticket.PurchaseDate)
 	}
 	if *ticket.PaymentIntentID != paymentIntentID {

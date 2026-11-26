@@ -51,6 +51,8 @@ public class RentalOwnerDashboardAggregationTest {
         when(totals.getPending()).thenReturn(2L);
         when(totals.getConfirmed()).thenReturn(1L);
         when(totals.getActive()).thenReturn(2L);
+        when(totals.getActiveUnits()).thenReturn(2L);
+        when(totals.getFleetUnits()).thenReturn(3L);
         when(totals.getCompleted()).thenReturn(5L);
         when(totals.getBookedValue()).thenReturn(BigDecimal.valueOf(45000));
         when(totals.getOutstandingAmount()).thenReturn(BigDecimal.valueOf(3000));
@@ -61,7 +63,7 @@ public class RentalOwnerDashboardAggregationTest {
             listings.add(listing);
         }
 
-        when(bookingRepository.findTop5ByListingOwnerUserIdAndStatusInOrderByCreatedAtDesc(ownerId, List.of(BookingStatus.PENDING, BookingStatus.CONFIRMED))).thenReturn(Collections.emptyList());
+        when(bookingRepository.upcomingPickups(ownerId)).thenReturn(Collections.emptyList());
         when(bookingRepository.findTop5ByListingOwnerUserIdAndStatusInOrderByCreatedAtDesc(ownerId, List.of(BookingStatus.ACTIVE))).thenReturn(Collections.emptyList());
         when(rentalListingRepository.findByOwnerUserId(ownerId)).thenReturn(listings);
         when(bookingRepository.findPerformancePerListingByOwner(ownerId)).thenReturn(Collections.emptyList());
@@ -69,12 +71,12 @@ public class RentalOwnerDashboardAggregationTest {
         RentalOwnerDashboardDto dashboard = rentalOwnerService.getDashboard(ownerId);
 
         assertNotNull(dashboard);
-        assertEquals(4L, dashboard.getOverview().getTotalBikes());
+        assertEquals(3L, dashboard.getOverview().getTotalBikes());
         assertEquals(3L, dashboard.getOverview().getActiveListings());
         assertEquals(2L, dashboard.getOverview().getPendingBookings());
         assertEquals(BigDecimal.valueOf(45000), dashboard.getFinancialSummary().bookedValue());
         assertEquals(BigDecimal.valueOf(3000), dashboard.getOverview().getUnpaidAmount());
-        assertEquals(50.0, dashboard.getOverview().getUtilizationRate()); // 2 active / 4 total = 50%
+        assertEquals(66.7, dashboard.getOverview().getUtilizationRate()); // Four listings represent three physical units.
 
         // Verify alert generated for pending bookings
         assertFalse(dashboard.getAlerts().isEmpty());

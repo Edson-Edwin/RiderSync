@@ -6,11 +6,13 @@ import os
 GO = ['platform', 'chat-service', 'event-service', 'gps-service', 'media-service',
       'notification-service', 'routing-service', 'websocket-service']
 JAVA = ['auth-service', 'rental-service', 'ride-service']
-FLAGS = ['frontend', 'python', 'hybrid', 'realtime', 'catalyst']
+FLAGS = ['browser_publication', 'frontend', 'python', 'hybrid', 'realtime', 'catalyst']
 
 
 def plan(matches, full=False, gps_pending=False):
     selected = set(GO + JAVA + FLAGS if full else matches)
+    if 'browser_publication' in selected:
+        selected.add('hybrid')
     if gps_pending:
         selected.add('catalyst')
     return {**{key: str(key in selected).lower() for key in FLAGS},

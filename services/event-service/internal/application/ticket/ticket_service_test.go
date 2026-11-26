@@ -24,7 +24,7 @@ func (m *mockTicketRepo) Create(t *ticket.Ticket) error {
 	return nil
 }
 
-func (m *mockTicketRepo) GetByUserID(userID uuid.UUID) ([]*ticket.Ticket, error) {
+func (m *mockTicketRepo) GetByUserID(ctx context.Context, userID uuid.UUID, limit int, after *uuid.UUID) ([]*ticket.Ticket, error) {
 	if m.GetByUserIDFunc != nil {
 		return m.GetByUserIDFunc(userID)
 	}
@@ -155,7 +155,7 @@ func TestTicketService_GetMyTickets(t *testing.T) {
 	}
 	svc := NewTicketService(tickMock, &mockEventRepo{})
 
-	tickets, err := svc.GetMyTickets(ctx, uID)
+	tickets, err := svc.GetMyTickets(ctx, uID, 50, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

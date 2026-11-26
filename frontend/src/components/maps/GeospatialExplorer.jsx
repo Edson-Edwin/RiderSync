@@ -1,3 +1,4 @@
+import RidePublicationRecovery from '../rides/RidePublicationRecovery';
 import DecisionDialog from '../core/DecisionDialog';
 import { PlanReviewDialog } from '../rides/RidePlanUpdates';
 import { mapViewportPadding } from '../../lib/mapViewport';
@@ -513,6 +514,7 @@ export default function GeospatialExplorer({
   return (
     <div className="ride-map-view" style={{ position: 'fixed', inset: 0, width: '100%', height: '100dvh', zIndex: 1000, overflow: 'hidden', background: '#0f172a' }}>
 
+      {rideDraft && <RidePublicationRecovery overlay disabled={publishingRide} onPublished={onRideCreatedSuccess} />}
       <MapCanvas
         readOnly={!canChangePins}
         mapStyle={mapStyle}

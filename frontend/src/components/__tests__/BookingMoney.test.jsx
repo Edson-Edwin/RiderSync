@@ -1,6 +1,6 @@
 import React from 'react';
 import {afterEach,expect,it,vi} from 'vitest';
-import {cleanup,render,screen} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen} from '@testing-library/react';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {MemoryRouter} from 'react-router-dom';
 import {eventAmount,recordedMoney,reviewedRentalQuote} from '../../lib/bookingMoney';
@@ -32,4 +32,17 @@ it('presents historical tickets without issuing entry credentials or labeling a 
   expect(screen.getByText(/recorded ticket status.*PAID/i)).toBeVisible();
   expect(view.container.querySelector('svg')).toBeNull();
   expect(screen.queryByText('Scan for entry')).toBeNull();
+});
+
+it('opens older ticket pages by cursor and preserves unknown purchase dates', async () => {
+  const records = Array.from({length:50},(_,i)=>({id:'id-'+i,event_id:'event-'+i,status:'FREE',purchase_date:null}));
+  apiFetch.mockImplementation(async path => path.includes('after=') ? [{id:'older',event_id:'historic',status:'FREE'}] : records);
+  const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+  render(<QueryClientProvider client={client}><MemoryRouter><MyTickets userId="rider"/></MemoryRouter></QueryClientProvider>);
+  expect((await screen.findAllByText('Recorded on: Unknown date'))[0]).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'Page 5',exact:true}));
+  fireEvent.click(screen.getByRole('button',{name:'Load older tickets'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Page 6',exact:true}));
+  expect(await screen.findByText('Event ID: historic')).toBeVisible();
+  expect(apiFetch).toHaveBeenCalledWith('/users/me/tickets?limit=50&after=id-49',expect.anything());
 });

@@ -53,9 +53,27 @@ function RideChat({ rideId, user }) {
   const [historyPositioned, setHistoryPositioned] = useState(false);
   const clearButtonRef = useRef(null);
   const logRef = useRef(null), nearBottom = useRef(true), restoring = useRef(null), textRef = useRef(null);
-  const { data: ride } = useQuery({ queryKey: ['rides', 'chat', rideId, user.id], queryFn: () => RidesAPI.get(rideId), refetchInterval: 5000, refetchOnWindowFocus: 'always' });
-  const { data: participants = [] } = useQuery({ queryKey: ['rides', 'chat-participants', rideId, user.id], queryFn: () => RidesAPI.listParticipants(rideId), enabled: !chat.denied, refetchInterval: 5000, refetchOnWindowFocus: 'always' });
-  const leadership = useRideLeadership(rideId, user.id, !chat.denied && chat.ready);
+  const membership = useQuery({
+    queryKey: ['rides', 'chat-membership', rideId, user.id],
+    queryFn: ({signal}) => RidesAPI.membership(rideId, {signal}),
+    refetchInterval: 5000, refetchOnWindowFocus: 'always', retry: false, gcTime: 0,
+  });
+  const denied = chat.denied || membership.data?.member === false ||
+    [401,403,404].includes(membership.error?.status);
+  useEffect(() => {
+    if (!denied) return;
+    ++searchGeneration.current;
+    setResults(null); setSearch(''); setSearchQuery(''); setDraft('');
+    setReply(null); setMentions([]); setMeeting(null); setMeetingDirections(null);
+    setToolsOpen(false); setPinnedOnly(false); setClearThrough(null);
+  }, [denied]);
+  const canRead = chat.ready && !denied && !membership.isPending;
+  const revision = membership.data?.chat_revision ?? membership.data?.chatRevision;
+  const leadership = useRideLeadership(rideId, user.id, canRead, revision);
+  const { data: rideData, refetch: reloadRide } = useQuery({ queryKey: ['rides', 'chat', rideId, user.id, revision], queryFn: () => RidesAPI.get(rideId), enabled: canRead, gcTime: 0, refetchInterval: revision == null ? 60000 : false, staleTime: 30000, refetchOnWindowFocus: 'always' });
+  const { data: roster = [], refetch: reloadRoster } = useQuery({ queryKey: ['rides', 'chat-participants', rideId, user.id, revision], queryFn: () => RidesAPI.listParticipants(rideId), enabled: canRead, gcTime: 0, refetchInterval: revision == null ? 60000 : false, staleTime: 30000, refetchOnWindowFocus: 'always' });
+  const ride = !canRead ? undefined : rideData;
+  const participants = !canRead ? [] : roster;
   const currentRide = applyLeadership(ride && { ...ride, participants }, leadership.data);
   const participantsById = new Map(participants.map(participant => [String(participant.userId || participant.user_id), participant]));
   const scrollToBottom = () => { if (logRef.current) { logRef.current.scrollTop = logRef.current.scrollHeight; nearBottom.current = true; setUnseen(false); } };
@@ -85,11 +103,16 @@ function RideChat({ rideId, user }) {
   const displayed = searchQuery || pinnedOnly ? results?.messages || [] : chat.messages;
   const leader = canLeadRide(rideRole(currentRide, user.id));
   const bytes = new TextEncoder().encode(draft.trim()).length;
+  if (denied) return <section className="ride-chat" aria-label="Ride group chat">
+    <Link to="/messages">Back to messages</Link>
+    <p role="alert">{chat.error || 'Ride chat access ended.'}</p>
+    <textarea aria-label="Message" disabled />
+  </section>;
   return <section className="ride-chat" data-tools-open={toolsOpen} aria-label="Ride group chat">
     <header className="chat-header">
       <Link to={fromMessages ? '/messages' : `/rides/${rideId}`} aria-label={fromMessages ? 'Back to messages' : 'Back to ride'}><ArrowLeft size={22} /></Link>
       <div><h1>{ride?.title || 'Ride group chat'}</h1><p>{participants.filter(p => p.status === 'ACCEPTED').length || 'Ride'} members · {chat.streamState === 'live' ? 'Live updates' : 'Reconnecting · messages refresh automatically'}</p></div>
-      <button className="chat-compact-tools" aria-expanded={toolsOpen} onClick={() => setToolsOpen(v => !v)}>Tools</button>
+      <button className="chat-compact-tools" aria-expanded={toolsOpen} onClick={() => { if (!toolsOpen && !chat.denied) { void reloadRide(); void reloadRoster(); } setToolsOpen(v => !v); }}>Tools</button>
       <button ref={clearButtonRef} type="button" className="chat-clear" aria-label="Clear chat for me" title="Clear chat for me" disabled={chat.loading || !chat.ready || chat.denied || chat.sending || chat.clearing} onClick={() => setClearThrough(chat.messages.at(-1)?.sequence || '0')}><Trash2 size={19} /></button>
     </header>
     <div className="chat-tools chat-search-tools"><label>Search messages<input type="search" value={search} maxLength={200} onChange={e => setSearch(e.target.value)} placeholder="Search this ride" /></label><button type="button" aria-pressed={pinnedOnly} onClick={() => setPinnedOnly(v => !v)}>Pinned messages</button></div>

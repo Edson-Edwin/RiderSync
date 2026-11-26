@@ -135,12 +135,13 @@ test('a reporter retries a private report and receives a response from an altern
   try {
     for (const [screen, actor] of [[page, rider], [reviewerPage, sweep]]) {
       await installClub(screen, actor);
-      await screen.route(clubPath + '/incidents', route => {
+      await screen.route(clubPath + '/incidents?*', route => {
         reads++;
-        return route.fulfill({ json: reports });
+        return route.fulfill({ json: reports.map(({description,response,...summary})=>summary) });
       });
       await screen.route(clubPath + '/incidents/**', route => {
         const { pathname } = new URL(route.request().url());
+        if (route.request().method()==='GET') return route.fulfill({json:reports.find(r=>r.id===pathname.split('/').at(-1))});
         const body = route.request().postDataJSON();
         if (pathname.endsWith('/response')) {
           Object.assign(reports[0], body, { responded_at: new Date().toISOString() });
@@ -173,10 +174,12 @@ test('a reporter retries a private report and receives a response from an altern
     await reviewerPage.getByText('Private incident reporting', { exact: true }).click();
     await reviewerPage.getByLabel('Reply to reporter').fill('I will follow up privately.');
     await button(reviewerPage, 'Send private response').click();
-    await expect(reviewerPage.getByText('Reviewer response')).toBeVisible();
+    await button(reviewerPage,'Read details').click();
+    await expect(reviewerPage.getByText(/Reviewer response · I will follow up privately/)).toBeVisible();
     await summary.click();
     await expect(page.getByText('Fixture near miss at the gate')).toHaveCount(0);
     await summary.click();
+    await button(page,'Read details').click();
     await expect(page.getByText(/I will follow up privately/)).toBeVisible();
   } finally { await reviewerPage.close(); }
 });
@@ -184,7 +187,7 @@ test('a reporter retries a private report and receives a response from an altern
 test('a treasurer confirms dues and a rider opts into an expense before finalizing and exporting', async ({ page }) => {
   await installClub(page, owner);
   const ledger = { can_manage: true, trips: [{ ride_id: mobileRide.id, title: mobileRide.title }], renewals: [], expenses: [] };
-  await page.route(clubPath + '/ledger', route => route.fulfill({ json: ledger }));
+  await page.route(clubPath + '/ledger?*', route => route.fulfill({ json: ledger }));
   await page.route(clubPath + '/ledger/**', route => {
     const { pathname } = new URL(route.request().url());
     if (pathname.endsWith('/export')) return route.fulfill({ json: { csv: 'kind,amount_minor\r\nrenewal,9950\r\n' } });
@@ -221,4 +224,37 @@ test('a treasurer confirms dues and a rider opts into an expense before finalizi
   const download = page.waitForEvent('download');
   await button(page, 'Export ledger CSV').click();
   expect((await download).suggestedFilename()).toBe('club-ledger.csv');
+});
+
+test('a year of incident reports opens as one page of summaries and fetches only the selected body', async ({page}) => {
+  await installClub(page,rider);
+  const reports = Array.from({length:365},(_,index)=>({
+    id:'report-'+index, category:'NEAR_MISS', reporter_id:rider.user_id, reviewer_id:sweep.user_id,
+    subject_id:null, responded_at:null, description:'Synthetic observation '+index+' '+'.'.repeat(2000), response:null,
+  }));
+  const pages=[], details=[];
+  await page.route(clubPath+'/incidents?*',route=>{
+    const params=new URL(route.request().url()).searchParams;
+    expect(params.get('summary')).toBe('true');
+    const start=25*Number(params.get('page'));
+    const payload=reports.slice(start,start+25).map(item=>({...item,description:null,response:null}));
+    pages.push(Buffer.byteLength(JSON.stringify(payload)));
+    return route.fulfill({json:payload});
+  });
+  await page.route(clubPath+'/incidents/**',route=>{
+    const id=new URL(route.request().url()).pathname.split('/').at(-1);
+    details.push(id);
+    return route.fulfill({json:reports.find(item=>item.id===id)});
+  });
+  await page.goto('/clubs/hills');
+  await page.getByText('Private incident reporting',{exact:true}).click();
+  await expect(button(page,'Read details')).toHaveCount(25);
+  expect(details).toEqual([]);
+  expect(pages).toHaveLength(1);
+  expect(pages[0]).toBeLessThan(10000);
+  await button(page,'Older reports').click();
+  await button(page,'Read details').first().click();
+  await expect(page.getByText(/^Synthetic observation 25 /)).toBeVisible();
+  expect(details).toEqual(['report-25']);
+  console.log('Incident fixture JSON bytes:',{full:Buffer.byteLength(JSON.stringify(reports)),firstSummaryPage:pages[0]});
 });

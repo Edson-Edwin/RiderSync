@@ -165,9 +165,9 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
       <h3>Ride briefing</h3><BriefingSummary value={selectedRide.briefing} />
       {isCreator && onSaveBriefing && ['PLANNED', 'PUBLISHED'].includes(selectedRide.status) && <ManageRideBriefing ride={selectedRide} onSave={onSaveBriefing} />}
     </section>}
-    {isMember && user?.id && <OfflineRidePack key={user.id + ':' + selectedRide.id} ride={selectedRide} userId={user.id} />}
+    {isMember && user?.id && <OfflineRidePack key={`pack:${user.id}:${selectedRide.id}`} ride={selectedRide} userId={user.id} />}
     {isMember && rejoinPanel}
-    {isMember && user?.id && !finished && <DepartureBoard key={user.id + ':' + selectedRide.id}
+    {isMember && user?.id && !finished && <DepartureBoard key={`departure:${user.id}:${selectedRide.id}`}
       ride={selectedRide} userId={user.id} leader={isLeader || memberRole === 'SWEEP'} />}
     {isMember && rollCallPanel}
     <section className="ride-details-section" aria-label="Ride route">

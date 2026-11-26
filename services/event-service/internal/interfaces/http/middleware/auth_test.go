@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/ridersync/platform/session/testsession"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -50,6 +51,7 @@ func setupTestRouter(middleware gin.HandlerFunc) *gin.Engine {
 }
 
 func TestAuthRequired(t *testing.T) {
+	testsession.Serve(t)
 	secret := "12345678901234567890123456789012"
 	os.Setenv("JWT_SECRET", secret)
 	defer os.Unsetenv("JWT_SECRET")
@@ -110,6 +112,7 @@ func TestAuthRequired(t *testing.T) {
 }
 
 func TestOptionalAuth(t *testing.T) {
+	testsession.Serve(t)
 	secret := "12345678901234567890123456789012"
 	os.Setenv("JWT_SECRET", secret)
 	defer os.Unsetenv("JWT_SECRET")
@@ -174,4 +177,25 @@ func TestGetJWTSecretPanic(t *testing.T) {
 	assert.Panics(t, func() {
 		getJWTSecret()
 	})
+}
+
+func TestRevokedOrUnavailableSessionCannotReachEventWrite(t *testing.T) {
+	const secret = "fixture-signing-secret-with-at-least-32-characters"
+	t.Setenv("JWT_SECRET", secret)
+	setStatus := testsession.Serve(t)
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	writes := 0
+	router.POST("/events", AuthRequired(), func(c *gin.Context) { writes++; c.Status(201) })
+	auth := "Bearer " + generateTestJWT(t, secret, uuid.NewString(), "HS256")
+	for _, step := range []struct{ authority, status, writes int }{{200, 201, 1}, {401, 401, 1}, {403, 401, 1}, {500, 503, 1}, {200, 201, 2}} {
+		setStatus(step.authority)
+		req := httptest.NewRequest("POST", "/events", nil)
+		req.Header.Set("Authorization", auth)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+		if response.Code != step.status || writes != step.writes {
+			t.Fatalf("authority=%d status=%d writes=%d", step.authority, response.Code, writes)
+		}
+	}
 }

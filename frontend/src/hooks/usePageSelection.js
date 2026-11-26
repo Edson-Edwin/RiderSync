@@ -1,11 +1,31 @@
+// @ts-check
 import { useCallback, useState } from 'react';
 
-/** Reset synchronously when filters change, before a query can fetch the old page. */
-export function usePageSelection(key, initialPage = 0) {
-  const [selection, setSelection] = useState({ key, page: initialPage });
-  const page = selection.key === key ? selection.page : 0;
-  const setPage = useCallback(next => setSelection(previous => ({ key,
-    page: Math.max(0, typeof next === 'function' ? next(previous.key === key ? previous.page : 0) : next),
-  })), [key]);
-  return [page, setPage];
+/**
+ * Reset before issuing a query when its filters or owner change.
+ * @param {string} key
+ * @returns {[number, (next: number | ((page: number) => number)) => void]}
+ */
+export function usePageSelection(key) {
+  const [selection, setSelection] = useState({ key, page: 0 });
+  const setPage = useCallback(
+    (next) => {
+      setSelection((previous) => {
+        if (previous.key !== key) return previous;
+        return {
+          key,
+          page: Math.max(
+            0,
+            typeof next === 'function' ? next(previous.page) : next,
+          ),
+        };
+      });
+    },
+    [key],
+  );
+  if (selection.key !== key) {
+    setSelection({ key, page: 0 });
+    return [0, setPage];
+  }
+  return [selection.page, setPage];
 }

@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductInstallSection from '../ProductInstallSection';
 
-const play = 'https://play.google.com/store/apps/details?id=com.example.roadsync_mobile';
+const play = 'https://play.google.com/store/apps/details?id=io.ridersync.mobile';
 const beta = 'https://testflight.apple.com/join/A1b2C3d4';
 
 function renderProducts(props = {}) {
@@ -59,9 +59,10 @@ it('shows App Store availability independently of Android', () => {
 
 it.each([
   ['https://play.google.com/store/apps/details?id=com.other.app', 'not-a-url'],
-  ['https://play.google.com/other?id=com.example.roadsync_mobile', 'https://testflight.apple.com/'],
-  ['https://play.google.com.example.org/store/apps/details?id=com.example.roadsync_mobile', 'http://testflight.apple.com/join/A1b2C3d4'],
-  ['https://user@play.google.com/store/apps/details?id=com.example.roadsync_mobile', 'https://apps.apple.com/in/app/ridersync'],
+  ['https://play.google.com/store/apps/details?id=io.ridersync.mobile.qa', ''],
+  ['https://play.google.com/other?id=io.ridersync.mobile', 'https://testflight.apple.com/'],
+  ['https://play.google.com.example.org/store/apps/details?id=io.ridersync.mobile', 'http://testflight.apple.com/join/A1b2C3d4'],
+  ['https://user@play.google.com/store/apps/details?id=io.ridersync.mobile', 'https://apps.apple.com/in/app/ridersync'],
 ])('hides malformed or unrelated release destinations', (android, ios) => {
   vi.stubEnv('VITE_ANDROID_INSTALL_URL', android);
   vi.stubEnv('VITE_IOS_INSTALL_URL', ios);

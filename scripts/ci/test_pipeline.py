@@ -34,6 +34,20 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(result['java'], '[]')
         self.assertEqual(plan(['frontend'])['catalyst'], 'false')
 
+    def test_browser_publication_reuses_hybrid_and_skips_unrelated_changes(self):
+        for path in ['frontend/scripts/browser-publication.cjs', 'frontend/src/api.js',
+                     'frontend/src/lib/ridePublication.js', 'frontend/package-lock.json',
+                     'services/ride-service/src/main/java/com/ridersync/rides/service/PublicationIntent.java',
+                     'services/ride-service/src/main/resources/db/migration/V50__ride_publication_receipts.sql',
+                     'tests/render/smoke.py', 'tests/render/publication_recovery.py']:
+            with self.subTest(path=path):
+                result = selected(path)
+                self.assertEqual(result['browser_publication'], 'true')
+                self.assertEqual(result['hybrid'], 'true')
+        for path in ['docs/guide.md', 'frontend/src/components/AuthModal.jsx', 'services/gps-service/grid.go']:
+            self.assertEqual(selected(path)['browser_publication'], 'false')
+        self.assertEqual(plan([], full=True)['browser_publication'], 'true')
+
     def test_frontend_does_not_build_backend(self):
         result = selected('frontend/src/components/AuthModal.jsx')
         self.assertEqual(result['frontend'], 'true')
@@ -96,7 +110,7 @@ class PipelineTests(unittest.TestCase):
             workflow = yaml.safe_load(path.read_text())
             for job_id, job in workflow['jobs'].items():
                 if 'runs-on' in job:
-                    expected = 'macos-15' if path.name == 'ci.yml' and job_id == 'test-frontend' else 'ubuntu-24.04'
+                    expected = '${{ matrix.os }}' if path.name == 'ci.yml' and job_id == 'test-frontend' else 'ubuntu-24.04'
                     self.assertEqual(job['runs-on'], expected)
                 for step in job.get('steps', []):
                     if 'uses' in step:

@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "types": [
+      "vite/client"
+    ]
+  },
+  "include": [
+    "src/components/events/useEventDiscovery.js",
+    "src/lib/ridePublication.js",
+    "src/hooks/usePageSelection.js",
+    "src/components/events/eventDiscoveryDisplay.js"
+  ]
+}

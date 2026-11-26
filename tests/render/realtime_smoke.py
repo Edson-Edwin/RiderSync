@@ -82,8 +82,9 @@ def main():
    'KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR':'1','KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS':'0','CLUSTER_ID':'ciMkDYQFQYCbPAhaWnARAA'})
   fixture=start('fixture','python:3.11-alpine',command=('python','-u','-c',FIXTURE));healthy(fixture)
   for _ in range(60):
-   try:docker('exec',prefix+'-db','pg_isready','-U','test','-d','test');break
+   try:docker('exec',prefix+'-db','pg_isready','-h','127.0.0.1','-U','test','-d','test');break
    except subprocess.CalledProcessError:time.sleep(1)
+  else:raise RuntimeError('PostgreSQL did not accept TCP connections')
   for _ in range(60):
    try:docker('exec',prefix+'-kafka','kafka-topics','--bootstrap-server',prefix+'-kafka:9092','--list');break
    except subprocess.CalledProcessError:time.sleep(1)
@@ -143,6 +144,7 @@ def main():
    directory=Path(temporary)
    subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-keyout',str(directory/'key.pem'),'-out',str(directory/'cert.pem'),'-days','1','-subj',f'/CN={prefix}-edge','-addext',f'subjectAltName=DNS:{prefix}-edge'],check=True,capture_output=True)
    conf=f'''events {{}} http {{ server {{ listen 8443 ssl; ssl_certificate /tls/cert.pem; ssl_certificate_key /tls/key.pem;
+location = /api/v1/rides {{ default_type application/json; return 200 '{{"upstream":true}}'; }}
 location /api/v1/chat {{ proxy_pass http://{prefix}-chat:8080; }}
 location /api/v1/gps {{ proxy_pass http://{prefix}-gps:8080; }}
 location /api/v1/ws {{ proxy_pass http://{prefix}-realtime:8080; proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection upgrade; }}
@@ -152,8 +154,15 @@ location / {{ proxy_pass http://{prefix}-fixture:8080; }}
    (directory/'nginx.conf').write_text(conf)
    start('edge','nginx:1.28-alpine',extra=('-v',f'{directory}:/tls:ro','-v',f'{directory}/nginx.conf:/etc/nginx/nginx.conf:ro'))
    origin=f'https://{prefix}-edge:8443'
-   gateway=start('gateway','ridersync-render-gateway:test',{'PORT':'8080','CORS_ORIGINS':'https://frontend.example',**{key:origin for key in ['AUTH_URL','RIDE_URL','RENTAL_URL','EVENT_URL','GPS_URL','REALTIME_URL','CHAT_URL']}},extra=('-v',f'{directory}/cert.pem:/etc/ssl/certs/ca-certificates.crt:ro'),limited=True)
+   gateway=start('gateway','ridersync-render-gateway:test',{'PORT':'8080','CORS_ORIGINS':'https://frontend.example',**{key:origin for key in ['AUTH_URL','RIDE_URL','RENTAL_URL','EVENT_URL','GPS_URL','REALTIME_URL','CHAT_URL']}},extra=('-v',f'{directory}/cert.pem:/etc/ssl/certs/ca-certificates.crt:ro',
+     '-v', str(ROOT/'gateway/release/hold-publication.map')+':/etc/nginx/ridersync-release/hold-publication.map:ro'),limited=True)
    healthy(gateway)
+   # During a downgrade the legacy client can still publish, but neither form
+   # of keyed retry may reach a backend that would silently ignore the key.
+   assert request(gateway,'/api/v1/rides',{},auth,headers={'Idempotency-Key':str(uuid.uuid4())})[0]==503
+   assert request(gateway,'/api/v1/rides?draft_request_id='+str(uuid.uuid4()),{},auth)[0]==503
+   assert request(gateway,'/api/v1/rides',{},auth)==(200,{'upstream':True})
+   assert request(gateway,'/api/v1/rides',token=auth)==(200,{'upstream':True})
    assert request(gateway,'/api/v1/chat/messages?ride_id=ride-one',token=auth)[1]['count']==1
    assert request(gateway,'/api/v1/internal/users',token=auth)[0]==404
    assert request(gateway,'/api/v1/chat/messages',method='OPTIONS',headers={'Origin':'https://frontend.example'})[0]==204

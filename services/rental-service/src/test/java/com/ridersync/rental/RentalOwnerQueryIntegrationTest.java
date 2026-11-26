@@ -97,7 +97,7 @@ class RentalOwnerQueryIntegrationTest {
         assertTrue(dashboard.getUpcomingBookings().stream().allMatch(dto -> "Precision test bike".equals(dto.getBikeTitle())));
         entityManager.clear();stats.clear();
         var analytics=service.getOwnerAnalytics(owner);
-        assertEquals(2,stats.getPrepareStatementCount());
+        assertEquals(1,stats.getPrepareStatementCount());
         assertEquals(12,analytics.getTotalBookings());
         assertEquals(6,analytics.getBookingsByStatus().size());
         assertTrue(analytics.getBookingsByStatus().values().stream().allMatch(count -> count==2));
@@ -153,6 +153,54 @@ class RentalOwnerQueryIntegrationTest {
             assertTrue(json.has(field) && json.get(field).isNull(), field + " must be explicitly unavailable");
         }
         assertNull(dashboard.getOverview().getTotalRevenue());
+    }
+
+    @Test void aliasesUsePhysicalUtilizationAndFiltersAndPickupOrderingAreIndependentOfCreation() {
+        var owner=UUID.randomUUID();
+        var first=listing(owner,ListingStatus.ACTIVE);
+        var alias=listing(owner,ListingStatus.ACTIVE);
+        alias.setMotorcycleId(first.getMotorcycleId());
+        for(int i=1;i<=7;i++) booking(i==1 ? first : alias,BookingStatus.PENDING,i);
+        booking(alias,BookingStatus.ACTIVE,9);
+        booking(alias,BookingStatus.CONFIRMED,-2);
+        entityManager.flush();
+        entityManager.createNativeQuery("""
+                UPDATE rental_schema.bookings SET rental_period=tstzrange(now()-interval '10 minutes',now()+interval '1 hour','[)')
+                  WHERE listing_id=:bike AND status='CONFIRMED'
+                """).setParameter("bike",alias.getId()).executeUpdate();
+        entityManager.clear();
+        var dashboard=service.getDashboard(owner);
+        assertEquals(1,dashboard.getOverview().getTotalBikes());
+        assertEquals(100.0,dashboard.getOverview().getUtilizationRate());
+        assertEquals(first.getId(),dashboard.getUpcomingBookings().get(0).getListingId());
+        var filtered=service.getOwnerBookings(owner,BookingStatus.PENDING,first.getId(),0,1);
+        assertEquals(1,filtered.size());
+        assertEquals(first.getId(),filtered.get(0).getListingId());
+        assertTrue(service.getOwnerBookings(owner,BookingStatus.PENDING,first.getId(),1,1).isEmpty());
+        var pageOne=service.getOwnerBookings(owner,BookingStatus.PENDING,null,0,3);
+        var pageTwo=service.getOwnerBookings(owner,BookingStatus.PENDING,null,1,3);
+        assertEquals(3,pageOne.size()); assertEquals(3,pageTwo.size());
+        assertTrue(pageOne.stream().noneMatch(b->pageTwo.stream().anyMatch(t->t.getId().equals(b.getId()))));
+    }
+
+    @Test void historyCursorsSurviveDeletionOfTheBoundaryAndInsertionOfANewerBooking() {
+        UUID owner=UUID.randomUUID();
+        var bike=listing(owner,ListingStatus.ACTIVE);
+        for(int i=1;i<=4;i++) booking(bike,BookingStatus.PENDING,i);
+        entityManager.flush();
+        entityManager.createNativeQuery("UPDATE rental_schema.bookings SET created_at=timestamp with time zone '2025-01-01 00:00:00+00' WHERE listing_id=:bike")
+            .setParameter("bike",bike.getId()).executeUpdate();
+        entityManager.clear();
+        var expected=service.getOwnerBookings(owner,null,null,0,4,null);
+        var first=expected.get(0);
+        assertEquals(first.getCursor(),service.getOwnerCalendar(owner,0,1,null).get(0).getCursor());
+        bookings.deleteById(first.getId()); bookings.flush();
+        booking(bike,BookingStatus.PENDING,10); entityManager.flush();
+        var next=service.getOwnerBookings(owner,null,null,0,4,first.getCursor());
+        assertEquals(expected.subList(1,4).stream().map(BookingOwnerDto::getId).toList(),next.stream().map(BookingOwnerDto::getId).toList());
+        assertEquals(next.stream().map(BookingOwnerDto::getId).toList(),service.getOwnerCalendar(owner,0,4,first.getCursor()).stream()
+            .map(com.ridersync.rental.dto.OwnerCalendarDto::getBookingId).toList());
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,()->service.getOwnerBookings(owner,null,null,0,4,"invalid"));
     }
 
     @Test void anUnspecifiedLegacyCurrencyDoesNotBecomeAnInrTotal() {

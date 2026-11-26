@@ -10,6 +10,7 @@ import EventsFeed from './EventsFeed';
 import MyHostedEvents from './MyHostedEvents';
 import { HOSTED_EVENTS_PATH } from './hostedEventNavigation';
 
+vi.mock('./EventMap', () => ({ default: () => null }));
 vi.mock('../../context/AuthContext', () => ({ useAuth: vi.fn() }));
 vi.mock('../../hooks/useGeolocation', () => ({
   useGeolocation: () => ({ location: null, isDenied: true, status: 'denied' }),

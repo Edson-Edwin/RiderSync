@@ -171,7 +171,7 @@ export default function OwnerAuthView() {
     <div style={{ display: 'flex', minHeight: '100vh', background: '#f4f4f5', color: '#09090b' }}>
       
       {/* Left Panel: Branding */}
-      <div style={{ flex: 1, display: 'none', '@media (min-width: 768px)': { display: 'flex' }, background: '#ffffff', borderRight: '1px solid #d4d4d8', flexDirection: 'column', padding: '60px', justifyContent: 'space-between' }}>
+      <div className="owner-auth-aside" style={{ flex: 1, background: '#ffffff', borderRight: '1px solid #d4d4d8', flexDirection: 'column', padding: '60px', justifyContent: 'space-between' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '60px' }}>
             <div style={{ width: '32px', height: '32px', background: '#09090b', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

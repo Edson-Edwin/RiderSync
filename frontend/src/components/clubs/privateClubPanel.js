@@ -5,9 +5,11 @@ import { apiFetch } from '../../api';
 
 export function usePrivateClubPanel(clubId, userId, resource) {
   const path = '/rides/clubs/' + encodeURIComponent(clubId) + '/' + resource;
+  const [page, setPage] = useState(0);
+  const params = resource === 'incidents' ? '?summary=true&page=' : '?page=';
   const query = useQuery({
-    queryKey: ['private-club-panel', userId, clubId, resource],
-    queryFn: ({signal}) => apiFetch(path, {signal}, 0),
+    queryKey: ['private-club-panel', userId, clubId, resource, page],
+    queryFn: ({signal}) => apiFetch(path + params + page, {signal}, 0),
     retry: false, staleTime: 0, gcTime: 0, refetchInterval: 15000, refetchOnWindowFocus: true,
   });
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -42,5 +44,5 @@ export function usePrivateClubPanel(clubId, userId, resource) {
       pending.current = null;
     }
   }
-  return {query, action, busy, error, requestId};
+  return {query, action, busy, error, requestId, page, setPage};
 }

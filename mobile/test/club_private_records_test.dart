@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -99,6 +100,42 @@ void main() {
     expect(find.text('Private report'), findsNothing);
     expect(find.text('Reopen this page with your current account.'),
         findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+      'a slow private refresh finishes and revocation dismisses its open form',
+      (tester) async {
+    final first = Completer<Json>();
+    var requests = 0;
+    await tester.pumpWidget(MaterialApp(
+        home: ToolPage(
+            title: 'Reports',
+            load: () {
+              requests++;
+              if (requests == 1) return first.future;
+              throw StateError('Membership revoked');
+            },
+            content: (ctx, data, write) => [
+                  TextButton(
+                      onPressed: () => toolForm(ctx, 'Private reviewer', [
+                            const ToolField('name', 'Reviewer',
+                                options: {'r': 'Private name'})
+                          ]),
+                      child: const Text('Choose reviewer'))
+                ])));
+    await tester.pump(const Duration(seconds: 20));
+    expect(requests, 1);
+    first.complete({});
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose reviewer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Private reviewer'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pumpAndSettle();
+    expect(requests, 2);
+    expect(find.text('Private reviewer'), findsNothing);
+    expect(find.text('Choose reviewer'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 }

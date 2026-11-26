@@ -5,6 +5,8 @@ import '../../core/network/request_id.dart';
 import '../../widgets/app_ui.dart' show friendlyError;
 import '../../core/storage/secure_storage.dart';
 
+final toolRouteObserver = RouteObserver<PageRoute<dynamic>>();
+
 typedef Json = Map<String, dynamic>;
 typedef ToolWrite = Future<void> Function(Future<dynamic> Function() action);
 List<Json> rows(dynamic value) =>
@@ -26,17 +28,25 @@ class ToolPage extends StatefulWidget {
   State<ToolPage> createState() => _ToolPageState();
 }
 
-class _ToolPageState extends State<ToolPage> with WidgetsBindingObserver {
+class _ToolPageState extends State<ToolPage>
+    with WidgetsBindingObserver, RouteAware {
   final account = SecureStorage.sessionGeneration;
   Json? data;
   String? lastSubmission, submissionId;
   String? error;
   int generation = 0;
+  int? loadingGeneration;
+  bool covered = false;
+  PageRoute<dynamic>? observed;
+  VoidCallback? closeForm;
   bool active = true, writing = false;
   late final StreamSubscription<int> session;
   late final Timer timer;
   bool get live =>
-      mounted && active && SecureStorage.sessionGeneration == account;
+      mounted &&
+      active &&
+      !covered &&
+      SecureStorage.sessionGeneration == account;
   @override
   void initState() {
     super.initState();
@@ -50,7 +60,31 @@ class _ToolPageState extends State<ToolPage> with WidgetsBindingObserver {
     refresh();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute && route != observed) {
+      toolRouteObserver.unsubscribe(this);
+      observed = route;
+      toolRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPushNext() {
+    covered = true;
+    clear();
+  }
+
+  @override
+  void didPopNext() {
+    covered = false;
+    if (live) refresh();
+  }
+
   void clear() {
+    closeForm?.call();
     ++generation;
     lastSubmission = submissionId = null;
     setState(() {
@@ -68,8 +102,9 @@ class _ToolPageState extends State<ToolPage> with WidgetsBindingObserver {
   }
 
   Future<void> refresh({String? message}) async {
-    if (!live) return;
+    if (!live || loadingGeneration == generation) return;
     final revision = ++generation;
+    loadingGeneration = revision;
     try {
       final result = await widget.load();
       if (live && revision == generation) {
@@ -80,11 +115,14 @@ class _ToolPageState extends State<ToolPage> with WidgetsBindingObserver {
       }
     } catch (e) {
       if (live && revision == generation) {
+        closeForm?.call();
         setState(() {
           data = null;
           error = friendlyError(e);
         });
       }
+    } finally {
+      if (loadingGeneration == revision) loadingGeneration = null;
     }
   }
 
@@ -122,6 +160,7 @@ class _ToolPageState extends State<ToolPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    toolRouteObserver.unsubscribe(this);
     timer.cancel();
     session.cancel();
     super.dispose();
@@ -243,6 +282,8 @@ Future<Map<String, String>?> toolForm(
     navigator.removeRoute(route);
   }
 
+  final page = context.findAncestorStateOfType<_ToolPageState>();
+  page?.closeForm = dismiss;
   final listener = AppLifecycleListener(onStateChange: (state) {
     if (state != AppLifecycleState.resumed) dismiss();
   });
@@ -253,6 +294,7 @@ Future<Map<String, String>?> toolForm(
         ? result
         : null;
   } finally {
+    if (page?.closeForm == dismiss) page?.closeForm = null;
     listener.dispose();
     unawaited(subscription.cancel());
   }

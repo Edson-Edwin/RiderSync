@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/ridersync/platform/session/testsession"
 	"image"
 	"image/png"
 	"mime/multipart"
@@ -45,6 +46,7 @@ func TestHealthHandler(t *testing.T) {
 }
 
 func TestUploadAndRetrieveImage(t *testing.T) {
+	setAuthorityStatus := testsession.Serve(t)
 	t.Setenv("JWT_SECRET", testAuthSecret)
 	dir := t.TempDir()
 	t.Setenv("MEDIA_DIR", dir)
@@ -74,6 +76,17 @@ func TestUploadAndRetrieveImage(t *testing.T) {
 		t.Fatalf("anonymous upload status %d", w.Code)
 	}
 	token := validAuthToken(t, "rider", time.Now().Add(time.Hour))
+	for _, status := range []int{401, 503} {
+		setAuthorityStatus(status)
+		if denied := upload(imageData.Bytes(), token); denied.Code != status {
+			t.Fatalf("authority %d returned %d", status, denied.Code)
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) != 0 {
+			t.Fatal("rejected upload persisted content")
+		}
+	}
+	setAuthorityStatus(200)
 	w := upload(imageData.Bytes(), token)
 	if w.Code != 201 {
 		t.Fatalf("upload status %d: %s", w.Code, w.Body.String())
@@ -83,7 +96,8 @@ func TestUploadAndRetrieveImage(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, result["url"], nil)
 	fetched := httptest.NewRecorder()
 	handleFile(fetched, req)
-	if fetched.Code != 200 || !bytes.Equal(fetched.Body.Bytes(), imageData.Bytes()) {
+	stored, err := png.Decode(fetched.Body)
+	if fetched.Code != 200 || err != nil || stored.Bounds() != image.Rect(0, 0, 2, 2) {
 		t.Fatal("stored image did not round trip")
 	}
 	if w := upload([]byte(`<svg onload="alert(1)"></svg>`), token); w.Code != 415 {

@@ -58,13 +58,34 @@ public class RideController {
         throw ex;
     }
 
+    private static UUID parsePublicationKey(String value) {
+        if (value == null) return null;
+        try {
+            UUID key = UUID.fromString(value);
+            if (key.toString().equalsIgnoreCase(value)) return key;
+        } catch (IllegalArgumentException ignored) {
+            // Report malformed and noncanonical values through the same HTTP contract.
+        }
+        throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Idempotency-Key must be a UUID.");
+    }
+
     @PostMapping
     public ResponseEntity<RideDto.RideResponse> createRide(
             @AuthenticationPrincipal UUID userId,
+            @RequestHeader(name = "Idempotency-Key", required = false) String publicationKey,
             jakarta.servlet.http.HttpServletRequest http,
             @RequestParam(name = "draft_revision",required = false) Long draftRevision,
             @RequestParam(name = "draft_request_id",required = false) UUID draftRequestId,
             @org.springframework.validation.annotation.Validated({jakarta.validation.groups.Default.class, RideDto.Create.class}) @RequestBody RideDto.CreateRideRequest request) {
+        UUID key = parsePublicationKey(publicationKey);
+        if (key != null) {
+            if (http.getParameterMap().containsKey("draft_revision") != (draftRevision != null)
+                    || http.getParameterMap().containsKey("draft_request_id") != (draftRequestId != null)) {
+                throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Provide both draft publication parameters.");
+            }
+            return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                    .body(rideService.createRide(userId, request, key, draftRevision, draftRequestId));
+        }
         if (!http.getParameterMap().containsKey("draft_revision") && !http.getParameterMap().containsKey("draft_request_id")) {
             return ResponseEntity.ok(rideService.createRide(userId, request));
         }

@@ -1,3 +1,5 @@
+import {useQuery} from '@tanstack/react-query';
+import {apiFetch} from '../../api';
 import React, {useState} from 'react';
 import {usePrivateClubPanel} from './privateClubPanel';
 
@@ -16,8 +18,20 @@ function Reviewer({choices, current}) {
   </select></label>;
 }
 
+function ReportDetail({clubId,userId,id}) {
+  const detail = useQuery({
+    queryKey: ['club-incident-detail',userId,clubId,id],
+    queryFn: ({signal}) => apiFetch('/rides/clubs/'+encodeURIComponent(clubId)+'/incidents/'+encodeURIComponent(id),{signal},0),
+    gcTime: 0, retry: false, refetchOnWindowFocus: true, refetchInterval: 15000,
+  });
+  if (detail.isError) return <p role="alert">Report details unavailable.</p>;
+  if (!detail.data) return <p role="status">Loading details…</p>;
+  return <><p>{detail.data.description}</p>{detail.data.response && <p>Reviewer response · {detail.data.response}</p>}</>;
+}
+
 function Reports({clubId, userId, members}) {
-  const {query, action, busy, error, requestId} = usePrivateClubPanel(clubId, userId, 'incidents');
+  const {query, action, busy, error, requestId, page, setPage} = usePrivateClubPanel(clubId, userId, 'incidents');
+  const [opened, setOpened] = useState(null);
   const [subject, setSubject] = useState('');
   const roster = members.filter(m => m.status === 'ACCEPTED');
   const choices = reviewerChoices(roster, userId, subject);
@@ -51,10 +65,11 @@ function Reports({clubId, userId, members}) {
   {!query.data.length && <p>No reports or assignments.</p>}
   <ul className="club-list">{query.data.map(r => <li key={r.id}>
     <strong>{categories[r.category]}</strong> · {r.responded_at ? 'Responded' : 'Awaiting response'}
-    <p>{r.description}</p>
+    <button type="button" aria-expanded={opened===r.id} onClick={()=>setOpened(opened===r.id?null:r.id)}>
+      {opened===r.id?'Hide details':'Read details'}</button>
+    {opened===r.id && <ReportDetail clubId={clubId} userId={userId} id={r.id}/>}
     <p>Reported by {name(r.reporter_id)} · Reviewer {r.reviewer_id ? name(r.reviewer_id) : 'unassigned'}
       {r.subject_id && <> · Concerns {name(r.subject_id)}</>}</p>
-    {r.response && <p><strong>Reviewer response</strong> {r.response}</p>}
     {userId === r.reporter_id && !r.responded_at && <form className="club-actions" onSubmit={event => {
       event.preventDefault();
       const reviewer = new FormData(event.currentTarget).get('reviewer');
@@ -71,7 +86,10 @@ function Reports({clubId, userId, members}) {
       <label>Reply to reporter<textarea required name="response" maxLength={3000} rows={3} /></label>
       <button disabled={busy}>Send private response</button>
     </form>}
-  </li>)}</ul></>;
+  </li>)}</ul>
+  {page>0 && <button onClick={()=>{setOpened(null);setPage(page-1);}}>Previous reports</button>}
+  {query.data.length===25 && <button onClick={()=>{setOpened(null);setPage(page+1);}}>Older reports</button>}
+  </>;
 }
 
 export default function ClubIncidents(props) {

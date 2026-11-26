@@ -12,9 +12,15 @@ class ChatService {
           })}'));
 
   static Future<void> send(String rideId, String content, String key) async {
-    await ApiClient.post('/chat/messages',
+    final saved = await ApiClient.post('/chat/messages',
         headers: {'Idempotency-Key': key},
         body: {'ride_id': rideId, 'content': content});
+    if (saved is! Map ||
+        saved['id'] is! String ||
+        (saved['id'] as String).isEmpty) {
+      throw const FormatException(
+          'Message delivery was not confirmed. Please retry.');
+    }
   }
 
   static Future<void> pin(String rideId, String messageId, bool enabled) async {

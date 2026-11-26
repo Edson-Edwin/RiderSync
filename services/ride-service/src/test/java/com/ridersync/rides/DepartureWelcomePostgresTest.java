@@ -92,6 +92,20 @@ class DepartureWelcomePostgresTest {
             db.update("DELETE FROM rides_schema.ride_participants WHERE ride_id=? AND user_id=?",ride,newcomer);
             assertTrue(welcome.list(club,ride,sweep).requests().isEmpty());
             assertTrue(board.read(ride,owner).followUps().isEmpty());
+            // Active roll call keeps removed riders outstanding. Both leader views must agree.
+            db.update("INSERT INTO rides_schema.ride_participants(ride_id,user_id,role,status) VALUES(?,?,'RIDER','ACCEPTED')",ride,outside);
+            UUID open=UUID.randomUUID();
+            tx.execute(s->board.assign(ride,owner,open,new DepartureBoardService.TaskInput(outside,co,"Private note")));
+            db.update("UPDATE rides_schema.rides SET status='ACTIVE' WHERE id=?",ride);
+            var before=board.read(ride,owner);
+            db.update("DELETE FROM rides_schema.ride_participants WHERE ride_id=? AND user_id=?",ride,outside);
+            var after=board.read(ride,co);
+            assertEquals(before.awaitingConfirmation(),after.awaitingConfirmation());
+            assertTrue(after.members().stream().anyMatch(m->m.userId().equals(outside) && m.role().equals("FORMER_RIDER")));
+            var retained=after.followUps().get(0);
+            assertEquals(open,retained.id()); assertFalse(retained.resolved()); assertEquals(co,retained.assigneeId());
+            assertFalse(retained.note().contains("Private"));
+            assertTrue(tx.execute(s->board.resolve(ride,co,open,true)).followUps().get(0).resolved());
         } finally { db.execute("DROP SCHEMA IF EXISTS rides_schema,auth_schema CASCADE"); }
     }
     private static void denied(Runnable action) {

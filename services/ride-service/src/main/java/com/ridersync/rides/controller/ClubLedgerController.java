@@ -33,6 +33,10 @@ public class ClubLedgerController {
     public ResponseEntity<Ledger> list(@PathVariable UUID club,@AuthenticationPrincipal UUID actor) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ledger.ledger(club,actor));
     }
+    @GetMapping(params="page")
+    public ResponseEntity<Ledger> page(@PathVariable UUID club,@AuthenticationPrincipal UUID actor,@RequestParam int page) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ledger.page(club,actor,page));
+    }
     @PutMapping("/renewals/{member}/{date}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void renewal(@PathVariable UUID club,@PathVariable UUID member,@PathVariable LocalDate date,

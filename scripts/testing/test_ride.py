@@ -1,17 +1,27 @@
+"""Manual smoke check against a disposable gateway."""
+import os
 import requests
 
-auth_resp = requests.post('http://localhost:8081/api/v1/auth/login', json={
-    'email': 'admin@roadsync.com',
-    'password': 'password123'
-})
-token = auth_resp.json().get('access_token')
 
-ride_resp = requests.post('http://localhost:8082/api/v1/rides', json={
-    'title': 'Test Ride',
-    'description': 'Testing',
-    'ride_type': 'PRIVATE',
-    'vehicle_profile': 'motorcycle',
-    'waypoints': []
-}, headers={'Authorization': f'Bearer {token}'})
-print("Ride Status:", ride_resp.status_code)
-print("Ride Response:", ride_resp.text)
+def main():
+    gateway = os.environ["API_GATEWAY_URL"].rstrip("/")
+    auth_resp = requests.post(f"{gateway}/auth/login", json={
+        'email': os.environ["SMOKE_EMAIL"],
+        'password': os.environ["SMOKE_PASSWORD"]
+    }, timeout=10)
+    auth_resp.raise_for_status()
+    token = auth_resp.json().get('access_token')
+
+    ride_resp = requests.post(f"{gateway}/rides", json={
+        'title': 'Test Ride',
+        'description': 'Testing',
+        'ride_type': 'PRIVATE',
+        'vehicle_profile': 'motorcycle',
+        'waypoints': []
+    }, headers={'Authorization': f'Bearer {token}'}, timeout=10)
+    print("Ride Status:", ride_resp.status_code)
+    ride_resp.raise_for_status()
+
+
+if __name__ == "__main__":
+    main()

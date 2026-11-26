@@ -5,6 +5,18 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 class SecureStorage {
   static const _storage = FlutterSecureStorage();
   static int sessionGeneration = 0;
+  static Future<void>? _credentialsReady;
+
+  static Future<void> _writeCredentials(Future<void> Function() write) {
+    final previous = _credentialsReady;
+    final result = previous == null ? write() : previous.then((_) => write());
+    final pending = result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _credentialsReady = pending;
+    pending.then((_) {
+      if (identical(_credentialsReady, pending)) _credentialsReady = null;
+    });
+    return result;
+  }
   static final _sessionChanges = StreamController<int>.broadcast();
   static Stream<int> get sessionChanges => _sessionChanges.stream;
   static void _changeSession() {
@@ -20,27 +32,35 @@ class SecureStorage {
       String? refreshToken,
       bool renewing = false}) async {
     if (!renewing) _changeSession();
-    await _storage.write(key: _accessTokenKey, value: accessToken);
-    if (refreshToken != null) {
-      await _storage.write(key: _refreshTokenKey, value: refreshToken);
-    } else {
-      await _storage.delete(key: _refreshTokenKey);
-    }
+    await _writeCredentials(() async {
+      await _storage.write(key: _accessTokenKey, value: accessToken);
+      if (refreshToken != null) {
+        await _storage.write(key: _refreshTokenKey, value: refreshToken);
+      } else {
+        await _storage.delete(key: _refreshTokenKey);
+      }
+    });
   }
 
   static Future<String?> getAccessToken() async {
+    final pending = _credentialsReady;
+    if (pending != null) await pending;
     return await _storage.read(key: _accessTokenKey);
   }
 
   static Future<String?> getRefreshToken() async {
+    final pending = _credentialsReady;
+    if (pending != null) await pending;
     return await _storage.read(key: _refreshTokenKey);
   }
 
   static Future<void> clearTokens() async {
     _changeSession();
-    await _storage.delete(key: _accessTokenKey);
-    await _storage.delete(key: _refreshTokenKey);
-    await OfflinePackStorage.clear();
+    await _writeCredentials(() async {
+      await _storage.delete(key: _accessTokenKey);
+      await _storage.delete(key: _refreshTokenKey);
+      await OfflinePackStorage.clear();
+    });
   }
 }
 

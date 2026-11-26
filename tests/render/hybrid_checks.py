@@ -7,9 +7,10 @@ import time
 import urllib.request
 import uuid
 from smoke import docker, ok, request
+from publication_recovery import chat_after_lost_response
 
 
-def verify(start, prefix, common, database, redis, rides, token, outsider_token, ride_id, user_id):
+def verify(start, prefix, common, database, redis, rides, token, outsider_token, ride_id, user_id, query):
     env = {**common, 'REDIS_URL': f'redis://{redis}:6379',
            'RIDE_SERVICE_URL': f'http://{prefix}-rides:8080', 'TELEMETRY_MODE': 'redis'}
     # No Kafka configuration allowed in either tracking service in this mode.
@@ -34,9 +35,8 @@ def verify(start, prefix, common, database, redis, rides, token, outsider_token,
 
     healthy(chat); healthy(realtime)
     body = {'ride_id': ride_id, 'content': 'Persistent hybrid chat'}
-    headers = {'Idempotency-Key': 'hybrid-message'}
-    first = ok(chat, '/api/v1/chat/messages', body, token, headers=headers)
-    assert ok(chat, '/api/v1/chat/messages', body, token, headers=headers)['id'] == first['id']
+    first, key = chat_after_lost_response(chat, token, user_id, body, query)
+    headers = {'Idempotency-Key': key}
     assert request(chat, '/api/v1/chat/messages', {**body, 'content': 'changed'}, token, headers=headers)[0] == 409
     docker('restart', prefix+'-chat'); chat = base('chat'); healthy(chat)
     assert ok(chat, '/api/v1/chat/messages?ride_id='+ride_id, token=token)['messages'][0]['id'] == first['id']

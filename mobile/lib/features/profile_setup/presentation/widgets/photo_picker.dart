@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../../../../core/storage/secure_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -26,6 +27,7 @@ class _PhotoPickerState extends State<PhotoPicker> {
   }
 
   Future<void> _pickImage(ImageSource source) async {
+    final generation = SecureStorage.sessionGeneration;
     final picker = ImagePicker();
     try {
       final pickedFile = await picker.pickImage(
@@ -34,7 +36,9 @@ class _PhotoPickerState extends State<PhotoPicker> {
         maxWidth: 1024,
       );
 
-      if (pickedFile != null) {
+      if (pickedFile != null &&
+          mounted &&
+          generation == SecureStorage.sessionGeneration) {
         final file = File(pickedFile.path);
         setState(() {
           _image = file;

@@ -45,11 +45,20 @@ public class DepartureBoardService {
                SELECT p.user_id,p.role FROM rides_schema.ride_participants p JOIN rides_schema.rides r ON r.id=p.ride_id
                WHERE p.ride_id=? AND p.status='ACCEPTED' AND p.user_id<>r.creator_id
                UNION ALL SELECT creator_id,'OWNER' FROM rides_schema.rides WHERE id=?
+               UNION ALL SELECT m.user_id,'FORMER_RIDER' FROM rides_schema.roll_call_members m
+                   JOIN rides_schema.rides r ON r.id=m.ride_id
+                   JOIN rides_schema.roll_calls c ON c.ride_id=m.ride_id
+                   WHERE m.ride_id=? AND NOT m.membership_active AND r.status='ACTIVE' AND m.user_id<>r.creator_id
+                     AND (EXISTS(SELECT FROM rides_schema.departure_follow_ups f WHERE f.ride_id=m.ride_id
+                                 AND f.rider_id=m.user_id AND NOT f.resolved)
+                          OR (NOT m.left_early AND m.rsvp<>'NOT_GOING' AND CASE c.phase
+                             WHEN 'DEPARTURE' THEN NOT m.departure_confirmed AND m.rsvp<>'LATE'
+                             WHEN 'CHECKPOINT' THEN m.last_checkpoint<>c.checkpoint_number ELSE NOT m.finished END))
             ) SELECT r.user_id,r.role,coalesce(m.rsvp,'UNKNOWN'),coalesce(m.departure_confirmed,false),coalesce(m.left_early,false)
               FROM roster r LEFT JOIN rides_schema.roll_call_members m ON m.ride_id=? AND m.user_id=r.user_id
               ORDER BY r.user_id
             """, (rs,n)->new Member(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),rs.getBoolean(4),rs.getBoolean(5)),
-            ride,ride,ride);
+            ride,ride,ride,ride);
     }
     private Board snapshot(UUID ride, Access access) {
         var members = members(ride);

@@ -12,7 +12,7 @@ const write = async (revision, draft) => {
   return server;
 };
 beforeEach(() => {
-  vi.useFakeTimers(); sessionStorage.clear();
+  vi.useFakeTimers(); sessionStorage.clear(); localStorage.clear();
   server = { revision: 0, draft: null };
   api = { get: vi.fn(async () => server), save: vi.fn(write), remove: vi.fn(rev => write(rev, null)), publish: vi.fn() };
 });
@@ -86,11 +86,15 @@ it('reuses the original publication request and revision after a lost response f
   api.publish.mockImplementationOnce(async () => { await write(1, null); throw new TypeError('timeout'); }).mockResolvedValueOnce({ id: 'ride' });
   await expect(editor.publish(payload)).rejects.toThrow('timeout');
   const token = api.publish.mock.calls[0][1];
-  editor.close();
+  editor.close(); sessionStorage.clear();
+  // A second device may already have started another draft before this tab reopens.
+  await write(2, { ...newRideDraft(), title: 'Next outing' });
   const again = make(); await again.load();
   expect(again.snapshot()).toMatchObject({ status: 'publish-unknown', revision: 1 });
   expect(api.publish).toHaveBeenCalledTimes(1);
-  await again.publish(payload);
+  await expect(again.publish()).resolves.toEqual({ id: 'ride' });
+  expect(api.publish.mock.calls[1][0]).toEqual(payload);
+  expect(server.draft.title).toBe('Next outing');
   expect(api.publish.mock.calls[1][1]).toEqual(token);
   expect(sessionStorage.getItem('ride-api:account-a')).toBeNull();
 });

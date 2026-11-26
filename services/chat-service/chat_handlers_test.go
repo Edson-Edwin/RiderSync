@@ -17,7 +17,7 @@ func TestChatGroupAPIAndMembership(t *testing.T) {
 	previous := store
 	store = &ChatStore{messages: map[string][]ChatMessage{}, touched: map[string]time.Time{}, rooms: map[string]ChatRoom{}}
 	defer func() { store = previous }()
-	var denied atomic.Bool
+	var denied, rosterUnavailable atomic.Bool
 	rides := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if denied.Load() {
@@ -25,6 +25,10 @@ func TestChatGroupAPIAndMembership(t *testing.T) {
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/participants") {
+			if rosterUnavailable.Load() {
+				w.WriteHeader(503)
+				return
+			}
 			w.Write([]byte(`[{"user_id":"one","full_name":"Alice","status":"ACCEPTED"},{"userId":"two","fullName":"Bob","status":"ACCEPTED"},{"userId":"two","status":"ACCEPTED"},{"userId":"invited","status":"INVITED"}]`))
 			return
 		}
@@ -58,6 +62,14 @@ func TestChatGroupAPIAndMembership(t *testing.T) {
 	if message.SenderID != "one" || message.SenderName != "Alice" || message.RecipientCount != 1 || time.Since(message.Timestamp) > time.Second {
 		t.Fatalf("untrusted message %+v", message)
 	}
+	rosterUnavailable.Store(true)
+	if retry := call(handleMessages, "one", "POST", "/chat/messages", `{"ride_id":"ride","content":"Hello 👋"}`); retry.Code != 201 || !strings.Contains(retry.Body.String(), message.ID) {
+		t.Fatal("committed retry depended on a later roster lookup")
+	}
+	if conflict := call(handleMessages, "one", "POST", "/chat/messages", `{"ride_id":"ride","content":"different"}`); conflict.Code != 409 {
+		t.Fatal("conflicting retry returned original")
+	}
+	rosterUnavailable.Store(false)
 	receipt := `{"ride_id":"ride","message_ids":["` + message.ID + `"],"state":"read"}`
 	if w = call(handleReceipts, "two", "POST", "/chat/receipts", receipt); w.Code != 200 || !strings.Contains(w.Body.String(), `"updated":1`) {
 		t.Fatalf("read failed %s", w.Body.String())

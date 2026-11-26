@@ -53,4 +53,22 @@ class HostedRoutingTest {
         assertThrows(ResponseStatusException.class, () -> client.calculateRoute(points));
         server.verify();
     }
+    @Test void osrmReturnsAnAsymmetricMatrixInOneCallAndRoadTotalsInRouteUnits() {
+        var client=new GraphHopperClient("http://unused");
+        ReflectionTestUtils.setField(client,"provider","osrm");
+        ReflectionTestUtils.setField(client,"routingApiUrl","http://local-osrm");
+        var server=MockRestServiceServer.bindTo((RestTemplate)ReflectionTestUtils.getField(client,"restTemplate")).build();
+        var a=new RideDto.WaypointRequest(); a.setLatitude(9.0); a.setLongitude(76.0);
+        var b=new RideDto.WaypointRequest(); b.setLatitude(10.0); b.setLongitude(77.0);
+        server.expect(requestTo("http://local-osrm/table/v1/driving/76.0,9.0;77.0,10.0?annotations=distance"))
+            .andRespond(withSuccess("{\"code\":\"Ok\",\"distances\":[[0,100],[150,0]]}",MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://local-osrm/route/v1/driving/76.0,9.0;77.0,10.0?overview=false"))
+            .andRespond(withSuccess("{\"code\":\"Ok\",\"routes\":[{\"distance\":1000,\"duration\":120}]}",MediaType.APPLICATION_JSON));
+        assertTrue(client.usesHostedMatrix());
+        var matrix=client.calculateDistanceMatrix(List.of(a,b));
+        assertEquals(100,matrix[0][1]); assertEquals(150,matrix[1][0]);
+        var route=client.calculateRoute(List.of(a,b));
+        assertEquals(1.0,route.getDistanceKm()); assertEquals(2.0,route.getDurationMin());
+        server.verify();
+    }
 }

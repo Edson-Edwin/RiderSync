@@ -12,17 +12,25 @@ const _categories = {
   'NEAR_MISS': 'Near miss'
 };
 
-class ClubIncidentScreen extends StatelessWidget {
+class ClubIncidentScreen extends StatefulWidget {
   final String clubId, userId;
   const ClubIncidentScreen(
       {super.key, required this.clubId, required this.userId});
   @override
+  State<ClubIncidentScreen> createState() => _ClubIncidentScreenState();
+}
+
+class _ClubIncidentScreenState extends State<ClubIncidentScreen> {
+  int page = 0;
+  @override
   Widget build(BuildContext context) {
-    final club = Clubs(clubId), path = '${club.path}/incidents';
+    final club = Clubs(widget.clubId), path = '${club.path}/incidents';
+    final userId = widget.userId;
     return ToolPage(
+        key: ValueKey(page),
         title: 'Private incident reports',
         load: () async => {
-              'reports': await ApiClient.get(path),
+              'reports': await ApiClient.get('$path?summary=true&page=$page'),
               'members': (await club.read()).members
             },
         content: (ctx, d, write) {
@@ -109,11 +117,27 @@ class ClubIncidentScreen extends StatelessWidget {
                           children: [
                             Text(_categories[r['category']] ?? 'Report',
                                 style: Theme.of(ctx).textTheme.titleMedium),
-                            Text(r['description']),
+                            TextButton(
+                                child: const Text('Read details'),
+                                onPressed: () => Navigator.push(
+                                    ctx,
+                                    MaterialPageRoute(
+                                        builder: (_) => ToolPage(
+                                            title: 'Report details',
+                                            load: () async => Json.from(
+                                                await ApiClient.get(
+                                                    "$path/${r['id']}")),
+                                            content: (_, detail, __) => [
+                                                  Text(detail['description']),
+                                                  if (detail['response'] !=
+                                                      null)
+                                                    Text(
+                                                        "Reviewer response · ${detail['response']}")
+                                                ])))),
                             Text(
                                 "Reviewer: ${names[r['reviewer_id']] ?? 'Unassigned'}"),
                             if (r['responded_at'] != null)
-                              Text("Response: ${r['response']}")
+                              const Text('Responded')
                             else
                               const Text('Awaiting response'),
                             if (r['responded_at'] == null &&
@@ -149,6 +173,14 @@ class ClubIncidentScreen extends StatelessWidget {
                                   },
                                   child: const Text('Change reviewer')),
                           ]))),
+            if (page > 0)
+              TextButton(
+                  onPressed: () => setState(() => page--),
+                  child: const Text('Previous reports')),
+            if (rows(d['reports']).length == 25)
+              TextButton(
+                  onPressed: () => setState(() => page++),
+                  child: const Text('Older reports')),
           ];
         });
   }
@@ -172,17 +204,25 @@ int rupeesToMinor(String raw) {
 String _money(int minor) =>
     '₹${minor ~/ 100}.${(minor % 100).toString().padLeft(2, '0')}';
 
-class ClubLedgerScreen extends StatelessWidget {
+class ClubLedgerScreen extends StatefulWidget {
   final String clubId, userId;
   const ClubLedgerScreen(
       {super.key, required this.clubId, required this.userId});
   @override
+  State<ClubLedgerScreen> createState() => _ClubLedgerScreenState();
+}
+
+class _ClubLedgerScreenState extends State<ClubLedgerScreen> {
+  int page = 0;
+  @override
   Widget build(BuildContext context) {
-    final club = Clubs(clubId), path = '${club.path}/ledger';
+    final club = Clubs(widget.clubId), path = '${club.path}/ledger';
+    final userId = widget.userId;
     return ToolPage(
+        key: ValueKey(page),
         title: 'Renewals and expenses',
         load: () async {
-          final ledger = Json.from(await ApiClient.get(path));
+          final ledger = Json.from(await ApiClient.get('$path?page=$page'));
           if (ledger['can_manage'] == true) {
             ledger['members'] = (await club.read()).members;
           }
@@ -324,6 +364,15 @@ class ClubLedgerScreen extends StatelessWidget {
                                   },
                                   child: const Text('Finalize split')),
                           ]))),
+            if (page > 0)
+              TextButton(
+                  onPressed: () => setState(() => page--),
+                  child: const Text('Previous ledger page')),
+            if (['renewals', 'expenses', 'trips']
+                .any((key) => rows(d[key]).length == 25))
+              TextButton(
+                  onPressed: () => setState(() => page++),
+                  child: const Text('More ledger records')),
             OutlinedButton.icon(
                 icon: const Icon(Icons.copy),
                 label: const Text('Copy ledger as CSV'),

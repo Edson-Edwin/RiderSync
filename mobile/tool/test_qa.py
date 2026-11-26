@@ -150,7 +150,7 @@ class AndroidDeviceTargetTests(unittest.TestCase):
                         if stage == 'android-qa-package':
                             self.assertEqual(args, [str(aapt), 'dump', 'badging', str(apk)])
                             badging = output / 'badging.log'
-                            badging.write_text(f"package: name='com.example.roadsync_mobile{suffix}'\n")
+                            badging.write_text(f"package: name='io.ridersync.mobile{suffix}'\n")
                             return badging
 
                     with patch.dict(os.environ, {'RIDERSYNC_ANDROID_QA': '', 'ANDROID_HOME': str(sdk)}), \

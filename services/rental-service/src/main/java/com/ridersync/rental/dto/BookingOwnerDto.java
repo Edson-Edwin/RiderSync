@@ -38,6 +38,8 @@ public class BookingOwnerDto {
     public String getRenterName() { return renterName; }
     public void setRenterName(String renterName) { this.renterName = renterName; }
 
+    public String getCursor() { return BookingCursor.encode(createdAt,id); }
+
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
 

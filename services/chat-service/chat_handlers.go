@@ -145,6 +145,23 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 			chatError(w, 400, "Idempotency key too long")
 			return
 		}
+		if key != "" {
+			saved, found, err := priorMessage(r.Context(), user, input.RideID, key)
+			if err != nil {
+				chatError(w, 503, "Chat storage unavailable. Please retry.")
+				return
+			}
+			if found {
+				if saved.Content != input.Content || !sameMetadata(saved.Metadata, input.Metadata) {
+					chatError(w, 409, errIdempotencyConflict.Error())
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusCreated)
+				json.NewEncoder(w).Encode(saved)
+				return
+			}
+		}
 		participants, err := acceptedChatParticipants(r, input.RideID)
 		if err != nil {
 			chatError(w, 503, "Ride participants are unavailable. Please retry.")

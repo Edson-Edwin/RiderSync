@@ -103,6 +103,12 @@ class ClubOperationsPostgresTest {
             tx.execute(s->clubs.moderate(club,owner,delegate,"remove"));
             assertFalse(clubs.hasDuty(club,delegate,Duty.ROUTES));
             assertTrue(duties.board(club,officer,null).audit().stream().anyMatch(a->a.action().equals("ENDED") && a.duty().equals("ROUTES") && a.actorName().equals("Nia")));
+            db.update("DELETE FROM rides_schema.club_members WHERE club_id=? AND user_id=?",club,delegate);
+            assertTrue(duties.board(club,officer,null).audit().stream().anyMatch(a->a.action().equals("ENDED")
+                    && !a.targetName().equals("Former member")));
+            db.update("DELETE FROM auth_schema.users WHERE id=?",delegate);
+            assertTrue(duties.board(club,officer,null).audit().stream().anyMatch(a->a.action().equals("ENDED")
+                    && a.targetName().equals("Former member")));
             assertEquals(0,db.queryForObject("SELECT count(*) FROM rides_schema.club_duties WHERE club_id=? AND user_id=?",Integer.class,club,delegate));
         } finally {
             db.execute("DROP SCHEMA IF EXISTS rides_schema, auth_schema CASCADE");

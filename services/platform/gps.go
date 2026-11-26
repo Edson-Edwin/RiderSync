@@ -45,7 +45,7 @@ func SaveGPSLocation(ctx context.Context, client *redis.Client, update GPSLocati
 		return err
 	}
 	return saveGPSLocation.Run(ctx, client,
-		[]string{"rider:" + update.UserID + ":loc", "riders:geo", "ride:" + update.RideID + ":riders", "rider:" + update.UserID + ":ts", "gps:active:timestamps"},
+		[]string{"rider:" + update.UserID + ":loc", "riders:geo", "ride:" + update.RideID + ":riders", "rider:" + update.UserID + ":ts", "gps:active:timestamps", "ride:" + update.RideID + ":rider-activity"},
 		update.Timestamp.UnixMicro(), payload, update.Longitude, update.Latitude, update.UserID, update.SpeedKmh, time.Now().Add(-5*time.Minute).UnixMicro()).Err()
 }
 
@@ -70,5 +70,18 @@ else redis.call('ZREM',KEYS[2],ARGV[5]) end
 redis.call('ZADD',KEYS[5],ARGV[1],ARGV[5])
 redis.call('EXPIRE',KEYS[2],300)
 redis.call('EXPIRE',KEYS[5],300)
-redis.call('SADD',KEYS[3],ARGV[5]);redis.call('EXPIRE',KEYS[3],86400)
+local staleMembers=redis.call('ZRANGEBYSCORE',KEYS[6],'-inf',ARGV[7],'LIMIT',0,128)
+for _,member in ipairs(staleMembers) do
+ redis.call('SREM',KEYS[3],member)
+ redis.call('ZREM',KEYS[6],member)
+end
+if tonumber(ARGV[6]) == -1 or tonumber(ARGV[1]) <= tonumber(ARGV[7]) then
+ redis.call('SREM',KEYS[3],ARGV[5])
+ redis.call('ZREM',KEYS[6],ARGV[5])
+else
+ redis.call('SADD',KEYS[3],ARGV[5])
+ redis.call('ZADD',KEYS[6],ARGV[1],ARGV[5])
+end
+redis.call('EXPIRE',KEYS[3],300)
+redis.call('EXPIRE',KEYS[6],300)
 return 1`)

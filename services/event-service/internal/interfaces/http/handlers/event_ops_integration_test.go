@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/ridersync/platform/session/testsession"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 )
 
 func TestEventOpsStaffAndGuestsPostgres(t *testing.T) {
+	testsession.Serve(t)
 	address := os.Getenv("EVENT_OPS_TEST_DATABASE_URL")
 	if address == "" {
 		t.Skip("set EVENT_OPS_TEST_DATABASE_URL to run event guest and staff checks")

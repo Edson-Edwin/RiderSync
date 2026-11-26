@@ -52,12 +52,14 @@ public class RideControllerTest {
 
     @MockitoBean
     private JwtTokenProvider jwtTokenProvider;
+    @MockitoBean private com.ridersync.rides.security.SessionAuthority authority;
 
     @Autowired
     private ObjectMapper objectMapper;
 
     @BeforeEach
     public void setup() {
+        when(authority.current(TOKEN)).thenReturn(new com.ridersync.rides.security.SessionAuthority.Current(USER_ID,"ROLE_USER"));
         when(jwtTokenProvider.authenticate(TOKEN)).thenReturn(new JwtTokenProvider.Identity(USER_ID, "ROLE_USER"));
     }
 

@@ -31,7 +31,7 @@ func TestIntegration_RateLimiter(t *testing.T) {
 	defer rdb.Close()
 
 	// Setup a mock handler using the rate limiter middleware
-	handler := withAuth(func(w http.ResponseWriter, r *http.Request) {
+	handler := withOptionalAuth(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 

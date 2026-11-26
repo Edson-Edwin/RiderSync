@@ -2,6 +2,9 @@ package kafka
 
 import (
 	"context"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"os"
 	"testing"
 	"time"
 
@@ -14,7 +17,23 @@ import (
 )
 
 func setupTestDB(t *testing.T) (*pgxpool.Pool, func()) {
+	t.Helper()
 	ctx := context.Background()
+	if address := os.Getenv("EVENT_OPS_TEST_DATABASE_URL"); address != "" {
+		admin, err := pgxpool.New(ctx, address)
+		require.NoError(t, err)
+		t.Cleanup(admin.Close)
+		schema := pgx.Identifier{"relay_" + uuid.NewString()[:8]}.Sanitize()
+		_, err = admin.Exec(ctx, "CREATE SCHEMA "+schema)
+		require.NoError(t, err)
+		t.Cleanup(func() { _, err := admin.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE"); require.NoError(t, err) })
+		config, err := pgxpool.ParseConfig(address)
+		require.NoError(t, err)
+		config.ConnConfig.RuntimeParams["search_path"] = schema + ",public"
+		pool, err := pgxpool.NewWithConfig(ctx, config)
+		require.NoError(t, err)
+		return pool, pool.Close
+	}
 
 	postgresContainer, err := postgres.RunContainer(ctx,
 		testcontainers.WithImage("postgres:15-alpine"),
@@ -24,10 +43,13 @@ func setupTestDB(t *testing.T) (*pgxpool.Pool, func()) {
 		testcontainers.WithWaitStrategy(
 			wait.ForLog("database system is ready to accept connections").
 				WithOccurrence(2).
-				WithStartupTimeout(5*time.Second),
+				WithStartupTimeout(45*time.Second),
 		),
 	)
 	if err != nil {
+		if !testing.Short() {
+			t.Fatalf("required PostgreSQL fixture: %v", err)
+		}
 		t.Skipf("failed to start postgres container: %s", err)
 		return nil, func() {}
 	}

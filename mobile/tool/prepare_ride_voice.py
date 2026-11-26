@@ -52,11 +52,11 @@ def prepare(source: Path, output: Path) -> None:
 
         gradle = output / 'android/app/build.gradle.kts'
         text = gradle.read_text()
-        application_id = 'applicationId = "com.example.roadsync_mobile"'
+        application_id = 'applicationId = "io.ridersync.mobile"'
         flutter_plugin = '    id("dev.flutter.flutter-gradle-plugin")'
         if text.count(application_id) != 1 or text.count(flutter_plugin) != 1:
             raise ValueError('The Android application ID or plugin configuration could not be isolated.')
-        gradle.write_text(text.replace(application_id, 'applicationId = "com.example.roadsync_mobile.voice"')
+        gradle.write_text(text.replace(application_id, 'applicationId = "io.ridersync.mobile.voice"')
                           .replace(flutter_plugin, '    id("org.jetbrains.kotlin.android")\n' + flutter_plugin)
                           + '\nkotlin {\n    compilerOptions {\n'
                           + '        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)\n'

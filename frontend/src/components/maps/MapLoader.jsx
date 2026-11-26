@@ -56,6 +56,10 @@ function DraftMap({ editor, state, legacyKey }) {
       <button type="button" onClick={() => navigate('/maps?draft=1', { replace: true })}>Use account draft instead</button></section>;
   }
   if (!state.draft) return <section><p>No ride draft is saved.</p><button onClick={back}>Open ride form</button></section>;
+  const onPublished = created => {
+        client.invalidateQueries({ queryKey: ['rides'] }); client.invalidateQueries({ queryKey: ['my_rides', user.id] });
+        navigate(`/rides/${created.id}`, { replace: true, state: { publishedRideId: created.id } });
+      };
   const d = state.draft;
   const mapDraft = { ...d, ...draftDeparture(d), vehicleProfile: d.vehicle_profile, imageUrl: d.image_url,
     mapWaypoints: d.waypoints.map(w => ({ id: w.id, name: w.name, lat: w.latitude, lon: w.longitude, stop_plan: w.stop_plan })) };
@@ -63,12 +67,9 @@ function DraftMap({ editor, state, legacyKey }) {
     <GeospatialExplorer key={state.epoch} rideDraft={mapDraft} onChangeRideDraft={change}
       onBackToHome={back} onCancelRideDraft={back} publishAccountDraft={editor.publish}
       draftPublishBlocked={d.cover_upload_pending || ['conflict','load-error','loading'].includes(state.status)}
-      onRideCreatedSuccess={created => {
-        client.invalidateQueries({ queryKey: ['rides'] }); client.invalidateQueries({ queryKey: ['my_rides', user.id] });
-        navigate(`/rides/${created.id}`, { replace: true, state: { publishedRideId: created.id } });
-      }} />
+      onRideCreatedSuccess={onPublished} />
     <aside className="map-draft-controls">
-      <DraftControls editor={editor} state={state} onDiscard={back} />
+      <DraftControls editor={editor} state={state} onDiscard={back} onPublished={onPublished} />
       {d.cover_upload_pending && <p>Return to the ride form to reselect or remove the interrupted cover.</p>}
       <button type="button" onClick={back}>Back to ride form</button>
     </aside>

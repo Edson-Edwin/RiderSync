@@ -1,4 +1,6 @@
+import { pendingRidePublication, publishRide, forgetRidePublication } from './lib/ridePublication';
 import { readBrowserStorage, writeBrowserStorage } from './lib/browserStorage';
+import { usePagedRows } from './hooks/usePagedRows';
 import { readPage } from './lib/pagination';
 import { createApiRouter } from './apiRouting';
 import { createRealtimeClock } from './lib/realtimeClock';
@@ -16,46 +18,83 @@ if (!rawApiUrl.endsWith('/api/v1')) {
 
 const API_BASE = rawApiUrl;
 
-let inMemoryToken = null;
-let inMemoryRefreshToken = null;
+const accessKey = 'ridersync_token';
+const refreshKey = 'ridersync_refresh_token';
+const sessionKey = 'ridersync_session_id';
+const readCredential = key => readBrowserStorage('localStorage', key);
+let inMemoryToken = readCredential(accessKey);
+let inMemoryRefreshToken = readCredential(refreshKey);
+let storedSession = readCredential(sessionKey);
+let blockedRefresh = null;
 let authSession = 0;
 
-export function setAuthToken(token, refreshToken = null, renewing = false) {
-  const changed = !renewing && token !== inMemoryToken;
-  if (!token && inMemoryToken) window.dispatchEvent(new Event('ridersync:logout'));
-  inMemoryToken = token;
-  if (token) {
-    writeBrowserStorage('localStorage', 'ridersync_token', token);
-  } else {
-    writeBrowserStorage('localStorage', 'ridersync_token', null);
-  }
+// Only the backend authenticates JWTs. These claims distinguish a credential
+// rotation from a different rider or role when an older tab has no session ID.
+function credentialOwner(token, withRole = true) {
+  try {
+    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const claims = JSON.parse(atob(payload));
+    return typeof claims.sub === 'string' && claims.sub
+      ? JSON.stringify([claims.iss, claims.sub, withRole ? claims.role : null]) : null;
+  } catch { return null; }
+}
 
-  if (refreshToken !== null || !token) {
+function synchronizeSession() {
+  const marker = readCredential(sessionKey);
+  const access = readCredential(accessKey);
+  const refresh = readCredential(refreshKey);
+  let switched = marker !== storedSession;
+  if (!switched && access !== inMemoryToken) {
+    const previousOwner = credentialOwner(inMemoryToken);
+    switched = !previousOwner || previousOwner !== credentialOwner(access);
+  }
+  if (switched && marker === storedSession && inMemoryToken && refresh === inMemoryRefreshToken) {
+    // Legacy writers can update the access and refresh keys in separate turns.
+    blockedRefresh = refresh;
+  } else if (refresh !== blockedRefresh || marker !== storedSession) {
+    blockedRefresh = null;
+  }
+  storedSession = marker;
+  inMemoryToken = access;
+  inMemoryRefreshToken = refresh;
+  if (!switched) return;
+  ++authSession;
+  window.dispatchEvent(new Event('ridersync:auth-session'));
+  window.dispatchEvent(new Event('ridersync:external-session'));
+}
+
+if (typeof window !== 'undefined') window.addEventListener('storage', event => {
+  if ([null, accessKey, refreshKey, sessionKey].includes(event.key)) synchronizeSession();
+});
+
+export function setAuthToken(token, refreshToken = null, renewing = false) {
+  synchronizeSession();
+  const changed = !renewing && token !== inMemoryToken;
+  const loggedOut = !token && Boolean(inMemoryToken);
+  inMemoryToken = token;
+  writeBrowserStorage('localStorage', accessKey, token);
+  if (refreshToken !== null || !token || changed) {
+    blockedRefresh = null;
     inMemoryRefreshToken = refreshToken;
-    if (refreshToken) {
-      writeBrowserStorage('localStorage', 'ridersync_refresh_token', refreshToken);
-    } else {
-      writeBrowserStorage('localStorage', 'ridersync_refresh_token', null);
-    }
+    writeBrowserStorage('localStorage', refreshKey, refreshToken);
   }
   if (changed) {
+    storedSession = Array.from(crypto.getRandomValues(new Uint32Array(4)), part => part.toString(16).padStart(8, '0')).join('');
+    writeBrowserStorage('localStorage', sessionKey, storedSession);
     ++authSession;
     window.dispatchEvent(new Event('ridersync:auth-session'));
   }
+  if (loggedOut) window.dispatchEvent(new Event('ridersync:logout'));
 }
 
 export function getAuthToken() {
-  if (!inMemoryToken) {
-    inMemoryToken = readBrowserStorage('localStorage', 'ridersync_token');
-  }
+  synchronizeSession();
   return inMemoryToken;
 }
 
 export function getRefreshToken() {
-  if (!inMemoryRefreshToken) {
-    inMemoryRefreshToken = readBrowserStorage('localStorage', 'ridersync_refresh_token');
-  }
-  return inMemoryRefreshToken;
+  synchronizeSession();
+  return !inMemoryToken || blockedRefresh === inMemoryRefreshToken ? null : inMemoryRefreshToken;
 }
 
 export class APIError extends Error {
@@ -75,7 +114,12 @@ let pendingRefresh = null;
 
 /** One total deadline covers response bodies, backoff and safe retries. */
 export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 300) {
-  const currentAccount = () => options.accountSession == null || options.accountSession === authSession;
+  synchronizeSession();
+  const accountSession = options.accountSession ?? authSession;
+  const currentAccount = () => {
+    synchronizeSession();
+    return accountSession === authSession;
+  };
   if (!currentAccount() || options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   const target = resolveApi(endpoint);
   const token = getAuthToken();
@@ -97,7 +141,7 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
   const retrySafe = !options.method || ['GET', 'HEAD'].includes(options.method.toUpperCase()) || Boolean(options.headers?.['Idempotency-Key']);
   const again = async (nextRetries = retries, nextDelay = delayMs, refreshed = false) => {
     if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    return apiFetch(endpoint, { ...options, _deadline: deadline, _retry: options._retry || refreshed }, nextRetries, nextDelay);
+    return apiFetch(endpoint, { ...options, accountSession, _deadline: deadline, _retry: options._retry || refreshed }, nextRetries, nextDelay);
   };
   try {
     const response = await fetch(target.url, {
@@ -120,8 +164,8 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
     if (response.status === 401 && !options._retry && !['/auth/login', '/auth/refresh'].includes(endpoint)) {
       if (token !== getAuthToken() && getAuthToken()) return again(retries, delayMs, true);
       const refreshToken = getRefreshToken();
-      if (!pendingRefresh || pendingRefresh.token !== refreshToken) {
-        const refresh = { token: refreshToken };
+      if (!pendingRefresh || pendingRefresh.token !== refreshToken || pendingRefresh.account !== accountSession) {
+        const refresh = { token: refreshToken, account: accountSession };
         refresh.promise = AuthAPI.refresh().finally(() => { if (pendingRefresh === refresh) pendingRefresh = null; });
         pendingRefresh = refresh;
       }
@@ -135,7 +179,7 @@ export async function apiFetch(endpoint, options = {}, retries = 2, delayMs = 30
           })]);
         } finally { if (abort) controller.signal.removeEventListener('abort', abort); }
       } catch (error) {
-        if ([400, 401, 403].includes(error.status) && getRefreshToken() === refreshToken) setAuthToken(null, null);
+        if (currentAccount() && [400, 401, 403].includes(error.status) && getRefreshToken() === refreshToken) setAuthToken(null, null);
         throw error;
       }
       return again(retries, delayMs, true);
@@ -208,6 +252,8 @@ export const AuthAPI = {
   },
 
   refresh: async () => {
+    synchronizeSession();
+    const account = authSession;
     const rToken = getRefreshToken();
     if (!rToken) throw new APIError('Session expired. Please log in again.', 401);
     const target = resolveApi('/auth/refresh');
@@ -218,10 +264,15 @@ export const AuthAPI = {
         method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ refresh_token: rToken }) });
       if (!response.ok) throw new APIError(response.status >= 500 ? 'Authentication service unavailable. Please retry.' : 'Session expired. Please log in again.', response.status);
       const res = await response.json();
-      if (getRefreshToken() !== rToken) throw new APIError('The session changed. Please retry.');
+      synchronizeSession();
+      if (account !== authSession || getRefreshToken() !== rToken) throw new APIError('The session changed. Please retry.');
       const access = res.accessToken || res.access_token;
       if (!access) throw new APIError('Authentication returned an invalid response. Please retry.');
-      setAuthToken(access, res.refreshToken || res.refresh_token || rToken, true);
+      const owner = credentialOwner(inMemoryToken, false);
+      if (owner && owner !== credentialOwner(access, false)) throw new APIError('Authentication returned a different rider. Please sign in again.');
+      const roleChanged = owner && credentialOwner(inMemoryToken) !== credentialOwner(access);
+      setAuthToken(access, res.refreshToken || res.refresh_token || rToken, !roleChanged);
+      if (roleChanged) window.dispatchEvent(new Event('ridersync:external-session'));
       return access;
     } finally { clearTimeout(timeout); }
   },
@@ -330,6 +381,27 @@ export const EmergencyContactAPI = {
   },
 };
 
+function ridePublicationScope() {
+  const owner = credentialOwner(getAuthToken(), false);
+  return owner ? `ridersync:ride-publication:${resolveApi('/rides').url}:${owner}` : null;
+}
+
+function submitRidePublication(rideData, key) {
+  const scope = ridePublicationScope();
+  const accountSession = authSession;
+  return publishRide(scope, rideData, async (body, requestId) => {
+    try {
+      return await apiFetch('/rides', {
+        method: 'POST', headers: { 'Idempotency-Key': requestId }, body, accountSession,
+      }, 0);
+    } catch (error) {
+      synchronizeSession();
+      if (accountSession !== authSession) throw new DOMException('Account changed.', 'AbortError');
+      throw error;
+    }
+  }, key);
+}
+
 export const RidesAPI = {
   listPage: async (params = {}, options = {}) => {
     const limit = params.limit ?? 24;
@@ -351,12 +423,11 @@ export const RidesAPI = {
     return await apiFetch(`/rides/${id}`);
   },
 
-  create: async (rideData) => {
-    return await apiFetch('/rides', {
-      method: 'POST',
-      body: JSON.stringify(rideData),
-    });
-  },
+  publicationSession: () => { synchronizeSession(); return authSession; },
+  pendingPublication: () => pendingRidePublication(ridePublicationScope()),
+  dismissPublication: key => forgetRidePublication(ridePublicationScope(), key),
+  retryPublication: key => submitRidePublication(undefined, key),
+  create: rideData => submitRidePublication(rideData),
 
   update: async (id, rideData) => {
     return await apiFetch(`/rides/${id}`, {
@@ -574,8 +645,10 @@ export const AdminAPI = {
   getSystemHealth: async () => {
     return await apiFetch('/admin/health');
   },
-  listUsers: async () => {
-    return await apiFetch('/admin/users');
+  listUsers: async (after, size = 50, signal) => {
+    const query = new URLSearchParams({size});
+    if (after) query.set('after', after);
+    return await apiFetch('/admin/users?' + query, {signal});
   },
   createUser: async (userData) => {
     return await apiFetch('/admin/users', {
@@ -614,11 +687,7 @@ export const queryKeys = {
 };
 
 export function useAdminUsersQuery(options = {}) {
-  return useQuery({
-    queryKey: queryKeys.adminUsers,
-    queryFn: () => AdminAPI.listUsers(),
-    ...options,
-  });
+  return usePagedRows(queryKeys.adminUsers, AdminAPI.listUsers, user => user.id, options);
 }
 
 export function useSystemHealthQuery(options = {}) {

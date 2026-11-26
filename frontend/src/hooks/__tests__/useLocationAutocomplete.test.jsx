@@ -29,7 +29,7 @@ describe('route planner location search', () => {
     const { result } = renderHook(() => useLocationAutocomplete());
     act(() => result.current.searchWaypoint('destination', 'Vagamon'));
     await sendSearch();
-    await act(() => requests[0].resolve({ results: [vagamon] }));
+    await act(async () => requests[0].resolve({ results: [vagamon] }));
     const selectFromPreviousRender = result.current.isCurrentResult;
     expect(selectFromPreviousRender('destination', vagamon)).toBe(true);
 
@@ -42,9 +42,9 @@ describe('route planner location search', () => {
     expect(requests[1].signal.aborted).toBe(true);
     await sendSearch();
     expect(requests[2].url).toContain('Kochi+International+Airport');
-    await act(() => requests[1].resolve({ results: [vagamon] }));
+    await act(async () => requests[1].resolve({ results: [vagamon] }));
     expect(result.current.searchResults).toEqual([]);
-    await act(() => requests[2].resolve({ results: [airport, { ...vagamon, longitude: 181 }] }));
+    await act(async () => requests[2].resolve({ results: [airport, { ...vagamon, longitude: 181 }] }));
     expect(result.current.searchResults).toEqual([airport]);
     expect(result.current.isCurrentResult('destination', airport)).toBe(false);
     expect(result.current.isCurrentResult('stopover', airport)).toBe(true);
@@ -56,16 +56,16 @@ describe('route planner location search', () => {
     await sendSearch();
     act(() => result.current.searchWaypoint('start', 'Second try'));
     await sendSearch();
-    await act(() => requests[0].reject(new Error('Old request failed')));
+    await act(async () => requests[0].reject(new Error('Old request failed')));
     expect(result.current.searchError).toBeNull();
-    await act(() => requests[1].reject(new Error('Search unavailable')));
+    await act(async () => requests[1].reject(new Error('Search unavailable')));
     expect(result.current.searchError).toBe('Search unavailable');
     expect(result.current.searchResults).toEqual([]);
 
     act(() => result.current.searchWaypoint('start', 'Retry'));
     expect(result.current.searchError).toBeNull();
     await sendSearch();
-    await act(() => requests[2].resolve({ results: [] }));
+    await act(async () => requests[2].resolve({ results: [] }));
     expect(result.current.searchEmpty).toBe(true);
     expect(result.current.searching).toBe(false);
   });

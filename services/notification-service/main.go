@@ -18,7 +18,7 @@ import (
 	"github.com/segmentio/kafka-go"
 )
 
-var sendMail = smtp.SendMail
+var sendMail = deliverSMTP
 
 type MessageReader interface {
 	FetchMessage(ctx context.Context) (kafka.Message, error)
@@ -134,14 +134,15 @@ func processMessages(ctx context.Context, reader MessageReader, dlqWriter Messag
 			log.Printf("Message failed after retries. Publishing to DLQ...")
 			dlqPayload := map[string]interface{}{
 				"original_topic": m.Topic,
-				"error":          err.Error(),
-				"payload":        string(m.Value),
+				"partition":      m.Partition,
+				"offset":         m.Offset,
+				"reason":         "delivery_failed",
 				"timestamp":      time.Now().Format(time.RFC3339),
 			}
 			dlqBytes, _ := json.Marshal(dlqPayload)
 
 			for {
-				errDlq := dlqWriter.WriteMessages(ctx, kafka.Message{Key: m.Key, Value: dlqBytes})
+				errDlq := dlqWriter.WriteMessages(ctx, kafka.Message{Value: dlqBytes})
 				if errDlq == nil {
 					break
 				}
@@ -171,7 +172,7 @@ func processWithRetries(ctx context.Context, m kafka.Message) error {
 			return nil
 		}
 
-		log.Printf("Attempt %d failed: %v", i+1, err)
+		log.Printf("Delivery attempt %d failed", i+1)
 
 		if i < maxRetries-1 {
 			backoff := time.Duration(1<<i) * time.Second
@@ -260,9 +261,9 @@ func handleMessageContext(ctx context.Context, m kafka.Message) error {
 
 	msg := []byte(fmt.Sprintf("To: %s\r\nFrom: %s\r\nSubject: %s\r\n\r\n%s\r\n", email, fromEmail, subject, body))
 
-	err := sendMail(smtpHost+":"+smtpPort, auth, fromEmail, []string{email}, msg)
+	err := sendMail(ctx, net.JoinHostPort(smtpHost, smtpPort), auth, fromEmail, []string{email}, msg)
 	if err != nil {
-		return fmt.Errorf("smtp dispatch failed: %v", err)
+		return fmt.Errorf("smtp dispatch failed")
 	}
 
 	return nil

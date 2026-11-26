@@ -16,7 +16,7 @@ class RideVoiceBuildTest(unittest.TestCase):
             self.assertIn('livekit_client: 2.14.0', (output / 'pubspec.yaml').read_text())
             entrypoint = output / 'lib/ride_voice_main.dart'
             self.assertIn('package:livekit_client/', entrypoint.read_text())
-            self.assertIn('applicationId = "com.example.roadsync_mobile.voice"',
+            self.assertIn('applicationId = "io.ridersync.mobile.voice"',
                           (output / 'android/app/build.gradle.kts').read_text())
             self.assertIn('android.permission.RECORD_AUDIO',
                           (output / 'android/app/src/main/AndroidManifest.xml').read_text())

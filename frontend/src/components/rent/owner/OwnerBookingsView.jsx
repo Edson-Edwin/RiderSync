@@ -42,7 +42,7 @@ const STATUS_STYLES = {
 export default function OwnerBookingsView() {
   const [selectedTab, setSelectedTab] = useState('ALL');
   const filters = selectedTab === 'ALL' ? {} : { status: selectedTab };
-  const { data: bookings = [], isLoading, isError, refetch } = useOwnerBookingsQuery(filters);
+  const { data: bookings = [], isLoading, isError, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useOwnerBookingsQuery(filters);
   const bookingPages = useCollectionPage(bookings, 10, selectedTab);
 
   const updateStatusMutation = useUpdateBookingStatusMutation();
@@ -334,6 +334,7 @@ export default function OwnerBookingsView() {
           })}
         </div>
       )}
+      {hasNextPage && bookingPages.page===bookingPages.pageCount && <button disabled={isFetchingNextPage} onClick={()=>fetchNextPage()}>Load more bookings</button>}
       {!isLoading && !isError && <AppPagination {...bookingPages} label="Owner booking pages" />}
     </div>
   );

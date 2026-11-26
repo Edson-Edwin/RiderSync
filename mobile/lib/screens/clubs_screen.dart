@@ -1,3 +1,4 @@
+import 'club_tools/polls.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../core/network/request_id.dart';
@@ -543,6 +544,7 @@ class _ClubWorkspaceScreenState extends State<ClubWorkspaceScreen>
                 title: const Text('Club tools'),
                 children: [
                   for (final entry in <String, Widget Function(String)>{
+                    'Ride polls': (_) => ClubPollsScreen(clubId: c.id),
                     'First ride welcome': (id) =>
                         ClubWelcomeScreen(clubId: c.id, userId: id),
                     'Club duties': (id) =>

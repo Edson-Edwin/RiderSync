@@ -5,12 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "lint": "eslint src",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "typecheck": "tsc -p tsconfig.contracts.json",
+    "format:check": "prettier --check src/components/events/{EventsFeed,EventDiscoveryCard,EventDiscoveryHeader,EventDiscoverySidebar}.jsx src/components/events/{eventDiscoveryDisplay,useEventDiscovery}.js src/hooks/usePageSelection.js src/lib/ridePublication.js src/components/rides/RidePublicationRecovery.jsx"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.3.1",
@@ -54,7 +57,9 @@
     "eslint-plugin-react": "^7.37.5",
     "happy-dom": "^21.0.4",
     "postcss": "^8.5.26",
+    "prettier": "3.6.2",
     "tailwindcss": "^4.3.3",
+    "typescript": "5.9.3",
     "vite": "^8.3.4",
     "vitest": "^4.1.11"
   },

@@ -29,21 +29,38 @@ public class ClubIncidentService {
         return visible(club,actor,null);
     }
 
-    private List<Report> visible(UUID club, UUID actor, UUID id) {
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public List<Report> summaries(UUID club,UUID actor,int page) {
+        clubs.requireMember(club,actor,false);
+        if(page<0) throw bad("Page must be zero or greater.");
+        return query(club,actor,null,true,25,25L*page);
+    }
+
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Report detail(UUID club,UUID actor,UUID id) {
+        clubs.requireMember(club,actor,false);
+        return visible(club,actor,id).stream().findFirst().orElseThrow(ClubIncidentService::missing);
+    }
+
+    private List<Report> visible(UUID club,UUID actor,UUID id) {
+        return query(club,actor,id,false,null,0);
+    }
+
+    private List<Report> query(UUID club, UUID actor, UUID id,boolean summary,Integer limit,long offset) {
         return db.query("""
-            SELECT i.id,i.category,i.description,i.subject_id,i.reviewer_id,i.reporter_id,
-                   i.response,i.created_at,i.responded_at
+            SELECT i.id,i.category,CASE WHEN ? THEN NULL ELSE i.description END,i.subject_id,i.reviewer_id,i.reporter_id,
+                   CASE WHEN ? THEN NULL ELSE i.response END,i.created_at,i.responded_at
             FROM rides_schema.club_incidents i
             JOIN rides_schema.club_members m ON m.club_id=i.club_id AND m.user_id=? AND m.status='ACCEPTED'
             WHERE i.club_id=? AND (i.reporter_id=m.user_id OR
                 (i.reviewer_id=m.user_id AND i.subject_id IS DISTINCT FROM m.user_id
                  AND (i.alternate OR m.role IN ('OWNER','ORGANIZER'))))
               AND (CAST(? AS uuid) IS NULL OR i.id=?)
-            ORDER BY i.created_at DESC,i.id
+            ORDER BY i.created_at DESC,i.id LIMIT ? OFFSET ?
             """, (r,n) -> new Report(r.getObject(1,UUID.class),r.getString(2),r.getString(3),
                 r.getObject(4,UUID.class),r.getObject(5,UUID.class),r.getObject(6,UUID.class),r.getString(7),
                 r.getTimestamp(8).toInstant(),r.getTimestamp(9)==null?null:r.getTimestamp(9).toInstant()),
-                actor,club,id,id);
+                summary,summary,actor,club,id,id,limit,offset);
     }
 
     @Transactional

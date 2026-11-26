@@ -12,6 +12,18 @@ import org.testcontainers.utility.DockerImageName;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Testcontainers
 public abstract class AbstractIntegrationTest {
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.ridersync.rental.security.SessionAuthority authority;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.ridersync.rental.security.JwtTokenProvider tokenProvider;
+
+    @org.junit.jupiter.api.BeforeEach void activeFixtureSessions() {
+        org.mockito.Mockito.when(authority.current(org.mockito.ArgumentMatchers.anyString())).thenAnswer(call->{
+            var identity=tokenProvider.authenticate(call.getArgument(0));
+            return identity==null?null:new com.ridersync.rental.security.SessionAuthority.Current(identity.userId(),identity.role());
+        });
+    }
+
 
     @SuppressWarnings("resource")
     static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(DockerImageName.parse("postgis/postgis:15-3.3").asCompatibleSubstituteFor("postgres"))

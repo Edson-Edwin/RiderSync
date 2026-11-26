@@ -129,3 +129,29 @@ test('an accepted rider can open group chat from the ride details', async ({ pag
   await expect(page).toHaveURL(/\/rides\/ride-one\/chat$/);
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
 });
+
+test('idle chat keeps access checks active without refetching full ride or roster', async ({page}) => {
+  const state = await installChat(page);
+  const reads = [];
+  let revision = 'initial';
+  await page.route('**/api/v1/rides/ride-one/membership', route => route.fulfill({json:{member:!state.denied,chat_revision:revision}}));
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (/\/rides\/ride-one(?:\/participants)?$/.test(path)) reads.push(path);
+  });
+  await page.clock.install();
+  await page.goto('/rides/ride-one/chat');
+  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
+  await expect.poll(() => reads.some(path => path.endsWith('/participants'))).toBe(true);
+  await page.clock.runFor(6000);
+  const baseline = reads.length;
+  await page.clock.runFor(60000);
+  expect(reads.length).toBe(baseline);
+  revision = 'roster-updated';
+  await page.clock.runFor(6000);
+  await expect.poll(() => reads.length).toBeGreaterThan(baseline);
+  state.denied = true;
+  await page.clock.runFor(6000);
+  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeDisabled();
+  await expect(page.getByRole('alert')).toBeVisible();
+});

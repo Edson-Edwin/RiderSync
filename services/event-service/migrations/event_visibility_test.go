@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/ridersync/platform/session/testsession"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ import (
 // Exercise audience changes through the same authentication middleware and
 // event handlers used by the public and signed-in routes.
 func checkEventVisibility(t *testing.T, pool *pgxpool.Pool) {
+	testsession.Serve(t)
 	ctx := context.Background()
 	signingKey := uuid.NewString()
 	t.Setenv("JWT_SECRET", signingKey)

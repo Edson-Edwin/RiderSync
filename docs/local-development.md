@@ -13,6 +13,8 @@ npm run dev -- --host 127.0.0.1 --strictPort
 
 Open `http://127.0.0.1:3000`. Vite proxies both `/api` and `/ws` to `http://localhost:8001`. Keep public API overrides empty when developing through this proxy. The [frontend environment template](../frontend/.env.example) lists overrides for separately hosted services. Values prefixed with `VITE_` are visible to the browser.
 
+For stock Compose, see the [local database layout, upgrade procedure and road engine settings](LOCAL_DATABASE.md).
+
 ## Connect to a disposable test backend
 
 For real sign-in, bookings and ride membership with local test data, run the backend QA lane. It builds the service images, starts the isolated stack, seeds accounts and runs HTTP contract tests. Allow time and memory for Docker on the first build. Run this lane separately from emulator and browser suites on a laptop.

@@ -193,6 +193,11 @@ services:
   dockerContext: ./services/rental-service
   healthCheckPath: /health
   envVars:
+  - key: AUTH_SERVICE_URL
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: RENDER_EXTERNAL_URL
   - key: NOTICE_TRANSPORT
     value: shared-db
   - key: JWT_SECRET
@@ -273,15 +278,21 @@ services:
   buildFilter:
     paths:
     - services/event-service/**
+    - services/platform/**
     - render.hybrid.production.yaml
     ignoredPaths: []
   plan: 0.5c-512mb
   region: frankfurt
   branch: main
   dockerfilePath: ./services/event-service/Dockerfile
-  dockerContext: ./services/event-service
+  dockerContext: .
   healthCheckPath: /health/ready
   envVars:
+  - key: AUTH_SERVICE_URL
+    fromService:
+      type: web
+      name: ridersync-auth
+      envVarKey: RENDER_EXTERNAL_URL
   - key: NOTICE_TRANSPORT
     value: shared-db
   - key: JWT_SECRET

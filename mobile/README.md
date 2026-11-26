@@ -144,15 +144,17 @@ For the connected ARM64 test phone and the local backend:
 ```sh
 adb reverse tcp:8001 tcp:18001
 cd mobile
-flutter build apk --release --target-platform android-arm64 --split-per-abi \
-  --split-debug-info=build/symbols \
+RIDERSYNC_ANDROID_QA=1 flutter build apk --debug \
   --dart-define=API_BASE_URL=http://127.0.0.1:8001/api/v1
-adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+adb install -r build/app/outputs/flutter-apk/app-debug.apk
 ```
 
-Keep `build/symbols` with each build for crash symbolication. This release uses
-the project's development signing key for local installation. Store distribution
-still needs private release signing and a production HTTPS API. Release network
+The QA build installs as `io.ridersync.mobile.qa`. The distribution app installs as
+`io.ridersync.mobile`. For a release, set `RIDERSYNC_ANDROID_STORE_FILE` to the private
+keystore path and supply `RIDERSYNC_ANDROID_STORE_PASSWORD`, `RIDERSYNC_ANDROID_KEY_ALIAS`
+and `RIDERSYNC_ANDROID_KEY_PASSWORD` from the build environment. Build with
+`flutter build appbundle --release --split-debug-info=build/symbols` and supply a production
+HTTPS API via `--dart-define=API_BASE_URL=...`. Keep the symbols with each release. Release network
 policy allows HTTP only to loopback for USB forwarding; debug builds also support
 LAN/emulator development endpoints. For Play delivery, build an Android App
 Bundle with the production URL so Play delivers each device's required binaries.

@@ -4,6 +4,7 @@ import (
 	"github.com/gin-gonic/gin"
 	jwt "github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/ridersync/platform/session"
 	"net/http"
 	"os"
 	"strings"
@@ -72,6 +73,10 @@ func AuthRequired() gin.HandlerFunc {
 			return
 		}
 
+		if status := session.Status(c.Request.Context(), authHeader, userID.String()); status != http.StatusOK {
+			c.AbortWithStatusJSON(status, gin.H{"error": http.StatusText(status)})
+			return
+		}
 		c.Set(UserIDKey, userID)
 		c.Next()
 	}

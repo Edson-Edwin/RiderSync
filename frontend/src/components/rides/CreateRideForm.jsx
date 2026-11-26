@@ -1,3 +1,4 @@
+import RidePublicationRecovery from './RidePublicationRecovery';
 import { motorcycleRoutingNote } from '../../lib/routeGuidance';
 import { Dialog, DialogTrigger, DialogClose, DialogContent } from '../arc/dialog/dialog';
 import '../core/DecisionDialog.css';
@@ -130,6 +131,7 @@ function CreateRideEditor({
   const handleCreateRide = async (e) => {
     if (e) e.preventDefault();
     if (publishing.current || uploadingImage || value.cover_upload_pending || waypointError || !validateStep1()) return;
+    const accountSession = RidesAPI.publicationSession?.();
     publishing.current = true;
     setCreating(true);
 
@@ -160,6 +162,7 @@ function CreateRideEditor({
         })),
       };
 
+      if (accountSession !== RidesAPI.publicationSession?.()) throw Error('The signed-in account changed. Review your ride before publishing.');
       const created = editor ? await editor.publish(payload) : await RidesAPI.create(payload);
 
       setReviewOpen(false);
@@ -179,7 +182,8 @@ function CreateRideEditor({
     <Dialog open={reviewOpen} onOpenChange={changeReview}>
     <div style={{ padding: '24px 28px', background: '#ffffff', borderRadius: '16px' }}>
 
-      {editor && <DraftControls editor={editor} state={draftState} />}
+      <RidePublicationRecovery disabled={creating} onPublished={onRideCreated} />
+      {editor && <DraftControls editor={editor} state={draftState} onPublished={onRideCreated} />}
       {value.cover_upload_pending && !uploadingImage && <p role="alert">Cover incomplete. Reselect the image, enter a complete HTTPS image URL, or <button type="button" onClick={() => setImageUrl('')}>Remove cover and continue</button>.</p>}
       {/* Header bar matching mockup */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', paddingBottom: '16px', marginBottom: '20px', borderBottom: '1px solid #f0f1f3', flexWrap: 'wrap', gap: '12px' }}>

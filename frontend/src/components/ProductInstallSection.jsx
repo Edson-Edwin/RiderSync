@@ -19,7 +19,7 @@ function releaseLink(platform, value) {
   if (url.protocol !== 'https:' || url.port || url.username || url.password) return null;
 
   if (platform === 'android') {
-    const packageId = 'com.example.roadsync_mobile'; // mobile/android/app/build.gradle.kts
+    const packageId = 'io.ridersync.mobile'; // mobile/android/app/build.gradle.kts
     if (url.hostname === 'play.google.com' && url.pathname === '/store/apps/details' &&
         url.searchParams.get('id') === packageId) {
       return { href: `https://play.google.com/store/apps/details?id=${packageId}`, label: 'Get it on Google Play' };

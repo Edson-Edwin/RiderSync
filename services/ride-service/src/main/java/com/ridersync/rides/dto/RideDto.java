@@ -487,6 +487,9 @@ public class RideDto {
     }
 
     public static class RideMembershipResponse {
+        private Long chatRevision;
+        public Long getChatRevision() { return chatRevision; }
+        public void setChatRevision(Long revision) { this.chatRevision=revision; }
         private Long queuePosition;
         public Long getQueuePosition() { return queuePosition; }
         public void setQueuePosition(Long value) { queuePosition = value; }

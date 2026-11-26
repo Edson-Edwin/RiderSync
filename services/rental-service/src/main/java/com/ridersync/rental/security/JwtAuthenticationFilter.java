@@ -22,7 +22,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider tokenProvider;
 
-    public JwtAuthenticationFilter(JwtTokenProvider tokenProvider) {
+    private final SessionAuthority sessions;
+
+    public JwtAuthenticationFilter(JwtTokenProvider tokenProvider, SessionAuthority sessions) {
+        this.sessions = sessions;
         this.tokenProvider = tokenProvider;
     }
 
@@ -33,9 +36,27 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String jwt = getJwtFromRequest(request);
 
         JwtTokenProvider.Identity identity = StringUtils.hasText(jwt) ? tokenProvider.authenticate(jwt) : null;
+        if (request.getHeader("Authorization") != null && identity == null) {
+            SecurityContextHolder.clearContext();
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            return;
+        }
         if (identity != null) {
             UUID userId = identity.userId();
-            String role = identity.role();
+            SessionAuthority.Current current;
+            try {
+                current = sessions.current(jwt);
+            } catch (org.springframework.web.client.RestClientException unavailable) {
+                SecurityContextHolder.clearContext();
+                response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                return;
+            }
+            if (current == null || !userId.equals(current.userId())) {
+                SecurityContextHolder.clearContext();
+                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                return;
+            }
+            String role = current.role();
             if (role == null || role.trim().isEmpty()) {
                 role = "ROLE_USER";
             }

@@ -12,7 +12,7 @@ class TicketsScreen extends StatefulWidget {
 
 class _TicketsScreenState extends State<TicketsScreen> {
   List<Map<String, dynamic>> _tickets = [];
-  bool _loading = true, _fetching = false;
+  bool _loading = true, _fetching = false, _hasMore = false;
   String? _error;
   int _page = 0;
   static const _pageSize = 10;
@@ -22,7 +22,7 @@ class _TicketsScreenState extends State<TicketsScreen> {
     _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool older = false}) async {
     if (_fetching) return;
     _fetching = true;
     setState(() {
@@ -30,7 +30,10 @@ class _TicketsScreenState extends State<TicketsScreen> {
       _error = null;
     });
     try {
-      final data = await ApiClient.get('/users/me/tickets');
+      final after = older
+          ? '&after=${Uri.encodeQueryComponent(_tickets.last['id'].toString())}'
+          : '';
+      final data = await ApiClient.get('/users/me/tickets?limit=50$after');
       if (data != null && data is! List) {
         throw Exception('Tickets could not be loaded. Please try again.');
       }
@@ -39,8 +42,17 @@ class _TicketsScreenState extends State<TicketsScreen> {
           .toList();
       if (mounted) {
         setState(() {
-          _tickets = tickets;
-          _page = 0;
+          _hasMore = tickets.length == 50;
+          if (older) {
+            final seen = _tickets.map((t) => t['id']).toSet();
+            final next = tickets.where((t) => seen.add(t['id'])).toList();
+            if (next.isEmpty) _hasMore = false;
+            if (next.isNotEmpty) _page = _tickets.length ~/ _pageSize;
+            _tickets = [..._tickets, ...next];
+          } else {
+            _tickets = tickets;
+            _page = 0;
+          }
         });
       }
     } catch (e) {
@@ -101,7 +113,11 @@ class _TicketsScreenState extends State<TicketsScreen> {
                                       ? null
                                       : () => setState(() => _page++),
                               child: const Text('Next')))
-                    ])
+                    ]),
+                  if (_hasMore && (_page + 1) * _pageSize >= _tickets.length)
+                    OutlinedButton(
+                        onPressed: () => _load(older: true),
+                        child: const Text('Load older tickets'))
                 ]
               ])));
   Widget _ticket(Map<String, dynamic> ticket) {

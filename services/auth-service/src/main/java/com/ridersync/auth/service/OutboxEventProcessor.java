@@ -2,6 +2,8 @@ package com.ridersync.auth.service;
 
 import com.ridersync.auth.domain.OutboxEvent;
 import com.ridersync.auth.repository.OutboxEventRepository;
+
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaOperations;
@@ -9,6 +11,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @Service
@@ -34,6 +37,7 @@ public class OutboxEventProcessor {
     @Scheduled(fixedDelay = 5000)
     public void processOutboxEvents() {
         // Bound each batch and release the DB connection while waiting for Kafka.
+        outboxEventRepository.discardExpiredCredentials();
         List<OutboxEvent> events = new java.util.ArrayList<>();
         if (emailDelivery != null) {
             // Email must not be starved by a backlog of unavailable Kafka events.
@@ -57,7 +61,10 @@ public class OutboxEventProcessor {
                 if (directEmail) {
                     emailDelivery.send(event.getId(), event.getTopic(), event.getPayload());
                 } else {
-                    kafkaTemplate.send(event.getTopic(), event.getId().toString(), event.getPayload())
+                    var record = new ProducerRecord<String, Object>(event.getTopic(), event.getId().toString(), event.getPayload());
+                    record.headers().add("SchemaVersion", "1".getBytes(StandardCharsets.US_ASCII));
+                    record.headers().add("EventID", event.getId().toString().getBytes(StandardCharsets.US_ASCII));
+                    kafkaTemplate.send(record)
                             .get(5, java.util.concurrent.TimeUnit.SECONDS);
                 }
                 
@@ -65,8 +72,8 @@ public class OutboxEventProcessor {
                 outboxEventRepository.save(event);
                 logger.info("Successfully published outbox event {} to topic {}", event.getId(), event.getTopic());
             } catch (Exception e) {
-                logger.error("Failed to publish outbox event {}", event.getId(), e);
-                event.incrementErrorCount(e.getMessage());
+                logger.warn("Delivery failed for outbox event {} ({})", event.getId(), e.getClass().getSimpleName());
+                event.incrementErrorCount(e.getClass().getSimpleName());
                 outboxEventRepository.save(event);
                 
                 // Keep failed events pending. Broker outages must not silently

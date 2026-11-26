@@ -104,10 +104,17 @@ export class RideDraftEditor {
       sent: this.sent, publication: this.publishToken }) : null;
     writeBrowserStorage('sessionStorage', this.recoveryKey, record);
   }
+  clearPublication() {
+    if (this.recoveryKey && this.publishToken) {
+      const key = this.recoveryKey + ':publication';
+      if (JSON.parse(localStorage.getItem(key))?.publication?.id === this.publishToken.id) localStorage.removeItem(key);
+    }
+    this.publishToken = null;
+  }
   recovery() {
     if (!this.recoveryKey) return null;
     try {
-      const item = JSON.parse(readBrowserStorage('sessionStorage', this.recoveryKey));
+      const item = JSON.parse(readBrowserStorage('localStorage', this.recoveryKey + ':publication') || readBrowserStorage('sessionStorage', this.recoveryKey));
       return item?.draft && Number.isSafeInteger(item.revision) && item.revision >= 0 ? item : null;
     } catch { return null; }
   }
@@ -118,7 +125,7 @@ export class RideDraftEditor {
     this.saved = remote;
     const token = stored.publication;
     if (token?.revision === stored.revision && typeof token.id === 'string' &&
-        ((result.revision === stored.revision && same(local, remote)) || (result.revision === stored.revision + 1 && !remote))) {
+        (typeof token.body === 'string' || (result.revision === stored.revision && same(local, remote)) || (result.revision === stored.revision + 1 && !remote))) {
       this.saved = local; this.publishToken = token;
       this.change({ ready: true, draft: local, revision: stored.revision, status: 'publish-unknown',
         message: 'Publication was interrupted. Review and retry with the same request or check your rides.', epoch: this.state.epoch + 1 });
@@ -139,7 +146,7 @@ export class RideDraftEditor {
     if (!Number.isSafeInteger(result?.revision) || result.revision < 0) throw Error('Invalid draft revision. Reload your account draft.');
     this.conflictBase = null; this.sent = null;
     this.saved = normalizeDraft(result.draft);
-    this.publishToken = null;
+    this.clearPublication();
     this.change({ ready: true, draft: this.saved, revision: result.revision, status: this.saved ? 'saved' : 'empty',
       message: '', epoch: this.state.epoch + 1 });
     this.remember();
@@ -171,7 +178,7 @@ export class RideDraftEditor {
     return this.loading;
   };
   edit = draft => {
-    if (!this.state.ready || ['loading','load-error','discarding','publishing'].includes(this.state.status)) return;
+    if (!this.state.ready || this.publishToken || ['loading','load-error','discarding','publishing'].includes(this.state.status)) return;
     const value = typeof draft === 'function' ? draft(this.state.draft) : draft;
     if (same(value, this.state.draft)) return;
     const held = ['conflict','offline'].includes(this.state.status);
@@ -233,20 +240,37 @@ export class RideDraftEditor {
     this.publishing = (async () => {
       try {
         const revision = await this.flush();
-        if (!this.publishToken || this.publishToken.revision !== revision) this.publishToken = { revision, id: uuid() };
+        if (this.publishToken?.revision !== revision) {
+          this.clearPublication();
+          this.publishToken = { revision, id: uuid() };
+        }
+        this.publishToken.body ??= JSON.stringify(payload);
         this.change({ status: 'publishing' });
         this.remember();
-        const result = await this.api.publish(payload, this.publishToken, this.abort.signal);
+        if (this.recoveryKey) {
+          const key = this.recoveryKey + ':publication';
+          const saved = JSON.parse(localStorage.getItem(key));
+          if (saved && saved.publication.id !== this.publishToken.id) throw Error('Another tab has an unresolved publication. Reload to review it.');
+          localStorage.setItem(key, JSON.stringify({ draft: this.state.draft, revision, publication: this.publishToken }));
+        }
+        const result = await this.api.publish(JSON.parse(this.publishToken.body), this.publishToken, this.abort.signal);
+        if (this.abort.signal.aborted) throw Error('Account changed.');
         if (typeof result?.id !== 'string' || !result.id.trim()) {
           throw Error('Could not confirm publication. Retry this request or check your rides.');
         }
         // The publish transaction consumed this revision. Reload before reusing the editor.
-        this.saved = null; this.publishToken = null;
+        this.saved = null; this.clearPublication();
         this.change({ ready: false, draft: null, status: 'loading', message: '', epoch: this.state.epoch + 1 });
         this.remember();
         return result;
       } catch (error) {
-        if (this.state.status === 'publishing') this.failure(error);
+        if (this.state.status === 'publishing') {
+          if ([400, 403, 404, 409, 410, 422].includes(error.status)) {
+            this.clearPublication();
+            this.remember();
+            this.failure(error);
+          } else this.change({ status: 'publish-unknown', message: error.message || 'Publication was interrupted.' });
+        }
         throw error;
       } finally { this.publishing = null; }
     })();

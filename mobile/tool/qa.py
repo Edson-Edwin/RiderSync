@@ -30,7 +30,7 @@ from android_ui import discover_adb
 ROOT = Path(__file__).resolve().parents[2]
 MOBILE = ROOT / 'mobile'
 LANES = ('unit', 'backend', 'device', 'visual', 'package', 'all')
-ANDROID_QA_PACKAGE = 'com.example.roadsync_mobile.qa'
+ANDROID_QA_PACKAGE = 'io.ridersync.mobile.qa'
 
 
 def coverage(path: Path) -> dict:
@@ -239,14 +239,14 @@ class Run:
 
 def build_backend(run):
     for service, image in [('auth-service', 'auth'), ('ride-service', 'rides'),
-                           ('rental-service', 'rentals'), ('event-service', 'events')]:
+                           ('rental-service', 'rentals')]:
         run.command('build-' + image, ['docker', 'build', '-t', f'ridersync-render-{image}:test',
                                      str(ROOT / 'services' / service)], timeout=1200)
-    for service, image in [('chat-service', 'chat'), ('gps-service', 'gps'), ('websocket-service', 'realtime')]:
+    for service, image in [('event-service', 'events'), ('chat-service', 'chat'), ('gps-service', 'gps'), ('websocket-service', 'realtime')]:
         run.command('build-' + image, ['docker', 'build', '-t', f'ridersync-render-{image}:test',
                                      '-f', str(ROOT / 'services' / service / 'Dockerfile'), str(ROOT)], timeout=1200)
     run.command('build-media', ['docker', 'build', '-t', 'ridersync-dev-media-service',
-                               str(ROOT / 'services/media-service')], timeout=600)
+                               '-f', str(ROOT / 'services/media-service/Dockerfile'), str(ROOT)], timeout=600)
 
 
 def main(argv=None):
@@ -280,6 +280,10 @@ def main(argv=None):
         if selected & {'unit', 'device', 'visual', 'package'}:
             run.command('dependencies', [flutter, 'pub', 'get'], MOBILE)
         if 'unit' in selected:
+            dart = str(Path(flutter).resolve().with_name('dart'))
+            run.command('publication-format', [dart, 'format', '--output=none', '--set-exit-if-changed',
+                        'lib/core/network/request_id.dart', 'lib/services/ride_publication_service.dart',
+                        'test/ride_publication_test.dart'], MOBILE)
             run.command('analyze', [flutter, 'analyze', '--no-pub', '--no-fatal-infos'], MOBILE)
             # The schedule regression exercises both New York DST transitions.
             run.command('flutter-tests', [flutter, 'test', '--no-pub', '--coverage', '--machine', '--concurrency=2'],
@@ -377,7 +381,8 @@ def main(argv=None):
             run.command('release-build', [flutter, 'build', 'apk', '--release',
                         '--target-platform', 'android-arm64', '--split-per-abi',
                         '--split-debug-info=build/symbols',
-                        '--dart-define=API_BASE_URL=http://127.0.0.1:8001/api/v1'], MOBILE, timeout=900)
+                        '--dart-define=API_BASE_URL=http://127.0.0.1:8001/api/v1'], MOBILE, timeout=900,
+                        env={'RIDERSYNC_ANDROID_QA': '1'})
             run.check('apk-budget', lambda: apk_evidence(
                 MOBILE / 'build/app/outputs/flutter-apk/app-arm64-v8a-release.apk', args.max_apk_mb))
         run.data['status'] = 'passed'

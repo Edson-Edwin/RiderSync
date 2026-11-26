@@ -36,7 +36,7 @@ export default function OwnerCalendarView() {
 }
 
 function FleetCalendar({ ownerId }) {
-  const { data: calendarItems = [], isLoading, isError, refetch } = useOwnerCalendarQuery({
+  const { data: calendarItems = [], isLoading, isError, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useOwnerCalendarQuery({
     queryKey: [...rentalQueryKeys.ownerCalendar(), ownerId], gcTime: 0,
   });
   const fleet = useMyListingsQuery({ queryKey: [...rentalQueryKeys.myListings(), ownerId], gcTime: 0 });
@@ -287,6 +287,7 @@ function FleetCalendar({ ownerId }) {
       {blocks.isPending && <p role="status">Loading availability blocks…</p>}
       {blocks.isError && <p role="alert">The calendar could be missing availability blocks.
         <button onClick={() => blocks.isFetchNextPageError ? blocks.fetchNextPage() : blocks.refetch()}>Retry calendar blocks</button></p>}
+      {hasNextPage && <p>More bookings are available. <button disabled={isFetchingNextPage} onClick={()=>fetchNextPage()}>Load more calendar bookings</button></p>}
       {blocks.hasNextPage && <p>The calendar has more blocks.
         <button disabled={blocks.isFetching} onClick={() => blocks.fetchNextPage()}>Load more calendar blocks</button></p>}
 

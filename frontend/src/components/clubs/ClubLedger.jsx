@@ -19,7 +19,7 @@ function saveCSV(result) {
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function Ledger({clubId,userId,members}) {
-  const {query, action, busy, error, requestId} = usePrivateClubPanel(clubId,userId,'ledger');
+  const {query, action, busy, error, requestId, page, setPage} = usePrivateClubPanel(clubId,userId,'ledger');
   if(query.isError) return <p role="alert">Ledger unavailable. <button onClick={()=>query.refetch()}>Retry</button></p>;
   if(!query.data) return <p role="status">Loading ledger…</p>;
   const {can_manage:manager, trips, renewals, expenses} = query.data;
@@ -71,6 +71,8 @@ function Ledger({clubId,userId,members}) {
             Finalize split for {e.shares.length} riders</button>}
         </div>}</li>;
     })}</ul>
+    {page>0 && <button onClick={()=>setPage(page-1)}>Previous ledger page</button>}
+    {[renewals,trips,expenses].some(list=>list.length===25) && <button onClick={()=>setPage(page+1)}>More ledger records</button>}
   </>;
 }
 export default function ClubLedger(props) {

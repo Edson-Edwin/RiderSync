@@ -83,3 +83,12 @@ backup/
 
 # Generated Git history export is refreshed after commits are created.
 /output/documents/RiderSync_Log.docx
+
+!docs/LOCAL_DATABASE.md
+
+# Locally built service binaries
+/services/event-service/event-service
+/services/gps-service/gps-service
+/services/routing-service/routing-service
+/services/websocket-service/websocket-service
+!docs/critical-workflows.md

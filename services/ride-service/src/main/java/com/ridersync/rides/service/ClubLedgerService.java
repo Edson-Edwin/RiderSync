@@ -27,25 +27,34 @@ public class ClubLedgerService {
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Ledger ledger(UUID club,UUID actor) {
-        clubs.requireMember(club,actor,false);
-        boolean manager=clubs.hasDuty(club,actor,TREASURER);
+        return readLedger(club,actor,null,0);
+    }
+
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Ledger page(UUID club,UUID actor,int page) {
+        if(page<0) throw new ResponseStatusException(BAD_REQUEST,"Page must be zero or greater.");
+        return readLedger(club,actor,25,25L*page);
+    }
+
+    private Ledger readLedger(UUID club,UUID actor,Integer limit,long offset) {
+        boolean manager=clubs.access(club,actor).duties().contains(TREASURER);
         var renewals=db.query("""
             SELECT n.member_id,COALESCE(m.display_name,'Former member'),n.due_date,n.amount_minor,n.confirmed_by,n.confirmed_at
             FROM rides_schema.club_renewals n LEFT JOIN rides_schema.club_members m
             ON m.club_id=n.club_id AND m.user_id=n.member_id WHERE n.club_id=? AND (? OR n.member_id=?)
-            ORDER BY n.due_date DESC, m.display_name,n.id
+            ORDER BY n.due_date DESC, m.display_name,n.id LIMIT ? OFFSET ?
             """,(r,n)->new Renewal(r.getObject(1,UUID.class),r.getString(2),r.getDate(3).toLocalDate(),r.getLong(4),
-            r.getObject(5,UUID.class),r.getTimestamp(6)==null?null:r.getTimestamp(6).toInstant()),club,manager,actor);
+            r.getObject(5,UUID.class),r.getTimestamp(6)==null?null:r.getTimestamp(6).toInstant()),club,manager,actor,limit,offset);
         var trips=db.query("""
             SELECT r.id,r.title FROM rides_schema.club_ledger_trip_members t JOIN rides_schema.rides r ON r.id=t.ride_id
-            WHERE t.club_id=? AND t.user_id=? ORDER BY r.scheduled_at DESC NULLS LAST,r.id
-            """,(r,n)->new Trip(r.getObject(1,UUID.class),r.getString(2)),club,actor);
+            WHERE t.club_id=? AND t.user_id=? ORDER BY r.scheduled_at DESC NULLS LAST,r.id LIMIT ? OFFSET ?
+            """,(r,n)->new Trip(r.getObject(1,UUID.class),r.getString(2)),club,actor,limit,offset);
         Map<UUID,Expense> expenses=new LinkedHashMap<>();
         // One result set for all visible shares. Final shares survive account departure.
         db.query("""
             WITH visible AS (
               SELECT e.* FROM rides_schema.club_expenses e JOIN rides_schema.club_ledger_trip_members t
-                ON t.club_id=e.club_id AND t.ride_id=e.ride_id WHERE e.club_id=? AND t.user_id=?
+                ON t.club_id=e.club_id AND t.ride_id=e.ride_id WHERE e.club_id=? AND t.user_id=? ORDER BY e.created_at DESC,e.id LIMIT ? OFFSET ?
             ), shares AS (
               SELECT s.expense_id,s.member_id,m.display_name,COALESCE(s.final_minor,
                  e.amount_minor / count(*) OVER w + CASE WHEN row_number() OVER ord <= e.amount_minor % count(*) OVER w
@@ -68,7 +77,7 @@ public class ClubLedgerService {
                     expenses.put(id,e);
                 }
                 if(r.getObject(7)!=null) e.shares().add(new Share(r.getObject(8,UUID.class),r.getString(9),r.getLong(10)));
-            },club,actor);
+            },club,actor,limit,offset);
         return new Ledger(manager,renewals,trips,List.copyOf(expenses.values()));
     }
 
@@ -104,6 +113,8 @@ public class ClubLedgerService {
         if(label.isBlank() || label.length()>120 || label.chars().anyMatch(Character::isISOControl))
             throw new ResponseStatusException(BAD_REQUEST,"Enter an expense label of 1–120 characters.");
         requireTrip(club,input.rideId(),actor);
+        if(Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT FROM rides_schema.club_expense_cancellations WHERE expense_id=?)",Boolean.class,id)))
+            throw conflict("This proposal was cancelled when its creator left. Use a new expense ID.");
         int changed=db.update("""
             INSERT INTO rides_schema.club_expenses(id,club_id,ride_id,created_by,label,amount_minor)
               VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING

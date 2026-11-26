@@ -61,53 +61,60 @@ void main() {
         (data['waypoints'] as List).single);
     expect(RideModel.fromJson({}).briefing, isEmpty);
   });
-  testWidgets(
-      'owner patches only changed briefing fields and can remove a rider limit',
-      (tester) async {
-    final requests = <Map>[];
-    var current = Map<String, dynamic>.from(ride['briefing'] as Map);
-    ApiClient.client = MockClient((r) async {
-      if (r.method == 'PATCH') {
-        expect(r.url.path, '/api/v1/rides/g/briefing');
-        final change = jsonDecode(r.body);
-        requests.add(change);
-        current.remove('participant_cap');
-        return json({...ride, 'briefing': current});
-      }
-      if (r.url.path.endsWith('/membership')) {
-        return json({
-          'member': true,
-          'status': 'ACCEPTED',
-          'user_id': 'owner',
-          'role': 'LEADER'
-        });
-      }
-      if (r.url.path.endsWith('/rides/g')) {
-        return json({...ride, 'briefing': current});
-      }
-      return json([]);
+  for (final viewport in [const Size(800, 600), const Size(390, 740)]) {
+    testWidgets('owner can remove a rider limit at ${viewport.width.toInt()}px',
+        (tester) async {
+      await tester.binding.setSurfaceSize(viewport);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final requests = <Map>[];
+      var current = Map<String, dynamic>.from(ride['briefing'] as Map);
+      ApiClient.client = MockClient((r) async {
+        if (r.method == 'PATCH') {
+          expect(r.url.path, '/api/v1/rides/g/briefing');
+          final change = jsonDecode(r.body);
+          requests.add(change);
+          current.remove('participant_cap');
+          return json({...ride, 'briefing': current});
+        }
+        if (r.url.path.endsWith('/membership')) {
+          return json({
+            'member': true,
+            'status': 'ACCEPTED',
+            'user_id': 'owner',
+            'role': 'LEADER'
+          });
+        }
+        if (r.url.path.endsWith('/rides/g')) {
+          return json({...ride, 'briefing': current});
+        }
+        return json([]);
+      });
+      await host(tester, RideDetailsScreen(ride: RideModel.fromJson(ride)));
+      await tester.scrollUntilVisible(find.text('Edit ride briefing'), 180,
+          scrollable: find.byType(Scrollable).last);
+      await Scrollable.ensureVisible(
+          tester.element(find.text('Edit ride briefing')),
+          alignment: 0.5);
+      await tester.pumpAndSettle();
+      expect(find.text('Edit ride briefing').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Edit ride briefing'));
+      await tester.pumpAndSettle();
+      final cap =
+          find.widgetWithText(TextFormField, 'Rider limit (including owner)');
+      await tester.ensureVisible(cap);
+      await tester.enterText(cap, '');
+      await tester.ensureVisible(find.text('Save briefing'));
+      await tester.tap(find.text('Save briefing'));
+      await tester.pumpAndSettle();
+      expect(requests, [
+        {
+          'expected_updated_at': ride['updated_at'],
+          'briefing': {'participant_cap': null}
+        }
+      ]);
+      await tester.pumpWidget(const SizedBox());
     });
-    await host(tester, RideDetailsScreen(ride: RideModel.fromJson(ride)));
-    await tester.scrollUntilVisible(find.text('Edit ride briefing'), 180,
-        scrollable: find.byType(Scrollable).last);
-    await tester.ensureVisible(find.text('Edit ride briefing'));
-    await tester.tap(find.text('Edit ride briefing'));
-    await tester.pumpAndSettle();
-    final cap =
-        find.widgetWithText(TextFormField, 'Rider limit (including owner)');
-    await tester.ensureVisible(cap);
-    await tester.enterText(cap, '');
-    await tester.ensureVisible(find.text('Save briefing'));
-    await tester.tap(find.text('Save briefing'));
-    await tester.pumpAndSettle();
-    expect(requests, [
-      {
-        'expected_updated_at': ride['updated_at'],
-        'briefing': {'participant_cap': null}
-      }
-    ]);
-    await tester.pumpWidget(const SizedBox());
-  });
+  }
   testWidgets(
       'waitlisted private rider can reopen their queue position and cancel without a code',
       (tester) async {

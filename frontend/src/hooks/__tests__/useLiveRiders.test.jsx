@@ -366,7 +366,9 @@ describe('useLiveRiders', () => {
     const mapRef = { current: {} };
     const { unmount } = renderHook(() => useActiveRiders({ id: 'ride-123' }, mapRef, true));
     await waitFor(() => expect(stream.onmessage).toBeDefined());
-    const send = data => stream.onmessage({ data: JSON.stringify({ ride_id: 'ride-123', user_id: 'user2', latitude: 9, longitude: 76, ...data }) });
+    const send = data => act(() => {
+      stream.onmessage({ data: JSON.stringify({ ride_id: 'ride-123', user_id: 'user2', latitude: 9, longitude: 76, ...data }) });
+    });
     send({ timestamp: '2026-10-14T10:00:00Z' });
     const marker = maplibregl.Marker.mock.results.at(-1).value;
     send({ speed_kmh: -1, timestamp: '2026-10-14T10:00:01Z' });

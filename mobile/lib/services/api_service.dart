@@ -1,3 +1,4 @@
+import 'ride_publication_service.dart';
 import '../core/network/api_client.dart';
 import '../models/user_model.dart';
 import '../models/ride_model.dart';
@@ -33,7 +34,7 @@ class ApiService {
   static Future<RideModel> getRide(String id) async =>
       RideModel.fromJson(await ApiClient.get('/rides/$id'));
   static Future<RideModel> createRide(Map<String, dynamic> payload) async =>
-      RideModel.fromJson(await ApiClient.post('/rides', body: payload));
+      RidePublicationService.publish(payload);
   static Future<Map<String, dynamic>> joinRide(String id) async =>
       Map<String, dynamic>.from(await ApiClient.post('/rides/$id/join'));
   static Future<RideModel> previewByCode(String code) async =>

@@ -22,7 +22,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     Optional<java.time.Instant> lockPickupForConfirmation(@Param("id") UUID id);
 
     interface OwnerTotals {
-        long getTotalBookings();
+        long getTotalBookings(); long getActiveUnits(); long getFleetUnits();
         long getPending(); long getConfirmed(); long getActive();
         long getCompleted(); long getCancelled(); long getExpired();
         BigDecimal getBookedValue(); BigDecimal getOutstandingAmount(); long getUnknownCurrencyBookings();
@@ -30,6 +30,9 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     @Query(value = """
         SELECT COUNT(*) AS "totalBookings",
+          (SELECT COUNT(DISTINCT rental_schema.fleet_unit_key(f.id,f.motorcycle_id)) FROM rental_schema.rental_listings f
+             WHERE f.owner_user_id=:owner) AS "fleetUnits",
+          COUNT(DISTINCT rental_schema.fleet_unit_key(l.id,l.motorcycle_id)) FILTER (WHERE b.status='ACTIVE') AS "activeUnits",
           COUNT(*) FILTER (WHERE b.status='PENDING') AS pending,
           COUNT(*) FILTER (WHERE b.status='CONFIRMED') AS confirmed,
           COUNT(*) FILTER (WHERE b.status='ACTIVE') AS active,
@@ -47,6 +50,33 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "listing")
     List<Booking> findTop5ByListingOwnerUserIdAndStatusInOrderByCreatedAtDesc(UUID ownerUserId, List<BookingStatus> statuses);
+    @Query(value="""
+        SELECT b.* FROM rental_schema.bookings b JOIN rental_schema.rental_listings l ON l.id=b.listing_id
+        WHERE l.owner_user_id=:owner AND b.status IN ('PENDING','CONFIRMED') AND lower(b.rental_period)>=now()
+        ORDER BY lower(b.rental_period),b.id LIMIT 5
+        """,nativeQuery=true)
+    List<Booking> upcomingPickups(@Param("owner") UUID owner);
+
+    String AFTER_BOOKING = """
+        AND (:seeking=false OR b.createdAt<:afterTime OR (b.createdAt=:afterTime AND b.id>:afterId)
+             OR (b.createdAt IS NULL AND (:hasTime=true OR b.id>:afterId)))
+        ORDER BY b.createdAt DESC NULLS LAST,b.id
+        """;
+
+    @Query("""
+        SELECT b FROM Booking b JOIN FETCH b.listing l WHERE l.ownerUserId=:owner
+        AND (:status IS NULL OR b.status=:status) AND (:listing IS NULL OR l.id=:listing)
+        """ + AFTER_BOOKING)
+    List<Booking> ownerPage(@Param("owner") UUID owner,@Param("status") BookingStatus status,@Param("listing") UUID listing,
+            @Param("seeking") boolean seeking,@Param("hasTime") boolean hasTime,@Param("afterTime") java.time.ZonedDateTime afterTime,
+            @Param("afterId") UUID afterId,org.springframework.data.domain.Pageable page);
+
+    @Query("""
+        SELECT b FROM Booking b JOIN FETCH b.listing l WHERE l.ownerUserId=:owner AND b.status NOT IN ('CANCELLED','EXPIRED')
+        """ + AFTER_BOOKING)
+    List<Booking> calendarPage(@Param("owner") UUID owner,@Param("seeking") boolean seeking,@Param("hasTime") boolean hasTime,
+            @Param("afterTime") java.time.ZonedDateTime afterTime,@Param("afterId") UUID afterId,org.springframework.data.domain.Pageable page);
+
     List<Booking> findByRenterUserId(UUID renterUserId);
 
     @Query("select b from Booking b where b.id = :id and (b.renterUserId = :caller or b.listing.ownerUserId = :caller)")

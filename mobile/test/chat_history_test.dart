@@ -200,7 +200,7 @@ void main() {
         if (request.method == 'POST') {
           keys.add(request.headers['Idempotency-Key']);
           return keys.length == 1
-              ? http.Response('{"message":"Try again"}', 503)
+              ? http.Response('<html>temporary fallback</html>', 200)
               : response({'id': 'sent'});
         }
         return response({'messages': [], 'has_more': false});

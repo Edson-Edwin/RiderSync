@@ -407,11 +407,19 @@ class RideDraftService {
     _check();
     final job = pendingPublish!;
     try {
-      final result = await ApiClient.post(
+      final result = await ApiClient.request('POST',
           '/rides?draft_revision=${job['revision']}&draft_request_id=${job['key']}',
-          body: Map<String, dynamic>.from(job['body']));
+          body: Map<String, dynamic>.from(job['body']),
+          headers: {'Idempotency-Key': job['key'] as String},
+          expectedGeneration: account);
       _check();
-      final ride = RideModel.fromJson(result);
+      if (result is! Map ||
+          result['id'] is! String ||
+          (result['id'] as String).trim().isEmpty) {
+        throw const FormatException(
+            'Could not confirm publication. Retry the saved request.');
+      }
+      final ride = RideModel.fromJson(Map<String, dynamic>.from(result));
       revision = (job['revision'] as int) + 1;
       pendingPublish = null;
       draft = null;

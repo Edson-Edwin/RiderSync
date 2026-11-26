@@ -100,6 +100,45 @@ class AdminAccountDeletionIntegrationTest extends AbstractIntegrationTest {
         assertThat(db.queryForObject("SELECT payload::jsonb->>'email' FROM auth_schema.outbox_events WHERE topic='account.deleted' AND payload::jsonb->>'userId'=?",String.class,victim.getId().toString())).isEqualTo(victim.getEmail());
         assertThat(db.queryForObject("SELECT actor_id FROM auth_schema.audit_log WHERE action='ADMIN_ACCOUNT_DELETED' AND target_id=?",UUID.class,victim.getId().toString())).isEqualTo(admin.getId());
     }
+    @Autowired com.ridersync.auth.service.PlatformAccountDeletion coordinator;
+
+    @Test void coreErasureAndReceiptRepairWorkWhenRideMigratedBeforeAuth() {
+        new TransactionTemplate(transactions).executeWithoutResult(tx->{
+            // Recreate the already-deployed V10/V11 split-schema shape in this disposable transaction.
+            db.execute("""
+                ALTER TABLE rides_schema.rides DROP CONSTRAINT creator_account;
+                ALTER TABLE rides_schema.ride_participants DROP CONSTRAINT participant_account;
+                ALTER TABLE rides_schema.ride_location_snapshots DROP CONSTRAINT snapshot_account;
+                ALTER TABLE rides_schema.rider_statuses DROP CONSTRAINT rider_status_account;
+                """);
+            var officer=account("ROLE_ADMIN"); var victim=account("ROLE_USER"); users.flush();
+            var group=ride(officer.getId(),"ACTIVE"); var owned=ride(victim.getId(),"ACTIVE");
+            db.update("INSERT INTO rides_schema.roll_calls(ride_id,phase) VALUES(?,'DEPARTURE')",group);
+            participant(group,victim.getId());
+            UUID old=UUID.randomUUID(), legacy=ride(old,"ACTIVE");
+            participant(group,old);
+            db.update("INSERT INTO auth_schema.account_deletions(user_id) VALUES(?)",old);
+
+            UUID incidentOnly=UUID.randomUUID(),club=UUID.randomUUID(),report=UUID.randomUUID();
+            db.update("INSERT INTO rides_schema.clubs(id,name,owner_id,request_id) VALUES(?,?,?,?)",club,"Fixture "+club,officer.getId(),UUID.randomUUID());
+            db.update("INSERT INTO rides_schema.club_members(club_id,user_id,display_name,status,role) VALUES(?,?,'Officer','ACCEPTED','OWNER')",club,officer.getId());
+            db.update("INSERT INTO rides_schema.club_incidents(id,club_id,reporter_id,subject_id,alternate,category,description) VALUES(?,?,?,?,false,'NEAR_MISS','Fixture')",report,club,officer.getId(),incidentOnly);
+            db.update("INSERT INTO auth_schema.account_deletions(user_id) VALUES(?)",incidentOnly);
+            service.adminDeleteUser(victim.getId(),officer.getId());
+            coordinator.reconcileOrphans(); coordinator.reconcileOrphans();
+            assertThat(count("rides_schema.rides","id",owned)).isZero();
+            assertThat(count("rides_schema.rides","id",legacy)).isZero();
+            assertThat(db.queryForObject("SELECT subject_id FROM rides_schema.club_incidents WHERE id=?",UUID.class,report)).isNull();
+            assertThat(db.queryForObject("SELECT ride_cleanup_version FROM auth_schema.account_deletions WHERE user_id=?",Integer.class,incidentOnly)).isOne();
+            for(UUID erased:java.util.List.of(victim.getId(),old))
+                for(String table:java.util.List.of("ride_participants","roll_call_members","ride_location_snapshots","rider_statuses"))
+                    assertThat(count("rides_schema."+table,"user_id",erased)).isZero();
+            assertThat(db.queryForObject("SELECT rides_schema.roll_call_unaccounted(?)",Long.class,group)).isEqualTo(2L);
+            assertThat(count("auth_schema.account_deletions","user_id",old)).isEqualTo(1);
+            tx.setRollbackOnly();
+        });
+    }
+
     @Test void aRolledBackDeletionRestoresMembershipAndDoesNotQueueAnEmail() {
         User victim=account("ROLE_USER"), leader=account("ROLE_ADMIN"); UUID group=ride(leader.getId(),"ACTIVE"),owned=ride(victim.getId(),"ACTIVE");
         participant(group,victim.getId()); participant(owned,leader.getId());

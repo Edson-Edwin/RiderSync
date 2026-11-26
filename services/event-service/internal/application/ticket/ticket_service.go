@@ -21,7 +21,7 @@ func (*CheckoutUnavailable) Unwrap() error { return ErrPaymentsUnavailable }
 
 type TicketService interface {
 	Checkout(ctx context.Context, userID uuid.UUID, eventID uuid.UUID) (*ticket.Ticket, error)
-	GetMyTickets(ctx context.Context, userID uuid.UUID) ([]*ticket.Ticket, error)
+	GetMyTickets(ctx context.Context, userID uuid.UUID, limit int, after *uuid.UUID) ([]*ticket.Ticket, error)
 }
 
 type ticketService struct {
@@ -51,6 +51,6 @@ func (s *ticketService) Checkout(ctx context.Context, userID uuid.UUID, eventID 
 	return nil, &CheckoutUnavailable{Currency: event.Currency, PriceMinor: event.TicketPriceMinor}
 }
 
-func (s *ticketService) GetMyTickets(ctx context.Context, userID uuid.UUID) ([]*ticket.Ticket, error) {
-	return s.ticketRepo.GetByUserID(userID)
+func (s *ticketService) GetMyTickets(ctx context.Context, userID uuid.UUID, limit int, after *uuid.UUID) ([]*ticket.Ticket, error) {
+	return s.ticketRepo.GetByUserID(ctx, userID, limit, after)
 }

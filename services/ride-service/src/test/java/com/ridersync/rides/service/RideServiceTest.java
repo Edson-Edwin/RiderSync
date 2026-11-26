@@ -37,7 +37,7 @@ class RideServiceTest {
         var participant=RideParticipant.builder().userId(member).rideId(rideId).role("RIDER").status("ACCEPTED").build();
         when(rideRepository.findById(rideId)).thenReturn(Optional.of(ride));
         when(participantRepository.findByRideId(rideId)).thenReturn(List.of(participant));
-        when(authServiceClient.getUsersBatch(List.of(member))).thenReturn(List.of(java.util.Map.of("id",member.toString(),"full_name","Remaining rider","avatar_url","https://example.com/rider.webp")));
+        when(authServiceClient.displayProfiles(List.of(member))).thenReturn(List.of(java.util.Map.of("id",member.toString(),"full_name","Remaining rider","avatar_url","https://example.com/rider.webp")));
         var people=rideService.getRideParticipants(rideId);
         assertEquals("https://example.com/rider.webp",people.get(0).getAvatarUrl());
         assertEquals(1,people.size()); assertEquals(member,people.get(0).getUserId());
@@ -114,7 +114,7 @@ class RideServiceTest {
         var states=List.of("INVITED","REQUESTED","WAITLISTED");
         when(participantRepository.findByUserIdAndStatusIn(rider,states)).thenReturn(List.of(waitlisted,withdrawn,sent));
         when(rideRepository.findAllById(List.of(old,cancelled,future))).thenReturn(List.of(scheduled,legacy,closed));
-        when(authServiceClient.getUsersBatch(List.of(coLeader))).thenReturn(List.of(
+        when(authServiceClient.displayProfiles(List.of(coLeader))).thenReturn(List.of(
                 java.util.Map.of("id",coLeader.toString(),"full_name","Asha Rider","email","hidden@example.test")));
         when(participantRepository.waitingPositions(rider)).thenReturn(java.util.Collections.singletonList(new Object[]{old,2L}));
         var items=rideService.getMyInvitations(rider);
@@ -201,7 +201,7 @@ class RideServiceTest {
                 eventPublisher,
                 optimizerService,
                 authServiceClient, org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class), java.time.Clock.systemUTC(),
-                org.mockito.Mockito.mock(RideDraftService.class)
+                org.mockito.Mockito.mock(RideDraftService.class), org.mockito.Mockito.mock(org.springframework.jdbc.core.JdbcTemplate.class)
         );
     }
 

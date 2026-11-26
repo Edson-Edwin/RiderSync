@@ -25,7 +25,7 @@ import sys
 import uuid
 import xml.etree.ElementTree as ET
 
-PACKAGE = 'com.example.roadsync_mobile'
+PACKAGE = 'io.ridersync.mobile'
 OUTPUT = Path(__file__).resolve().parents[1] / 'build' / 'device-review'
 BOUNDS = re.compile(r'^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$')
 

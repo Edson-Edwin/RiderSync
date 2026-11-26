@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -67,7 +68,21 @@ func (h *TicketHandler) GetMyTickets(c *gin.Context) {
 		return
 	}
 
-	tickets, err := h.service.GetMyTickets(c.Request.Context(), userID)
+	limit, err := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	if err != nil || limit < 1 || limit > 100 {
+		c.JSON(400, gin.H{"error": "limit must be between 1 and 100"})
+		return
+	}
+	var after *uuid.UUID
+	if raw, ok := c.GetQuery("after"); ok {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			c.JSON(400, gin.H{"error": "invalid ticket cursor"})
+			return
+		}
+		after = &id
+	}
+	tickets, err := h.service.GetMyTickets(c.Request.Context(), userID, limit, after)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch tickets"})
 		return

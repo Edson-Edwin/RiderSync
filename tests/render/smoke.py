@@ -5,51 +5,24 @@ Docker and network access are required. Email/routing use HTTP fixtures, never
 production credentials. The database, Kafka and Redis are real isolated servers.
 All containers/network created by this script are removed even on failure.
 """
+from publication_recovery import book_after_lost_response, publish_after_lost_response, rsvp_after_lost_response
+
 import argparse
+import os
+import socket
 import datetime as dt
 import json
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURE = r'''
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import json
-emails = []
-class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args): pass
-    def do_GET(self):
-        self.send_response(200); self.send_header('Content-Type','application/json'); self.end_headers()
-        reply = {'features':[{'geometry':{'coordinates':[76.2,9.9]},'properties':{'name':'Fort Kochi','city':'Kochi','country':'India'}}]} if self.path.startswith(('/api/','/reverse')) else emails
-        self.wfile.write(json.dumps(reply).encode())
-    def do_POST(self):
-        if self.headers.get('Transfer-Encoding','').lower() == 'chunked':
-            chunks=[]
-            while True:
-                size=int(self.rfile.readline().strip().split(b';')[0],16)
-                if size == 0:
-                    self.rfile.readline(); break
-                chunks.append(self.rfile.read(size)); self.rfile.read(2)
-            data=json.loads(b''.join(chunks))
-        else:
-            data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-        if self.path == '/email':
-            emails.append(data); reply = {'messageId':'test-accepted'}; status=201
-        elif self.path.endswith('/geojson'):
-            reply={'features':[{'geometry':{'type':'LineString','coordinates':[[76,9],[76.005,9.008],[76.01,9.01]]},'properties':{'summary':{'distance':25000,'duration':2700},'segments':[{'steps':[{'instruction':'Head north'},{'instruction':'Arrive'}]}]}}]}; status=200
-        elif 'matrix' in self.path:
-            n=len(data['locations']); reply={'distances':[[abs(i-j)*1000 for j in range(n)] for i in range(n)]}; status=200
-        else:
-            reply={'routes':[{'summary':{'distance':25000,'duration':2700}}]}; status=200
-        self.send_response(status); self.send_header('Content-Type','application/json'); self.end_headers()
-        self.wfile.write(json.dumps(reply).encode())
-ThreadingHTTPServer(('0.0.0.0',8080),Handler).serve_forever()
-'''
+FIXTURE = (Path(__file__).with_name('provider_fixture.py')).read_text()
 
 
 def docker(*args):
@@ -77,18 +50,47 @@ def request(base, path, body=None, token=None, method=None, headers=None):
 def ok(base, path, body=None, token=None, method=None, headers=None):
     status, result = request(base, path, body, token, method, headers)
     if status not in (200, 201, 204):
-        raise AssertionError(f'{method or "GET"} {path}: {status}: {result}')
+        raise AssertionError(f'{method or ("POST" if body is not None else "GET")} {path}: {status}: {result}')
     return result
+
+
+def verify_browser_publication(rides, token, query, port=0):
+    with tempfile.NamedTemporaryFile(mode='w') as token_file:
+        token_file.write(token)
+        token_file.flush()
+        output = subprocess.check_output(
+            ['node', 'scripts/browser-publication.cjs', token_file.name, rides],
+            cwd=ROOT / 'frontend', text=True, timeout=120,
+            env={**os.environ, 'PUBLICATION_BROWSER_PORT': str(port)},
+        )
+    receipt = json.loads(output.strip().splitlines()[-1])
+    ride = uuid.UUID(receipt['id'])
+    title = 'chromium-recovery-' + str(uuid.UUID(receipt['title'].removeprefix('chromium-recovery-')))
+    assert receipt['recovered'] is True and receipt['title'] == title
+    counts = query(f"""SELECT
+      (SELECT count(*) FROM rides_schema.rides WHERE title='{title}'),
+      (SELECT count(*) FROM rides_schema.ride_publication_receipts WHERE ride_id='{ride}')""")
+    assert counts == '1|1', 'Expected one ride and receipt after Chromium reloaded and retried'
+    print('browser: recovered the original ride after reload, one persisted ride and receipt', flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--browser-publication', action='store_true', help='Verify ride recovery in Chromium using the current fixture')
     parser.add_argument('--skip-build', action='store_true')
     parser.add_argument('--hybrid', action='store_true', help='Also verify chat, realtime and Catalyst GPS with real auth/ride membership')
     args = parser.parse_args()
+    browser_port = 0
+    allowed_origins = 'https://frontend.example'
+    if args.browser_publication:
+        # Register the test browser's exact Origin for this isolated deployment.
+        with socket.socket() as local:
+            local.bind(('127.0.0.1', 0))
+            browser_port = local.getsockname()[1]
+        allowed_origins += f',http://127.0.0.1:{browser_port}'
     if not args.skip_build:
         for service, image in [('auth-service','auth'), ('ride-service','rides'), ('rental-service','rentals'), ('event-service','events')]:
-            subprocess.run(['docker', 'build', '-t', f'ridersync-render-{image}:test', str(ROOT/'services'/service)], check=True)
+            subprocess.run(['docker', 'build', '-t', f'ridersync-render-{image}:test', '-f', str(ROOT/'services'/service/'Dockerfile'), str(ROOT if service == 'event-service' else ROOT/'services'/service)], check=True)
     if args.hybrid and not args.skip_build:
         for service, name in [('chat-service','chat'),('gps-service','gps'),('websocket-service','realtime')]:
             subprocess.run(['docker','build','-t',f'ridersync-render-{name}:test','-f',str(ROOT/'services'/service/'Dockerfile'),str(ROOT)],check=True)
@@ -126,11 +128,13 @@ def main():
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             try:
-                docker('exec', database, 'pg_isready', '-U', 'test', '-d', 'render_test')
+                docker('exec', database, 'pg_isready', '-h', '127.0.0.1', '-U', 'test', '-d', 'render_test')
                 break
             except subprocess.CalledProcessError: time.sleep(1)
-        common = {'PORT':'8080', 'JWT_SECRET':'test-only-render-jwt-secret-with-at-least-32-characters',
-            'CORS_ORIGINS':'https://frontend.example', 'KAFKA_BOOTSTRAP_SERVERS':kafka+':9092',
+        else:
+            raise RuntimeError('PostgreSQL did not accept TCP connections')
+        common = {'PORT':'8080', 'AUTH_SERVICE_URL':f'http://{prefix}-auth:8080', 'JWT_SECRET':'test-only-render-jwt-secret-with-at-least-32-characters',
+            'CORS_ORIGINS':allowed_origins, 'KAFKA_BOOTSTRAP_SERVERS':kafka+':9092',
             'KAFKA_SECURITY_PROTOCOL':'PLAINTEXT', 'KAFKA_SASL_MECHANISM':'SCRAM-SHA-256',
             'KAFKA_USERNAME':'test', 'KAFKA_PASSWORD':'test', 'KAFKA_CA_PEM':'unused-with-plaintext-test-broker'}
         java = {**common, 'SPRING_PROFILES_ACTIVE':'render',
@@ -141,7 +145,7 @@ def main():
         auth = start('auth', 'ridersync-render-auth:test', {**java, 'BREVO_API_KEY':'fixture-key', 'EMAIL_FROM':'verified@example.com',
             'EMAIL_API_URL':f'http://{prefix}-fixture:8080/email',
             'OPERATIONAL_EMAIL_API_URL':'http://127.0.0.1:1/email'}, public=True, limited=True)
-        rides = start('rides', 'ridersync-render-rides:test', {**java, 'AUTH_SERVICE_URL':f'http://{prefix}-auth:8080',
+        rides = start('rides', 'ridersync-render-rides:test', {**java,
             'ROUTING_API_KEY':'fixture-key', 'ROUTING_API_URL':f'http://{prefix}-fixture:8080', 'GEOCODING_API_URL':f'http://{prefix}-fixture:8080'}, public=True, limited=True)
         rentals = start('rentals', 'ridersync-render-rentals:test', java, public=True, limited=True)
         events = start('events', 'ridersync-render-events:test', {**common,
@@ -188,6 +192,17 @@ def main():
         rider_token = rider['access_token']
         print('auth: OTP, login, refresh, password reset and internal access protection passed', flush=True)
 
+        # Process readiness can precede the first authenticated cross-service request
+        # on throttled cold instances. Probe a read before exercising writes.
+        for attempt in range(1, 6):
+            status, _ = request(rides, '/api/v1/rides/stats/me', token=token)
+            if status == 200:
+                print(f'authenticated ride service ready on probe {attempt}', flush=True)
+                break
+            if status != 503 or attempt == 5:
+                raise AssertionError(f'authenticated ride readiness failed with HTTP {status}')
+            time.sleep(1)
+
         mapped = ok(rides, '/api/v1/routing/calculate-route', {'waypoints':[{'latitude':9,'longitude':76},{'latitude':9.01,'longitude':76.01}],'vehicle_profile':'motorcycle'}, token)
         assert mapped['geometry']['type']=='LineString' and len(mapped['geometry']['coordinates'])==3
         assert mapped['distance_meters']==25000 and len(mapped['instructions'])==2
@@ -197,8 +212,15 @@ def main():
         assert request(rides, '/api/v1/rides/admin/analytics/growth', token=rider_token)[0]==403
         print('maps: authenticated road geometry, instructions, location search/reverse and admin isolation passed',flush=True)
 
-        ride = ok(rides, '/api/v1/rides', {'title':'Render smoke ride','privacy':'PUBLIC','waypoints':[
-            {'sequence_order':i+1,'latitude':9+i*0.01,'longitude':76+i*0.01} for i in range(3)]}, token)
+        def query(sql):
+            return docker('exec', database, 'psql', '-U', 'test', '-d', 'render_test', '-Atc', sql)
+
+        if args.browser_publication:
+            verify_browser_publication(rides, token, query, browser_port)
+
+        ride = publish_after_lost_response(rides, token, {'privacy':'PUBLIC','waypoints':[
+            {'sequence_order':i+1,'latitude':9+i*0.01,'longitude':76+i*0.01} for i in range(3)]},
+            query)
         ride_id = ride['id']
         assert ride['total_distance_km']==25
         ok(rides, f'/api/v1/rides/{ride_id}/optimize', {}, token)
@@ -217,7 +239,7 @@ def main():
         assert any(item['id'] == listing['id'] for item in nearby), 'PostGIS search did not return the created listing'
         tomorrow = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=2)
         booking = {'listingId':listing['id'],'startTime':tomorrow.isoformat(),'endTime':(tomorrow+dt.timedelta(days=1)).isoformat(),'pricingUnit':'DAILY'}
-        ok(rentals, '/api/v1/rent/bookings', booking, rider_token, headers={'Idempotency-Key':str(uuid.uuid4())})
+        book_after_lost_response(rentals, rider_token, rider['user']['id'], booking, 1000, query)
         assert request(rentals, '/api/v1/rent/bookings', booking, token, headers={'Idempotency-Key':str(uuid.uuid4())})[0] in (400,409)
         print('rentals: agency, listing, PostGIS nearby search, booking and conflict protection passed', flush=True)
 
@@ -226,7 +248,7 @@ def main():
         publication_headers = {'Idempotency-Key': str(uuid.uuid4())}
         event = ok(events, '/api/v1/events', event_draft, token, headers=publication_headers)
         event_id = event['id']
-        ok(events, f'/api/v1/events/{event_id}/rsvp', {}, rider_token)
+        rsvp_after_lost_response(events, rider_token, rider['user']['id'], event_id, event_draft['capacity'], query)
         ok(events, f'/api/v1/events/{event_id}/bookmark', {}, rider_token)
         discovered = ok(events, '/api/v1/events?lat=9&lon=76')
         assert any(item['id'] == event_id for item in discovered['data']), 'PostGIS discovery did not return the created event'
@@ -265,7 +287,7 @@ def main():
         if args.hybrid:
             from hybrid_checks import verify
             # Invited but not accepted rider must not read private realtime data.
-            verify(start, prefix, common, database, redis, rides, token, rider_token, ride_id, owner['user']['id'])
+            verify(start, prefix, common, database, redis, rides, token, rider_token, ride_id, owner['user']['id'], query)
 
         print(docker('stats','--no-stream','--format','{{.Name}}: {{.MemUsage}}',*[prefix+'-'+s for s in ['auth','rides','rentals','events']]), flush=True)
         print('PASS: four Render deployment images verified locally; provider TLS/inbox delivery still require live checks.', flush=True)

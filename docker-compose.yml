@@ -15,7 +15,7 @@ services:
     networks:
       - roadsync_network
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U roadsync -d roadsync_db" ]
+      test: [ "CMD-SHELL", "psql -U $$POSTGRES_USER -d $$POSTGRES_DB -Atqc \"SELECT to_regclass('public.ridersync_local_schema_layout') IS NOT NULL\" | grep -qx t" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -39,6 +39,9 @@ services:
       - ai-service
       - event-service
       - rental-service
+      - routing-service
+      - media-service
+      - notification-service
     networks:
       - roadsync_network
 
@@ -100,12 +103,18 @@ services:
       BREVO_WEBHOOK_TOKEN: ${BREVO_WEBHOOK_TOKEN:-}
       BREVO_API_KEY: ${BREVO_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-roadsync_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
       SPRING_DATA_REDIS_HOST: redis
       JWT_SECRET: ${JWT_SECRET}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8081/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
     deploy:
       resources:
         limits:
@@ -121,16 +130,18 @@ services:
     build:
       context: ./services/ride-service
     container_name: ${COMPOSE_PROJECT_NAME}-ride_service
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
     ports:
       - "127.0.0.1:8082:8082"
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ride_db
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-roadsync_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
       SPRING_DATA_REDIS_HOST: redis
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      GRAPHHOPPER_URL: http://graphhopper:8989
+      GRAPHHOPPER_URL: ${GRAPHHOPPER_URL:-http://host.docker.internal:8989}
       JWT_SECRET: ${JWT_SECRET}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-}
       AUTH_SERVICE_URL: http://auth-service:8081
@@ -140,6 +151,8 @@ services:
           memory: 512m
           cpus: '1.0'
     depends_on:
+      auth-service:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       kafka:
@@ -153,11 +166,14 @@ services:
     container_name: ${COMPOSE_PROJECT_NAME}-rental_service
     restart: unless-stopped
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/rental_db
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-roadsync_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
       SPRING_DATA_REDIS_HOST: redis
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SPRING_FLYWAY_SCHEMAS: rental_schema
+      SPRING_FLYWAY_DEFAULT_SCHEMA: rental_schema
+      AUTH_SERVICE_URL: http://auth-service:8081
       JWT_SECRET: ${JWT_SECRET}
     deploy:
       resources:
@@ -176,16 +192,19 @@ services:
 
   routing-service:
     build:
-      context: ./services/routing-service
+      context: .
+      dockerfile: services/routing-service/Dockerfile
     container_name: ${COMPOSE_PROJECT_NAME}-routing_service
     restart: unless-stopped
     ports:
       - "127.0.0.1:8087:8087"
     environment:
       PORT: 8087
+      AUTH_SERVICE_URL: http://auth-service:8081
       TRUST_PROXY_HEADERS: "true"
       KAFKA_BROKER: kafka:29092
-      GRAPHHOPPER_URL: http://graphhopper:8989
+      OSRM_BASE_URL: ${OSRM_BASE_URL:-https://router.project-osrm.org}
+      PHOTON_BASE_URL: ${PHOTON_BASE_URL:-https://photon.komoot.io}
       JWT_SECRET: ${JWT_SECRET}
     deploy:
       resources:
@@ -197,12 +216,14 @@ services:
 
   media-service:
     build:
-      context: ./services/media-service
+      context: .
+      dockerfile: services/media-service/Dockerfile
     container_name: ${COMPOSE_PROJECT_NAME}-media_service
     restart: unless-stopped
     ports:
       - "127.0.0.1:8088:8088"
     environment:
+      AUTH_SERVICE_URL: http://auth-service:8081
       PORT: 8088
       JWT_SECRET: ${JWT_SECRET}
       MEDIA_DIR: /app/uploads
@@ -300,8 +321,13 @@ services:
       - "127.0.0.1:8085:8085"
     environment:
       PORT: 8085
+      DB_URL: postgres://${POSTGRES_USER:-roadsync}@postgres:5432/${POSTGRES_DB:-roadsync_db}?sslmode=disable
+      PGPASSWORD: ${POSTGRES_PASSWORD}
       JWT_SECRET: ${JWT_SECRET}
       RIDE_SERVICE_URL: http://ride-service:8082
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - roadsync_network
 
@@ -320,14 +346,18 @@ services:
 
   event-service:
     build:
-      context: ./services/event-service
+      context: .
+      dockerfile: services/event-service/Dockerfile
     container_name: ${COMPOSE_PROJECT_NAME}-event_service
     restart: unless-stopped
     ports:
       - "127.0.0.1:8090:8090"
     environment:
+      AUTH_SERVICE_URL: http://auth-service:8081
       PORT: 8090
-      DB_URL: postgres://${POSTGRES_USER:-roadsync}@postgres:5432/event_db?sslmode=disable
+      DB_URL: postgres://${POSTGRES_USER:-roadsync}@postgres:5432/${POSTGRES_DB:-roadsync_db}?sslmode=disable
+      DB_SCHEMA: events_schema
+      MIGRATIONS_ENABLED: "true"
       PGPASSWORD: ${POSTGRES_PASSWORD}
       REDIS_ADDR: redis:6379
       KAFKA_BROKER: kafka:29092

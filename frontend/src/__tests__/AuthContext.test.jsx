@@ -39,3 +39,16 @@ it('clears private query data when a different account signs in and ignores the 
   expect(result.current.user.id).toBe('new-owner');
   expect(client.getQueryData(['rent', 'owner', 'dashboard'])).toBeUndefined();
 });
+
+it('drops private data and the old profile on a session change from another tab', async () => {
+  const client = new QueryClient();
+  const withClient = ({children}) => <QueryClientProvider client={client}><AuthProvider>{children}</AuthProvider></QueryClientProvider>;
+  UserAPI.getProfile.mockResolvedValue({id:'old'});
+  const {result} = renderHook(useAuth, {wrapper:withClient});
+  await waitFor(() => expect(result.current.user?.id).toBe('old'));
+  client.setQueryData(['private'], 'only for old');
+  AuthAPI.getToken.mockReturnValue(null);
+  act(() => window.dispatchEvent(new Event('ridersync:external-session')));
+  expect(result.current.user).toBeNull();
+  expect(client.getQueryData(['private'])).toBeUndefined();
+});

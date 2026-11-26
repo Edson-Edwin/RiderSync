@@ -143,8 +143,11 @@ func (s *GPSStore) SaveLocation(ctx context.Context, update LocationUpdate) erro
 	var hasOld bool
 	if old, ok := s.users.Load(update.UserID); ok {
 		oldLoc := old.(LocationUpdate)
-		if oldLoc.Timestamp.After(update.Timestamp) {
+		if oldLoc.Timestamp.UnixMicro() > update.Timestamp.UnixMicro() || (oldLoc.Timestamp.UnixMicro() == update.Timestamp.UnixMicro() && oldLoc.SpeedKmh == -1) {
 			s.mu.Unlock()
+			if s.redisClient != nil {
+				return platform.SaveGPSLocation(ctx, s.redisClient, update)
+			}
 			return nil
 		}
 		oldLat, oldLon = oldLoc.Latitude, oldLoc.Longitude
@@ -212,44 +215,16 @@ func (s *GPSStore) GetNearby(ctx context.Context, lat, lon, radiusKm float64) []
 
 func (s *GPSStore) GetRidePositions(ctx context.Context, rideID string) []LocationUpdate {
 	if s.redisClient != nil {
-		rideKey := "ride:" + rideID + ":riders"
-		userIDs, err := s.redisClient.SMembers(ctx, rideKey).Result()
+		result, err := s.readRidePositions(ctx, rideID)
 		if err == nil {
-			if len(userIDs) == 0 {
-				return []LocationUpdate{}
-			}
-
-			keys := make([]string, len(userIDs))
-			for i, uid := range userIDs {
-				keys[i] = "rider:" + uid + ":loc"
-			}
-
-			rawVals, err := s.redisClient.MGet(ctx, keys...).Result()
-			if err == nil {
-				rideRiders := make([]LocationUpdate, 0, len(rawVals))
-				for _, raw := range rawVals {
-					if raw == nil {
-						continue
-					}
-					var loc LocationUpdate
-					if err := json.Unmarshal([]byte(raw.(string)), &loc); err == nil {
-						if loc.RideID == rideID {
-							rideRiders = append(rideRiders, loc)
-						}
-					}
-				}
-				return rideRiders
-			}
-			log.Printf("[WARN] Redis MGet ride riders failed: %v, falling back to in-memory", err)
-		} else {
-			log.Printf("[WARN] Redis SMembers failed for ride %s: %v, falling back to in-memory", rideID, err)
+			return result
 		}
+		log.Print("[WARN] Shared ride positions unavailable")
 	}
-
 	rideRiders := make([]LocationUpdate, 0)
 	s.users.Range(func(key, value interface{}) bool {
 		loc := value.(LocationUpdate)
-		if loc.RideID == rideID && time.Since(loc.Timestamp) < 5*time.Minute {
+		if loc.RideID == rideID && loc.SpeedKmh != -1 && time.Since(loc.Timestamp) < 5*time.Minute {
 			rideRiders = append(rideRiders, loc)
 		}
 		return true

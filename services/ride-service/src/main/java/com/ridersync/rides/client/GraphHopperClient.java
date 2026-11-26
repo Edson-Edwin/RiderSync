@@ -26,7 +26,7 @@ public class GraphHopperClient {
     @Value("${routing.allow-estimates:true}")
     private boolean allowEstimates = true;
 
-    public boolean usesHostedMatrix() { return "openrouteservice".equals(provider); }
+    public boolean usesHostedMatrix() { return "openrouteservice".equals(provider) || "osrm".equals(provider); }
 
     private Map<String, Object> hostedRequest(String path, Map<String, Object> body) {
         if (routingApiKey.isBlank()) throw new IllegalStateException("ROUTING_API_KEY is required");
@@ -41,7 +41,9 @@ public class GraphHopperClient {
         try {
             List<List<Double>> coordinates = waypoints.stream()
                     .map(w -> List.of(w.getLongitude(), w.getLatitude())).toList();
-            Map<String, Object> response = hostedRequest("/v2/matrix/driving-car",
+            Map<String,Object> response = "osrm".equals(provider)
+                    ? osrmRequest("table",waypoints,"annotations=distance")
+                    : hostedRequest("/v2/matrix/driving-car",
                     Map.of("locations", coordinates, "metrics", List.of("distance")));
             List<List<Number>> distances = (List<List<Number>>) response.get("distances");
             if (distances.size() != waypoints.size()) throw new IllegalStateException("Invalid routing matrix");
@@ -63,6 +65,14 @@ public class GraphHopperClient {
         }
     }
 
+    private Map<String,Object> osrmRequest(String operation,List<RideDto.WaypointRequest> points,String query) {
+        String coordinates=points.stream().map(p->p.getLongitude()+","+p.getLatitude())
+                .collect(java.util.stream.Collectors.joining(";"));
+        var response=restTemplate.getForObject(routingApiUrl.replaceAll("/+$","")+"/"+operation+"/v1/driving/"+coordinates+"?"+query,Map.class);
+        if(response==null || !"Ok".equals(response.get("code"))) throw new IllegalStateException("Road routing unavailable");
+        return response;
+    }
+
     public GraphHopperClient(@Value("${graphhopper.url:http://localhost:8989}") String graphhopperUrl) {
         org.springframework.http.client.SimpleClientHttpRequestFactory factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
@@ -77,6 +87,12 @@ public class GraphHopperClient {
         }
 
         try {
+            if ("osrm".equals(provider)) {
+                var response=osrmRequest("route",waypoints,"overview=false");
+                var routes=(List<Map<String,Object>>)response.get("routes");
+                var route=routes.get(0);
+                return new RouteCalculationResult(metric(route,"distance")/1000.0,metric(route,"duration")/60.0,provider);
+            }
             if (usesHostedMatrix()) {
                 List<List<Double>> coordinates = waypoints.stream()
                         .map(w -> List.of(w.getLongitude(), w.getLatitude())).toList();

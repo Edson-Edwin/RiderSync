@@ -1,0 +1,35 @@
+# Disposable local API tests. Use with the root docker-compose.yml.
+services:
+  test-provider:
+    image: python:3.11-alpine
+    command: ["python", "-u", "/fixture.py"]
+    volumes:
+      - ./tests/render/provider_fixture.py:/fixture.py:ro
+    ports:
+      - "127.0.0.1:18086:8080"
+    networks:
+      - roadsync_network
+  auth-service:
+    environment:
+      INTERNAL_API_TOKEN: fixture-only-internal-token-for-local-tests
+      SPRING_PROFILES_ACTIVE: render
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ""
+      REDIS_SSL: "false"
+      CORS_ORIGINS: http://localhost:3001
+      KAFKA_SECURITY_PROTOCOL: PLAINTEXT
+      KAFKA_USERNAME: test
+      KAFKA_PASSWORD: test
+      KAFKA_CA_PEM: unused-with-local-kafka
+      EMAIL_DELIVERY_MODE: direct
+      BREVO_API_KEY: disposable-fixture
+      EMAIL_FROM: test@example.invalid
+      EMAIL_API_URL: http://test-provider:8080/email
+      OPERATIONAL_EMAIL_API_URL: http://127.0.0.1:1/email
+  ride-service:
+    environment:
+      INTERNAL_API_TOKEN: fixture-only-internal-token-for-local-tests
+      ROUTING_PROVIDER: openrouteservice
+      ROUTING_API_KEY: disposable-fixture
+      ROUTING_API_URL: http://test-provider:8080

@@ -19,8 +19,8 @@ public class AdminController {
     }
 
     @GetMapping
-    public ResponseEntity<List<AuthDto.UserResponse>> getAllUsers() {
-        return ResponseEntity.ok(userService.getAllUsers());
+    public ResponseEntity<List<AuthDto.UserResponse>> getAllUsers(@RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="50") int size,@RequestParam(required=false) UUID after) {
+        return ResponseEntity.ok(userService.getAllUsers(page,size,after));
     }
 
     @PostMapping

@@ -42,7 +42,9 @@ export default function useRideChat(rideId, userId) {
     const session = { rideId, controller: new AbortController(), cutoff: '0', busy: false, epoch: 0, olderLoaded: false, sent: false, pendingAck: { delivered: new Set(), read: new Set() }, acknowledged: { delivered: new Set(), read: new Set() } };
     sessionRef.current = session;
     const active = () => sessionRef.current === session && !session.controller.signal.aborted;
-    const fail = failure => { if (!active()) return; setError(failure.message || 'Chat is unavailable. Please retry.'); setLoading(false); if ([401, 403].includes(failure.status)) { setDenied(true); setReady(false); setMessages([]); } };
+    const fail = failure => { if (!active()) return; setError(failure.message || 'Chat is unavailable. Please retry.'); setLoading(false); if ([401, 403].includes(failure.status)) { setDenied(true); setReady(false); setMessages([]); setOutbox([]);
+      session.pendingAck.read.clear(); session.pendingAck.delivered.clear();
+      visibleOwn.current = []; } };
     session.fail = fail;
     const flush = async () => {
       if (!active() || session.acking) return;

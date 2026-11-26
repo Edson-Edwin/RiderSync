@@ -1,21 +1,19 @@
 import AppPagination from '../core/AppPagination';
 import { useCollectionPage } from '../../hooks/useCollectionPage';
 import React from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { usePagedRows } from '../../hooks/usePagedRows';
 import { Link } from 'react-router-dom';
 import {eventAmount} from '../../lib/bookingMoney';
 import { apiFetch } from '../../api';
 
 export default function MyTickets({userId}) {
-  const { data: tickets, isLoading, error } = useQuery({
-    queryKey: ['my-tickets',userId],
-    gcTime:0,
-    queryFn: async () => {
-      return await apiFetch('/users/me/tickets');
-    }
-  });
-
-  const ticketPages = useCollectionPage(tickets ?? [], 10);
+  const {data: tickets = [], isLoading, error, hasNextPage, fetchNextPage, isFetchingNextPage} = usePagedRows(
+    ['my-tickets',userId], async (after,size,signal) => {
+      const query = new URLSearchParams({limit:size});
+      if (after) query.set('after',after);
+      return await apiFetch('/users/me/tickets?' + query, {signal}) ?? [];
+    }, ticket => ticket.id, {gcTime:0});
+  const ticketPages = useCollectionPage(tickets, 10, userId);
 
   if (isLoading) {
     return (
@@ -61,7 +59,7 @@ export default function MyTickets({userId}) {
                     Event ID: {ticket.event_id}
                   </h3>
                   <p style={{ fontSize: '14px', color: '#71717a', marginBottom: '4px' }}>
-                    Recorded on: {new Date(ticket.purchase_date).toLocaleDateString()}
+                    Recorded on: {ticket.purchase_date && Number.isFinite(Date.parse(ticket.purchase_date)) ? new Date(ticket.purchase_date).toLocaleDateString() : 'Unknown date'}
                   </p>
                   <p style={{ fontSize: '14px', color: '#71717a' }}>
                     Recorded amount {eventAmount(ticket.price_paid_minor,ticket.currency,ticket.price_paid)}
@@ -80,6 +78,8 @@ export default function MyTickets({userId}) {
             ))}
           </div>
         )}
+        {hasNextPage && ticketPages.page === ticketPages.pageCount && <button disabled={isFetchingNextPage}
+          onClick={() => fetchNextPage()}>Load older tickets</button>}
         <AppPagination {...ticketPages} label="Ticket pages" />
       </div>
     </div>

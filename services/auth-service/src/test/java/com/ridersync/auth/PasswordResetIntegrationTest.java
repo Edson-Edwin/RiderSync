@@ -32,6 +32,56 @@ public class PasswordResetIntegrationTest extends AbstractIntegrationTest {
     private OutboxEventRepository outboxEventRepository;
 
     private User testUser;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate db;
+    @Autowired private com.ridersync.auth.security.JwtTokenProvider tokens;
+
+    @Test void sessionIdentityIsMinimalAndRevocationAndDisablementTakeEffectImmediately() {
+        var jwt=tokens.generateToken(testUser.getId(),testUser.getEmail(),"ROLE_USER");
+        var headers=new org.springframework.http.HttpHeaders(); headers.setBearerAuth(jwt);
+        var request=new org.springframework.http.HttpEntity<>(headers);
+        String path="/api/v1/auth/session-identity";
+        assertThat(restTemplate.getForEntity(path,Map.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        var active=restTemplate.exchange(path,org.springframework.http.HttpMethod.GET,request,Map.class);
+        assertThat(active.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(active.getBody()).containsOnlyKeys("user_id","role").containsEntry("user_id",testUser.getId().toString());
+        testUser.setIsActive(false); userRepository.save(testUser);
+        assertThat(restTemplate.exchange(path,org.springframework.http.HttpMethod.GET,request,Map.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        testUser.setIsActive(true); userRepository.save(testUser);
+        restTemplate.exchange("/api/v1/auth/logout",org.springframework.http.HttpMethod.POST,request,Map.class);
+        assertThat(restTemplate.exchange(path,org.springframework.http.HttpMethod.GET,request,Map.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test void adminUsersSeekByIdAcrossAnInsertionAndDeletedBoundary() {
+        testUser.setRole("ROLE_ADMIN"); userRepository.save(testUser);
+        var headers=new org.springframework.http.HttpHeaders();
+        headers.setBearerAuth(tokens.generateToken(testUser.getId(),testUser.getEmail(),"ROLE_ADMIN"));
+        var request=new org.springframework.http.HttpEntity<>(headers);
+        String prefix="00000000-0000-0000-0000-00000000000";
+        for(int i=2;i<=4;i++) db.update("INSERT INTO auth_schema.users(id,email,hashed_password) VALUES(?::uuid,?,?)",
+                prefix+i,"fixture"+i+"@example.invalid","fixture");
+        String users="/api/v1/admin/users?size=2&after=";
+        var page=restTemplate.exchange(users+prefix+1,org.springframework.http.HttpMethod.GET,request,List.class).getBody();
+        assertThat(((Map)page.get(0)).get("id")).isEqualTo(prefix+2);
+        assertThat(((Map)page.get(1)).get("id")).isEqualTo(prefix+3);
+        db.update("DELETE FROM auth_schema.users WHERE id=?::uuid",prefix+3);
+        db.update("INSERT INTO auth_schema.users(id,email,hashed_password) VALUES(?::uuid,?,?)",prefix+1,"older@example.invalid","fixture");
+        var next=restTemplate.exchange(users+prefix+3,org.springframework.http.HttpMethod.GET,request,List.class).getBody();
+        assertThat(((Map)next.get(0)).get("id")).isEqualTo(prefix+4);
+    }
+
+    @Test void credentialDeliveryScrubsAcknowledgedExpiredAndStaleConcurrentPayloads() {
+        var fresh=outboxEventRepository.saveAndFlush(new OutboxEvent("otp.requested","synthetic credential"));
+        var stale=outboxEventRepository.findById(fresh.getId()).orElseThrow();
+        assertThat(outboxEventRepository.discardExpiredCredentials()).isZero();
+        fresh.setPublished(true); outboxEventRepository.saveAndFlush(fresh);
+        stale.incrementErrorCount("failed"); outboxEventRepository.saveAndFlush(stale);
+        var acknowledged=outboxEventRepository.findById(fresh.getId()).orElseThrow();
+        assertThat(acknowledged.getPayload()).isEqualTo("{}"); assertThat(acknowledged.getPublished()).isTrue();
+        var expired=outboxEventRepository.saveAndFlush(new OutboxEvent("password.reset.requested","synthetic reset credential"));
+        db.update("UPDATE auth_schema.outbox_events SET created_at=now()-interval '2 hours' WHERE id=?",expired.getId());
+        assertThat(outboxEventRepository.discardExpiredCredentials()).isEqualTo(1);
+        assertThat(outboxEventRepository.findById(expired.getId()).orElseThrow().getPayload()).isEqualTo("{}");
+    }
 
     @BeforeEach
     void setUp() {

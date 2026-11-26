@@ -1,15 +1,19 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/ridersync/platform/session"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -56,7 +60,9 @@ func handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
-	if bearerUserID(r.Header.Get("Authorization"), os.Getenv("JWT_SECRET")) == "" {
+	authority := r.Header.Get("Authorization")
+	status := session.Status(r.Context(), authority, bearerUserID(authority, os.Getenv("JWT_SECRET")))
+	if status != http.StatusOK {
 		// nginx may still be streaming the multipart body when auth is rejected.
 		// Drain within the same request-size limit before replying so net/http
 		// does not close an unread large body and turn this 401 into a proxy 502.
@@ -70,7 +76,7 @@ func handleUpload(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		http.Error(w, http.StatusText(status), status)
 		return
 	}
 	if err := r.ParseMultipartForm(128 << 10); err != nil {
@@ -110,21 +116,8 @@ func handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := hex.EncodeToString(random) + "." + extension
-	if err = os.MkdirAll(mediaDirectory(), 0750); err != nil {
-		http.Error(w, "Upload unavailable", http.StatusInternalServerError)
-		return
-	}
-	path := filepath.Join(mediaDirectory(), name)
-	target, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0640)
-	if err != nil {
-		http.Error(w, "Upload unavailable", http.StatusInternalServerError)
-		return
-	}
-	written, copyErr := io.Copy(target, io.LimitReader(source, maxImageBytes+1))
-	closeErr := target.Close()
-	if copyErr != nil || closeErr != nil || written > maxImageBytes {
-		_ = os.Remove(path)
-		http.Error(w, "Could not store image", http.StatusBadRequest)
+	if err = storePublicImage(r.Context(), source, name); err != nil {
+		http.Error(w, "Could not process image", http.StatusUnprocessableEntity)
 		return
 	}
 	url := "/api/v1/media/files/" + name
@@ -134,6 +127,67 @@ func handleUpload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(map[string]string{"status": "uploaded", "url": url})
+}
+
+// A separate directory distinguishes sanitized objects from pre-upgrade uploads.
+var imageWorkers = make(chan struct{}, 2)
+
+func storePublicImage(ctx context.Context, source io.Reader, name string) error {
+	select {
+	case imageWorkers <- struct{}{}:
+		defer func() { <-imageWorkers }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	dir := filepath.Join(mediaDirectory(), "public-v2")
+	if err := os.MkdirAll(dir, 0750); err != nil {
+		return err
+	}
+	target, err := os.CreateTemp(dir, ".image-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(target.Name())
+	defer target.Close()
+	codec := strings.TrimPrefix(filepath.Ext(name), ".")
+	if codec == "jpg" {
+		codec = "jpeg"
+	}
+	// Force the sniffed decoder. Never pass user filenames to ImageMagick.
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	program, err := exec.LookPath("magick")
+	if err != nil {
+		program, err = exec.LookPath("convert")
+		if err != nil {
+			return err
+		}
+	}
+	cmd := exec.CommandContext(ctx, program,
+		"-limit", "thread", "1", "-limit", "width", "8192", "-limit", "height", "8192",
+		"-limit", "list-length", "64", "-limit", "memory", "192MiB",
+		"-limit", "map", "0", "-limit", "disk", "0",
+		codec+":-", "-auto-orient", "-strip", "-define", "png:exclude-chunks=all", codec+":-")
+	cmd.Stdin = source
+	stream, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err = cmd.Start(); err != nil {
+		return err
+	}
+	written, copyErr := io.Copy(target, io.LimitReader(stream, maxImageBytes+1))
+	if copyErr != nil || written > maxImageBytes {
+		cancel()
+	}
+	waitErr := cmd.Wait()
+	if copyErr != nil || waitErr != nil || written == 0 || written > maxImageBytes {
+		return fmt.Errorf("image processing failed")
+	}
+	if err = target.Close(); err != nil {
+		return err
+	}
+	return os.Rename(target.Name(), filepath.Join(dir, name))
 }
 
 func handleFile(w http.ResponseWriter, r *http.Request) {
@@ -147,8 +201,21 @@ func handleFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	path := filepath.Join(mediaDirectory(), "public-v2", name)
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		original, err := os.Open(filepath.Join(mediaDirectory(), name))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer original.Close()
+		if err = storePublicImage(r.Context(), original, name); err != nil {
+			http.Error(w, "Could not process image", http.StatusUnprocessableEntity)
+			return
+		}
+	}
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	http.ServeFile(w, r, filepath.Join(mediaDirectory(), name))
+	http.ServeFile(w, r, path)
 }
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {

@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class GroupLocationConsentPostgresTest {
     @Test
     void exactGrantRequiresCurrentMembershipAndNeverResumesAfterRevocationOrRideEnd() throws Exception {
-        String url = System.getenv("RIDE_RECAP_TEST_JDBC_URL");
+        String url = System.getenv().getOrDefault("RIDE_LOCATION_TEST_JDBC_URL",System.getenv("RIDE_RECAP_TEST_JDBC_URL"));
         assumeTrue(url != null && !url.isBlank(), "Use a dedicated blank PostgreSQL test database.");
         var source = new DriverManagerDataSource(url,System.getenv("PGUSER"),System.getenv("PGPASSWORD"));
         var db = new JdbcTemplate(source);

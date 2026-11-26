@@ -1,6 +1,17 @@
+"""Manual smoke check against a disposable gateway."""
+import os
 import requests
-auth_resp = requests.post('http://localhost:8081/api/v1/auth/login', json={
-    'email': 'admin@roadsync.com',
-    'password': 'password123'
-})
-print("Auth Response:", auth_resp.status_code, auth_resp.text)
+
+
+def main():
+    gateway = os.environ["API_GATEWAY_URL"].rstrip("/")
+    auth_resp = requests.post(f"{gateway}/auth/login", json={
+        'email': os.environ["SMOKE_EMAIL"],
+        'password': os.environ["SMOKE_PASSWORD"]
+    }, timeout=10)
+    auth_resp.raise_for_status()
+    print("Login succeeded")
+
+
+if __name__ == "__main__":
+    main()

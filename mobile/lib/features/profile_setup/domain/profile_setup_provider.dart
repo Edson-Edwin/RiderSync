@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../../../core/storage/secure_storage.dart';
 import '../../../models/contact_phone.dart';
 import '../../../models/motorcycle_validation.dart';
 import '../../../models/person_name.dart';
@@ -6,7 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../repositories/profile_setup_repository.dart';
 
 final profileSetupProvider =
-    StateNotifierProvider<ProfileSetupNotifier, ProfileSetupState>((ref) {
+    StateNotifierProvider.autoDispose<ProfileSetupNotifier, ProfileSetupState>(
+        (ref) {
   return ProfileSetupNotifier(ref.watch(profileSetupRepositoryProvider));
 });
 
@@ -172,7 +174,15 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
     }
   }
 
+  final _account = SecureStorage.sessionGeneration;
+  void _checkAccount() {
+    if (_account != SecureStorage.sessionGeneration || !mounted) {
+      throw StateError('Reopen setup with your current account.');
+    }
+  }
+
   Future<void> submitProfile() async {
+    _checkAccount();
     state = state.copyWith(isLoading: true, errorMessage: null);
 
     try {
@@ -191,6 +201,7 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
       }
 
       // 1. Submit Personal Info
+      _checkAccount();
       await _repository.updatePersonalInfo({
         'full_name': normalizePersonName(state.fullName),
         'email': state.email,
@@ -205,12 +216,14 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
 
       // Check contact uniqueness before creating a bike. If the bike save fails,
       // the next attempt edits the contact we have already created.
+      _checkAccount();
       _savedContactId = await _repository.saveEmergencyContact({
         'name': state.emergencyName,
         'relationship': state.emergencyRelationship,
         'phone_number': emergencyPhone,
       }, id: _savedContactId);
 
+      _checkAccount();
       await _repository.addMotorcycle({
         'make': state.vehicleMake,
         'model': state.vehicleModel,
@@ -220,9 +233,11 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
         'is_primary': true,
       });
 
+      _checkAccount();
       _savedContactId = null;
       state = state.copyWith(isLoading: false);
     } catch (e) {
+      _checkAccount();
       state = state.copyWith(
         isLoading: false,
         errorMessage: e

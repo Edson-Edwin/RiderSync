@@ -27,6 +27,7 @@ jobs:
     outputs:
       frontend: ${{ steps.plan.outputs.frontend }}
       python: ${{ steps.plan.outputs.python }}
+      browser_publication: ${{ steps.plan.outputs.browser_publication }}
       hybrid: ${{ steps.plan.outputs.hybrid }}
       realtime: ${{ steps.plan.outputs.realtime }}
       catalyst: ${{ steps.plan.outputs.catalyst }}
@@ -56,6 +57,8 @@ jobs:
         fi
     - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
       id: filter
+      # GitHub's PR file list is capped at 3,000; run all checks for an incomplete or unknown diff.
+      if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.changed_files > 0 && github.event.pull_request.changed_files < 3000) || steps.base.outputs.sha != '' }}
       with:
         filters: .github/ci-paths.yaml
         base: ${{ steps.base.outputs.sha || github.ref }}
@@ -69,8 +72,8 @@ jobs:
     - name: Select affected test jobs
       id: plan
       env:
-        MATCHED_FILTERS: ${{ steps.filter.outputs.changes }}
-        FULL_RUN: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && steps.base.outputs.sha == '') }}
+        MATCHED_FILTERS: ${{ steps.filter.outputs.changes || '[]' }}
+        FULL_RUN: ${{ steps.filter.outcome == 'skipped' }}
         GPS_PENDING: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && (steps.base.outputs.gps == '' || steps.gps-filter.outputs.catalyst == 'true') }}
       run: python3 scripts/ci/plan.py
     timeout-minutes: 5
@@ -79,7 +82,17 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.frontend == 'true' }}
     # Use the macOS WebKit port for mobile WebGL; Linux WPE stalls animation frames.
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - project: chromium
+          os: ubuntu-24.04
+          browser: chromium-headless-shell
+        - project: webkit-mobile
+          os: macos-15
+          browser: webkit
+    runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -90,10 +103,18 @@ jobs:
         cache: npm
         cache-dependency-path: frontend/package-lock.json
     - working-directory: ./frontend
-      run: npm ci
+      run: npm ci --no-audit
     - working-directory: ./frontend
+      if: matrix.project == 'chromium'
       run: npm audit --audit-level=high
     - working-directory: ./frontend
+      if: matrix.project == 'chromium'
+      run: |
+        npm run lint
+        npm run typecheck
+        npm run format:check
+    - working-directory: ./frontend
+      if: matrix.project == 'chromium'
       run: npm run test
       env:
         VITE_API_URL: https://gateway.example
@@ -104,20 +125,18 @@ jobs:
         VITE_GPS_API_URL: https://gps.example
         VITE_REALTIME_API_URL: https://realtime.example
         VITE_CHAT_API_URL: https://chat.example
+    # Playwright builds and serves the production bundle for each browser.
     - working-directory: ./frontend
-      run: npm run build
+      run: npx playwright install --with-deps ${{ matrix.browser }}
     - working-directory: ./frontend
-      run: npx playwright install --with-deps chromium webkit
-    - working-directory: ./frontend
-      run: npm run test:e2e -- --reporter=line
+      run: npm run test:e2e -- --project=${{ matrix.project }} --reporter=line
     - name: Keep browser failure traces
       if: ${{ failure() }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: frontend-browser-failures
+        name: frontend-browser-failures-${{ matrix.project }}
         path: frontend/test-results/
         retention-days: 3
-    # Includes installation of both browsers and the full single-worker browser suite.
     timeout-minutes: 40
   test-go:
     name: Test Go Services
@@ -144,6 +163,9 @@ jobs:
       env:
         GOWORK: 'off'
       run: bash ../../scripts/ci/download-go-modules.sh
+    - name: Install media codec tools
+      if: matrix.service == 'media-service'
+      run: command -v convert >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y imagemagick)
     - name: Run Go Tests
       working-directory: services/${{ matrix.service }}
       env:
@@ -196,10 +218,7 @@ jobs:
       run: |
         args=(-B -U -ntp -Dmaven.wagon.http.retryHandler.count=3 verify)
         log="$RUNNER_TEMP/maven-verify.log"
-        mvn_cmd=(mvn)
-        if [[ "${{ matrix.service }}" == 'ride-service' ]]; then
-          mvn_cmd=(bash scripts/with-club-postgres.sh mvn)
-        fi
+        mvn_cmd=(bash ../ride-service/scripts/with-club-postgres.sh mvn)
         if ! "${mvn_cmd[@]}" "${args[@]}" > "$log" 2>&1; then
           cat "$log"
           # Retry resolution failures through a separately hosted copy of Maven Central.
@@ -208,6 +227,9 @@ jobs:
         else
           cat "$log"
         fi
+    - name: Report skipped Java tests and enforce fixture coverage
+      if: always()
+      run: python3 scripts/ci/java-test-coverage.py services/${{ matrix.service }}/target/surefire-reports
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
@@ -267,6 +289,18 @@ jobs:
         python-version: '3.11'
     - run: python3 -m pip install PyYAML==6.0.3
     - run: python3 scripts/ci/validate-hybrid.py
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      if: needs.changes.outputs.browser_publication == 'true'
+      with:
+        node-version: '22'
+        cache: npm
+        cache-dependency-path: frontend/package-lock.json
+    - name: Install the browser publication fixture
+      if: needs.changes.outputs.browser_publication == 'true'
+      working-directory: frontend
+      run: |
+        npm ci --no-audit
+        npx playwright install --with-deps chromium-headless-shell
     - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       with:
         buildkitd-config-inline: |
@@ -280,7 +314,7 @@ jobs:
         targets: hybrid
         load: true
     - name: Verify business flows, shared GPS, restart and outage recovery
-      run: python3 tests/render/smoke.py --hybrid --skip-build
+      run: python3 tests/render/smoke.py --hybrid --skip-build ${{ needs.changes.outputs.browser_publication == 'true' && '--browser-publication' || '' }}
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:

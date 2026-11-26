@@ -52,6 +52,18 @@ import static org.awaitility.Awaitility.await;
 @Testcontainers
 @SuppressWarnings("null")
 public class RideExposureIntegrationTest {
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.ridersync.rides.security.SessionAuthority authority;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.ridersync.rides.security.JwtTokenProvider tokenProvider;
+
+    @org.junit.jupiter.api.BeforeEach void activeFixtureSessions() {
+        org.mockito.Mockito.when(authority.current(org.mockito.ArgumentMatchers.anyString())).thenAnswer(call->{
+            var identity=tokenProvider.authenticate(call.getArgument(0));
+            return identity==null?null:new com.ridersync.rides.security.SessionAuthority.Current(identity.userId(),identity.role());
+        });
+    }
+
     @Container static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:15-alpine");
     @DynamicPropertySource static void database(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", postgres::getJdbcUrl);
@@ -204,6 +216,83 @@ public class RideExposureIntegrationTest {
 
     private ResponseEntity<JsonNode> call(HttpMethod method, String path, UUID user, Object body) {
         return restTemplate.exchange("/api/v1/rides" + path, method, new HttpEntity<>(body, headers(user)), JsonNode.class);
+    }
+
+    private ResponseEntity<JsonNode> publish(UUID actor, String key, Object body) {
+        var requestHeaders = headers(actor);
+        requestHeaders.set("Idempotency-Key", key);
+        return restTemplate.exchange("/api/v1/rides", HttpMethod.POST,
+                new HttpEntity<>(body, requestHeaders), JsonNode.class);
+    }
+
+    @Test void publicationRetryAfterCommittedResponseLossReturnsTheOriginalRide() throws Exception {
+        when(router.calculateRoute(anyList())).thenReturn(new GraphHopperClient.RouteCalculationResult(10, 15));
+        UUID actor = UUID.randomUUID();
+        String key = UUID.randomUUID().toString();
+        var body = draft("Lost response " + key);
+        body.put("privacy", "PRIVATE");
+        byte[] json = mapper.writeValueAsBytes(body);
+        var server = java.net.URI.create(restTemplate.getRootUri());
+
+        // The first client sends a real request and never reads the response. Prove the
+        // transaction committed from a separate connection before closing its socket.
+        try (var socket = new java.net.Socket(server.getHost(), server.getPort())) {
+            var output = socket.getOutputStream();
+            String requestHeaders = "POST /api/v1/rides HTTP/1.1\r\nHost: " + server.getAuthority()
+                    + "\r\nAuthorization: " + headers(actor).getFirst("Authorization")
+                    + "\r\nIdempotency-Key: " + key + "\r\nContent-Type: application/json"
+                    + "\r\nContent-Length: " + json.length + "\r\nConnection: close\r\n\r\n";
+            output.write(requestHeaders.getBytes(StandardCharsets.US_ASCII));
+            output.write(json);
+            output.flush();
+            await().atMost(Duration.ofSeconds(10)).until(() -> db.queryForObject(
+                    "select count(*) from rides_schema.rides where creator_id=?", Integer.class, actor) == 1);
+        }
+
+        UUID committed = db.queryForObject("select id from rides_schema.rides where creator_id=?", UUID.class, actor);
+        var retry = publish(actor, key, body);
+        assertThat(retry.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(retry.getBody().path("id").asText()).isEqualTo(committed.toString());
+        assertThat(retry.getHeaders().getCacheControl()).contains("no-store");
+        assertThat(publish(actor, key, draft("Changed title")).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(db.queryForObject("select count(*) from rides_schema.waypoints where ride_id=?", Integer.class, committed)).isEqualTo(2);
+        assertThat(db.queryForObject("select count(*) from rides_schema.ride_participants where ride_id=?", Integer.class, committed)).isOne();
+        assertThat(db.queryForObject("select count(*) from rides_schema.ride_outbox where aggregate_key=?", Integer.class, committed.toString())).isOne();
+        verify(router, times(1)).calculateRoute(anyList());
+
+        var other = publish(UUID.randomUUID(), key, body);
+        assertThat(other.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(other.getBody().path("id").asText()).isNotEqualTo(committed.toString());
+        UUID successor = UUID.randomUUID();
+        db.update("update rides_schema.rides set creator_id=? where id=?", successor, committed);
+        var transferred = publish(actor, key, body);
+        assertThat(transferred.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(transferred.getBody().has("join_code")).isFalse();
+        assertThat(call(HttpMethod.DELETE, "/" + committed, successor, null).getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(publish(actor, key, body).getStatusCode()).isEqualTo(HttpStatus.GONE);
+        assertThat(db.queryForObject("select count(*) from rides_schema.rides where creator_id=?", Integer.class, actor)).isZero();
+    }
+
+    @Test void concurrentPublicationCommitsOnceAndAnInvalidKeyNeverFallsBackToLegacyCreation() throws Exception {
+        UUID actor = UUID.randomUUID();
+        String key = UUID.randomUUID().toString();
+        var body = draft("Concurrent ride");
+        for (String invalid : List.of("", "invalid", "1-1-1-1-1")) {
+            assertThat(publish(actor, invalid, body).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+        var concurrentRouting = new java.util.concurrent.CyclicBarrier(2);
+        when(router.calculateRoute(anyList())).thenAnswer(mock -> {
+            concurrentRouting.await(10, TimeUnit.SECONDS);
+            return new GraphHopperClient.RouteCalculationResult(10, 15);
+        });
+        var first = CompletableFuture.supplyAsync(() -> publish(actor, key, body));
+        var second = CompletableFuture.supplyAsync(() -> publish(actor, key, body));
+        var firstResponse = first.get(15, TimeUnit.SECONDS);
+        var secondResponse = second.get(15, TimeUnit.SECONDS);
+        assertThat(firstResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(secondResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(secondResponse.getBody().path("id")).isEqualTo(firstResponse.getBody().path("id"));
+        assertThat(db.queryForObject("select count(*) from rides_schema.rides where creator_id=?", Integer.class, actor)).isOne();
     }
 
     private Map<String, Object> draft(String title) {
@@ -455,12 +544,16 @@ public class RideExposureIntegrationTest {
 
         var invited = RideParticipant.builder().rideId(id).userId(guest).role("RIDER").status("INVITED").build();
         participants.saveAndFlush(invited);
+        var initialRevision=call(HttpMethod.GET,path+"/membership",owner,null).getBody().get("chat_revision").longValue();
         for (String status : List.of("INVITED", "REJECTED")) {
             invited.setStatus(status);
             participants.saveAndFlush(invited);
             var membership = call(HttpMethod.GET, path + "/membership", guest, null).getBody();
             assertThat(membership.path("member").booleanValue()).isFalse();
             assertThat(membership.path("status").asText()).isEqualTo(status);
+            assertThat(membership.hasNonNull("chat_revision")).isFalse();
+            var currentRevision=call(HttpMethod.GET,path+"/membership",owner,null).getBody().get("chat_revision").longValue();
+            if("REJECTED".equals(status)) assertThat(currentRevision).isGreaterThan(initialRevision);
             assertThat(call(HttpMethod.GET, path, guest, null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
             assertThat(call(HttpMethod.GET, "?mineOnly=true", guest, null).getBody().toString()).doesNotContain(id.toString());
         }

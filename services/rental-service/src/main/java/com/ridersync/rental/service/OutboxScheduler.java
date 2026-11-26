@@ -2,12 +2,15 @@ package com.ridersync.rental.service;
 
 import com.ridersync.rental.domain.OutboxEvent;
 import com.ridersync.rental.repository.OutboxEventRepository;
+
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.kafka.core.KafkaOperations;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @Service
@@ -45,7 +48,7 @@ public class OutboxScheduler {
         for (OutboxEvent event : events) {
             String topic = "rental." + event.getAggregateType() + ".events";
             try {
-                kafkaTemplate.send(topic, event.getAggregateId(), event.getPayload())
+                kafkaTemplate.send(record(topic, event.getAggregateId(), event.getId(), event.getPayload()))
                         .get(5, java.util.concurrent.TimeUnit.SECONDS);
                 deleteEvent(event);
             } catch (Exception e) {
@@ -59,10 +62,17 @@ public class OutboxScheduler {
         }
     }
 
+    private static ProducerRecord<String, String> record(String topic, String key, java.util.UUID id, String payload) {
+        var record = new ProducerRecord<>(topic, key, payload);
+        record.headers().add("SchemaVersion", "1".getBytes(StandardCharsets.US_ASCII));
+        record.headers().add("EventID", id.toString().getBytes(StandardCharsets.US_ASCII));
+        return record;
+    }
+
     private void publishNotices() {
         for (var notice : outboxEventRepository.pendingNotices()) {
             try {
-                kafkaTemplate.send("operational.notice", notice.getRecipient().toString(), notice.getPayload())
+                kafkaTemplate.send(record("operational.notice", notice.getRecipient().toString(), notice.getId(), notice.getPayload()))
                         .get(5, java.util.concurrent.TimeUnit.SECONDS);
                 outboxEventRepository.acknowledgeNotice(notice.getId());
             } catch (Exception e) {

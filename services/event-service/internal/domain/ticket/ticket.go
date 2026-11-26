@@ -1,6 +1,7 @@
 package ticket
 
 import (
+	"context"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,7 +20,7 @@ type Ticket struct {
 	ID              uuid.UUID    `json:"id"`
 	EventID         uuid.UUID    `json:"event_id"`
 	UserID          uuid.UUID    `json:"user_id"`
-	PurchaseDate    time.Time    `json:"purchase_date"`
+	PurchaseDate    *time.Time   `json:"purchase_date"`
 	PaymentIntentID *string      `json:"payment_intent_id,omitempty"`
 	Status          TicketStatus `json:"status"`
 	QRCodeHash      string       `json:"qr_code_hash"`
@@ -33,7 +34,7 @@ type Ticket struct {
 
 type Repository interface {
 	Create(ticket *Ticket) error
-	GetByUserID(userID uuid.UUID) ([]*Ticket, error)
+	GetByUserID(ctx context.Context, userID uuid.UUID, limit int, after *uuid.UUID) ([]*Ticket, error)
 	GetByID(id uuid.UUID) (*Ticket, error)
 	UpdateStatus(id uuid.UUID, status TicketStatus) error
 }

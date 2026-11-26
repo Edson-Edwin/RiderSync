@@ -21,7 +21,7 @@ const PIE_COLORS = ['#00a896', '#ef4444', '#f59e0b'];
 export default function AdminDashboard() {
   const { user: currentUser } = useAuth();
   const queryClient = useQueryClient();
-  const { data: users = [], isLoading: usersLoading, error: usersError } = useAdminUsersQuery();
+  const { data: users = [], isLoading: usersLoading, error: usersError, hasNextPage, isFetchingNextPage, fetchNextPage } = useAdminUsersQuery();
   const { data: healthData, isLoading: healthLoading } = useSystemHealthQuery();
 
   const userPages = useCollectionPage(users, 12);
@@ -225,7 +225,7 @@ export default function AdminDashboard() {
         <div className="fade-in">
           {/* Stats Grid */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '1.5rem', marginBottom: '2.5rem' }}>
-            <StatCard icon={<Users size={24} color="var(--accent-teal)" />} label="Total Users" value={totalUsers} />
+            <StatCard icon={<Users size={24} color="var(--accent-teal)" />} label={hasNextPage ? "Users loaded" : "Total Users"} value={totalUsers} />
             <StatCard icon={<Activity size={24} color="#3b82f6" />} label="Active Accounts" value={activeUsers} />
             <StatCard icon={<ShieldCheck size={24} color="#10b981" />} label="Verified Accounts" value={verifiedUsers} />
           </div>
@@ -342,6 +342,7 @@ export default function AdminDashboard() {
             </table>
           )}
         </div>
+        {hasNextPage && <button disabled={isFetchingNextPage} onClick={()=>fetchNextPage()}>Load more users</button>}
         {!usersLoading && !usersError && <AppPagination resultsId="admin-results" {...userPages} label="Admin user pages" />}</>
       )}
 

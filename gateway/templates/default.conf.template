@@ -16,6 +16,7 @@ map $uri $backend {
 map $backend $backend_host { ~^https://(?<upstream_hostname>[^:/]+) $upstream_hostname; default ''; }
 server {
     listen ${PORT};
+    if ($hold_ride_publication) { return 503; }
     limit_conn connections 400;
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy no-referrer always;

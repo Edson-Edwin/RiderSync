@@ -20,7 +20,11 @@ import static org.junit.jupiter.api.Assertions.*;
 class OptionalRideAuthenticationTest {
     private static final String SECRET = "local-ride-session-secret-at-least-32-characters";
     private static final UUID USER = UUID.fromString("550e8400-e29b-41d4-a716-446655440000");
-    private final JwtAuthenticationFilter filter = new JwtAuthenticationFilter(new JwtTokenProvider(SECRET));
+    private final SessionAuthority sessions=org.mockito.Mockito.mock(SessionAuthority.class);
+    private final JwtAuthenticationFilter filter = new JwtAuthenticationFilter(new JwtTokenProvider(SECRET),sessions);
+    @org.junit.jupiter.api.BeforeEach void activeSession() {
+        org.mockito.Mockito.when(sessions.current(org.mockito.ArgumentMatchers.anyString())).thenReturn(new SessionAuthority.Current(USER,"ROLE_USER"));
+    }
 
     @AfterEach void clearAuthentication() {
         SecurityContextHolder.clearContext();

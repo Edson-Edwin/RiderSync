@@ -7,6 +7,9 @@ import java.util.UUID;
 
 public class OwnerCalendarDto {
     private UUID bookingId;
+    private String cursor;
+    public String getCursor() { return cursor; }
+    public void setCursor(String cursor) { this.cursor=cursor; }
     private UUID listingId;
     private String bikeTitle;
     private UUID renterUserId;

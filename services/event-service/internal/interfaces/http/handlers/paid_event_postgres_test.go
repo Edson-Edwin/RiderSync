@@ -65,7 +65,7 @@ func TestPaidEventQuotesAndHistoryPostgres(t *testing.T) {
          status text,qr_code_hash text,price_paid numeric(10,2),created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());`)
 	user, legacy := uuid.New(), uuid.New()
 	exec("INSERT INTO event_tickets(id,event_id,user_id,status,qr_code_hash,price_paid) VALUES(gen_random_uuid(),$1,$2,'PAID','historical-hash',54.12)", legacy, user)
-	for _, name := range []string{"011_event_quote_currency.up.sql", "013_event_venue_time_zone.up.sql"} {
+	for _, name := range []string{"011_event_quote_currency.up.sql", "013_event_venue_time_zone.up.sql", "014_ticket_history_cursor.up.sql"} {
 		migration, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "migrations", name))
 		require.NoError(t, err)
 		exec(string(migration))
@@ -124,6 +124,39 @@ func TestPaidEventQuotesAndHistoryPostgres(t *testing.T) {
 	require.Nil(t, ledger[0]["currency"])
 	require.Nil(t, ledger[0]["price_paid_minor"])
 	require.Equal(t, 54.12, ledger[0]["price_paid"])
+	t.Run("stable ticket pages and cancellation", func(t *testing.T) {
+		exec("UPDATE event_tickets SET purchase_date=NULL WHERE user_id=$1", user)
+		tie := "2099-01-01"
+		for i := 0; i < 3; i++ {
+			exec("INSERT INTO event_tickets(id,event_id,user_id,purchase_date,status,qr_code_hash,price_paid) VALUES(gen_random_uuid(),$1,$2,$3,'PAID','historical-hash',1)", legacy, user, tie)
+		}
+		seen := map[string]bool{}
+		path := "/tickets?limit=2"
+		for page := 0; page < 3; page++ {
+			var chunk []map[string]any
+			require.NoError(t, json.Unmarshal(call("GET", path, "", 200), &chunk))
+			if page == 2 {
+				require.Empty(t, chunk)
+				break
+			}
+			require.Len(t, chunk, 2)
+			if page == 1 {
+				require.Nil(t, chunk[1]["purchase_date"])
+			}
+			for _, row := range chunk {
+				id := row["id"].(string)
+				require.False(t, seen[id])
+				seen[id] = true
+			}
+			path = "/tickets?limit=2&after=" + chunk[1]["id"].(string)
+		}
+		call("GET", "/tickets?limit=101", "", 400)
+		call("GET", "/tickets?after=invalid", "", 400)
+		canceled, stop := context.WithCancel(ctx)
+		stop()
+		_, err := postgres.NewTicketRepository(db).GetByUserID(canceled, user, 1, nil)
+		require.ErrorIs(t, err, context.Canceled)
+	})
 	exec("UPDATE events SET currency=NULL WHERE id=$1", created["id"])
 	require.Nil(t, obj(call("PATCH", path, `{"title":"New ride meetup"}`, 200))["currency"])
 	call("PATCH", path, `{"ticket_price":123}`, 400)

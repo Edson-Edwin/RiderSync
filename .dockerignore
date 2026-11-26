@@ -13,3 +13,8 @@ frontend
 data
 backup
 **/*.log
+
+services/event-service/event-service
+services/gps-service/gps-service
+services/routing-service/routing-service
+services/websocket-service/websocket-service

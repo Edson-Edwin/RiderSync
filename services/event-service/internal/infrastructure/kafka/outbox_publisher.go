@@ -2,6 +2,10 @@ package kafka
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"log"
 	"os"
 	"time"
@@ -79,75 +83,90 @@ func (o *OutboxPublisher) Start(ctx context.Context) {
 }
 
 func (o *OutboxPublisher) publishBatch(ctx context.Context) {
-	// At-least-once delivery: never hold a pool connection during broker I/O.
-	// Duplicate delivery after an ack/DB crash is possible; IDs are sent in headers.
-	const query = `
-		SELECT id, aggregate_id, event_type, payload 
-		FROM event_outbox 
-		WHERE published_at IS NULL
-		ORDER BY created_at ASC 
-		LIMIT 50
-	`
-
-	o.deliverBatch(ctx, query, o.topic, "UPDATE event_outbox SET published_at=NOW() WHERE id=$1 AND published_at IS NULL")
+	o.deliverBatch(ctx, "event_outbox", "aggregate_id", "event_type", "published_at IS NULL", o.topic, "UPDATE event_outbox SET published_at=now(),claim_id=NULL WHERE id=$1 AND claim_id=$2", 50)
 }
 
 func (o *OutboxPublisher) publishNotices(ctx context.Context) {
-	const query = `SELECT id,recipient_id,payload->>'kind',payload FROM operational_outbox ORDER BY created_at,id LIMIT 20`
-	o.deliverBatch(ctx, query, "operational.notice", "DELETE FROM operational_outbox WHERE id=$1")
+	o.deliverBatch(ctx, "operational_outbox", "recipient_id", "payload->>'kind'", "TRUE", "operational.notice", "DELETE FROM operational_outbox WHERE id=$1 AND claim_id=$2", 20)
 }
 
-func (o *OutboxPublisher) deliverBatch(ctx context.Context, query, topic, acknowledge string) {
-	rows, err := o.db.Query(ctx, query)
-	if err != nil {
-		return
-	}
-
-	type pending struct {
-		id, aggregateID, eventType string
-		payload                    []byte
-	}
-	var events []pending
-	for rows.Next() {
-		var event pending
-		if err := rows.Scan(&event.id, &event.aggregateID, &event.eventType, &event.payload); err != nil {
-			rows.Close()
+// Claim only the head of each aggregate. A quarantined item keeps later events
+// for its own aggregate in order while other aggregates continue independently.
+// SQL identifiers and predicates are fixed at the two callers above.
+func (o *OutboxPublisher) deliverBatch(ctx context.Context, table, group, kind, pending, topic, ack string, limit int) {
+	claimSQL := fmt.Sprintf(`WITH candidate AS (
+    SELECT q.id FROM %[1]s q WHERE %[4]s AND failed_at IS NULL AND next_attempt_at <= now()
+    AND NOT EXISTS (SELECT 1 FROM %[1]s earlier WHERE earlier.%[2]s=q.%[2]s AND %[4]s AND (earlier.created_at,earlier.id)<(q.created_at,q.id))
+    ORDER BY q.created_at,q.id LIMIT 1 FOR UPDATE OF q SKIP LOCKED)
+    UPDATE %[1]s q SET claim_id=$1,next_attempt_at=clock_timestamp()+interval '30 seconds'
+    FROM candidate WHERE q.id=candidate.id RETURNING q.id,q.%[2]s,q.%[3]s,q.payload`, table, group, kind, pending)
+	failSQL := fmt.Sprintf(`UPDATE %s SET claim_id=NULL,retry_count=retry_count+1,
+    next_attempt_at=clock_timestamp()+make_interval(secs=>least(900,power(2,least(retry_count,10))::int)),
+    failed_at=CASE WHEN $3 THEN clock_timestamp() END
+    WHERE id=$1 AND claim_id=$2`, table)
+	for i := 0; i < limit && ctx.Err() == nil; i++ {
+		var id, aggregate, eventType string
+		var payload []byte
+		claim := uuid.New()
+		err := o.db.QueryRow(ctx, claimSQL, claim).Scan(&id, &aggregate, &eventType, &payload)
+		if err == pgx.ErrNoRows {
 			return
 		}
-		events = append(events, event)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return
-	}
-	for _, event := range events {
-		delivery := make(chan kafka.Event, 1)
-		err = o.producer.Produce(&kafka.Message{
-			TopicPartition: kafka.TopicPartition{Topic: &topic, Partition: kafka.PartitionAny},
-			Key:            []byte(event.aggregateID),
-			Value:          event.payload,
-			Headers: []kafka.Header{
-				{Key: "EventType", Value: []byte(event.eventType)},
-				{Key: "EventID", Value: []byte(event.id)},
-			},
-		}, delivery)
 		if err != nil {
+			log.Printf("Cannot claim pending %s item: %v", table, err)
 			return
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case delivered := <-delivery:
-			message, ok := delivered.(*kafka.Message)
-			if !ok || message.TopicPartition.Error != nil {
-				return
-			}
-			if _, err := o.db.Exec(ctx, acknowledge, event.id); err != nil {
-				return
-			}
-		case <-time.After(6 * time.Second):
+		msg := &kafka.Message{
+			TopicPartition: kafka.TopicPartition{Topic: &topic, Partition: kafka.PartitionAny},
+			Key:            []byte(aggregate),
+			Value:          payload,
+			Headers: []kafka.Header{
+				{Key: "EventType", Value: []byte(eventType)},
+				{Key: "EventID", Value: []byte(id)},
+				{Key: "SchemaVersion", Value: []byte("1")},
+			},
+		}
+		deliveryErr := o.deliver(ctx, msg)
+		if ctx.Err() != nil {
+			// Leave the short claim lease in place on shutdown. Another worker
+			// may retry an ambiguous acknowledgement with the same EventID.
 			return
 		}
+		if deliveryErr == nil {
+			_, err = o.db.Exec(ctx, ack, id, claim)
+		} else {
+			var rejected kafka.Error
+			quarantine := errors.As(deliveryErr, &rejected) &&
+				(rejected.Code() == kafka.ErrMsgSizeTooLarge || rejected.Code() == kafka.ErrInvalidMsgSize)
+			_, err = o.db.Exec(ctx, failSQL, id, claim, quarantine)
+			if quarantine && err == nil {
+				log.Printf("Quarantined %s item %s: record size rejected", table, id)
+			}
+		}
+		if err != nil {
+			log.Printf("Cannot finalize %s delivery: %v", table, err)
+			return
+		}
+	}
+}
+
+func (o *OutboxPublisher) deliver(ctx context.Context, msg *kafka.Message) error {
+	delivery := make(chan kafka.Event, 1)
+	if err := o.producer.Produce(msg, delivery); err != nil {
+		return err
+	}
+	timer := time.NewTimer(6 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return context.DeadlineExceeded
+	case report := <-delivery:
+		ack, ok := report.(*kafka.Message)
+		if !ok || ack == nil {
+			return errors.New("broker acknowledgement missing")
+		}
+		return ack.TopicPartition.Error
 	}
 }

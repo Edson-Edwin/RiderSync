@@ -30,18 +30,20 @@ func (r *ticketRepository) Create(t *ticket.Ticket) error {
 	return err
 }
 
-func (r *ticketRepository) GetByUserID(userID uuid.UUID) ([]*ticket.Ticket, error) {
+func (r *ticketRepository) GetByUserID(ctx context.Context, userID uuid.UUID, limit int, after *uuid.UUID) ([]*ticket.Ticket, error) {
 	query := `
 		SELECT id, event_id, user_id, purchase_date, payment_intent_id, status, qr_code_hash, price_paid,currency,CASE WHEN currency='INR' THEN (price_paid*100)::bigint END, created_at, updated_at
-		FROM event_tickets WHERE user_id = $1 ORDER BY purchase_date DESC
+		FROM event_tickets WHERE user_id = $1
+        AND ($2::uuid IS NULL OR (COALESCE(purchase_date,'-infinity'),id)<(SELECT COALESCE(purchase_date,'-infinity'),id FROM event_tickets WHERE id=$2 AND user_id=$1))
+        ORDER BY COALESCE(purchase_date,'-infinity') DESC,id DESC LIMIT $3
 	`
-	rows, err := r.db.Query(context.Background(), query, userID)
+	rows, err := r.db.Query(ctx, query, userID, after, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	var tickets []*ticket.Ticket
+	tickets := make([]*ticket.Ticket, 0)
 	for rows.Next() {
 		var t ticket.Ticket
 		if err := rows.Scan(

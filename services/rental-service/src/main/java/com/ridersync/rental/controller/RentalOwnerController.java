@@ -45,15 +45,16 @@ public class RentalOwnerController {
     public ResponseEntity<List<BookingOwnerDto>> getBookings(
             @RequestParam(required = false) BookingStatus status,
             @RequestParam(required = false) UUID listingId,
+            @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="50") int size,@RequestParam(required=false) String after,
             Authentication authentication) {
         UUID userId = UUID.fromString(authentication.getName());
-        return ResponseEntity.ok(rentalOwnerService.getOwnerBookings(userId, status, listingId));
+        return ResponseEntity.ok(rentalOwnerService.getOwnerBookings(userId, status, listingId,page,size,after));
     }
 
     @GetMapping("/calendar")
-    public ResponseEntity<List<OwnerCalendarDto>> getCalendar(Authentication authentication) {
+    public ResponseEntity<List<OwnerCalendarDto>> getCalendar(@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="50") int size,@RequestParam(required=false) String after,Authentication authentication) {
         UUID userId = UUID.fromString(authentication.getName());
-        return ResponseEntity.ok(rentalOwnerService.getOwnerCalendar(userId));
+        return ResponseEntity.ok(rentalOwnerService.getOwnerCalendar(userId,page,size,after));
     }
 
     @GetMapping("/analytics")

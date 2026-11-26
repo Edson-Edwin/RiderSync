@@ -99,7 +99,7 @@ public class RentalOwnerService {
         // 1. Overall stats
         List<RentalListing> ownerListings = rentalListingRepository.findByOwnerUserId(userId);
         var totals = bookingRepository.summarizeOwner(userId);
-        long totalBikes = ownerListings.size();
+        long totalBikes = totals.getFleetUnits();
         long activeListings = ownerListings.stream().filter(l -> l.getStatus() == ListingStatus.ACTIVE).count();
         long pendingBookings = totals.getPending();
         long confirmedBookings = totals.getConfirmed();
@@ -115,11 +115,11 @@ public class RentalOwnerService {
         stats.setCompletedRentals(completedRentals);
         stats.setUnpaidAmount(totals.getOutstandingAmount());
 
-        double utilization = totalBikes > 0 ? ((double) activeRentals / (double) totalBikes) * 100.0 : 0.0;
+        double utilization = totalBikes > 0 ? ((double) totals.getActiveUnits() / (double) totalBikes) * 100.0 : 0.0;
         stats.setUtilizationRate(Math.round(utilization * 10.0) / 10.0);
 
         // 2. Upcoming Bookings (Pending + Confirmed)
-        List<Booking> upcomingBookings = bookingRepository.findTop5ByListingOwnerUserIdAndStatusInOrderByCreatedAtDesc(userId, List.of(BookingStatus.PENDING, BookingStatus.CONFIRMED));
+        List<Booking> upcomingBookings = bookingRepository.upcomingPickups(userId);
         List<BookingOwnerDto> upcoming = upcomingBookings.stream()
                 .map(this::toBookingOwnerDto)
                 .collect(Collectors.toList());
@@ -166,7 +166,7 @@ public class RentalOwnerService {
                     "/rental-owner/bookings?status=PENDING"
             ));
         }
-        long inactiveCount = totalBikes - activeListings;
+        long inactiveCount = ownerListings.size() - activeListings;
         if (inactiveCount > 0) {
             alerts.add(new RentalOwnerDashboardAlert(
                     "WARNING",
@@ -191,23 +191,36 @@ public class RentalOwnerService {
 
     @Transactional(readOnly = true)
     public List<BookingOwnerDto> getOwnerBookings(UUID userId, BookingStatus status, UUID listingId) {
-        List<Booking> bookings;
-        if (status != null) {
-            bookings = bookingRepository.findByListingOwnerUserIdAndStatusOrderByCreatedAtDesc(userId, status);
-        } else if (listingId != null) {
-            bookings = bookingRepository.findByListingOwnerUserIdAndListingIdOrderByCreatedAtDesc(userId, listingId);
-        } else {
-            bookings = bookingRepository.findByListingOwnerUserIdOrderByCreatedAtDesc(userId);
-        }
+        return getOwnerBookings(userId,status,listingId,0,50);
+    }
+
+    private org.springframework.data.domain.PageRequest page(int page,int size,String after) {
+        if(page<0 || size<1 || size>200 || after!=null && page!=0) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST,"Page must be nonnegative and size between 1 and 200.");
+        return org.springframework.data.domain.PageRequest.of(page,size);
+    }
+
+    @Transactional(readOnly=true)
+    public List<BookingOwnerDto> getOwnerBookings(UUID userId,BookingStatus status,UUID listingId,int page,int size) {
+        return getOwnerBookings(userId,status,listingId,page,size,null);
+    }
+
+    @Transactional(readOnly=true)
+    public List<BookingOwnerDto> getOwnerBookings(UUID userId,BookingStatus status,UUID listingId,int page,int size,String after) {
+        var cursor=BookingCursor.parse(after);
+        var bookings=bookingRepository.ownerPage(userId,status,listingId,after!=null,cursor.createdAt()!=null,
+                cursor.createdAt(),cursor.id(),page(page,size,after));
         return bookings.stream().map(this::toBookingOwnerDto).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
-    public List<OwnerCalendarDto> getOwnerCalendar(UUID userId) {
-        List<Booking> bookings = bookingRepository.findByListingOwnerUserIdOrderByCreatedAtDesc(userId);
+    public List<OwnerCalendarDto> getOwnerCalendar(UUID userId,int page,int size,String after) {
+        var cursor=BookingCursor.parse(after);
+        List<Booking> bookings = bookingRepository.calendarPage(userId,after!=null,cursor.createdAt()!=null,
+                cursor.createdAt(),cursor.id(),page(page,size,after));
         return bookings.stream()
-                .filter(b -> b.getStatus() != BookingStatus.CANCELLED && b.getStatus() != BookingStatus.EXPIRED)
-                .map(b -> new OwnerCalendarDto(
+                .map(b -> {
+                    var row=new OwnerCalendarDto(
                         b.getId(),
                         b.getListing().getId(),
                         b.getBikeTitle(),
@@ -215,8 +228,10 @@ public class RentalOwnerService {
                         b.getRenterName(),
                         b.getRentalPeriod() != null ? b.getRentalPeriod().lower() : null,
                         b.getRentalPeriod() != null ? b.getRentalPeriod().upper() : null,
-                        b.getStatus()
-                ))
+                        b.getStatus());
+                    row.setCursor(BookingCursor.encode(b.getCreatedAt(),b.getId()));
+                    return row;
+                })
                 .collect(Collectors.toList());
     }
 
@@ -244,9 +259,8 @@ public class RentalOwnerService {
         analytics.setBookingsByStatus(statusMap);
 
         // Calculate utilization rate
-        long totalBikes = rentalListingRepository.countByOwnerUserId(userId);
-        long activeRentals = totals.getActive();
-        double util = totalBikes > 0 ? ((double) activeRentals / (double) totalBikes) * 100.0 : 0.0;
+        long totalBikes = totals.getFleetUnits();
+        double util = totalBikes > 0 ? ((double) totals.getActiveUnits() / (double) totalBikes) * 100.0 : 0.0;
         analytics.setOverallUtilization(Math.round(util * 10.0) / 10.0);
 
         return analytics;

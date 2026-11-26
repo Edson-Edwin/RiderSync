@@ -7,6 +7,7 @@ import '../services/api_service.dart';
 import '../services/media_service.dart';
 import '../services/live_tracking_controller.dart';
 import '../core/network/api_client.dart';
+import '../core/storage/secure_storage.dart';
 import '../models/user_model.dart';
 import '../models/contact_phone.dart';
 import '../models/person_name.dart';
@@ -79,10 +80,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   Future<void> _photo() async {
+    final account = SecureStorage.sessionGeneration;
     setState(() => _uploading = true);
     try {
       final url = await MediaService.pickAndUpload();
-      if (url != null && mounted) {
+      if (url != null &&
+          mounted &&
+          account == SecureStorage.sessionGeneration) {
         await ApiService.updateProfile({'avatar_url': url});
         if (mounted) ref.invalidate(userProfileProvider);
       }

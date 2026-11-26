@@ -42,11 +42,9 @@ public class ClubDutyService {
                 ORDER BY duty,user_id
                 """,(rs,n)->new Assignment(rs.getObject(1,UUID.class),Duty.valueOf(rs.getString(2)),instant(rs.getTimestamp(3))),club);
         var history = db.query("""
-                SELECT h.id,COALESCE(a.display_name,'Former member'),COALESCE(t.display_name,'Former member'),
+                SELECT h.id,COALESCE(h.actor_name,'Former member'),COALESCE(h.target_name,'Former member'),
                     h.action,h.duty,h.changed_at,h.expires_at
                 FROM rides_schema.club_role_audit h
-                LEFT JOIN rides_schema.club_members a ON a.club_id=h.club_id AND a.user_id=h.actor_id
-                LEFT JOIN rides_schema.club_members t ON t.club_id=h.club_id AND t.user_id=h.target_id
                 WHERE h.club_id=? AND h.id<? ORDER BY h.id DESC LIMIT 50
                 """,(rs,n)->new Audit(rs.getLong(1),rs.getString(2),rs.getString(3),rs.getString(4),rs.getString(5),
                       instant(rs.getTimestamp(6)),instant(rs.getTimestamp(7))),club,before==null?Long.MAX_VALUE:before);

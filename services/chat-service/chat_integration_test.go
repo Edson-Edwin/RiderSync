@@ -44,6 +44,16 @@ func TestChatReceiptsHistoryClearAndCrossInstanceUpdates(t *testing.T) {
 		return n
 	}
 	first := send(ride + "-first")
+	previousDB := chatDB
+	chatDB = pool
+	defer func() { chatDB = previousDB }()
+	original, found, err := priorMessage(ctx, "one", ride, first.ID)
+	if err != nil || !found || original.ID != first.ID || original.RecipientCount != 2 {
+		t.Fatalf("committed retry lookup failed: found=%v err=%v", found, err)
+	}
+	if _, found, err := priorMessage(ctx, "two", ride, first.ID); err != nil || found {
+		t.Fatal("retry lookup crossed identity")
+	}
 	assertStatus := func(delivered, read int) {
 		t.Helper()
 		statuses, err := loadReceiptStatus(ctx, pool, ride, "one", []string{first.ID})

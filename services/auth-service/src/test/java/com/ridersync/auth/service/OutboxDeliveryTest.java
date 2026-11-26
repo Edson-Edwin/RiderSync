@@ -2,13 +2,19 @@ package com.ridersync.auth.service;
 
 import com.ridersync.auth.domain.OutboxEvent;
 import com.ridersync.auth.repository.OutboxEventRepository;
+
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.springframework.kafka.core.KafkaOperations;
+
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 class OutboxDeliveryTest {
     @Test void deletionEmailRemainsQueuedAndRetriesWithTheSameDeliveryIdentity() throws Exception {
@@ -60,13 +66,13 @@ class OutboxDeliveryTest {
         org.springframework.test.util.ReflectionTestUtils.setField(first, "id", java.util.UUID.randomUUID());
         org.springframework.test.util.ReflectionTestUtils.setField(second, "id", java.util.UUID.randomUUID());
         when(repository.findTop50ByPublishedFalseOrderByCreatedAtAsc()).thenReturn(List.of(first, second));
-        when(kafka.send(anyString(), anyString(), any())).thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker offline")));
+        when(kafka.send(ArgumentMatchers.<ProducerRecord<String, Object>>any())).thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker offline")));
 
         new OutboxEventProcessor(repository, kafka).processOutboxEvents();
 
         assertFalse(first.getPublished());
         assertFalse(second.getPublished());
-        verify(kafka, never()).send(eq("user.updated"), anyString(), any());
+        verify(kafka, never()).send(ArgumentMatchers.<ProducerRecord<String, Object>>argThat(r -> "user.updated".equals(r.topic())));
     }
 
     @Test
@@ -81,7 +87,7 @@ class OutboxDeliveryTest {
         when(repository.findTop50ByPublishedFalseOrderByCreatedAtAsc()).thenReturn(List.of(identity));
         when(repository.findTop50ByPublishedFalseAndTopicInOrderByCreatedAtAsc(anyList())).thenReturn(List.of(otp));
         when(mail.supports("otp.requested")).thenReturn(true);
-        when(kafka.send(anyString(), anyString(), any())).thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker offline")));
+        when(kafka.send(ArgumentMatchers.<ProducerRecord<String, Object>>any())).thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker offline")));
         OutboxEventProcessor processor = new OutboxEventProcessor(repository,kafka);
         processor.setEmailDelivery(mail);
         processor.processOutboxEvents();
@@ -115,7 +121,7 @@ class OutboxDeliveryTest {
         OutboxEvent event = new OutboxEvent("otp.requested", "{}");
         org.springframework.test.util.ReflectionTestUtils.setField(event,"id",java.util.UUID.randomUUID());
         when(repository.findTop50ByPublishedFalseOrderByCreatedAtAsc()).thenReturn(List.of(event));
-        when(kafka.send(anyString(), nullable(String.class), any())).thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker offline")));
+        when(kafka.send(ArgumentMatchers.<ProducerRecord<String, Object>>any())).thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker offline")));
         new OutboxEventProcessor(repository,kafka).processOutboxEvents();
         assertFalse(event.getPublished());
         assertEquals(1,event.getErrorCount());
@@ -129,7 +135,11 @@ class OutboxDeliveryTest {
         OutboxEvent event = new OutboxEvent("otp.requested", "{}");
         org.springframework.test.util.ReflectionTestUtils.setField(event,"id",java.util.UUID.randomUUID());
         when(repository.findTop50ByPublishedFalseOrderByCreatedAtAsc()).thenReturn(List.of(event));
-        when(kafka.send(anyString(), nullable(String.class), any())).thenAnswer(invocation -> {
+        when(kafka.send(ArgumentMatchers.<ProducerRecord<String, Object>>any())).thenAnswer(invocation -> {
+            ProducerRecord<String, Object> sent = invocation.getArgument(0);
+            assertEquals(event.getId().toString(), sent.key());
+            assertEquals("1", new String(sent.headers().lastHeader("SchemaVersion").value(), StandardCharsets.US_ASCII));
+            assertEquals(event.getId().toString(), new String(sent.headers().lastHeader("EventID").value(), StandardCharsets.US_ASCII));
             assertFalse(event.getPublished());
             verify(repository,never()).save(any());
             return CompletableFuture.completedFuture(null);

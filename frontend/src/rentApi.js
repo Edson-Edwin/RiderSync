@@ -1,3 +1,4 @@
+import { usePagedRows } from './hooks/usePagedRows';
 import { readPage, pendingPage } from './lib/pagination';
 /**
  * rentApi.js — Rental-service API module
@@ -191,16 +192,21 @@ export const RentalOwnerAPI = {
     return await apiFetch('/rent/owner/dashboard');
   },
 
-  getBookings: async (params = {}) => {
+  getBookings: async (params = {}, signal) => {
     const query = new URLSearchParams();
     if (params.status) query.set('status', params.status);
     if (params.listingId) query.set('listingId', params.listingId);
+    if (params.after) query.set('after', params.after);
+    else if (params.page != null) query.set('page', params.page);
+    if (params.size != null) query.set('size', params.size);
     const qs = query.toString() ? `?${query.toString()}` : '';
-    return await apiFetch(`/rent/owner/bookings${qs}`);
+    return await apiFetch(`/rent/owner/bookings${qs}`, {signal});
   },
 
-  getCalendar: async () => {
-    return await apiFetch('/rent/owner/calendar');
+  getCalendar: async (after, size=50, signal) => {
+    const query = new URLSearchParams({size});
+    if (after) query.set('after', after);
+    return await apiFetch('/rent/owner/calendar?' + query, {signal});
   },
 
   getAnalytics: async () => {
@@ -311,18 +317,14 @@ export function useOwnerDashboardQuery(options = {}) {
 }
 
 export function useOwnerBookingsQuery(filters = {}, options = {}) {
-  return useQuery({
-    queryKey: rentalQueryKeys.ownerBookings(filters),
-    queryFn: () => RentalOwnerAPI.getBookings(filters),
+  return usePagedRows(rentalQueryKeys.ownerBookings(filters), (after,size,signal) => RentalOwnerAPI.getBookings({...filters,after,size},signal), row => row.cursor, {
     staleTime: 30 * 1000,
     ...options,
   });
 }
 
 export function useOwnerCalendarQuery(options = {}) {
-  return useQuery({
-    queryKey: rentalQueryKeys.ownerCalendar(),
-    queryFn: () => RentalOwnerAPI.getCalendar(),
+  return usePagedRows(rentalQueryKeys.ownerCalendar(), RentalOwnerAPI.getCalendar, row => row.cursor, {
     staleTime: 60 * 1000,
     ...options,
   });

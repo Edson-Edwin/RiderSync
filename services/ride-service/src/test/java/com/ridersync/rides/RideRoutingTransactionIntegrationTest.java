@@ -81,6 +81,27 @@ class RideRoutingTransactionIntegrationTest {
         verify(publisher,times(1)).publishRideCreated(any(),eq(owner),anyString());
     }
 
+    @Test void historicalDraftReceiptsBindOnePayloadAndKeepCrossVersionReplaySafe() throws Exception {
+        UUID owner = UUID.randomUUID(), key = UUID.randomUUID();
+        var editor = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("title", "Ride");
+        drafts.save(owner, 0L, editor);
+        var original = request();
+        when(graphHopper.calculateRoute(anyList())).thenAnswer(call -> route());
+        var published = service.createRide(owner, original, 1L, key);
+        jdbc.update("delete from rides_schema.ride_publication_receipts where ride_id=?", published.getId());
+        var backfill = new org.springframework.core.io.ClassPathResource("db/migration/V51__retain_existing_draft_publication_keys.sql");
+        new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(backfill).execute(jdbc.getDataSource());
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT,
+                assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                        () -> service.createRide(owner, original, key, 2L, key)).getStatusCode());
+        assertEquals(published.getId(), service.createRide(owner, original, key, 1L, key).getId());
+        original.setTitle("Changed");
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT,
+                assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                        () -> service.createRide(owner, original, 1L, key)).getStatusCode());
+        verify(graphHopper, times(1)).calculateRoute(anyList());
+    }
+
     @Test void concurrentDraftEditDuringRoutingConflictsWithoutCreatingRideOrNotification() {
         UUID owner = UUID.randomUUID(), key = UUID.randomUUID();
         var editor = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("title","First");
@@ -124,7 +145,47 @@ class RideRoutingTransactionIntegrationTest {
         verifyNoInteractions(graphHopper, publisher);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void retrySeeingExpiredDepartureOrRoutingFailureWaitsForInFlightCommit(boolean routingOutage) throws Exception {
+        UUID actor = UUID.randomUUID(), key = UUID.randomUUID();
+        var req = request();
+        req.setScheduledAt(MIDNIGHT);
+        var now = new java.util.concurrent.atomic.AtomicReference<>(MIDNIGHT.minusMinutes(1).toInstant());
+        when(clock.instant()).thenAnswer(call -> now.get());
+
+        var firstAtCommit = new java.util.concurrent.CountDownLatch(1);
+        var releaseCommit = new java.util.concurrent.CountDownLatch(1);
+        when(graphHopper.calculateRoute(anyList())).thenAnswer(call -> {
+            if (routingOutage && firstAtCommit.getCount() == 0) {
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE);
+            }
+            return route();
+        });
+        doAnswer(call -> {
+            firstAtCommit.countDown();
+            assertTrue(releaseCommit.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            return null;
+        }).when(publisher).publishRideCreated(any(), eq(actor), anyString());
+        var first = java.util.concurrent.CompletableFuture.supplyAsync(() -> service.createRide(actor, req, key, null, null));
+        try {
+            assertTrue(firstAtCommit.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            if (!routingOutage) now.set(MIDNIGHT.plusMinutes(1).toInstant());
+            var retry = java.util.concurrent.CompletableFuture.supplyAsync(() -> service.createRide(actor, req, key, null, null));
+            org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5)).until(() ->
+                    jdbc.queryForObject("select exists(select 1 from pg_locks where locktype='advisory' and not granted)", Boolean.class));
+            releaseCommit.countDown();
+            assertEquals(first.get(5, java.util.concurrent.TimeUnit.SECONDS).getId(),
+                    retry.get(5, java.util.concurrent.TimeUnit.SECONDS).getId());
+            assertEquals(1, jdbc.queryForObject("select count(*) from rides_schema.rides where creator_id=?", Integer.class, actor));
+            verify(publisher, times(1)).publishRideCreated(any(), eq(actor), anyString());
+        } finally {
+            releaseCommit.countDown();
+        }
+    }
+
     @Test void departureReachedWhilePublishingRollsBackRouteAndMembership() {
+        UUID actor = UUID.randomUUID(), key = UUID.randomUUID();
         var req = request();
         req.setDepartureMode("SCHEDULED");
         req.setScheduledAt(MIDNIGHT);
@@ -135,11 +196,12 @@ class RideRoutingTransactionIntegrationTest {
         long participantsBefore = jdbc.queryForObject("select count(*) from rides_schema.ride_participants", Long.class);
         long stopsBefore = jdbc.queryForObject("select count(*) from rides_schema.waypoints", Long.class);
         assertEquals("scheduled_at", assertThrows(RideFieldException.class,
-                () -> service.createRide(UUID.randomUUID(), req)).getField());
+                () -> service.createRide(actor, req, key, null, null)).getField());
         assertEquals(before, rides.count());
         assertEquals(participantsBefore, jdbc.queryForObject("select count(*) from rides_schema.ride_participants", Long.class));
         assertEquals(stopsBefore, jdbc.queryForObject("select count(*) from rides_schema.waypoints", Long.class));
         verifyNoInteractions(publisher);
+        assertEquals(0, jdbc.queryForObject("select count(*) from rides_schema.ride_publication_receipts where intent_hash=sha256(convert_to(?, 'UTF8'))", Integer.class, actor + "/" + key));
     }
 
     @Test void immediateAndLegacyUnscheduledRidesRetainTheirMeaningOnReload() {

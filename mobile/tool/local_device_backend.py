@@ -386,8 +386,8 @@ def up(port, browser_port=None):
     start('rides', 'ridersync-render-rides:test', {**java, 'AUTH_SERVICE_URL': f'http://{prefix}-auth:8080',
         'ROUTING_API_KEY': 'fixture-key', 'ROUTING_API_URL': f'http://{prefix}-fixture:8080',
         'GEOCODING_API_URL': f'http://{prefix}-fixture:8080'})
-    start('rentals', 'ridersync-render-rentals:test', java)
-    start('events', 'ridersync-render-events:test', {**common,
+    start('rentals', 'ridersync-render-rentals:test', {**java, 'AUTH_SERVICE_URL': f'http://{prefix}-auth:8080'})
+    start('events', 'ridersync-render-events:test', {**common, 'AUTH_SERVICE_URL': f'http://{prefix}-auth:8080',
         'DB_URL': f'postgresql://test:test@{db}:5432/render_test', 'DB_SCHEMA': 'events_schema',
         'MIGRATIONS_ENABLED': 'true', 'REDIS_URL': f'redis://{redis}:6379', 'GOMEMLIMIT': '256MiB'})
     tracking = {**{k: v for k, v in common.items() if not k.startswith('KAFKA_')},
@@ -397,7 +397,7 @@ def up(port, browser_port=None):
     start('gps', 'ridersync-render-gps:test', {**tracking, 'X_ZOHO_CATALYST_LISTEN_PORT': '8080'})
     start('realtime', 'ridersync-render-realtime:test', tracking)
     # Return relative media URLs so the phone resolves them through its own gateway.
-    start('media', IMAGES['media'], {'PORT': '8080', 'JWT_SECRET': common['JWT_SECRET'],
+    start('media', IMAGES['media'], {'PORT': '8080', 'AUTH_SERVICE_URL': f'http://{prefix}-auth:8080', 'JWT_SECRET': common['JWT_SECRET'],
         'MEDIA_DIR': '/data/uploads', 'UPLOAD_DIR': '/data/uploads', 'MEDIA_PUBLIC_BASE_URL': ''})
     config = RUNTIME / 'nginx.conf'
     config.write_text(gateway_config(prefix))

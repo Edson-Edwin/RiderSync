@@ -5,6 +5,8 @@ import (
 	"crypto/md5"
 	"encoding/json"
 	"fmt"
+	"github.com/ridersync/platform"
+	"github.com/ridersync/platform/session"
 	"io"
 	"log"
 	"math"
@@ -13,7 +15,6 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -34,14 +35,13 @@ var (
 	photonBaseURL = "https://photon.komoot.io"
 
 	// Metrics
-	routeRequestsTotal int64
-	routeSuccessTotal  int64
-	routeFailoverTotal int64
-	routeLatencyMs     int64
-	cacheHitsTotal     int64
-	cacheMissesTotal   int64
-	upstreamHealthy    bool = true
-	upstreamHealthyMu  sync.RWMutex
+	routeRequestsTotal  int64
+	routeSuccessTotal   int64
+	routeFailoverTotal  int64
+	routeLatencyMs      int64
+	cacheHitsTotal      int64
+	cacheMissesTotal    int64
+	routeLatencySamples int64
 )
 
 type RouteCalculatedEvent struct {
@@ -67,26 +67,23 @@ func main() {
 		log.Fatal("FATAL: JWT_SECRET must be at least 32 characters long")
 	}
 
-	// Initialize Redis with retry
-	redisURL := os.Getenv("REDIS_URL")
-	if redisURL == "" {
-		redisURL = os.Getenv("REDIS_ADDR")
+	var err error
+	osrmBaseURL, err = providerOrigin("OSRM_BASE_URL", osrmBaseURL)
+	if err != nil {
+		log.Fatal(err)
 	}
-	if redisURL == "" {
-		redisURL = "redis:6379"
+	photonBaseURL, err = providerOrigin("PHOTON_BASE_URL", photonBaseURL)
+	if err != nil {
+		log.Fatal(err)
 	}
-	rdb = redis.NewClient(&redis.Options{
-		Addr:                  redisURL,
-		MaxRetries:            3,
-		ContextTimeoutEnabled: true,
-		PoolSize:              10,
-		DialTimeout:           5 * time.Second,
-		ReadTimeout:           3 * time.Second,
-		WriteTimeout:          3 * time.Second,
-	})
+	options, err := platform.RedisOptions(platform.Env("REDIS_ADDR", "redis:6379"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	rdb = redis.NewClient(options)
 
 	if _, err := rdb.Ping(ctx).Result(); err != nil {
-		log.Printf("[WARN] Redis connection failed, continuing with degraded cache: %v", err)
+		log.Printf("[WARN] Redis connection failed, rate limiter unavailable")
 	}
 
 	// Initialize Kafka with retry
@@ -109,9 +106,6 @@ func main() {
 	}
 
 	go runRouteEventPublisher()
-
-	// Health check goroutine
-	go monitorUpstreamHealth()
 
 	// Metrics reporting goroutine
 	go reportMetricsPeriodicly()
@@ -136,15 +130,15 @@ func main() {
 }
 
 func handleHealth(w http.ResponseWriter, r *http.Request) {
-	upstreamHealthyMu.RLock()
-	isHealthy := upstreamHealthy
-	upstreamHealthyMu.RUnlock()
-
 	status := "UP"
 	statusCode := http.StatusOK
-	if !isHealthy {
-		status = "DEGRADED"
-		statusCode = http.StatusServiceUnavailable
+	if rdb != nil {
+		probe, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		if rdb.Ping(probe).Err() != nil {
+			status = "DEGRADED"
+			statusCode = http.StatusServiceUnavailable
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -165,30 +159,35 @@ func handleMetrics(w http.ResponseWriter, r *http.Request) {
 		"failover_total":     atomic.LoadInt64(&routeFailoverTotal),
 		"cache_hits_total":   atomic.LoadInt64(&cacheHitsTotal),
 		"cache_misses_total": atomic.LoadInt64(&cacheMissesTotal),
-		"avg_latency_ms":     atomic.LoadInt64(&routeLatencyMs),
+		"avg_latency_ms":     averageRouteLatency(),
 	})
 }
 
-func monitorUpstreamHealth() {
-	ticker := time.NewTicker(30 * time.Second)
-	defer ticker.Stop()
-
-	for range ticker.C {
-		client := http.Client{Timeout: 3 * time.Second}
-		resp, err := client.Get(fmt.Sprintf("%s/route/v1/driving/13.388860,52.517037;13.397634,52.529407?overview=false", osrmBaseURL))
-
-		upstreamHealthyMu.Lock()
-		if err != nil || resp.StatusCode != http.StatusOK {
-			upstreamHealthy = false
-			log.Printf("[WARN] Upstream OSRM unhealthy: %v", err)
-		} else {
-			upstreamHealthy = true
-		}
-		upstreamHealthyMu.Unlock()
-		if resp != nil {
-			resp.Body.Close()
-		}
+func providerOrigin(key, fallback string) (string, error) {
+	raw := platform.Env(key, fallback)
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", fmt.Errorf("invalid %s", key)
 	}
+	ip := net.ParseIP(parsed.Hostname())
+	local := parsed.Hostname() == "localhost" || (ip != nil && ip.IsLoopback())
+	if parsed.Scheme != "https" && !(local && !platform.Hosted() && parsed.Scheme == "http") {
+		return "", fmt.Errorf("%s requires HTTPS", key)
+	}
+	return strings.TrimRight(raw, "/"), nil
+}
+
+func recordRouteLatency(milliseconds int64) {
+	atomic.AddInt64(&routeLatencyMs, milliseconds)
+	atomic.AddInt64(&routeLatencySamples, 1)
+}
+
+func averageRouteLatency() int64 {
+	samples := atomic.LoadInt64(&routeLatencySamples)
+	if samples == 0 {
+		return 0
+	}
+	return atomic.LoadInt64(&routeLatencyMs) / samples
 }
 
 func reportMetricsPeriodicly() {
@@ -202,7 +201,7 @@ func reportMetricsPeriodicly() {
 			atomic.LoadInt64(&routeFailoverTotal),
 			atomic.LoadInt64(&cacheHitsTotal),
 			atomic.LoadInt64(&cacheMissesTotal),
-			atomic.LoadInt64(&routeLatencyMs),
+			averageRouteLatency(),
 		)
 	}
 }
@@ -240,6 +239,12 @@ func withIdentity(next http.HandlerFunc, public bool) http.HandlerFunc {
 				}
 			}
 			userID = "guest-" + ip
+		}
+		if !public {
+			if status := session.Status(r.Context(), r.Header.Get("Authorization"), userID); status != http.StatusOK {
+				http.Error(w, http.StatusText(status), status)
+				return
+			}
 		}
 		if rdb != nil {
 			rateKey := fmt.Sprintf("routing:rate:%s:%d", userID, time.Now().Unix()/60)
@@ -458,7 +463,7 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 	cachedRoute, err := rdb.Get(ctx, "route:v2:"+routeHash).Result()
 	if err == nil && cachedRoute != "" {
 		atomic.AddInt64(&cacheHitsTotal, 1)
-		atomic.StoreInt64(&routeLatencyMs, time.Since(start).Milliseconds())
+		recordRouteLatency(time.Since(start).Milliseconds())
 		log.Printf("[CACHE_HIT] route=%s user=%s latency=%dms", routeHash[:8], userID, time.Since(start).Milliseconds())
 
 		w.Header().Set("Content-Type", "application/json")
@@ -490,7 +495,7 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 
 	// Async telemetry and metrics
 	latencyMs := time.Since(start).Milliseconds()
-	atomic.StoreInt64(&routeLatencyMs, latencyMs)
+	recordRouteLatency(latencyMs)
 	publishRouteEvent(routeHash, userID, false, latencyMs)
 
 	w.Header().Set("Content-Type", "application/json")
@@ -510,7 +515,7 @@ func fetchRoad(ctx context.Context, req FrontendRouteRequest) FrontendRouteRespo
 	if err != nil {
 		return straightLine(req)
 	}
-	client := http.Client{Timeout: 8 * time.Second}
+	client := providerHTTPClient(8 * time.Second)
 	response, err := client.Do(request)
 	if err != nil {
 		return straightLine(req)
@@ -688,7 +693,7 @@ func handleSearch(w http.ResponseWriter, r *http.Request) {
 		photonURL += fmt.Sprintf("&lat=%s&lon=%s", lat, lon)
 	}
 
-	client := http.Client{Timeout: 5 * time.Second}
+	client := providerHTTPClient(5 * time.Second)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, photonURL, nil)
 	if err != nil {
 		http.Error(w, "Invalid geocoding endpoint", 500)
@@ -802,7 +807,7 @@ func handleReverse(w http.ResponseWriter, r *http.Request) {
 
 	photonURL := fmt.Sprintf("%s/reverse?lat=%s&lon=%s", photonBaseURL, lat, lon)
 
-	client := http.Client{Timeout: 5 * time.Second}
+	client := providerHTTPClient(5 * time.Second)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, photonURL, nil)
 	if err != nil {
 		http.Error(w, "Invalid geocoding endpoint", 500)
@@ -876,4 +881,14 @@ func handleReverse(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Cache", "MISS")
 	w.Write(respJSON)
+}
+
+// Provider redirects must never send a route or geocoding request over plaintext.
+func providerHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, CheckRedirect: func(next *http.Request, previous []*http.Request) error {
+		if len(previous) >= 10 || (len(previous) > 0 && previous[0].URL.Scheme == "https" && next.URL.Scheme != "https") {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
 }

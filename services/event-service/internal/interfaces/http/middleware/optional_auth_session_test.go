@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"github.com/ridersync/platform/session/testsession"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,6 +13,7 @@ import (
 )
 
 func TestOptionalAuthNeverDowngradesSuppliedCredentials(t *testing.T) {
+	testsession.Serve(t)
 	const secret = "local-session-test-secret-with-at-least-32-characters"
 	const identity = "550e8400-e29b-41d4-a716-446655440000"
 	t.Setenv("JWT_SECRET", secret)

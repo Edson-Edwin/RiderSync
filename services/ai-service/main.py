@@ -1,32 +1,47 @@
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from math import cos, radians, sin
+from pydantic import BaseModel, Field, model_validator
 from typing import List, Optional
 import os
 
 app = FastAPI(
     title="RiderSync AI & Analytics Microservice",
-    description="Provides AI-driven route optimization, group safety scoring, and rider behavior risk analytics.",
+    description="Orders intermediate stops by geographic proximity and calculates a heuristic summary of ride inputs.",
     version="1.0.0"
 )
 
 class RoutePoint(BaseModel):
-    latitude: float
-    longitude: float
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
     location_name: Optional[str] = None
 
 class RouteOptimizationRequest(BaseModel):
-    waypoints: List[RoutePoint]
+    waypoints: List[RoutePoint] = Field(max_length=100)
     prefer_scenic: bool = True
     avoid_highways: bool = False
     region: Optional[str] = "IN"  # IN for India regional presets
 
 class SafetyScoreRequest(BaseModel):
-    average_speed_kmh: float
-    max_speed_kmh: float
-    hard_braking_count: int
-    rapid_acceleration_count: int
+    average_speed_kmh: float = Field(ge=0, allow_inf_nan=False)
+    max_speed_kmh: float = Field(ge=0, allow_inf_nan=False)
+    hard_braking_count: int = Field(ge=0)
+    rapid_acceleration_count: int = Field(ge=0)
     night_riding: bool = False
     region: Optional[str] = "IN"  # IN for India regional limits
+
+    @model_validator(mode="after")
+    def validate_speeds(self):
+        if self.average_speed_kmh > self.max_speed_kmh:
+            raise ValueError("average_speed_kmh must be at most max_speed_kmh")
+        return self
+
+
+def distance_key(origin, point):
+    """Haversine term; monotonic with great-circle distance, including at the date line."""
+    dlat = radians(point.latitude - origin.latitude)
+    dlon = radians(point.longitude - origin.longitude)
+    return sin(dlat / 2) ** 2 + cos(radians(origin.latitude)) * cos(radians(point.latitude)) * sin(dlon / 2) ** 2
+
 
 @app.get("/health")
 def health_check():
@@ -37,25 +52,28 @@ def optimize_route(request: RouteOptimizationRequest):
     if len(request.waypoints) < 2:
         raise HTTPException(status_code=400, detail="At least 2 waypoints required for route optimization")
 
-    # Heuristic optimization logic tuned for Indian ghats and highways
-    optimized = sorted(request.waypoints, key=lambda wp: (wp.latitude, wp.longitude))
-    
-    recommendation = "Scenic twisty road profile selected avoiding heavy traffic corridors." if request.prefer_scenic else "Fastest direct route selected."
-    if request.region == "IN":
-        recommendation += " Optimized for Indian National Highways & Western Ghats topography."
+    remaining = list(request.waypoints[1:-1])
+    optimized = [request.waypoints[0]]
+    while remaining:
+        closest = min(range(len(remaining)), key=lambda i: distance_key(optimized[-1], remaining[i]))
+        optimized.append(remaining.pop(closest))
+    optimized.append(request.waypoints[-1])
+    unapplied = [name for name in ("prefer_scenic", "avoid_highways") if getattr(request, name)]
 
     return {
         "status": "success",
         "region": request.region,
         "optimized_waypoints": optimized,
-        "recommendation": recommendation
+        "method": "nearest_waypoint_by_geographic_distance",
+        "unapplied_preferences": unapplied,
+        "recommendation": "Stops are ordered by geographic proximity. Road types and traffic are unavailable."
     }
 
 @app.post("/api/v1/ai/safety-score")
 def calculate_safety_score(request: SafetyScoreRequest):
     base_score = 100.0
     
-    # Speed threshold calibration (In India, two-wheeler speed limits on expressways/national highways are max 80-100 km/h)
+    # Model thresholds in km/h; road-specific limits are unavailable.
     speed_limit = 100.0 if request.region == "IN" else 120.0
     
     if request.max_speed_kmh > speed_limit:
@@ -76,13 +94,14 @@ def calculate_safety_score(request: SafetyScoreRequest):
         risk_level = "MEDIUM"
 
     feedback_list = [
-        f"Speed exceeded Indian two-wheeler threshold ({speed_limit} km/h)" if request.max_speed_kmh > speed_limit else "Speed within safe limits",
+        f"Speed exceeded the scoring threshold ({speed_limit} km/h)" if request.max_speed_kmh > speed_limit else "Speed within the scoring threshold",
         "Frequent sudden braking" if request.hard_braking_count > 3 else "Smooth braking profile"
     ]
     if request.night_riding and request.region == "IN":
         feedback_list.append("Night riding on Indian highways requires extra caution due to unlit hazards.")
 
     return {
+        "method": "ride_input_heuristic",
         "safety_score": round(final_score, 1),
         "risk_level": risk_level,
         "region": request.region,

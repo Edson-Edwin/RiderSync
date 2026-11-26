@@ -55,10 +55,8 @@ public class PlatformAccountDeletion {
         if (completed(id)) return false;
         requireCompletedClubHandover(id);
         db.queryForObject("SELECT set_config('ridersync.account_cleanup',?,true)",String.class,id.toString());
-        // Lock owned rides before chat cleanup, fencing a message whose membership
-        // check succeeded just before deletion. The existing ride FK then cascades.
-        List<UUID> ownedRides = installed("rides_schema.rides") ? db.queryForList(
-                "SELECT id FROM rides_schema.rides WHERE creator_id=? ORDER BY id FOR UPDATE", UUID.class, id) : List.of();
+        // Chat must discover owned rooms before their rides disappear.
+        List<UUID> ownedRides=lockOwnedRides(id);
         // Some deployments install the ride schema before the auth schema and
         // therefore have no cross-schema foreign keys on family sharing.
         if (installed("rides_schema.family_share_sessions")) {
@@ -93,11 +91,83 @@ public class PlatformAccountDeletion {
         rentals(id,orphan);
         events(id,orphan);
         chat(id, ownedRides);
+        eraseCoreRideData(id);
         db.update("DELETE FROM auth_schema.otp_tokens WHERE email=?", user.getEmail());
         db.update("DELETE FROM auth_schema.outbox_events WHERE topic IN ('otp.requested','password.reset.requested','security.login') AND payload::jsonb->>'email'=?", user.getEmail());
-        db.update("INSERT INTO auth_schema.account_deletions(user_id,policy) VALUES(?,?) ON CONFLICT DO NOTHING", id,
-                orphan ? "repair-legacy-retain-active-v1" : "cancel-unstarted-retain-history-v1");
+        db.update("INSERT INTO auth_schema.account_deletions(user_id,policy,ride_cleanup_version) VALUES(?,?,?) ON CONFLICT DO NOTHING", id,
+                orphan ? "repair-legacy-retain-active-v1" : "cancel-unstarted-retain-history-v1",installed("rides_schema.rides")?1:0);
         return true;
+    }
+
+    private List<UUID> lockOwnedRides(UUID id) {
+        return installed("rides_schema.rides") ? db.queryForList(
+                "SELECT id FROM rides_schema.rides WHERE creator_id=? ORDER BY id FOR UPDATE",UUID.class,id) : List.of();
+    }
+
+    private static final List<String> CORE_MEMBER_TABLES=List.of("ride_location_snapshots","rider_statuses","ride_participants");
+
+    private void eraseCoreRideData(UUID id) {
+        if (installed("rides_schema.rides")) db.update("DELETE FROM rides_schema.rides WHERE creator_id=?",id);
+        for(String table:CORE_MEMBER_TABLES) {
+            if(installed("rides_schema."+table)) db.update("DELETE FROM rides_schema."+table+" WHERE user_id=?",id);
+        }
+        // Membership removal on an active ride intentionally preserves unresolved safety observations.
+        // Account erasure keeps that count while removing the identifying key and observation timestamp.
+        if(installed("rides_schema.roll_call_members"))
+            db.update("UPDATE rides_schema.roll_call_members SET user_id=gen_random_uuid(),membership_active=false,last_observed_at=NULL WHERE user_id=?",id);
+        if(installed("rides_schema.roll_call_history")) {
+            db.update("UPDATE rides_schema.roll_call_history SET user_id=NULL,note=NULL WHERE user_id=?",id);
+            db.update("UPDATE rides_schema.roll_call_history SET actor_id=NULL WHERE actor_id=?",id);
+        }
+        if(installed("rides_schema.ride_role_history")) {
+            boolean nullable=Boolean.TRUE.equals(db.queryForObject("""
+                    SELECT is_nullable='YES' FROM information_schema.columns
+                    WHERE table_schema='rides_schema' AND table_name='ride_role_history' AND column_name='user_id'
+                    """,Boolean.class));
+            if(nullable) db.update("UPDATE rides_schema.ride_role_history SET user_id=NULL WHERE user_id=?",id);
+            else db.update("DELETE FROM rides_schema.ride_role_history WHERE user_id=?",id);
+            db.update("UPDATE rides_schema.ride_role_history SET actor_id=NULL WHERE actor_id=?",id);
+        }
+        if(installed("rides_schema.club_incidents"))
+            db.update("UPDATE rides_schema.club_incidents SET subject_id=NULL WHERE subject_id=?",id);
+        if(installed("rides_schema.club_role_audit")) {
+            boolean hasNames=Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS(SELECT FROM information_schema.columns WHERE table_schema='rides_schema'
+                             AND table_name='club_role_audit' AND column_name='actor_name')
+                """,Boolean.class));
+            db.update("UPDATE rides_schema.club_role_audit SET actor_id=NULL"+(hasNames?",actor_name=NULL":"")+" WHERE actor_id=?",id);
+            db.update("UPDATE rides_schema.club_role_audit SET target_id=NULL"+(hasNames?",target_name=NULL":"")+" WHERE target_id=?",id);
+        }
+        if(installed("rides_schema.departure_follow_ups")) {
+            db.update("DELETE FROM rides_schema.departure_follow_ups WHERE rider_id=?",id);
+            db.update("UPDATE rides_schema.departure_follow_ups SET assignee_id=NULL WHERE assignee_id=?",id);
+        }
+    }
+
+    private List<String> coreRideReferences() {
+        var sources=new ArrayList<String>();
+        if(installed("rides_schema.rides")) sources.add("SELECT creator_id AS user_id FROM rides_schema.rides");
+        for(String table:CORE_MEMBER_TABLES)
+            if(installed("rides_schema."+table)) sources.add("SELECT user_id FROM rides_schema."+table);
+        return sources;
+    }
+
+    private void repairCompletedRideData() {
+        if(!installed("rides_schema.rides")) return;
+        var ids=db.queryForList("""
+            SELECT user_id FROM auth_schema.account_deletions d WHERE ride_cleanup_version=0
+            AND NOT EXISTS(SELECT FROM auth_schema.users u WHERE u.id=d.user_id)
+            ORDER BY completed_at,user_id LIMIT 25
+            """,UUID.class);
+        for(UUID id:ids) transactions.executeWithoutResult(tx->{
+            db.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",Object.class,"account-deletion:"+id);
+            // Claim and cleanup commit together. A failure rolls back the version for retry.
+            if(db.update("UPDATE auth_schema.account_deletions SET ride_cleanup_version=1 WHERE user_id=? AND ride_cleanup_version=0",id)==0)
+                return;
+            db.queryForObject("SELECT set_config('ridersync.account_cleanup',?,true)",String.class,id.toString());
+            chat(id,lockOwnedRides(id));
+            eraseCoreRideData(id);
+        });
     }
 
     private void rentals(UUID id, boolean orphan) {
@@ -213,7 +283,9 @@ public class PlatformAccountDeletion {
                 if (installed("chat_schema.cleared_chats")) db.update("DELETE FROM chat_schema.cleared_chats WHERE ride_id=?",room);
             });
         }
-        List<String> sources=new ArrayList<>();
+        List<String> sources=coreRideReferences();
+        // Receipts written by older versions can coexist with core ride rows left by missing FKs.
+        repairCompletedRideData();
         if (installed("rides_schema.ride_recap_voters")) sources.add("SELECT user_id FROM rides_schema.ride_recap_voters");
         if (installed("rides_schema.ride_arrivals")) sources.add("SELECT user_id FROM rides_schema.ride_arrivals");
         if (installed("rides_schema.ride_moderation_removals"))

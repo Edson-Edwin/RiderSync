@@ -1,13 +1,16 @@
 FROM golang:1.26.11-alpine AS builder
-WORKDIR /app
-COPY go.mod go.sum ./
-RUN go mod download
-COPY *.go ./
-RUN go build -o routing-service .
+WORKDIR /src
+COPY services/platform ./services/platform
+COPY services/routing-service/go.mod services/routing-service/go.sum ./services/routing-service/
+WORKDIR /src/services/routing-service
+ENV GOWORK=off
+RUN go mod download || (sleep 2 && GODEBUG=http2client=0 go mod download)
+COPY services/routing-service/ ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /service .
 
-FROM alpine:3.24
-RUN apk upgrade --no-cache
-WORKDIR /app
-COPY --from=builder /app/routing-service .
-EXPOSE 8087
-ENTRYPOINT ["./routing-service"]
+FROM alpine:3.23
+RUN apk add --no-cache ca-certificates && adduser -D -u 10001 service
+USER service
+COPY --from=builder /service /service
+ENV GOMEMLIMIT=256MiB GOGC=60
+ENTRYPOINT ["/service"]

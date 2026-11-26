@@ -1,7 +1,5 @@
 package com.ridersync.rides.client;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpMethod;
@@ -19,7 +17,7 @@ import java.util.stream.Collectors;
 @SuppressWarnings({"null", "rawtypes", "unchecked"})
 public class AuthServiceClient {
 
-    private static final Logger log = LoggerFactory.getLogger(AuthServiceClient.class);
+
     private final RestTemplate restTemplate;
     private final String authServiceUrl;
     @Value("${INTERNAL_API_TOKEN:}")
@@ -43,9 +41,16 @@ public class AuthServiceClient {
             ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, internalRequest(), Map.class);
             return response.getBody();
         } catch (Exception e) {
-            log.warn("Account lookup by email unavailable");
-            return null;
+            if (e instanceof org.springframework.web.client.HttpClientErrorException.NotFound) return null;
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "Account directory temporarily unavailable.", e);
         }
+    }
+
+    /** Optional display labels should not prevent a rider from reading otherwise authorized information. */
+    public List<Map<String,Object>> displayProfiles(List<UUID> ids) {
+        try { return getUsersBatch(ids); }
+        catch(org.springframework.web.server.ResponseStatusException unavailable) { return List.of(); }
     }
 
     public List<Map<String, Object>> getUsersBatch(List<UUID> ids) {
@@ -64,10 +69,11 @@ public class AuthServiceClient {
                     internalRequest(),
                     new ParameterizedTypeReference<List<Map<String, Object>>>() {}
             );
+            if (response.getBody()==null) throw new IllegalStateException("Missing account directory response");
             return response.getBody();
         } catch (Exception e) {
-            log.error("Error fetching users batch from auth-service", e);
-            return List.of();
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "Account directory temporarily unavailable.", e);
         }
     }
 

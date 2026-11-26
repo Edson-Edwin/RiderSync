@@ -1,5 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
+import 'package:image_picker/image_picker.dart';
+import 'package:roadsync_mobile/services/media_service.dart';
+import 'package:roadsync_mobile/core/errors/exceptions.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -15,6 +19,42 @@ import 'package:latlong2/latlong.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('a late picker result from an old account is discarded before upload',
+      () async {
+    final generation = SecureStorage.sessionGeneration;
+    await SecureStorage.saveTokens(accessToken: 'second');
+    var sends = 0;
+    ApiClient.client = MockClient((_) async {
+      sends++;
+      return http.Response('{}', 200);
+    });
+    await expectLater(
+        MediaService.upload(XFile.fromData(Uint8List(1), name: 'photo.jpg'),
+            generation: generation),
+        throwsA(isA<UnauthorizedException>()));
+    expect(sends, 0);
+  });
+  test(
+      'an upload cannot retry or return a photo after the selecting account changes',
+      () async {
+    for (final status in [401, 200]) {
+      final sent = Completer<void>(), response = Completer<http.Response>();
+      var requests = 0;
+      ApiClient.client = MockClient((request) async {
+        requests++;
+        sent.complete();
+        return response.future;
+      });
+      final upload = MediaService.upload(
+          XFile.fromData(Uint8List.fromList([1, 2, 3]), name: 'test.jpg'));
+      await sent.future;
+      await SecureStorage.saveTokens(
+          accessToken: 'next', refreshToken: 'next-refresh');
+      response.complete(http.Response('{"url":"/images/test.jpg"}', status));
+      await expectLater(upload, throwsA(isA<UnauthorizedException>()));
+      expect(requests, 1);
+    }
+  });
   setUp(() {
     FlutterSecureStorage.setMockInitialValues(
         {'access_token': 'access', 'refresh_token': 'refresh'});

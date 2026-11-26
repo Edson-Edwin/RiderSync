@@ -46,17 +46,24 @@ class ClubSafetyLedgerPostgresTest {
             var request=new ClubIncidentService.Intake("HARASSMENT","Private fixture",owner,officer);
             tx.executeWithoutResult(s->reports.submit(club,rider,id,request));
             tx.executeWithoutResult(s->reports.submit(club,rider,id,request));
+            UUID subjectReport=UUID.randomUUID();
+            tx.executeWithoutResult(s->reports.submit(club,rider,subjectReport,
+                    new ClubIncidentService.Intake("NEAR_MISS","Masked on erasure",other,officer)));
             assertTrue(reports.list(club,owner).isEmpty());
             assertTrue(reports.list(club,other).isEmpty());
             denied(HttpStatus.FORBIDDEN,()->reports.list(club,outsider));
-            assertEquals(1,reports.list(club,officer).size());
+            assertEquals(2,reports.list(club,officer).size());
+            assertNull(reports.summaries(club,officer,0).get(0).description());
+            assertTrue(reports.summaries(club,officer,1).isEmpty());
+            assertEquals("Private fixture",reports.detail(club,officer,id).description());
+            denied(HttpStatus.NOT_FOUND,()->reports.detail(club,owner,id));
             denied(HttpStatus.NOT_FOUND,()->tx.executeWithoutResult(s->reports.respond(club,owner,id,"wrong reviewer")));
             tx.executeWithoutResult(s->clubs.moderate(club,owner,officer,"demote"));
             assertNull(reports.list(club,rider).get(0).reviewerId());
             assertTrue(reports.list(club,officer).isEmpty());
             tx.executeWithoutResult(s->reports.reassign(club,rider,id,other));
             tx.executeWithoutResult(s->reports.respond(club,other,id,"Follow-up arranged."));
-            assertEquals("Follow-up arranged.",reports.list(club,rider).get(0).response());
+            assertEquals("Follow-up arranged.",reports.detail(club,rider,id).response());
             assertEquals(0,db.queryForObject("SELECT count(*) FROM rides_schema.club_activity WHERE message ILIKE '%fixture%' OR message ILIKE '%arranged%'",Integer.class));
 
             var ledger=new ClubLedgerService(db,clubs);
@@ -92,10 +99,32 @@ class ClubSafetyLedgerPostgresTest {
             var finalized=ledger.ledger(club,rider).expenses().get(0);
             assertNotNull(finalized.closedAt());
             assertEquals(List.of(50L,51L),finalized.shares().stream().map(ClubLedgerService.Share::amountMinor).sorted().toList());
+            UUID tripProposal=UUID.randomUUID(), clubProposal=UUID.randomUUID();
+            tx.executeWithoutResult(s->ledger.create(club,rider,tripProposal,proposal));
+            tx.executeWithoutResult(s->ledger.create(club,other,clubProposal,proposal));
             db.update("DELETE FROM rides_schema.ride_participants WHERE user_id=? AND ride_id=?",rider,ride);
+            assertEquals(1,db.queryForObject("SELECT count(*) FROM rides_schema.club_expense_cancellations WHERE expense_id=?",Integer.class,tripProposal));
+            db.update("DELETE FROM rides_schema.club_members WHERE club_id=? AND user_id=?",club,other);
+            assertEquals(1,db.queryForObject("SELECT count(*) FROM rides_schema.club_expense_cancellations WHERE expense_id=?",Integer.class,clubProposal));
+            assertEquals(1,ledger.page(club,owner,0).expenses().size());
+            assertTrue(ledger.page(club,owner,1).expenses().isEmpty());
             assertTrue(ledger.ledger(club,rider).expenses().isEmpty());
+            db.update("DELETE FROM auth_schema.users WHERE id=?",other);
+            assertNull(reports.detail(club,rider,subjectReport).subjectId());
+            assertNull(reports.detail(club,rider,id).reviewerId());
             db.update("DELETE FROM rides_schema.club_members WHERE club_id=? AND user_id=?",club,rider);
             assertEquals(101L,ledger.ledger(club,owner).expenses().get(0).shares().stream().mapToLong(ClubLedgerService.Share::amountMinor).sum());
+            db.update("""
+                INSERT INTO rides_schema.club_incidents(id,club_id,reporter_id,reviewer_id,alternate,category,description,created_at)
+                SELECT gen_random_uuid(),?,?,?,false,'NEAR_MISS',repeat('a',3000),now()-day*interval '1 day'
+                FROM generate_series(1,365) day
+                """,club,officer,owner);
+            var oldHistory=reports.list(club,owner);
+            var summaries=reports.summaries(club,owner,0);
+            assertEquals(365,oldHistory.size()); assertEquals(25,summaries.size());
+            assertEquals(1095000,oldHistory.stream().mapToInt(item->item.description().length()).sum());
+            assertTrue(summaries.stream().allMatch(item->item.description()==null && item.response()==null));
+            assertEquals(15,reports.summaries(club,owner,14).size());
         } finally {
             db.execute("DROP SCHEMA IF EXISTS rides_schema,auth_schema CASCADE");
         }

@@ -4,8 +4,8 @@ group "realtime-suite" { targets = ["chat", "gps", "realtime", "notifications", 
 group "mobile-suite" { targets = ["auth", "rides", "rentals", "events", "chat", "gps", "realtime", "media-mobile"] }
 
 target "media-mobile" {
-  context = "services/media-service"
-  dockerfile = "Dockerfile"
+  context = "."
+  dockerfile = "services/media-service/Dockerfile"
   tags = ["ridersync-dev-media-service:latest"]
   cache-from = ["type=gha,scope=ci-mobile-media"]
   cache-to = ["type=gha,scope=ci-mobile-media,mode=max,ignore-error=true"]
@@ -36,8 +36,8 @@ target "rentals" {
 }
 
 target "events" {
-  context = "services/event-service"
-  dockerfile = "Dockerfile"
+  context = "."
+  dockerfile = "services/event-service/Dockerfile"
   tags = ["ridersync-render-events:test"]
   cache-from = ["type=gha,scope=ci-events"]
   cache-to = ["type=gha,scope=ci-events,mode=max,ignore-error=true"]

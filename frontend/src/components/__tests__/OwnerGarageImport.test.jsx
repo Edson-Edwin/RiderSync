@@ -196,14 +196,9 @@ it('sends both pickup coordinates when just one axis changes', async () => {
 });
 
 it('repairs an incomplete listing and activates it with the corrected fields in one request', async () => {
-  fleet.push({ id: 'draft', status: 'INACTIVE', agencyId: agency.id, make: 'Honda', model: 'CB350',
+  const { user } = editBike({ id: 'draft', status: 'INACTIVE', agencyId: agency.id, make: 'Honda', model: 'CB350',
     year: 2025, dailyPrice: null, hourlyPrice: -4, latitude: 0, longitude: 0, hasRentalPermission: true,
     hasRc: true, hasPermit: false, hasInsurance: true, hasPuc: false });
-  queryClient = new QueryClient();
-  render(<QueryClientProvider client={queryClient}><MemoryRouter initialEntries={['/bikes/draft/edit']}>
-    <Routes><Route path="/bikes/:id/edit" element={<OwnerAddBikeView />} /></Routes>
-  </MemoryRouter></QueryClientProvider>);
-  const user = userEvent.setup();
   const publishButton = screen.getByRole('button', { name: /Publish Bike/ });
   await user.click(publishButton);
   expect(updateListing).not.toHaveBeenCalled();
@@ -217,6 +212,7 @@ it('repairs an incomplete listing and activates it with the corrected fields in 
   expect(screen.getByLabelText('Daily price')).toHaveValue(1200.5);
   await user.click(publishButton);
   expect(updateListing).toHaveBeenLastCalledWith({ id: 'draft', status: 'ACTIVE', dailyPrice: 1200.5, hourlyPrice: null });
+  expect(await screen.findByText('Fleet')).toBeVisible();
 });
 
 it('saves an unpublished listing from the Garage listing route with its agency and motorcycle identity', async () => {

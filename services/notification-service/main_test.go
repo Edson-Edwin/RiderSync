@@ -105,6 +105,10 @@ func TestProcessMessages(t *testing.T) {
 	mockWriter := &MockWriter{
 		WriteMessagesFunc: func(ctx context.Context, msgs ...kafka.Message) error {
 			dlqCount++
+			var ref map[string]any
+			if err := json.Unmarshal(msgs[0].Value, &ref); err != nil || len(ref) != 5 || ref["reason"] != "delivery_failed" || ref["offset"] == nil || ref["partition"] == nil || len(msgs[0].Key) != 0 {
+				t.Fatalf("dead letter must contain only an event reference and diagnostic")
+			}
 			if dlqCount == 2 {
 				return errors.New("dlq write error")
 			}
@@ -150,7 +154,7 @@ func TestHandleMessageRealSMTP(t *testing.T) {
 	originalSendMail := sendMail
 	defer func() { sendMail = originalSendMail }()
 
-	sendMail = func(addr string, a smtp.Auth, from string, to []string, msg []byte) error {
+	sendMail = func(ctx context.Context, addr string, a smtp.Auth, from string, to []string, msg []byte) error {
 		return nil
 	}
 
@@ -161,7 +165,7 @@ func TestHandleMessageRealSMTP(t *testing.T) {
 	}
 
 	// test SMTP failure
-	sendMail = func(addr string, a smtp.Auth, from string, to []string, msg []byte) error {
+	sendMail = func(ctx context.Context, addr string, a smtp.Auth, from string, to []string, msg []byte) error {
 		return errors.New("smtp error")
 	}
 	err = handleMessage(msg)
@@ -185,5 +189,31 @@ func TestProcessWithRetries(t *testing.T) {
 	msgFail := kafka.Message{Value: []byte(`{"email":"fail@example.com","otp":"123"}`)}
 	if err := processWithRetries(ctx, msgFail); err == nil {
 		t.Errorf("Expected failure, got nil")
+	}
+}
+
+func TestSMTPStalledGreetingHonorsContext(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- deliverSMTP(ctx, listener.Addr().String(), nil, "sender@example.invalid", nil, nil) }()
+	conn, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	cancel()
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("expected cancellation")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("SMTP greeting held consumer after cancel")
 	}
 }

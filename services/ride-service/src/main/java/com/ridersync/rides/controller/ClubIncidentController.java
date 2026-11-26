@@ -19,6 +19,15 @@ public class ClubIncidentController {
     public ResponseEntity<List<ClubIncidentService.Report>> list(@PathVariable UUID club,@AuthenticationPrincipal UUID actor) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(incidents.list(club,actor));
     }
+    @GetMapping(params="summary=true")
+    public ResponseEntity<List<ClubIncidentService.Report>> summaries(@PathVariable UUID club,@AuthenticationPrincipal UUID actor,
+            @RequestParam(defaultValue="0") int page) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(incidents.summaries(club,actor,page));
+    }
+    @GetMapping("/{id}")
+    public ResponseEntity<ClubIncidentService.Report> detail(@PathVariable UUID club,@PathVariable UUID id,@AuthenticationPrincipal UUID actor) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(incidents.detail(club,actor,id));
+    }
     @PutMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void submit(@PathVariable UUID club,@PathVariable UUID id,@AuthenticationPrincipal UUID actor,@RequestBody ClubIncidentService.Intake input) {

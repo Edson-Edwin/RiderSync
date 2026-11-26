@@ -10,7 +10,7 @@ export const draftAPI = {
   save: (expected_revision, draft, signal) => apiFetch(endpoint, { method: 'PUT', body: JSON.stringify({ expected_revision, draft }), signal }, 0),
   remove: (revision, signal) => apiFetch(`${endpoint}?expected_revision=${revision}`, { method: 'DELETE', signal }, 0),
   publish: (payload, key, signal) => apiFetch(`/rides?draft_revision=${key.revision}&draft_request_id=${encodeURIComponent(key.id)}`,
-    { method: 'POST', body: JSON.stringify(payload), signal }, 0),
+    { method: 'POST', headers: { 'Idempotency-Key': key.id }, body: JSON.stringify(payload), signal }, 0),
 };
 const Context = createContext(null);
 export const useAccountRideDraft = () => useContext(Context);
@@ -38,13 +38,14 @@ export function DraftBoundary({ editor, children }) {
   return children(state);
 }
 
-export function DraftControls({ editor, state, onDiscard }) {
+export function DraftControls({ editor, state, onDiscard, onPublished }) {
   const [confirm, setConfirm] = useState(false);
   const [reload, setReload] = useState(false);
   const blocked = ['offline','loading','load-error','discarding','publishing'].includes(state.status);
   const labels = { empty: 'No saved draft yet', saved: 'Draft saved to your account', unsaved: 'Unsaved edits', saving: 'Saving draft…', publishing: 'Publishing ride…', loading: 'Loading draft…', discarding: 'Discarding draft…' };
   return <section className="ride-draft-controls" aria-label="Account draft">
     <p role={state.message ? 'alert' : 'status'}>{state.message || labels[state.status]}</p>
+    {state.status === 'publish-unknown' && editor.publishToken?.body && <button type="button" onClick={() => editor.publish().then(onPublished).catch(() => {})}>Retry previous publication</button>}
     {state.status === 'offline' && <button type="button" onClick={() => editor.load('reconcile').catch(() => {})}>Reconnect and check draft</button>}
     {state.status === 'error' && <button type="button" onClick={() => editor.flush().catch(() => {})}>Retry save</button>}
     {['conflict','load-error'].includes(state.status) && (reload ? <><p>Replace the edits shown here with the current account version?</p>

@@ -48,6 +48,7 @@ class DraftServer {
     }
     if (req.method == 'POST' && url.path.endsWith('/rides')) {
       final key = url.queryParameters['draft_request_id']!;
+      expect(req.headers['Idempotency-Key'], key);
       postedKeys.add(key);
       if (receipts.containsKey(key)) return json(receipts[key]!);
       if (int.parse(url.queryParameters['draft_revision']!) != revision ||

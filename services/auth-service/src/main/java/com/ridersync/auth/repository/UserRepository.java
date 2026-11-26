@@ -9,6 +9,8 @@ import java.util.UUID;
 
 @Repository
 public interface UserRepository extends JpaRepository<User, UUID> {
+    java.util.List<User> findAllBy(org.springframework.data.domain.Pageable page);
+    java.util.List<User> findByIdGreaterThan(UUID after,org.springframework.data.domain.Pageable page);
     Optional<User> findByEmail(String email);
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @org.springframework.data.jpa.repository.Query("SELECT u FROM User u WHERE u.id = :id")

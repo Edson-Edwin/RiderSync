@@ -1,61 +1,32 @@
-import requests
-import uuid
-import time
-import json
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
-def test_gps_location_update(base_url, db_connection):
-    unique_email = f"rider_{uuid.uuid4().hex[:8]}@ridersync.com"
-    password = "securepassword123"
-    
-    # Register
-    requests.post(f"{base_url}/auth/register", json={"email": unique_email, "password": password, "fullName": "GPS Rider", "phoneNumber": "123"})
-    time.sleep(1)
-    
-    # Get OTP
-    cur = db_connection.cursor()
-    cur.execute("SELECT payload FROM auth_schema.outbox_events WHERE topic = 'otp.requested' ORDER BY created_at DESC LIMIT 5")
-    otp = None
-    for row in cur.fetchall():
-        payload = json.loads(row[0])
-        if payload.get("email") == unique_email:
-            otp = payload.get("otp")
-            break
-            
-    # Verify OTP
-    requests.post(f"{base_url}/auth/verify-otp", json={"email": unique_email, "otp": otp})
-    
-    # Login
-    login_resp = requests.post(f"{base_url}/auth/login", json={"email": unique_email, "password": password})
-    assert login_resp.status_code == 200, "Login failed"
-    token = login_resp.json().get("access_token") or login_resp.json().get("token")
-    headers = {"Authorization": f"Bearer {token}"}
-    
-    # 1. Create a Ride
-    ride_payload = {
-        "title": "Weekend Cruise",
-        "description": "Mountains",
-        "scheduledAt": "2025-10-10T10:00:00Z",
-        "startLocationName": "City",
-        "waypoints": [
-            {
-                "sequenceOrder": 1,
-                "locationName": "City Center",
-                "latitude": 40.7128,
-                "longitude": -74.0060
-            }
-        ]
-    }
-    ride_resp = requests.post(f"{base_url}/rides", json=ride_payload, headers=headers)
-    assert ride_resp.status_code in [200, 201], f"Failed to create ride: {ride_resp.text}"
-    
-    ride_id = ride_resp.json().get("id") or "123"
-    
-    # 2. Post a GPS location to the ride
-    location_payload = {
-        "latitude": 40.7128,
-        "longitude": -74.0060,
-        "speed_kmh": 60,
-        "heading": 90
-    }
-    loc_resp = requests.post(f"{base_url}/rides/{ride_id}/locations", json=location_payload, headers=headers)
-    assert loc_resp.status_code in [200, 201], f"Failed to post GPS location: {loc_resp.text}"
+
+def test_gps_location_update(base_url, rider):
+    session, _ = rider
+    ride = session.post(f"{base_url}/rides", json={
+        "title": "Fixture ride", "privacy": "PRIVATE",
+        "scheduled_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+        "waypoints": [{"sequence_order": i + 1, "latitude": 9 + i / 100, "longitude": 76 + i / 100} for i in range(2)],
+    }, timeout=20)
+    ride.raise_for_status()
+    ride_id = ride.json()["id"]
+    started = session.post(f"{base_url}/rides/{ride_id}/start", timeout=10)
+    started.raise_for_status()
+    request_id = str(uuid4())
+    sharing_url = f"{base_url}/rides/{ride_id}/group-sharing"
+    sharing = session.post(sharing_url, headers={"Idempotency-Key": request_id},
+                           json={"request_id": request_id, "duration_minutes": 60}, timeout=10)
+    sharing.raise_for_status()
+    grant = sharing.json()["grant_id"]
+    try:
+        point = {"ride_id": ride_id, "latitude": 9, "longitude": 76, "speed_kmh": 0,
+                 "heading": 90, "timestamp": datetime.now(timezone.utc).isoformat()}
+        posted = session.post(f"{base_url}/ws/broadcast", headers={"X-Ride-Sharing-Grant": grant}, json=point, timeout=10)
+        posted.raise_for_status()
+        visible = session.get(f"{base_url}/ws/locations", params={"ride_id": ride_id}, timeout=10)
+        visible.raise_for_status()
+        assert any(row["latitude"] == point["latitude"] and row["longitude"] == point["longitude"]
+                   for row in visible.json())
+    finally:
+        session.delete(f"{sharing_url}/{grant}", timeout=10).raise_for_status()

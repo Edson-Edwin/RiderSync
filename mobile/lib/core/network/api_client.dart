@@ -31,7 +31,7 @@ class ApiClient {
     }
     _refreshGeneration = generation;
     late final Future<bool> pending;
-    pending = _refresh().whenComplete(() {
+    pending = _refresh(generation).whenComplete(() {
       if (identical(_refreshing, pending)) {
         _refreshing = null;
         _refreshGeneration = null;
@@ -40,9 +40,11 @@ class ApiClient {
     return _refreshing = pending;
   }
 
-  static Future<bool> _refresh() async {
+  static Future<bool> _refresh(int generation) async {
     final token = await SecureStorage.getRefreshToken();
-    if (token == null) return false;
+    if (token == null || SecureStorage.sessionGeneration != generation) {
+      return false;
+    }
     final response = await client
         .post(Uri.parse('$baseUrl/auth/refresh'),
             headers: {'Content-Type': 'application/json'},
@@ -54,7 +56,10 @@ class ApiClient {
       return false;
     }
     final data = processResponseDirect(response);
-    if (await SecureStorage.getRefreshToken() != token) return false;
+    if (await SecureStorage.getRefreshToken() != token ||
+        generation != SecureStorage.sessionGeneration) {
+      return false;
+    }
     await SecureStorage.saveTokens(
         accessToken: data['access_token'],
         refreshToken: data['refresh_token'],
@@ -66,7 +71,11 @@ class ApiClient {
     dynamic data;
     try {
       data = response.body.isEmpty ? null : jsonDecode(response.body);
-    } catch (_) {
+    } on FormatException {
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        throw ServerException(
+            'The service returned an unreadable response. Please retry.');
+      }
       data = null;
     }
     if (response.statusCode >= 200 && response.statusCode < 300) return data;
@@ -90,11 +99,20 @@ class ApiClient {
   static Future<dynamic> request(String method, String endpoint,
       {Map<String, dynamic>? body,
       Map<String, String>? headers,
+      int? expectedGeneration,
       bool requiresAuth = true,
       bool form = false,
       bool Function()? canSend}) async {
     try {
       final generation = SecureStorage.sessionGeneration;
+      void checkAccount() {
+        if (expectedGeneration != null &&
+            expectedGeneration != SecureStorage.sessionGeneration) {
+          throw UnauthorizedException('The signed-in account changed.');
+        }
+      }
+
+      checkAccount();
       String? sentToken;
       Future<http.Response> send() async {
         final req = http.Request(method, Uri.parse('$baseUrl$endpoint'));
@@ -118,6 +136,7 @@ class ApiClient {
         if (canSend?.call() == false) {
           throw const FormatException('The location sharing session ended.');
         }
+        checkAccount();
         return http.Response.fromStream(await client.send(req))
             .timeout(const Duration(seconds: 15));
       }
@@ -130,6 +149,9 @@ class ApiClient {
           return processResponseDirect(response);
         }
         final currentToken = await SecureStorage.getAccessToken();
+        if (generation != SecureStorage.sessionGeneration) {
+          throw UnauthorizedException('The signed-in account changed.');
+        }
         final alreadyRenewed =
             currentToken != null && currentToken != sentToken;
         if (alreadyRenewed || await refreshSession()) {
@@ -149,6 +171,7 @@ class ApiClient {
           response.statusCode != 401) {
         throw UnauthorizedException('The signed-in account changed.');
       }
+      checkAccount();
       return processResponseDirect(response);
     } on http.ClientException {
       throw NetworkException(

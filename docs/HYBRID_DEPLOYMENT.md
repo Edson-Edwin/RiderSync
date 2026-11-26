@@ -1,5 +1,7 @@
 # Render + Catalyst + Aiven deployment
 
+For publication retries, schema upgrades and holding writes during rollback, see the [critical workflow contracts](critical-workflows.md).
+
 For dashboard instructions, exact variable tables and deployment checkpoints, see
 the [full step-by-step hosting guide](HOSTING_STEP_BY_STEP.md).
 
@@ -211,9 +213,8 @@ QA artifact signed with the debug key. Keep that artifact internal.
 
 When a release is ready, set its URL in the Vercel build environment or the
 environment used by Docker Compose, then rebuild the frontend. Android accepts
-the Google Play listing for the app's package ID. If the production package
-replaces `com.example.roadsync_mobile`, update the native application ID and
-the frontend's accepted Play package together. iOS accepts a public TestFlight
+the Google Play listing for `io.ridersync.mobile`. Internal QA uses
+`io.ridersync.mobile.qa`. Distribution builds require the release upload key. iOS accepts a public TestFlight
 invitation or App Store listing. Open the product link signed out on a
 supported phone in India and confirm that the listing names RiderSync and
 accepts installs or beta enrollment. If enrollment closes or a release is

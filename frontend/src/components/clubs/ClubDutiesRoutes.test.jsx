@@ -1,7 +1,7 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { apiFetch } from '../../api';
 import { useAccountRideDraft } from '../rides/AccountRideDraft';
@@ -14,11 +14,14 @@ const club = { id: 'club', my_role: 'MEMBER', members: [
   { user_id: 'member', display_name: 'Amara', status: 'ACCEPTED' },
 ] };
 
-function show(element, summary) {
+async function show(element, summary) {
   render(<MemoryRouter><QueryClientProvider client={new QueryClient()}>{element}</QueryClientProvider></MemoryRouter>);
   const details = screen.getByText(summary).closest('details');
-  details.open = true;
-  fireEvent(details, new Event('toggle'));
+  await act(async () => {
+    const opened = new Promise(resolve => details.addEventListener('toggle', resolve, { once: true }));
+    fireEvent.click(screen.getByText(summary));
+    await opened;
+  });
 }
 
 describe('club duty and route workflows', () => {
@@ -27,7 +30,7 @@ describe('club duty and route workflows', () => {
       if (url.endsWith('/duties')) return { mine: ['VOLUNTEERS'], can_assign: false, assignments: [], audit: [] };
       return options.method === 'POST' ? null : [];
     });
-    show(<ClubDutyPanel club={club} userId="member"/>, 'Club duties and volunteers');
+    await show(<ClubDutyPanel club={club} userId="member"/>, 'Club duties and volunteers');
     fireEvent.change(await screen.findByLabelText('Volunteer'), { target: { value: 'member' } });
     fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Check the gate' } });
     fireEvent.click(screen.getByRole('button', { name: 'Assign task' }));
@@ -46,7 +49,7 @@ describe('club duty and route workflows', () => {
     apiFetch.mockImplementation(async url => url.endsWith('/routes')
       ? [{ id:'r', name:'Ridge', revision:3, notes:[{kind:'ENTRANCE',text:'West gate',last_ridden:'2026-04-01'}] }]
       : { draft: { title:'Ridge', description, privacy:'PRIVATE', departure_mode:'SCHEDULED', departure_date:'',departure_time:'',waypoints:[] } });
-    show(<ClubRouteLibrary club={{...club,my_duties:['ROUTES']}} userId="member"/>, 'Club route library');
+    await show(<ClubRouteLibrary club={{...club,my_duties:['ROUTES']}} userId="member"/>, 'Club route library');
     fireEvent.click(await screen.findByRole('button', { name:'Copy Ridge to ride planner' }));
     expect(await screen.findByText(/replaces your existing draft “Friday”/)).toBeInTheDocument();
     expect(editor.replace).not.toHaveBeenCalled();

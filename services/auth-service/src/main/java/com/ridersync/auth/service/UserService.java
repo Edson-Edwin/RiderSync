@@ -197,8 +197,11 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
-    public List<AuthDto.UserResponse> getAllUsers() {
-        return userRepository.findAll().stream()
+    public List<AuthDto.UserResponse> getAllUsers(int page,int size,UUID after) {
+        if(page<0 || size<1 || size>200 || after!=null && page!=0) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST,"Page must be nonnegative and size between 1 and 200.");
+        var window=org.springframework.data.domain.PageRequest.of(page,size,org.springframework.data.domain.Sort.by("id"));
+        return (after==null ? userRepository.findAllBy(window) : userRepository.findByIdGreaterThan(after,window)).stream()
                 .map(authService::mapToUserResponse)
                 .collect(Collectors.toList());
     }

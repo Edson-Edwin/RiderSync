@@ -99,6 +99,11 @@ test('an existing agency signs in and reaches its dashboard', async ({ page }) =
   await page.route('**/api/v1/auth/login', route => route.fulfill({ json: { access_token: 'agency-session', refresh_token: 'agency-refresh', user: mobileUser } }));
   await page.goto('/agency/login');
   await expect(page.getByRole('heading', { name: 'Agency Sign In' })).toBeVisible();
+  const partnerInfo = page.getByText('B2B Exclusive', { exact: true });
+  await expect(partnerInfo).toBeHidden();
+  await page.setViewportSize({ width: 1024, height: 844 });
+  await expect(partnerInfo).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByPlaceholder('Work Email').fill(mobileUser.email);
   await page.getByPlaceholder('Password', { exact: true }).fill('AgencyPassword123!');
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();
@@ -107,3 +112,40 @@ test('an existing agency signs in and reaches its dashboard', async ({ page }) =
   await expect(page.getByRole('region', { name: 'Booking finances' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('ridersync_token'))).toBe('agency-session');
 });
+
+test('logout removes the private profile from another open tab', async ({ page, context }) => {
+  const other = await context.newPage();
+  await installMobileFixtures(page);
+  await installMobileFixtures(other);
+  await Promise.all([page.goto('/profile'), other.goto('/profile')]);
+  await expect(other.getByLabel('Full Name')).toHaveValue(mobileUser.full_name);
+  await page.getByRole('button', { name: /^Account menu,/ }).click();
+  await page.getByRole('menuitem', { name: /logout|log out|sign out/i }).click();
+  await expect(other.getByLabel('Full Name')).toHaveCount(0);
+  await expect.poll(() => other.evaluate(() => localStorage.getItem('ridersync_token'))).toBe(null);
+});
+
+for (const change of ['replace','remove']) {
+  test(`a legacy tab can ${change} a session without exposing the previous profile`, async ({page,context}) => {
+    const other = await context.newPage();
+    await installMobileFixtures(page);
+    await installMobileFixtures(other);
+    await other.route('**/api/v1/users/me',route => route.fulfill({json:
+      route.request().headers().authorization==='Bearer alternate-token'
+        ? {...mobileUser,id:'next',full_name:'Other rider',fullName:'Other rider'}
+        : mobileUser}));
+    await Promise.all([page.goto('/profile'),other.goto('/profile')]);
+    await expect(other.getByLabel('Full Name')).toHaveValue(mobileUser.full_name);
+    await page.evaluate(change => {
+      if (change==='replace') {
+        localStorage.setItem('ridersync_token','alternate-token');
+        localStorage.setItem('ridersync_refresh_token','alternate-refresh');
+      } else {
+        localStorage.removeItem('ridersync_token');
+        localStorage.removeItem('ridersync_refresh_token');
+      }
+    },change);
+    if (change==='replace') await expect(other.getByLabel('Full Name')).toHaveValue('Other rider');
+    else await expect(other.getByLabel('Full Name')).toHaveCount(0);
+  });
+}

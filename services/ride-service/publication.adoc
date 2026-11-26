@@ -1,0 +1,20 @@
+= Ride publication
+
+A signed-in leader submits `POST /api/v1/rides` with a UUID in `Idempotency-Key`. The client saves that key and the request before the first attempt and retries both after a timeout, connection loss or restart. The service returns HTTP 200 with the current ride on creation or replay. A new submission uses a new key. Clients that omit the header keep the legacy create behavior.
+
+[cols="1,5",options="header"]
+|===
+|Result |Meaning
+|400 | The supplied key is malformed.
+|403 | The original creator transferred ownership. The response protects the current owner's private ride.
+|409 | This creator already used the key for different publication content.
+|410 | This ride was deleted. The retained receipt prevents its recreation.
+|===
+
+`RideController` validates the header. `RidePublication` consults the receipt before routing, calculates the route outside the write transaction, then locks the intent and rechecks the receipt. A successful commit saves one ride, ordered waypoints, leader membership, creation outbox entry and receipt. A failure rolls them back together. Concurrent requests can both calculate a route before one takes the database lock. A retry after commit skips routing. If a concurrent retry encounters an expired departure or a routing error, it waits for any committing attempt and checks for its receipt before returning that error.
+
+The V50 migration adds fingerprints of the creator/key and the payload, plus the live ride ID. Deletion clears the ride ID and retains both fingerprints. Deploy the schema and all ride-service replicas before enabling keyed submissions in clients. An old replica ignores the new header.
+
+A saved draft continues to send its existing `draft_revision` and `draft_request_id` parameters. When the header is included it must match the draft request ID. V51 preserves receipts from older releases, which recorded each draft's revision and ride ID. The first replay with that revision records its payload fingerprint. Later replays enforce payload equality.
+
+When promoting a database that already ran V50 on the base `microservices` branch, enable `SPRING_FLYWAY_OUT_OF_ORDER=true` for the first club-operations migration so Flyway can apply V19 through V49. Resume the default setting after a successful migration. For installations already on the club-operations migration sequence, the default settings apply V50 and V51 in order. `RidePublicationMigrationTest` exercises the base-to-club promotion with persisted data.

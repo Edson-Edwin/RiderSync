@@ -223,6 +223,12 @@ func handleSSETrackingStream(w http.ResponseWriter, r *http.Request) {
 	defer expiry.Stop()
 	ping := time.NewTicker(15 * time.Second)
 	defer ping.Stop()
+	// Batch GPS bursts before checking fresh, viewer-scoped consent once for delivery.
+	// Credential expiry and disconnect remain independent of the batching window.
+	burst := time.NewTimer(time.Hour)
+	burst.Stop()
+	defer burst.Stop()
+	var pending <-chan time.Time
 	for {
 		select {
 		case <-streamCtx.Done():
@@ -250,6 +256,12 @@ func handleSSETrackingStream(w http.ResponseWriter, r *http.Request) {
 			if !ok || !time.Now().Before(claims.ExpiresAt.Time) {
 				return
 			}
+			if pending == nil {
+				burst.Reset(200 * time.Millisecond)
+				pending = burst.C
+			}
+		case <-pending:
+			pending = nil
 			if writeLocations() != nil {
 				return
 			}

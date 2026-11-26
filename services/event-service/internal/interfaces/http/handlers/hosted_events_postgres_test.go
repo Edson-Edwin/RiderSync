@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"github.com/ridersync/platform/session/testsession"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,6 +22,7 @@ import (
 )
 
 func TestHostedEventsPostgres(t *testing.T) {
+	testsession.Serve(t)
 	address := os.Getenv("EVENT_OPS_TEST_DATABASE_URL")
 	if address == "" {
 		t.Skip("set EVENT_OPS_TEST_DATABASE_URL for hosted-event isolation checks")

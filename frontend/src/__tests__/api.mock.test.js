@@ -64,8 +64,10 @@ describe('api.js API Clients', () => {
       fetch.mockResolvedValueOnce({
         ok: true,
         headers: new Headers({'content-type': 'application/json'}),
-        json: async () => ({ id: 2 }),
+        json: async () => ({ id: 'ride-2' }),
       });
+      const { setAuthToken } = await import('../api');
+      setAuthToken('test.' + btoa(JSON.stringify({ sub: 'rider' })) + '.test');
       await RidesAPI.create({ name: 'Epic Journey' });
       expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/rides'), expect.objectContaining({
         method: 'POST'

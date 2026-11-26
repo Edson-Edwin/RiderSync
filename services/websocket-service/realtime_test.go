@@ -195,10 +195,14 @@ func TestTelemetryValidationRejectsNonFiniteFutureAndMalformedValues(t *testing.
 	}
 }
 
-func newRealtimeTestServer(t *testing.T) (*httptest.Server, string) {
+func newRealtimeTestServer(t *testing.T, senderAllowed ...func() bool) (*httptest.Server, string) {
 	t.Helper()
 	membership := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/group-sharing/senders") {
+			if len(senderAllowed) > 0 && !senderAllowed[0]() {
+				json.NewEncoder(w).Encode([]any{})
+				return
+			}
 			json.NewEncoder(w).Encode([]map[string]any{{
 				"user_id": "one", "grant_id": testSharingGrant, "expires_at": time.Now().Add(time.Hour),
 			}})
@@ -567,4 +571,67 @@ func TestRevokedGrantHidesRetainedPositionForConfirmedViewer(t *testing.T) {
 	if response.StatusCode != http.StatusOK || json.NewDecoder(response.Body).Decode(&locations) != nil || len(locations) != 0 {
 		t.Fatal("server returned a retained position under a revoked grant")
 	}
+}
+
+func TestStreamCoalescesBurstAndChecksRevocationBeforeDelivery(t *testing.T) {
+	var calls atomic.Int64
+	var revoked atomic.Bool
+	server, _ := newRealtimeTestServer(t, func() bool { calls.Add(1); return !revoked.Load() })
+	const viewers = 4
+	readers := make([]*bufio.Reader, viewers)
+	client := http.Client{Timeout: 4 * time.Second}
+	for i := range readers {
+		token := makeTestToken(t, fmt.Sprintf("viewer-%d", i))
+		response, err := client.Get(server.URL + "/ws/tracking?ride_id=realtime-ride&token=" + token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		readers[i] = bufio.NewReader(response.Body)
+	}
+	// Wait until every viewer has completed its initial authorization read.
+	deadline := time.Now().Add(time.Second)
+	for calls.Load() < viewers && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if calls.Load() != viewers {
+		t.Fatalf("initial reads %d", calls.Load())
+	}
+	sendBurst := func() {
+		for i := 0; i < 40; i++ {
+			msg := testLocation("one")
+			msg.Heading = float64(i)
+			if err := hub.Broadcast(context.Background(), msg); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	read := func(stop bool) {
+		for _, reader := range readers {
+			line, err := reader.ReadString('\n')
+			if err != nil || !strings.HasPrefix(line, "data: ") {
+				t.Fatalf("missing update, %v", err)
+			}
+			var msg LocationBroadcast
+			if json.Unmarshal([]byte(line[6:]), &msg) != nil || (msg.SpeedKmh == -1) != stop {
+				t.Fatalf("unexpected stream state, stop=%v", stop)
+			}
+			if _, err = reader.ReadString('\n'); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	start := time.Now()
+	sendBurst()
+	read(false)
+	delivered := time.Since(start)
+	revoked.Store(true)
+	start = time.Now()
+	sendBurst()
+	read(true)
+	if got := calls.Load(); got != 3*viewers {
+		t.Fatalf("expected %d scoped reads across initial state and two bursts, got %d", 3*viewers, got)
+	}
+	t.Logf("%d viewers, 40 updates per burst, 4 consent reads per burst; local delivery %s; revocation %s", viewers, delivered, time.Since(start))
 }

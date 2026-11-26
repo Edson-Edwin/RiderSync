@@ -13,17 +13,27 @@ const _duties = {
   'TREASURER': 'Treasurer'
 };
 
-class ClubDutiesScreen extends StatelessWidget {
+class ClubDutiesScreen extends StatefulWidget {
   final String clubId, userId;
   const ClubDutiesScreen(
       {super.key, required this.clubId, required this.userId});
   @override
+  State<ClubDutiesScreen> createState() => _ClubDutiesScreenState();
+}
+
+class _ClubDutiesScreenState extends State<ClubDutiesScreen> {
+  String? before;
+  @override
   Widget build(BuildContext context) {
-    final club = Clubs(clubId), path = club.path;
+    final club = Clubs(widget.clubId), path = club.path;
+    final userId = widget.userId;
     return ToolPage(
+        key: ValueKey(before),
         title: 'Club duties',
         load: () async {
-          final data = Json.from(await ApiClient.get('$path/duties'));
+          final data = Json.from(await ApiClient.get(before == null
+              ? '$path/duties'
+              : '$path/duties?before=${Uri.encodeQueryComponent(before!)}'));
           return {
             ...data,
             'members': (await club.read()).members,
@@ -124,6 +134,15 @@ class ClubDutiesScreen extends StatelessWidget {
                       "${e['actor_name']} · ${readable(e['action'])} · ${e['target_name']}"),
                   subtitle: Text(
                       "${readable(e['duty'] ?? 'role')} · ${DateTime.parse(e['changed_at']).toLocal()}")),
+            if (before != null)
+              TextButton(
+                  onPressed: () => setState(() => before = null),
+                  child: const Text('Latest changes')),
+            if (rows(d['audit']).length == 50)
+              TextButton(
+                  onPressed: () => setState(
+                      () => before = rows(d['audit']).last['id'].toString()),
+                  child: const Text('Older changes')),
           ];
         });
   }

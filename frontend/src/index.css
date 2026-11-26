@@ -2914,6 +2914,11 @@ h4,
 
 /* Responsive layouts share breakpoints, while tables and maps retain their own scrolling. */
 .mobile-menu-toggle { display: none; }
+.owner-auth-aside { display: none; }
+@media (min-width: 768px) {
+  .owner-auth-aside { display: flex; }
+}
+
 .responsive-split > *, .responsive-form-grid > * { min-width: 0; }
 .table-scroll-region { max-width: 100%; overscroll-behavior-x: contain; }
 .mobile-menu-overlay {
