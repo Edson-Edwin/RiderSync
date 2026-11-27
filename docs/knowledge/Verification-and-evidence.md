@@ -20,8 +20,11 @@ python3 -m unittest discover -s scripts/ci -p 'test_*.py'
 
 Record the revision and any relevant working-tree changes, the exact command, outcome, and environment. Record skips and fixture boundaries. Keep measured runtimes comparable by recording workload, units and device or host. The mobile QA guide describes the separate backend, device, visual and packaging lanes.
 
+The iPhone installation marker lives in an Application Support directory excluded from backup. Reinstall and backup restore can leave Keychain records behind. Verify a normal update retains the signed-in account, then restore onto a different device and verify that the old private pack and session are inaccessible.
+
 ## Evidence
 
 - [CI planner](../../scripts/ci/plan.py) `def plan(`
 - [CI planner tests](../../scripts/ci/test_pipeline.py) `unittest`
+- [iOS simulator and signed device gates](../../mobile/QA.md) `## iPhone release`
 - [Mobile QA commands and evidence](../../mobile/QA.md) `backend`

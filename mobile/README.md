@@ -43,8 +43,9 @@ flutter run --dart-define=API_BASE_URL=http://YOUR_COMPUTER_LAN_IP:8001/api/v1
 ```
 
 `localhost` on a phone refers to the phone itself. Android debug builds permit
-local HTTP; use HTTPS for production. For iOS development, use a reachable HTTPS
-API or configure a local-development ATS exception in your own build settings.
+local HTTP. The iOS simulator's default development gateway is the Mac's loopback
+address on port 8001. Supply a reachable HTTPS API for a physical iPhone.
+Signed builds require explicit HTTPS API and public web origins.
 The Flutter web build defaults to `/api/v1` on its own origin, so serve it behind
 an API reverse proxy or supply `API_BASE_URL` and configure backend CORS.
 
@@ -295,7 +296,7 @@ Until these measurements are available, battery consumption, cellular usage and 
 
 Open **Safety contacts → Manual help request**. Select the people you want to contact and review the request. Add GPS only if you want its coordinates, measurement time and accuracy included in the SMS. RiderSync sends the incident service the chosen contact IDs and a retry key. The GPS fix stays on the device until you choose to share the reviewed message.
 
-Open an SMS for each selected contact and send it using your messaging app. An opened composer confirms only the handoff to that app. Acknowledgment is recorded when the recipient follows their individual, expiring link and confirms. Reopen the request to refresh statuses, cancel an accidental request, or mark it resolved. Tell recipients directly about a cancellation if they already got an SMS.
+Open an SMS for each selected contact and send it using your messaging app. On iPhone, Messages reports cancellation, failure or acceptance for sending. RiderSync saves that outcome when the server supports it. Older servers and Android keep the composer-opened or failed-to-open status. Delivery remains unconfirmed. Acknowledgment is recorded when the recipient follows their individual, expiring link and confirms. Reopen the request to refresh statuses, cancel an accidental request, or mark it resolved. Tell recipients directly about a cancellation if they already got an SMS.
 
 Set the release Dart define `PUBLIC_WEB_ORIGIN` to the deployed HTTPS origin that serves `/sos/respond`. For example, pass `--dart-define=PUBLIC_WEB_ORIGIN=https://your-web-host.example` alongside the deployment's API settings, substituting its actual public web host. Native builds without a configured origin, and devices without data, offer untracked SMS and phone dialing. Saved ride-pack contacts remain usable offline; check their phone numbers before use. SMS and voice calls depend on cellular service.
 
@@ -321,7 +322,7 @@ An accepted rider can open **Ride details → Ride plan updates** to read old an
 
 Owners and co-leaders can see outstanding recipients and request a reminder. A recorded reminder is an in-app event. Device delivery depends on rider permission, the provider and connectivity. **Profile → Ride update notifications** controls opt-in for this installation. Notifications use generic text. Opening one rechecks access on the signed-in account and never acknowledges the change.
 
-For an FCM-enabled Android build, supply the matching Firebase Android client configuration at `android/app/google-services.json`. Gradle applies the Google Services plugin only when the file exists. For iOS, register the bundle ID in the same Firebase project, add its `GoogleService-Info.plist` to the Runner target's Copy Bundle Resources and enable Push Notifications in the signing profile. For that target, set `CODE_SIGN_ENTITLEMENTS=Runner/Push.entitlements` and `RIDERSYNC_APS_ENVIRONMENT` to `development` or `production` to match the APNs provisioning profile. Configure the APNs key in Firebase. The ride service uses its own server credentials. Builds without a native Firebase client configuration keep the in-app inbox usable.
+For an FCM-enabled Android build, supply the matching Firebase Android client configuration at `android/app/google-services.json`. On iOS, register the environment-specific bundle ID with Firebase and configure its APNs key server-side. Supply the matching Firebase client plist to the archive command. The inbox remains available when push is disabled. See [iPhone builds and release gates](QA.md#iphone-release) for the simulator and archive commands.
 
 Before enabling production push, use two signed-in handsets to check first-time permission, denial, foreground banner, background and terminated-app taps, token renewal, offline opt-out, account switch, and removed membership. A device push receipt does not establish that the rider read the announcement. [Firebase client setup](https://firebase.google.com/docs/cloud-messaging/flutter/get-started) and [message handling](https://firebase.google.com/docs/cloud-messaging/flutter/receive-messages)
 

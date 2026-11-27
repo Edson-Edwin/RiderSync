@@ -167,7 +167,7 @@ Before a release, review the generated screenshots against the current web desig
 
 Exercise actual GPS while moving, background/foreground transitions, denied and permanently denied location permissions, poor connectivity, and battery restrictions on physical hardware. Verify live map tiles, geocoding, route accuracy, provider keys/quotas, media selection/camera permissions, notification delivery, and any external dialer/navigation handoff in the intended environment. Local fixture responses cannot establish those behaviors.
 
-This workflow does not run iOS builds or native iOS UI tests. iOS signing, permissions, navigation, accessibility, and device behavior need a separate macOS/device lane. Production rollout also needs endpoint/signing configuration and any enabled payment-provider flow checked separately. Track those results alongside the automated reports; do not describe unexecuted or unsupported flows as fully verified.
+The Android device lane and the unsigned iOS simulator lane have separate results. See [iPhone release](#iphone-release) for the native smoke, signed-device checks and release evidence.
 
 ### Offline ride pack on a physical Android phone (#39)
 
@@ -175,3 +175,76 @@ This workflow does not run iOS builds or native iOS UI tests. iOS signing, permi
 2. Enable airplane mode and turn Wi-Fi off. Force-stop RiderSync from Android Settings, then reopen it from the launcher. Open the saved pack and check stop order, coordinates, briefing and the selected contact. Check that the excluded contact is absent.
 3. While the phone is offline, change a stop using the organizer’s account on another device. Reconnect the phone and check for changes. The saved copy should retain the original stop until the rider reviews and accepts the update.
 4. Sign out and sign in as a different test rider. Confirm the previous rider’s pack is gone. Record the app revision, phone model, OS version and pass/fail for each step. Use fictional contacts and omit private route details from the issue.
+
+
+## iPhone release
+
+The universal Flutter target includes iPhone and iPad. The deployment target is iOS 15. Qualify the oldest supported device and OS on the exact candidate before advertising a minimum. QA defaults to `io.ridersync.mobile.qa` and production defaults to `io.ridersync.mobile`. Confirm ownership and registration with the Apple Developer team before signing.
+
+### Linux verification record
+
+The application and CI revision was `5ea98248f12428cbd79130e27f19db0d277a05d1`, verified on Fedora 44 x86-64 on 27 November 2026. The follow-up motorcycle-picker test targets the dropdown itself and passed with the two iPhone regressions. Each heavy check ran separately.
+
+| Working directory | Command | Result |
+| --- | --- | --- |
+| `mobile` | `TZ=America/New_York flutter test --no-pub --concurrency=1 --reporter expanded` | 309 passed, 0 failed, 0 skipped. Uses Flutter test bindings and fixture transports. |
+| `mobile` | `flutter analyze --no-pub --no-fatal-infos` | 0 errors, 0 warnings, 352 informational diagnostics. |
+| `services/auth-service` | `mvn -o -B -Dtest=ManualSosIntegrationTest test` | 2 passed, 0 failed, 0 skipped. Testcontainers PostgreSQL, Redis and Kafka. Tested cancellation/failure/submission on reload and explicit contact acknowledgment. |
+| `frontend` | `npm test -- --maxWorkers=1 src/components/__tests__/Sos.test.jsx` | 9 passed, 0 failed, 0 skipped. Web sender and contact fixtures. |
+| Repository root | `python3 -m unittest discover -s scripts/ci` | 33 passed. Includes device selection, failure cleanup and private fixture handling. |
+| Repository root | `python3 -m unittest discover -s mobile/ios/tests` and `python3 -m unittest discover -s mobile/tool -p 'test_prepare_ride_voice.py'` | 9 archive checks and 1 voice packaging check passed. |
+
+The eight native XCTest cases await Xcode execution. The signed-device Keychain case explicitly skips on simulators. CocoaPods and Swift package locks, real APNs delivery, assistive-technology sessions, field energy measurements and TestFlight installation require the corresponding macOS, provider or device evidence below.
+
+### Reproduce the candidate
+
+1. On macOS install the Flutter revision, Xcode version and CocoaPods version selected by the mobile CI workflow. Select Xcode with `DEVELOPER_DIR` and install the requested simulator runtimes. From repository root run `python3 mobile/tool/ios_simulator.py` for the selected simulator or append `--extended` for older-runtime, large iPhone and iPad coverage. This creates and removes dedicated QA simulators one at a time. The extended lane sets dark appearance on the older iPhone and uses dark appearance with the largest Dynamic Type setting on the Pro Max. The simulator smoke saves a ride returned by a fixture transport, reopens the stop with the transport offline, signs out of local storage, then checks the second account. Native XCTest and the simulator Keychain exercise different boundaries from Linux widget tests. Review `mobile/build/qa/ios/summary.json` alongside the workflow result.
+
+   For the real accounts, rides, events and rental journeys, first seed the disposable local backend as described in the backend section. Run `python3 mobile/tool/ios_simulator.py --backend-manifest /absolute/path/to/backend-manifest.json` on the Mac with the software keyboard enabled. The runner verifies the live local stack and places disposable credentials inside the simulator's private container. The regular hosted smoke uses fixtures.
+
+2. From a clean macOS checkout, resolve the native dependencies and review the CocoaPods and Swift package locks. Commit the verified solver results and compare them on the next clean build. Confirm the relevant SDK is still accepted when submitting. [Apple submission requirements](https://developer.apple.com/news/upcoming-requirements/)
+   Deploy Auth with Flyway migration `V23__sms_composer_outcome.sql` before testing persistent iPhone Messages outcomes across devices. Existing recipient records and earlier clients retain their original status. Test a legacy client against the migrated service and compare a cancelled or failed attempt with an acknowledged one after reopening.
+
+3. Use a trusted Mac with a distribution identity, matching provisioning profiles, a registered app and App Store Connect access. Select the staging HTTPS gateway and deployed public web origin for QA. Supply an externally stored Firebase plist only when enabling push. Use a unique build number for each App Store Connect upload. With shell variables populated by the release environment, run the following from the repository root.
+
+```sh
+python3 mobile/tool/ios_archive.py build --environment qa \
+  --team-id "$APPLE_TEAM_ID" --bundle-id "$IOS_PRODUCTION_BUNDLE_ID" \
+  --api-base-url "$STAGING_API_URL" --public-web-origin "$STAGING_PUBLIC_ORIGIN" \
+  --build-number "$IOS_BUILD_NUMBER"
+```
+
+4. For a push-enabled build, add `--firebase-plist /path/to/GoogleService-Info.plist`. Inspect the exported IPA's identity, profile and APS entitlement for the correct environment. Retain the archive, dSYMs, manifest, dependency locks and build number in the team's restricted release storage. Confirm symbolication against a controlled test crash. Use the same candidate for all subsequent checks. Upload the verified export using the team's authenticated App Store Connect workflow.
+5. Install from internal TestFlight on a physical iPhone. Sign in with a disposable staging account, join a seeded ride, save an agreed stop, turn on airplane mode, terminate and reopen the app and read the stop. Reconnect, sign out, then sign in as a second rider and try the original pack and link. Repeat after upgrading from the previous build and after restoring an encrypted backup to a different phone. Check that the app switcher hides the private screen while the app is in the background. A reinstall or first upgrade from a build without the iOS installation marker requires a new sign-in and a fresh download of offline packs. Record what both people can see. Keep the public install link disabled until a real distribution destination is available.
+
+For the device-only Keychain XCTest, connect a development-enabled QA iPhone and select its development provisioning profile. From `mobile/` with a configured Debug workspace run the following. Use the exported distribution build for the TestFlight installation and upgrade checks above.
+
+```sh
+xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner \
+  -configuration Debug -destination "id=$QA_IPHONE_UDID" \
+  -only-testing:RunnerTests DEVELOPMENT_TEAM="$APPLE_TEAM_ID"
+```
+
+### Qualify each advertised journey
+
+Record the revision, build number, environment, device and OS, operator, pass/fail/skip counts, first failed step, remediation owner and retest for each row. Assign a named release owner, Flutter owner, backend/privacy owner and QA lead before the first internal build. The device and provider rows here are pending until the release team attaches results.
+
+| Owner | Two-account or device check | Required observation |
+| --- | --- | --- |
+| Auth and privacy | Register, verify OTP, reset a password, sign in with MFA and a recovery code. Request export and deletion from Profile. Switch account during an open screen, share sheet, download or photo picker. Repeat after upgrade and reinstall. | The current account owns every visible record. Review status survives reopening the screen. Cancellation leaves the data private. |
+| Club and rides | First-time rider finds the welcome card and buddy. Leader assigns a departure follow-up and another officer takes over. Exercise time-limited duties, copied routes, alternate incident reviewer and expense scope. Lose the publish response after commit and retry after app restart. | The second phone sees the open work, the agreed riders see their own records, and one publication ID survives retry. |
+| GPS and navigation | Deny location, choose approximate/precise, use saved stops offline, open Apple Maps, lock, return and explicitly resume. Revoke membership or consent from the other phone. | Sharing pauses outside the foreground. Record the receiving device's last fix, stop time and revocation delay. Distinguish last known location and explicit check-in. |
+| Chat and safety | Retry message, check sender receipts, revoke an open stream, prepare SOS, cancel Messages, send but leave unanswered, then acknowledge from a permitted contact. | Record each device's displayed state. No delivery or acknowledgment is inferred from opening a composer. Use Report message and verify the private support case. Cross-device sender blocking is outstanding. Resolve the public chat moderation scope before expansion. |
+| Events and rentals | Two organizers attempt final admission, retry a lost response, remove an active volunteer. Race the final rental and retry after network change. Cancel a booking and try another rider's handover photo. | Persisted counts and receipts agree. Privileged views close on revocation. Exercise sandbox payment success, cancellation, pending and duplicate callbacks for enabled providers. |
+| Media and handoffs | On real devices test limited Photos, denied permission, camera, HEIC with orientation, large image, cancellation, account switch, SMS/phone, map return and iPad share popover. | Uploaded pixels appear upright. Downloaded media has no private metadata. Only the permitted account can fetch protected images. Test forwarded and expired links in a signed-out browser and a second account. |
+| Push and mixed devices | Exercise opt-in, refusal, token renewal, open on foreground/background/terminated app, repeated alerts, logout and membership revocation. Repeat invitations, handover, chat and stop-sharing with iPhone and Android in both directions. | Inbox works without push. Lock-screen text is generic. Each destination revalidates access. Verify both staging and TestFlight APNs delivery with the matching profile. |
+
+Invitation, ticket and SOS HTTPS links use the deployed web flows for this release. Exercise cold browser start, authentication, expiry and account switching on the staging public origin. Native universal links require separately verified domain associations.
+
+### Pilot, App Review and recovery
+
+- Exercise light and dark system appearance, largest accessibility type, keyboard and one-time-code autofill, focus order and VoiceOver, Reduce Motion, safe areas, back gestures and sheets. Test a small screen and Face ID phone, plus iPad rotation and Split View. Repeat with Low Power Mode, incoming calls, weak signal, network switching, server failure, low storage, a locked screen and forced termination.
+- With first-time riders, organizers and assistive-technology users, measure unassisted completion while stopped for joining, reading the offline stop, identifying viewers, stopping sharing and explaining unanswered SOS. Profile cold launch, memory while scrolling maps and selecting photos, network bytes and energy with Instruments. Compare repeated rides using the same brightness, route, moving time, temperature, battery percentage points per hour, fix age and recovery time. Keep rider coordinates and private messages out of evidence. [Navigation field protocol](../docs/navigation-field-pilot.md)
+- Review the final archive and SDK privacy manifests, required-reason declarations, privacy labels, retention, support/privacy URLs, deletion, moderation, age rating, export compliance and any enabled payments. Prepare screenshots and reviewer access to a seeded ride with workable OTP instructions. Retest any moderation gap before advertising the affected surface. [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)
+- Keep external testing gated on signed install **and upgrade**, passing critical journeys, an accessible SOS and stop-sharing flow, mixed-device revocation, and closure of critical crash, privacy and data-loss defects. Set numerical launch, crash and battery thresholds from the first physical baseline before expanding. Record each skipped critical check with its owner.
+- During staged exposure, the release owner monitors symbolicated crashes, launch, OTP, publication retries, stale fixes and push-open failures by build. Rehearse pausing rollout, disabling a faulty optional provider, checking old-client compatibility and shipping a corrective build. Keep a timestamped decision and retest record.

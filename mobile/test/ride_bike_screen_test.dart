@@ -98,7 +98,7 @@ void main() {
     await tap(save);
     expect(find.text('Choose a motorcycle from your garage.'), findsOneWidget);
     expect(writes, isEmpty);
-    await tap(find.text('Select motorcycle'));
+    await tap(find.widgetWithText(DropdownButton<String>, 'Select motorcycle'));
     expect(find.textContaining(plate), findsNothing);
     await tap(find.text(name).last);
 
