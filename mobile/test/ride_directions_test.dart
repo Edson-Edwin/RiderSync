@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:roadsync_mobile/models/rejoin_plan.dart';
+import 'package:roadsync_mobile/widgets/event_venue.dart';
 import 'package:roadsync_mobile/models/ride_directions.dart';
 import 'package:roadsync_mobile/models/ride_model.dart';
 import 'package:roadsync_mobile/services/routing_service.dart';
@@ -64,6 +67,38 @@ void main() {
         'invalid waypoint order or coordinates');
     check(long.directions(leg: 5) == null && long.directions(leg: -1) == null,
         'out-of-range leg');
+  });
+
+  test(
+      'iPhone routes preserve reviewed legs, travel mode and agreed destination',
+      () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final ordered = RideDirections(ride([2, 0, 1]));
+    expect(ordered.directions(), isNull);
+    final leg = ordered.directions(leg: 1)!;
+    expect(leg.host, 'maps.apple.com');
+    expect(leg.queryParameters,
+        {'saddr': '9.0,76.0', 'daddr': '10.0,77.0', 'dirflg': 'd'});
+    final walk = RideDirections(ride([0, 1], profile: 'foot')).directions()!;
+    expect(walk.queryParameters['dirflg'], 'w');
+    final bike = RideDirections(ride([0, 1], profile: 'bike')).directions()!;
+    expect(bike.queryParameters['travelmode'], 'bicycling');
+    final agreed = RejoinPlan.fromJson({
+      'id': 'id',
+      'user_id': 'rider',
+      'revision': 1,
+      'status': 'ACCEPTED',
+      'latitude': 10,
+      'longitude': 77
+    });
+    expect(agreed.directions!.queryParameters,
+        {'daddr': '10.0,77.0', 'dirflg': 'd'});
+    final pin = const EventVenue(
+            venue: {'latitude': 10, 'longitude': 77, 'name': 'Private club'})
+        .mapLink!;
+    expect(pin.host, 'maps.apple.com');
+    expect(pin.queryParameters, {'ll': '10,77', 'q': '10,77'});
   });
 
   test(

@@ -41,6 +41,7 @@ class RideUpdatePush {
   StreamSubscription<Map<String, dynamic>>? _opened, _foreground;
   Future<void> _operations = Future.value();
   void Function(String id, bool opened)? _handler;
+  final _seen = <(String, bool)>{};
   int _epoch = 0;
   int? _attachedAccount;
   String? _lastOwner, _registeredToken;
@@ -91,6 +92,7 @@ class RideUpdatePush {
 
   void detach() {
     _handler = null;
+    _seen.clear();
     _registeredToken = null;
     _attachedAccount = null;
     _epoch++;
@@ -104,12 +106,19 @@ class RideUpdatePush {
         account != SecureStorage.sessionGeneration ||
         _attachedAccount != account) return;
     final id = pushRideId(raw);
-    if (id != null) _handler?.call(id, opened);
+    if (id == null || _handler == null) return;
+    final messageId = raw['message_id'];
+    if (messageId is String && messageId.isNotEmpty) {
+      if (!_seen.add((messageId, opened))) return;
+      if (_seen.length > 128) _seen.remove(_seen.first);
+    }
+    _handler!(id, opened);
   }
 
   Future<void> attach(void Function(String, bool) handler) async {
     if (!device.supported) return;
     _handler = handler;
+    _seen.clear();
     final account = SecureStorage.sessionGeneration;
     _attachedAccount = account;
     final epoch = ++_epoch;

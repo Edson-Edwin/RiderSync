@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class SecureStorage {
@@ -24,10 +26,39 @@ class SecureStorage {
   static void _changeSession() {
     sessionGeneration++;
     _sessionChanges.add(sessionGeneration);
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      unawaited(_dismissPrivateSheets());
+    }
+  }
+
+  static Future<void> _dismissPrivateSheets() async {
+    try {
+      await const MethodChannel('io.ridersync.mobile/handoff')
+          .invokeMethod<void>('dismissPrivateSheets');
+    } on MissingPluginException {
+      // Widget tests and Flutter-only hosts have no native sheets.
+    } on PlatformException {
+      // A terminating scene may have already dropped the presenter.
+    }
   }
 
   static const String _accessTokenKey = 'access_token';
   static const String _refreshTokenKey = 'refresh_token';
+
+  // Keychain can outlive the app container. An installation without the
+  // marker must start signed out before any account can read the old vault.
+  static Future<void> prepareIosInstallation() async {
+    const marker = MethodChannel('io.ridersync.mobile/installation');
+    if (await marker.invokeMethod<bool>('isInitialized') == true) return;
+    await clearTokens();
+    for (final key in (await _storage.readAll())
+        .keys
+        .where((key) => key.startsWith('push_v1_'))
+        .toList()) {
+      await _storage.delete(key: key);
+    }
+    await marker.invokeMethod<void>('markInitialized');
+  }
 
   static Future<void> saveTokens(
       {required String accessToken,

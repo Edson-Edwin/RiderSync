@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:roadsync_mobile/core/network/api_client.dart';
 import 'package:roadsync_mobile/features/auth/presentation/sign_in_screen.dart';
 import 'package:roadsync_mobile/screens/main_navigation_screen.dart';
+import 'package:roadsync_mobile/screens/account_privacy_screen.dart';
 import 'package:roadsync_mobile/theme/app_theme.dart';
 
 void main() {
@@ -75,6 +76,29 @@ void main() {
       }
     });
   }
+
+  testWidgets('compact iPhone exposes account privacy controls with large text',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      await host(tester, const AccountPrivacyScreen(), 2.0);
+      for (final action in [
+        'View account export',
+        'Request account deletion',
+        'Check deletion request status'
+      ]) {
+        final button = find.text(action);
+        await tester.scrollUntilVisible(button.hitTestable(), 100,
+            scrollable: find.byType(Scrollable).first);
+        await tester.pumpAndSettle();
+        await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        expect(tester.takeException(), isNull);
+      }
+    } finally {
+      semantics.dispose();
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets(
       'main phone navigation and ride actions have accessible labels and touch targets',

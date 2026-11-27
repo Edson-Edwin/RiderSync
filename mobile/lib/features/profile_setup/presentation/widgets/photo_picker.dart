@@ -1,11 +1,13 @@
 import 'dart:io';
 import '../../../../core/storage/secure_storage.dart';
+import '../../../../services/selected_photo.dart';
+import '../../../../widgets/app_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 class PhotoPicker extends StatefulWidget {
   final File? initialImage;
-  final ValueChanged<File> onImageSelected;
+  final ValueChanged<File?> onImageSelected;
 
   const PhotoPicker({
     super.key,
@@ -18,38 +20,30 @@ class PhotoPicker extends StatefulWidget {
 }
 
 class _PhotoPickerState extends State<PhotoPicker> {
-  File? _image;
-
-  @override
-  void initState() {
-    super.initState();
-    _image = widget.initialImage;
-  }
+  File? get _image => widget.initialImage;
 
   Future<void> _pickImage(ImageSource source) async {
     final generation = SecureStorage.sessionGeneration;
-    final picker = ImagePicker();
     try {
-      final pickedFile = await picker.pickImage(
+      final pickedFile = await pickRiderPhoto(
         source: source,
-        imageQuality: 70, // Compression
-        maxWidth: 1024,
+        quality: 70,
+        maxDimension: 1024,
       );
 
       if (pickedFile != null &&
           mounted &&
           generation == SecureStorage.sessionGeneration) {
         final file = File(pickedFile.path);
-        setState(() {
-          _image = file;
-        });
         widget.onImageSelected(file);
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to pick image.')),
-        );
+      if (mounted && generation == SecureStorage.sessionGeneration) {
+        showMessage(
+            context,
+            e is FormatException
+                ? e.message
+                : 'Could not select this photo. Try again.');
       }
     }
   }
@@ -103,9 +97,7 @@ class _PhotoPickerState extends State<PhotoPicker> {
                           fontWeight: FontWeight.w600, color: Colors.red)),
                   onTap: () {
                     Navigator.pop(context);
-                    setState(() {
-                      _image = null;
-                    });
+                    widget.onImageSelected(null);
                   },
                 ),
               const SizedBox(height: 16),

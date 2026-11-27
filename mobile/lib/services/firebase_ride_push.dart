@@ -49,15 +49,23 @@ class FirebaseRidePushDevice implements RidePushDevice {
     await FirebaseMessaging.instance.deleteToken();
   }
 
+  Map<String, dynamic> _event(RemoteMessage message) => {
+        'ride_id': message.data['ride_id'],
+        'version': message.data['version'],
+        'message_id': message.messageId,
+      };
+
   @override
   Stream<String> get rotations => FirebaseMessaging.instance.onTokenRefresh;
   @override
   Stream<Map<String, dynamic>> get opened =>
-      FirebaseMessaging.onMessageOpenedApp.map((m) => m.data);
+      FirebaseMessaging.onMessageOpenedApp.map(_event);
   @override
   Stream<Map<String, dynamic>> get foreground =>
-      FirebaseMessaging.onMessage.map((m) => m.data);
+      FirebaseMessaging.onMessage.map(_event);
   @override
-  Future<Map<String, dynamic>?> initial() async =>
-      (await FirebaseMessaging.instance.getInitialMessage())?.data;
+  Future<Map<String, dynamic>?> initial() async {
+    final message = await FirebaseMessaging.instance.getInitialMessage();
+    return message == null ? null : _event(message);
+  }
 }

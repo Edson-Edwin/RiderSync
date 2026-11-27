@@ -76,6 +76,7 @@ class ProfileSetupState {
     String? dateOfBirth,
     String? address,
     File? profilePhoto,
+    bool removePhoto = false,
     String? vehicleMake,
     String? vehicleModel,
     String? vehicleYear,
@@ -99,7 +100,7 @@ class ProfileSetupState {
       gender: gender ?? this.gender,
       dateOfBirth: dateOfBirth ?? this.dateOfBirth,
       address: address ?? this.address,
-      profilePhoto: profilePhoto ?? this.profilePhoto,
+      profilePhoto: removePhoto ? null : profilePhoto ?? this.profilePhoto,
 
       vehicleMake: vehicleMake ?? this.vehicleMake,
       vehicleModel: vehicleModel ?? this.vehicleModel,
@@ -122,6 +123,11 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
 
   ProfileSetupNotifier(this._repository) : super(ProfileSetupState());
 
+  void selectPhoto(File? photo) {
+    _checkAccount();
+    state = state.copyWith(profilePhoto: photo, removePhoto: photo == null);
+  }
+
   void updateField({
     String? fullName,
     String? email,
@@ -131,7 +137,6 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
     String? gender,
     String? dateOfBirth,
     String? address,
-    File? profilePhoto,
     String? vehicleMake,
     String? vehicleModel,
     String? vehicleYear,
@@ -150,7 +155,6 @@ class ProfileSetupNotifier extends StateNotifier<ProfileSetupState> {
       gender: gender,
       dateOfBirth: dateOfBirth,
       address: address,
-      profilePhoto: profilePhoto,
       vehicleMake: vehicleMake,
       vehicleModel: vehicleModel,
       vehicleYear: vehicleYear,

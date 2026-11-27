@@ -9,6 +9,7 @@ import '../../services/chat_service.dart';
 import '../../core/errors/exceptions.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_ui.dart';
+import 'message_report_dialog.dart';
 
 class DiscussionTab extends ConsumerStatefulWidget {
   final RideModel ride;
@@ -323,16 +324,35 @@ class _DiscussionTabState extends ConsumerState<DiscussionTab>
                                         CrossAxisAlignment.start,
                                     children: [
                                       if (!mine)
-                                        Padding(
-                                            padding: const EdgeInsets.only(
-                                                bottom: 6),
-                                            child: Text(
-                                                _name(message['sender_id']),
-                                                style: const TextStyle(
-                                                    fontWeight: FontWeight.w700,
-                                                    fontSize: 11,
-                                                    color:
-                                                        AppTheme.primaryTeal))),
+                                        Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Flexible(
+                                                  child: Text(
+                                                      _name(
+                                                          message['sender_id']),
+                                                      style: const TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          fontSize: 11,
+                                                          color: AppTheme
+                                                              .primaryTeal))),
+                                              if (id != null && user != null)
+                                                IconButton(
+                                                    tooltip: 'Report message',
+                                                    icon: const Icon(
+                                                        Icons.flag_outlined,
+                                                        size: 20),
+                                                    onPressed: () => showDialog<
+                                                            void>(
+                                                        context: context,
+                                                        barrierDismissible:
+                                                            false,
+                                                        builder: (_) =>
+                                                            MessageReportDialog(
+                                                                messageId:
+                                                                    id))),
+                                            ]),
                                       if (message['pinned'] == true)
                                         const Text('Pinned announcement',
                                             style: TextStyle(

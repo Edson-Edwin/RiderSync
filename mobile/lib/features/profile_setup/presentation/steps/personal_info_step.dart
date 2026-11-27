@@ -95,9 +95,7 @@ class _PersonalInfoStepState extends ConsumerState<PersonalInfoStep> {
           PhotoPicker(
             initialImage: state.profilePhoto,
             onImageSelected: (file) {
-              ref
-                  .read(profileSetupProvider.notifier)
-                  .updateField(profilePhoto: file);
+              ref.read(profileSetupProvider.notifier).selectPhoto(file);
             },
           ),
           const SizedBox(height: 32),

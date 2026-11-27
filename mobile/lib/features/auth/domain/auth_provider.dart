@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../services/live_tracking_controller.dart';
 import '../../../../services/firebase_ride_push.dart';
@@ -19,8 +20,15 @@ class AuthNotifier extends StateNotifier<bool> {
     ApiClient.onSessionExpired = _expire;
     _restore();
   }
+  Future<void> _prepareStorage() async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      await SecureStorage.prepareIosInstallation();
+    }
+  }
+
   Future<void> _restore() async {
     try {
+      await _prepareStorage();
       final token = await SecureStorage.getAccessToken();
       if (mounted) state = token?.isNotEmpty == true;
     } catch (_) {
@@ -50,6 +58,7 @@ class AuthNotifier extends StateNotifier<bool> {
   }
 
   Future<void> login(String email, String password, {String? code}) async {
+    await _prepareStorage();
     await _repository.login(email, password, code: code);
     if (mounted) {
       _resetData();
@@ -68,6 +77,7 @@ class AuthNotifier extends StateNotifier<bool> {
           fullName: fullName,
           username: username);
   Future<void> verifyOtp(String email, String otp) async {
+    await _prepareStorage();
     await _repository.verifyOtp(email, otp);
     if (await SecureStorage.getAccessToken() != null && mounted) {
       _resetData();

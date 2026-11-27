@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/errors/exceptions.dart';
 import '../core/network/api_client.dart';
 import '../models/rejoin_plan.dart';
+import '../models/map_handoff.dart';
 import '../models/ride_model.dart';
 import '../services/api_service.dart';
 import '../services/location_service.dart';
@@ -384,7 +385,7 @@ class _RideRejoinScreenState extends State<RideRejoinScreen>
   Future<void> _directions(RejoinPlan plan) async {
     if (!await _verify(plan) || !mounted) return;
     if (!await reviewBeforeRideNavigation(context, widget.ride.id,
-            action: 'Open Maps') ||
+            action: 'Open Maps', handoffSummary: mapsSharingNotice) ||
         !mounted ||
         !await _verify(plan) ||
         !mounted) return;
@@ -496,8 +497,8 @@ class _RideRejoinScreenState extends State<RideRejoinScreen>
         OutlinedButton(
             onPressed: _writing ? null : () => _directions(p),
             child: const Text('Open fixed stop in Maps')),
-        const Text(
-            'Google Maps uses driving directions to this fixed stop. Motorcycle access is unverified. Check RiderSync for changes when stopped.'),
+        Text(
+            '${MapHandoff.forMode('driving').label} uses driving directions to this fixed stop. Motorcycle access is unverified. Check RiderSync for changes when stopped.'),
         OutlinedButton(
             onPressed: _writing || _routing ? null : () => _estimate(p),
             child:

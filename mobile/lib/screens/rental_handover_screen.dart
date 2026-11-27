@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
+import '../services/selected_photo.dart';
 import '../services/rental_handover_service.dart';
 import '../core/storage/secure_storage.dart';
 import '../widgets/app_ui.dart';
@@ -528,21 +528,17 @@ class _ChecklistEditorState extends State<_ChecklistEditor> {
     if (busy || photoCount >= 4 || !widget.views.open) return;
     setState(() => busy = true);
     try {
-      final file = await ImagePicker().pickImage(
-          source: ImageSource.gallery,
-          maxWidth: 1600,
-          maxHeight: 1600,
-          imageQuality: 80,
-          requestFullMetadata: false);
-      if (file == null) return;
-      if (await file.length() > RentalHandoverService.maxBytes)
-        throw const FormatException('Choose a JPEG or PNG of at most 1 MiB.');
-      final bytes = await file.readAsBytes();
-      if (mounted)
+      final file = await pickRiderPhoto(maxDimension: 1600, quality: 80);
+      if (file == null || !mounted || !widget.views.open) return;
+      final bytes = await readUploadPhoto(file, RentalHandoverService.maxBytes);
+      if (mounted && widget.views.open) {
         setState(() =>
             photos.add((id: RentalHandoverService.photoId(), bytes: bytes)));
+      }
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted && widget.views.open) {
+        setState(() => error = friendlyError(e));
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }

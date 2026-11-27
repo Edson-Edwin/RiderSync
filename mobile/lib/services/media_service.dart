@@ -1,4 +1,5 @@
 import '../core/errors/exceptions.dart';
+import 'selected_photo.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import '../core/network/api_client.dart';
@@ -7,11 +8,7 @@ import '../core/storage/secure_storage.dart';
 class MediaService {
   static Future<String?> pickAndUpload() async {
     final account = SecureStorage.sessionGeneration;
-    final image = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1280,
-        maxHeight: 1280,
-        imageQuality: 80);
+    final image = await pickRiderPhoto(maxDimension: 1280, quality: 80);
     if (image == null) return null;
     return upload(image, generation: account);
   }
@@ -25,18 +22,16 @@ class MediaService {
     }
 
     check();
-    if (await image.length() > 5 * 1024 * 1024) {
-      throw Exception('Choose an image smaller than 5 MB.');
-    }
-    final bytes = await image.readAsBytes();
+    final bytes = await readUploadPhoto(image, 5 * 1024 * 1024);
+    check();
     Future<http.Response> send() async {
       final request = http.MultipartRequest(
           'POST', Uri.parse('${ApiClient.baseUrl}/media/upload'));
       final token = await SecureStorage.getAccessToken();
       check();
       request.headers['Authorization'] = 'Bearer $token';
-      request.files.add(
-          http.MultipartFile.fromBytes('file', bytes, filename: image.name));
+      request.files
+          .add(http.MultipartFile.fromBytes('file', bytes, filename: 'photo'));
       return http.Response.fromStream(await ApiClient.client.send(request))
           .timeout(const Duration(seconds: 20));
     }

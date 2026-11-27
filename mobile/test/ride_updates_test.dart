@@ -178,8 +178,15 @@ void main() {
     await client.enable();
     check(await client.enabled() && puts.length == 1, 'explicit grant bound');
     final id = 'f65d4e9e-b4cc-406a-b1ff-d35126b5f037';
-    device.taps.add({'ride_id': id, 'version': '3'});
-    device.notices.add({'ride_id': id, 'version': '4'});
+    final notification = {
+      'ride_id': id,
+      'version': '3',
+      'message_id': 'fixture-1'
+    };
+    device.taps.add(notification);
+    device.taps.add(notification);
+    device.notices.add(notification);
+    device.notices.add(notification);
     device.taps.add({'ride_id': 'https://untrusted.example', 'version': 1});
     check(events.join(',') == '$id true,$id false',
         'tap/foreground routed only for valid ride IDs');

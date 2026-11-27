@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../models/map_handoff.dart';
 import 'app_ui.dart';
 
 const eventTypes = [
@@ -31,8 +32,7 @@ class EventVenue extends StatelessWidget {
     final lat = venue['latitude'];
     final lon = venue['longitude'];
     if (eventPinError(lat, lon) != null) return null;
-    return Uri.https(
-        'www.google.com', '/maps/search/', {'api': '1', 'query': '$lat,$lon'});
+    return MapHandoff.forMode('driving').pin('$lat,$lon');
   }
 
   @override
@@ -54,7 +54,11 @@ class EventVenue extends StatelessWidget {
           leading: const Icon(Icons.place_outlined),
           title: Text(venue['location_name'] ?? 'Event venue'),
           subtitle: address.isEmpty ? null : Text(address)),
-      if (link != null)
+      if (link != null) ...[
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16),
+          child: Text(mapsSharingNotice),
+        ),
         TextButton.icon(
           icon: const Icon(Icons.map_outlined),
           label: const Text('View pin on map'),
@@ -68,10 +72,11 @@ class EventVenue extends StatelessWidget {
             }
             if (context.mounted) {
               showMessage(context,
-                  'Couldn’t open the map. Coordinates: ${link.queryParameters['query']}');
+                  'Couldn’t open the map. Coordinates: ${venue['latitude']},${venue['longitude']}');
             }
           },
-        )
+        ),
+      ]
     ]));
   }
 }

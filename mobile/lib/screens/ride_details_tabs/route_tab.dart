@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../models/map_handoff.dart';
 import '../../models/ride_directions.dart';
 import '../../models/ride_model.dart';
 import '../../services/routing_service.dart';
@@ -72,25 +73,25 @@ class _RouteTabState extends State<RouteTab> {
       _handoffError = null;
     });
     final summary = leg == null
-        ? 'Google Maps will receive these ${plan.stops.length} stops in order:\n${[
+        ? '${plan.maps.label} will receive these ${plan.stops.length} stops in order:\n${[
             for (var i = 0; i < plan.stops.length; i++) plan.stopName(i)
           ].join('\n')}'
-        : 'Google Maps will receive this leg only:\n${plan.stopName(leg)} → ${plan.stopName(leg + 1)}';
+        : '${plan.maps.label} will receive this leg only:\n${plan.stopName(leg)} → ${plan.stopName(leg + 1)}';
     try {
       if (!await reviewBeforeRideNavigation(context, plan.ride.id,
-              action: 'Open Google Maps',
+              action: 'Open ${plan.maps.label}',
               handoffSummary:
-                  '$summary\nDirections mode: ${plan.mode}. Check the stops before starting.',
+                  '$summary\nDirections mode: ${plan.mode}. Check the stops before starting.\n$mapsSharingNotice',
               matchesItinerary: plan.matches) ||
           !mounted ||
           !plan.matches(widget.ride)) return;
       if (!await widget.openMaps(uri) && mounted)
         setState(() => _handoffError =
-            'Could not open Google Maps. The numbered stops and coordinates are below.');
+            'Could not open ${plan.maps.label}. The numbered stops and coordinates are below.');
     } catch (_) {
       if (mounted)
         setState(() => _handoffError =
-            'Could not open Google Maps. The numbered stops and coordinates are below.');
+            'Could not open ${plan.maps.label}. The numbered stops and coordinates are below.');
     } finally {
       if (mounted) setState(() => _opening = false);
     }
@@ -163,11 +164,11 @@ class _RouteTabState extends State<RouteTab> {
                 'The itinerary has missing or ambiguous stop information. Ask the organizer to check it.'),
           if (mayOpen) ...[
             Text(
-                'Google Maps uses ${_plan.mode} directions. Review the briefing before opening a route; return to RiderSync for ride changes.'),
+                '${_plan.maps.label} uses ${_plan.mode} directions. Review the briefing before opening a route; return to RiderSync for ride changes.'),
             if (_plan.wholeSupported)
               OutlinedButton(
                   onPressed: _opening ? null : () => _open(null),
-                  child: const Text('Open ordered route in Google Maps')),
+                  child: Text('Open ordered route in ${_plan.maps.label}')),
             if (_plan.stops.length > 2)
               Text(_plan.wholeSupported
                   ? 'If Maps omits a stop, open each leg below.'

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
+import '../services/selected_photo.dart';
 import '../core/network/request_id.dart';
 import '../core/storage/secure_storage.dart';
 import '../services/api_service.dart';
@@ -126,18 +126,9 @@ class _RecapState extends State<RideRecapScreen> with WidgetsBindingObserver {
   Future<void> choose() async {
     if (!current || busy) return;
     try {
-      final file = await ImagePicker().pickImage(
-          source: ImageSource.gallery,
-          maxWidth: 1600,
-          maxHeight: 1600,
-          imageQuality: 75,
-          requestFullMetadata: false);
+      final file = await pickRiderPhoto(maxDimension: 1600, quality: 75);
       if (file == null || !current) return;
-      if (await file.length() > maxRecapBytes)
-        throw const FormatException('Choose a JPEG or PNG of at most 320 KiB.');
-      final bytes = await file.readAsBytes();
-      if (bytes.isEmpty || bytes.length > maxRecapBytes)
-        throw const FormatException('Choose a JPEG or PNG of at most 320 KiB.');
+      final bytes = await readUploadPhoto(file, maxRecapBytes);
       if (current) setState(() => pending = (id: newRequestId(), bytes: bytes));
     } catch (e) {
       if (current) setState(() => error = friendlyError(e));

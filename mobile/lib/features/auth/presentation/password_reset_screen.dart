@@ -72,6 +72,7 @@ class _PasswordResetScreenState extends State<PasswordResetScreen> {
             if (!_sent)
               TextFormField(
                   controller: _email,
+                  autofillHints: const [AutofillHints.email],
                   keyboardType: TextInputType.emailAddress,
                   decoration: const InputDecoration(labelText: 'Email address'),
                   validator: (s) =>
@@ -79,6 +80,8 @@ class _PasswordResetScreenState extends State<PasswordResetScreen> {
             else ...[
               TextFormField(
                   controller: _token,
+                  autocorrect: false,
+                  enableSuggestions: false,
                   decoration: const InputDecoration(labelText: 'Reset token'),
                   validator: (s) => s == null || s.trim().isEmpty
                       ? 'Paste your reset token'
@@ -86,6 +89,7 @@ class _PasswordResetScreenState extends State<PasswordResetScreen> {
               const SizedBox(height: 16),
               TextFormField(
                   controller: _password,
+                  autofillHints: const [AutofillHints.newPassword],
                   obscureText: true,
                   decoration: const InputDecoration(labelText: 'New password'),
                   validator: passwordPolicyError)

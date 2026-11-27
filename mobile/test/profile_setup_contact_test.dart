@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roadsync_mobile/core/errors/exceptions.dart';
 import 'package:roadsync_mobile/features/profile_setup/domain/profile_setup_provider.dart';
@@ -12,6 +13,7 @@ class _Repository extends ProfileSetupRepository {
   @override
   Future<void> updatePersonalInfo(Map<String, dynamic> data) async {
     profiles++;
+    expect(data.containsKey('avatar_url'), isFalse);
     expect(data['phone_number'], '+919876543210');
     expect(data['full_name'], 'കാവ്യ');
   }
@@ -37,6 +39,9 @@ void main() {
       () async {
     final api = _Repository();
     final setup = ProfileSetupNotifier(api);
+    setup.selectPhoto(File('withdrawn-photo.jpg'));
+    setup.selectPhoto(null);
+    expect(setup.state.profilePhoto, isNull);
     setup.updateField(
         fullName: '\u00a0കാവ്യ ',
         phone: '98765 43210',

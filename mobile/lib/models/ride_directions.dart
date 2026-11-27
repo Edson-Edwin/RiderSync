@@ -1,3 +1,4 @@
+import 'map_handoff.dart';
 import 'ride_model.dart';
 
 /// Maps receives only the coordinates the rider explicitly chose.
@@ -25,21 +26,21 @@ class RideDirections {
       };
   // Mobile Maps URLs support up to three intermediate waypoints. One-leg links
   // remain available for receivers that ignore intermediate waypoints.
-  bool get wholeSupported => usable && stops.length <= 5;
+  MapHandoff get maps => MapHandoff.forMode(mode);
+  bool get wholeSupported =>
+      usable && stops.length <= (maps == MapHandoff.apple ? 2 : 5);
   Uri? directions({int? leg}) {
     if (!usable ||
         (leg == null && !wholeSupported) ||
         (leg != null && (leg < 0 || leg >= stops.length - 1))) return null;
-    return Uri.https('www.google.com', '/maps/dir/', {
-      'api': '1',
-      'travelmode': mode,
-      'origin': coordinate(stops[leg ?? 0]),
-      'destination':
-          coordinate(stops[leg == null ? stops.length - 1 : leg + 1]),
-      if (leg == null && stops.length > 2)
-        'waypoints':
-            stops.sublist(1, stops.length - 1).map(coordinate).join('|'),
-    });
+    return maps.directions(
+      mode: mode,
+      origin: coordinate(stops[leg ?? 0]),
+      destination: coordinate(stops[leg == null ? stops.length - 1 : leg + 1]),
+      via: leg == null
+          ? stops.sublist(1, stops.length - 1).map(coordinate).toList()
+          : const [],
+    );
   }
 
   bool matches(RideModel current) {

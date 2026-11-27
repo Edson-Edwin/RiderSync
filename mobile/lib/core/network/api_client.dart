@@ -11,8 +11,11 @@ class ApiClient {
   static String get baseUrl {
     final configured =
         _overrideUrl ?? const String.fromEnvironment('API_BASE_URL');
-    final fallback =
-        kIsWeb ? '${Uri.base.origin}/api/v1' : 'http://10.0.2.2:8001/api/v1';
+    final developmentHost =
+        defaultTargetPlatform == TargetPlatform.iOS ? '127.0.0.1' : '10.0.2.2';
+    final fallback = kIsWeb
+        ? '${Uri.base.origin}/api/v1'
+        : 'http://$developmentHost:8001/api/v1';
     final url = (configured.isEmpty ? fallback : configured)
         .replaceAll(RegExp(r'/+$'), '');
     return url.endsWith('/api/v1') ? url : '$url/api/v1';

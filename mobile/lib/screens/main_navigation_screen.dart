@@ -34,6 +34,7 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen>
       if (!mounted) return;
       final account = SecureStorage.sessionGeneration;
       Future<void> open() async {
+        if (!mounted || account != SecureStorage.sessionGeneration) return;
         try {
           await RideUpdates(id).get();
           if (mounted && account == SecureStorage.sessionGeneration)

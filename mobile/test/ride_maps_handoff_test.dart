@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,15 +60,19 @@ void main() {
         await tester.tap(leg);
         await tester.pumpAndSettle();
         expect(find.text('Review the current ride plan'), findsOneWidget);
+        expect(
+            find.textContaining('opening Maps pauses updates'), findsOneWidget);
         expect(launched, isEmpty);
-        await tester.tap(find.text('Open Google Maps'));
+        final ios = defaultTargetPlatform == TargetPlatform.iOS;
+        final label = ios ? 'Apple Maps' : 'Google Maps';
+        await tester.tap(find.text('Open $label'));
         await tester.pumpAndSettle();
         if (changed) {
           expect(launched, isEmpty);
         } else {
-          expect(launched.single.queryParameters['destination'], '11.0,76.0');
-          expect(find.textContaining('Could not open Google Maps'),
-              findsOneWidget);
+          expect(launched.single.queryParameters[ios ? 'daddr' : 'destination'],
+              '11.0,76.0');
+          expect(find.textContaining('Could not open $label'), findsOneWidget);
           expect(find.text('10.0,75.0'), findsOneWidget);
         }
         await tester.pumpWidget(const SizedBox());
@@ -75,6 +80,8 @@ void main() {
         ApiClient.client.close();
         ApiClient.client = old;
       }
-    });
+    },
+        variant: const TargetPlatformVariant(
+            {TargetPlatform.android, TargetPlatform.iOS}));
   }
 }

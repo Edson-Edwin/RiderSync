@@ -110,6 +110,55 @@ void main() {
   }
 
   testWidgets(
+      'a rider privately reports another rider’s message and receives its case ID',
+      (tester) async {
+    final reports = <Map>[];
+    ApiClient.client = MockClient((request) async {
+      if (request.url.path.endsWith('/chat/messages')) {
+        return response({
+          'messages': [
+            message(1),
+            {...message(2), 'sender_id': 'me'}
+          ],
+          'has_more': false
+        });
+      }
+      if (request.url.path.endsWith('/support-cases')) {
+        expect(request.method, 'POST');
+        reports.add(jsonDecode(request.body) as Map);
+        return response({'id': 'case-fixture', 'status': 'OPEN'});
+      }
+      return other(request);
+    });
+    await host(tester);
+    expect(find.byTooltip('Report message'), findsOneWidget);
+    await tester.tap(find.byTooltip('Report message'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Submit report'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Describe what happened'), findsOneWidget);
+    expect(reports, isEmpty);
+    await tester.enterText(
+        find.descendant(
+            of: find.byType(AlertDialog), matching: find.byType(TextField)),
+        'Review this message.');
+    await tester.tap(find.text('Submit report'));
+    await tester.pumpAndSettle();
+    expect(reports.single, {
+      'category': 'MODERATION',
+      'subject': 'Ride chat message',
+      'reference_type': 'MESSAGE',
+      'reference_id': 'message-1',
+      'description': 'Review this message.'
+    });
+    expect(find.text('Open support case case-fixture'), findsOneWidget);
+    expect(find.text('Submit report'), findsNothing);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
       'earlier messages request the sequence cursor and survive a latest poll',
       (tester) async {
     String? requestedBefore;

@@ -1,4 +1,5 @@
 import 'package:latlong2/latlong.dart';
+import 'map_handoff.dart';
 
 class RejoinPlan {
   final String id, userId, status;
@@ -40,11 +41,8 @@ class RejoinPlan {
   Uri? get directions {
     final point = destination;
     if (status != 'ACCEPTED' || point == null) return null;
-    return Uri.https('www.google.com', '/maps/dir/', {
-      'api': '1',
-      'destination': '${point.latitude},${point.longitude}',
-      'travelmode': 'driving'
-    });
+    return MapHandoff.forMode('driving').directions(
+        destination: '${point.latitude},${point.longitude}', mode: 'driving');
   }
 
   String get statusLabel => switch (status) {

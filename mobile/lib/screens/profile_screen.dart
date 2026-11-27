@@ -16,6 +16,7 @@ import '../widgets/app_ui.dart';
 import '../widgets/entity_form.dart';
 import '../widgets/rider_avatar.dart';
 import 'garage_screen.dart';
+import 'account_privacy_screen.dart';
 import 'ride_push_settings_screen.dart';
 import 'family_sharing_screen.dart';
 import 'emergency_sos_screen.dart';
@@ -228,6 +229,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   'Safety contacts',
                   'Your people, one tap away',
                   () => _open(const EmergencySosScreen())),
+              const Divider(height: 1, indent: 56),
+              _row(
+                  Icons.privacy_tip_outlined,
+                  'Account data and deletion',
+                  'View your export or request account deletion',
+                  () => _open(const AccountPrivacyScreen())),
               const Divider(height: 1, indent: 56),
               _row(
                   Icons.lock_outline,

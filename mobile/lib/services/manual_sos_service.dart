@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../core/network/api_client.dart';
@@ -10,13 +12,20 @@ import '../models/contact_phone.dart';
 
 class SosReceipt {
   final String id, name, phone, status;
-  final String? ackPath;
+  final String? ackPath, composerOutcome;
+  String get statusLabel =>
+      (status == 'COMPOSER_OPENED'
+          ? sosOutcomeLabels[composerOutcome]
+          : null) ??
+      sosStatusLabels[status] ??
+      'Delivery unconfirmed';
   SosReceipt.fromJson(Map<String, dynamic> raw)
       : id = raw['id'] as String,
         name = raw['name'] as String,
         phone = raw['phone_number'] as String,
         status = raw['status'] as String,
-        ackPath = raw['ack_path'] as String?;
+        ackPath = raw['ack_path'] as String?,
+        composerOutcome = raw['composer_outcome'] as String?;
 }
 
 class SosIncident {
@@ -86,11 +95,69 @@ String sosMessage({SosFix? fix, Uri? acknowledgment, required DateTime now}) {
 
 Uri sosComposer(String number, String body) {
   final phone = normalizedPhone(number);
-  if (phone == null)
+  if (phone == null) {
     throw const FormatException('Choose a valid phone number.');
+  }
   return Uri(
       scheme: 'sms', path: phone, query: 'body=${Uri.encodeComponent(body)}');
 }
+
+enum SosComposeResult {
+  opened(
+      'SMS composer opened. Check the message and send it there. Delivery is unconfirmed.'),
+  sent('Messages accepted the SMS for sending. Delivery is unconfirmed.'),
+  cancelled('SMS cancelled. No message was sent.'),
+  failed(
+      'Messages could not send the SMS. Copy the message or call this person.'),
+  unavailable(
+      'SMS composer unavailable. Copy the message or call this person.');
+
+  const SosComposeResult(this.message);
+  final String message;
+
+  String get attemptStatus =>
+      this == unavailable ? 'COMPOSER_FAILED' : 'COMPOSER_OPENED';
+  String? get nativeOutcome => switch (this) {
+        sent => 'SUBMITTED',
+        cancelled => 'CANCELLED',
+        failed => 'FAILED',
+        _ => null,
+      };
+  bool get offerCopy => this == unavailable || this == failed;
+}
+
+Future<SosComposeResult> composeSos(String number, String body) async {
+  final phone = normalizedPhone(number);
+  if (phone == null) {
+    throw const FormatException('Choose a valid phone number.');
+  }
+  try {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      final result = await const MethodChannel('ridersync/sms')
+          .invokeMethod<String>('compose', {'recipient': phone, 'body': body});
+      return switch (result) {
+        'sent' => SosComposeResult.sent,
+        'cancelled' => SosComposeResult.cancelled,
+        'failed' => SosComposeResult.failed,
+        _ => SosComposeResult.unavailable,
+      };
+    }
+    return await launchUrl(sosComposer(phone, body),
+            mode: LaunchMode.externalApplication)
+        ? SosComposeResult.opened
+        : SosComposeResult.unavailable;
+  } on PlatformException {
+    return SosComposeResult.unavailable;
+  } on MissingPluginException {
+    return SosComposeResult.unavailable;
+  }
+}
+
+const sosOutcomeLabels = {
+  'SUBMITTED': 'Messages accepted the SMS for sending · delivery unconfirmed',
+  'CANCELLED': 'SMS cancelled in Messages · no message sent',
+  'FAILED': 'Messages reported that sending failed',
+};
 
 const sosStatusLabels = {
   'REQUESTED': 'Request prepared · sending and delivery unconfirmed',
@@ -196,10 +263,14 @@ class ManualSosService {
   }
 
   static Future<SosIncident> attempt(
-          String id, String receipt, String status) async =>
+          String id, String receipt, SosComposeResult result) async =>
       SosIncident.fromJson(await ApiClient.post(
           '$_path/${Uri.encodeComponent(id)}/recipients/${Uri.encodeComponent(receipt)}/attempt',
-          body: {'status': status}));
+          body: {
+            'status': result.attemptStatus,
+            if (result.nativeOutcome != null)
+              'composer_outcome': result.nativeOutcome
+          }));
   static Future<SosIncident> close(String id, String status) async =>
       SosIncident.fromJson(await ApiClient.post(
           '$_path/${Uri.encodeComponent(id)}/close',

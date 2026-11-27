@@ -226,6 +226,9 @@ class _ManualSosScreenState extends State<ManualSosScreen>
   }
 
   Future<void> _openSms(String number, {SosReceipt? receipt}) async {
+    final account = SecureStorage.sessionGeneration;
+    bool currentSession() =>
+        mounted && account == SecureStorage.sessionGeneration;
     final phone = normalizedPhone(number);
     if (phone == null)
       throw const FormatException('Enter a valid phone number.');
@@ -233,7 +236,7 @@ class _ManualSosScreenState extends State<ManualSosScreen>
     final incident = _incident;
     if (receipt != null && incident != null) {
       final current = await ManualSosService.latest();
-      if (!mounted) return;
+      if (!currentSession()) return;
       setState(() => _incident = current);
       if (current == null ||
           current.id != incident.id ||
@@ -265,7 +268,7 @@ class _ManualSosScreenState extends State<ManualSosScreen>
         : 'Anyone who receives this link can confirm the request. Send it only to the intended contact.\n\n$body';
     if (!await _confirm('Review SMS to $phone', review, 'Open SMS composer'))
       return;
-    if (!mounted) return;
+    if (!currentSession()) return;
     if (fix != null && !fix.usable(DateTime.now())) {
       setState(() => _fix = null);
       throw const FormatException(
@@ -275,29 +278,25 @@ class _ManualSosScreenState extends State<ManualSosScreen>
       throw const FormatException(
           'This acknowledgment link expired during review.');
     }
-    bool opened = false;
-    try {
-      opened = await launchUrl(sosComposer(phone, body),
-          mode: LaunchMode.externalApplication);
-    } catch (_) {}
-    String status = opened
-        ? 'SMS composer opened. Check the message and send it there. Delivery is unconfirmed.'
-        : 'SMS composer unavailable. Copy the message or call this person.';
+    final result = await composeSos(phone, body);
+    if (!currentSession()) return;
+    var status = result.message;
     if (receipt != null && incident != null) {
       try {
-        final updated = await ManualSosService.attempt(incident.id, receipt.id,
-            opened ? 'COMPOSER_OPENED' : 'COMPOSER_FAILED');
-        if (mounted) setState(() => _incident = updated);
+        final updated =
+            await ManualSosService.attempt(incident.id, receipt.id, result);
+        if (currentSession()) setState(() => _incident = updated);
       } catch (_) {
         status +=
             ' RiderSync could not record this attempt. Check status before retrying.';
       }
     }
-    if (!mounted) return;
+    if (!currentSession()) return;
     setState(() => _message = status);
     showMessage(context, status);
-    if (!opened &&
-        await _confirm('Copy the reviewed SMS?', body, 'Copy message')) {
+    if (result.offerCopy &&
+        await _confirm('Copy the reviewed SMS?', body, 'Copy message') &&
+        currentSession()) {
       await Clipboard.setData(ClipboardData(text: body));
     }
   }
@@ -360,11 +359,9 @@ class _ManualSosScreenState extends State<ManualSosScreen>
                   title: Text(r.name),
                   subtitle: Semantics(
                       liveRegion: true,
-                      label:
-                          '${r.name}: ${sosStatusLabels[r.status] ?? 'Delivery unconfirmed'}. ${r.phone}',
+                      label: '${r.name}: ${r.statusLabel}. ${r.phone}',
                       excludeSemantics: true,
-                      child: Text(
-                          '${r.phone}\n${sosStatusLabels[r.status] ?? 'Delivery unconfirmed'}')),
+                      child: Text('${r.phone}\n${r.statusLabel}')),
                   trailing: open &&
                           _online &&
                           trusted &&

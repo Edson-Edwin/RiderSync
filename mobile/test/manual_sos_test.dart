@@ -1,6 +1,8 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -64,6 +66,51 @@ void main() {
       expect(plain, isNot(contains('respond')));
     }
     expect(() => sosComposer('bad', text), throwsFormatException);
+  });
+
+  test(
+      'iPhone Messages receives the exact reviewed SMS and reports the local outcome',
+      () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    const channel = MethodChannel('ridersync/sms');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    const body =
+        'Help ±5 m\nhttps://club.example/sos/respond#sample_1234567890';
+    String? response;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'compose');
+      expect(call.arguments, {'recipient': '+919123456780', 'body': body});
+      return response;
+    });
+    for (final outcome in [
+      SosComposeResult.sent,
+      SosComposeResult.cancelled,
+      SosComposeResult.failed,
+      SosComposeResult.unavailable
+    ]) {
+      response = outcome.name;
+      final result = await composeSos('+91 9123456780', body);
+      expect(result, outcome);
+      expect(
+          result.attemptStatus,
+          outcome == SosComposeResult.unavailable
+              ? 'COMPOSER_FAILED'
+              : 'COMPOSER_OPENED');
+      expect(
+          result.offerCopy,
+          outcome == SosComposeResult.unavailable ||
+              outcome == SosComposeResult.failed);
+    }
+    expect(SosComposeResult.sent.message, contains('Delivery is unconfirmed'));
+    expect(SosComposeResult.cancelled.message, contains('No message was sent'));
+    messenger.setMockMethodCallHandler(channel, null);
+    expect(
+        await composeSos('+919123456780', body), SosComposeResult.unavailable);
   });
 
   test(
@@ -137,6 +184,7 @@ void main() {
       ApiClient.client = original;
     });
     final creates = <Map<String, dynamic>>[];
+    String? composerOutcome;
     var recipientStatus = 'REQUESTED', status = 'OPEN', exists = false;
     final expiry = now.add(const Duration(hours: 1));
     Map<String, dynamic> incident() => {
@@ -150,6 +198,7 @@ void main() {
               'name': 'Anu',
               'phone_number': '+919123456780',
               'status': recipientStatus,
+              'composer_outcome': composerOutcome,
               'ack_path': receiptPath
             }
           ]
@@ -168,6 +217,7 @@ void main() {
         if (creates.length == 1) throw http.ClientException('lost response');
       } else if (path.endsWith('/recipients/receipt/attempt')) {
         recipientStatus = body['status'];
+        composerOutcome = body['composer_outcome'];
       } else if (path.endsWith('/incident/close')) {
         status = body['status'];
       } else {
@@ -193,18 +243,31 @@ void main() {
     expect(prepared.active(expiry), false);
     expect(
         (await ManualSosService.attempt(
-                'incident', 'receipt', 'COMPOSER_FAILED'))
+                'incident', 'receipt', SosComposeResult.unavailable))
             .recipients
             .single
             .status,
         'COMPOSER_FAILED');
     expect(
         (await ManualSosService.attempt(
-                'incident', 'receipt', 'COMPOSER_OPENED'))
+                'incident', 'receipt', SosComposeResult.opened))
             .recipients
             .single
             .status,
         'COMPOSER_OPENED');
+    for (final result in [
+      SosComposeResult.cancelled,
+      SosComposeResult.failed,
+      SosComposeResult.sent
+    ]) {
+      await ManualSosService.attempt('incident', 'receipt', result);
+      final reloaded = (await ManualSosService.latest())!.recipients.single;
+      expect(reloaded.composerOutcome, result.nativeOutcome);
+      expect(reloaded.statusLabel, sosOutcomeLabels[result.nativeOutcome]);
+    }
+    recipientStatus = 'ACKNOWLEDGED';
+    expect((await ManualSosService.latest())!.recipients.single.statusLabel,
+        sosStatusLabels['ACKNOWLEDGED']);
     expect((await ManualSosService.close('incident', 'CANCELLED')).active(now),
         false);
     expect((await ManualSosService.latest())!.status, 'CANCELLED');
