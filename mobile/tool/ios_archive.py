@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
-"""Prepare Runner resources during Xcode builds, or archive and export locally on macOS."""
+"""Create and inspect a locally signed RiderSync archive and App Store export on macOS."""
 import argparse
-import base64
 from datetime import datetime, timezone
 import fcntl
 from fnmatch import fnmatchcase
 import hashlib
-import ipaddress
 import json
 import mmap
-import os
 from pathlib import Path
 import plistlib
 import re
@@ -17,78 +14,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from urllib.parse import urlsplit
 
 MOBILE = Path(__file__).resolve().parents[1]
 IOS = MOBILE / "ios"
-FIREBASE = "GoogleService-Info.plist"
-PUSH_ENTITLEMENTS = "Runner/Push.entitlements"
+sys.path.insert(0, str(IOS))
+from prepare_resources import FIREBASE, PUSH_ENTITLEMENTS, firebase_config, read_plist, validate_endpoint
+
 DEFAULT_BUNDLE = "io.ridersync.mobile"
-
-
-def validate_endpoint(value, *, origin=False, production=False):
-    parsed = urlsplit(value)
-    host = (parsed.hostname or "").rstrip(".").lower()
-    if (parsed.scheme != "https" or not host or "@" in parsed.netloc
-            or re.search(r"[\s\\?#]", value) or parsed.port == 0
-            or (origin and parsed.path not in ("", "/"))):
-        raise ValueError("Provide an HTTPS gateway and an HTTPS public web origin without credentials.")
-    if production and re.search(r"(?:^|[.-])(dev|development|qa|sandbox|staging|preview|test)(?:[.-]|$)", host):
-        raise ValueError("Use the production endpoint for the production bundle ID.")
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        if (not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*", host)
-                or host.split(".")[-1] in {"localhost", "local", "internal", "invalid", "example", "test"}
-                or re.search(r"(?:^|\.)example\.(com|net|org)$", host)):
-            raise ValueError("Use a configured public endpoint instead of a development hostname.")
-    else:
-        if not address.is_global or address.is_multicast:
-            raise ValueError("Use a public endpoint instead of a development address.")
-
-
-def release_defines(encoded, *, production=False):
-    defines = {}
-    for item in filter(None, encoded.split(",")):
-        name, separator, value = base64.b64decode(item, validate=True).decode().partition("=")
-        if separator:
-            if name in ("API_BASE_URL", "PUBLIC_WEB_ORIGIN") and name in defines:
-                raise ValueError("Duplicate release endpoint in DART_DEFINES.")
-            defines[name] = value
-    validate_endpoint(defines.get("API_BASE_URL", ""), production=production)
-    validate_endpoint(defines.get("PUBLIC_WEB_ORIGIN", ""), origin=True, production=production)
-
-
-def read_plist(path):
-    with path.open("rb") as source:
-        return plistlib.load(source)
-
-
-def firebase_config(path, bundle):
-    config = read_plist(path)
-    if (config.get("BUNDLE_ID") != bundle or any(not config.get(key)
-            for key in ("GOOGLE_APP_ID", "GCM_SENDER_ID", "PROJECT_ID", "API_KEY"))):
-        raise ValueError("Supply the Firebase iOS configuration registered for this bundle ID.")
-    return config
-
-
-def prepare(env):
-    if env.get("PLATFORM_NAME") == "iphoneos" and env["CONFIGURATION"] in ("Release", "Profile"):
-        release_defines(env.get("DART_DEFINES", ""), production=not env.get("PRODUCT_BUNDLE_IDENTIFIER", "").endswith(".qa"))
-    app = Path(env["TARGET_BUILD_DIR"]) / env["UNLOCALIZED_RESOURCES_FOLDER_PATH"]
-    destination = app / FIREBASE
-    source = env.get("RIDERSYNC_FIREBASE_PLIST")
-    push = env.get("CODE_SIGN_ENTITLEMENTS", "") == PUSH_ENTITLEMENTS
-    if bool(source) != push:
-        raise ValueError("Enable the Firebase configuration and push entitlement together.")
-    if source:
-        firebase_config(Path(source), env["PRODUCT_BUNDLE_IDENTIFIER"])
-        if env.get("RIDERSYNC_APS_ENVIRONMENT") not in {"development", "production"}:
-            raise ValueError("Choose the APNs environment for this provisioning profile.")
-        app.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, destination)
-    else:
-        destination.unlink(missing_ok=True)
 
 
 def bundle_for(base, environment):
@@ -261,6 +193,12 @@ def export_candidate(args, parent, bundle, firebase, revision, xcode, sdk, pods)
             info = verify_distribution(apps[0], bundle, args.build_number, args.team_id, firebase)
             profile = distribution_profile(apps[0], bundle, args.team_id, bool(firebase))
             identifiers = archive_uuids(apps[0], archive, products)
+            privacy_manifests = sorted(apps[0].rglob("PrivacyInfo.xcprivacy"))
+            if not privacy_manifests:
+                raise ValueError("Expected SDK privacy manifests in the exported Flutter application.")
+            for manifest in privacy_manifests:
+                read_plist(manifest)
+            manifest_paths = [str(manifest.relative_to(apps[0])) for manifest in privacy_manifests]
         for lock, previous in previous_locks.items():
             if lock.read_bytes() != previous:
                 raise ValueError(f"Dependency resolution changed {lock.name}. Review and commit the new lock.")
@@ -272,7 +210,7 @@ def export_candidate(args, parent, bundle, firebase, revision, xcode, sdk, pods)
                   "bundle_id": bundle, "provisioning": profile, "version": info["CFBundleShortVersionString"],
                   "build": args.build_number, "xcode": xcode, "ios_sdk": sdk,
                   "flutter_revision": revision, "cocoapods": pods, "push": bool(firebase),
-                  "symbol_uuids": identifiers, "ipa_sha256": sha256(ipas[0]),
+                  "symbol_uuids": identifiers, "ipa_sha256": sha256(ipas[0]), "privacy_manifests": manifest_paths,
                   "api_base_url": args.api_base_url, "public_web_origin": args.public_web_origin}
         (staging / "release.json").write_text(json.dumps(report, indent=2) + "\n")
         staging.rename(candidate)
@@ -282,7 +220,6 @@ def export_candidate(args, parent, bundle, firebase, revision, xcode, sdk, pods)
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("prepare", help="Xcode Runner resource build phase")
     archive = sub.add_parser("build", help="Create and inspect a locally signed App Store export")
     archive.add_argument("--environment", choices=["qa", "production"], required=True)
     for name in ("team-id", "api-base-url", "public-web-origin", "build-number"):
@@ -291,10 +228,7 @@ def main():
     archive.add_argument("--firebase-plist", type=Path, help="External Firebase plist for the selected environment")
     args = parser.parse_args()
     try:
-        if args.command == "prepare":
-            prepare(os.environ)
-        else:
-            build(args)
+        build(args)
     except (OSError, ValueError, KeyError, plistlib.InvalidFileException, subprocess.CalledProcessError) as error:
         parser.exit(1, f"iOS build configuration: {error}\n")
 

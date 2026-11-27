@@ -286,7 +286,7 @@
 			name = "Configure RiderSync";
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "exec /usr/bin/python3 \"$SRCROOT/../tool/ios_archive.py\" prepare";
+			shellScript = "exec /usr/bin/python3 \"$SRCROOT/prepare_resources.py\"";
 		};
 /* End PBXShellScriptBuildPhase section */
 

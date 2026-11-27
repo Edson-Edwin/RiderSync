@@ -27,5 +27,7 @@ class RideVoiceBuildTest(unittest.TestCase):
             app_info = plistlib.loads((output / 'ios/Runner/Info.plist').read_bytes())
             self.assertEqual('RiderSync Voice', app_info['CFBundleDisplayName'])
             self.assertIn('NSMicrophoneUsageDescription', app_info)
-            self.assertIn('RIDERSYNC_BUNDLE_ID = io.ridersync.mobile.voice;',
-                          (output / 'ios/Runner.xcodeproj/project.pbxproj').read_text())
+            project = (output / 'ios/Runner.xcodeproj/project.pbxproj').read_text()
+            self.assertIn('RIDERSYNC_BUNDLE_ID = io.ridersync.mobile.voice;', project)
+            self.assertIn('RIDERSYNC_BUNDLE_ID = io.ridersync.mobile.voice.qa;', project)
+            self.assertTrue((output / 'ios/prepare_resources.py').is_file())

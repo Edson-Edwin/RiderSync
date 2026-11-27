@@ -4,7 +4,11 @@ import UniformTypeIdentifiers
 
 /// Re-encode selected pixels into a new JPEG. Source metadata stays in the picker's file.
 enum PhotoNormalizer {
-  enum Failure: String, Error { case invalid = "invalid_image", large = "image_too_large", encode = "image_failed" }
+  enum Failure: String, Error {
+    case invalid = "invalid_image"
+    case large = "image_too_large"
+    case encode = "image_failed"
+  }
 
   // A single queue bounds peak memory if two upload screens submit at once.
   private static let queue = DispatchQueue(label: "io.ridersync.mobile.photo", qos: .userInitiated)
@@ -55,7 +59,7 @@ enum PhotoNormalizer {
       }
       for quality in [0.85, 0.65, 0.45] {
         let data = NSMutableData()
-        guard let output = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
+        guard let output = CGImageDestinationCreateWithData(data as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil)
         else { throw Failure.encode }
         let properties = [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary
         CGImageDestinationAddImage(output, image, properties)

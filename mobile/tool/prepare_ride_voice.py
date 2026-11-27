@@ -31,9 +31,6 @@ def prepare(source: Path, output: Path) -> None:
         for filename in ('analysis_options.yaml', 'pubspec.yaml', 'pubspec.lock'):
             shutil.copy2(source / filename, output / filename)
 
-        (output / 'tool').mkdir()
-        shutil.copy2(source / 'tool/ios_archive.py', output / 'tool/ios_archive.py')
-
         pubspec = output / 'pubspec.yaml'
         text = pubspec.read_text()
         if text.count('\ndependencies:\n') != 1:

@@ -12,6 +12,7 @@ from unittest.mock import patch
 IOS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(IOS.parent / "tool"))
 import ios_archive as archive
+import prepare_resources as resources
 
 
 def encoded(**values):
@@ -20,27 +21,27 @@ def encoded(**values):
 
 class ReleaseSettingsTests(unittest.TestCase):
     def test_public_endpoints_and_reserved_destinations(self):
-        archive.validate_endpoint("https://api.ridersync.io/api/v1")
-        archive.validate_endpoint("https://www.ridersync.io:8443", origin=True)
+        resources.validate_endpoint("https://api.ridersync.io/api/v1")
+        resources.validate_endpoint("https://www.ridersync.io:8443", origin=True)
         for candidate in ["", "https://localhost", "http://ride.io", "https://0.0.0.0",
                           "https://127.0.0.1", "https://[::1]", "https://[::ffff:10.10.10.1]",
                           "https://api.example.com", "https://ride.invalid", "https://ride.local",
                           "https://10.0.2.2", "https://auth@ride.io", "https://ride.io?",
                           "https://ride.io#", "https://ride.io:99999", "https://ride.io\\@abc.io"]:
             with self.subTest(candidate=candidate), self.assertRaises(ValueError):
-                archive.validate_endpoint(candidate)
+                resources.validate_endpoint(candidate)
         with self.assertRaises(ValueError):
-            archive.validate_endpoint("https://qa.gateway.ridersync.io", production=True)
-        archive.validate_endpoint("https://qa.gateway.ridersync.io")
+            resources.validate_endpoint("https://qa.gateway.ridersync.io", production=True)
+        resources.validate_endpoint("https://qa.gateway.ridersync.io")
         with self.assertRaises(ValueError):
-            archive.validate_endpoint("https://ride.io/path", origin=True)
+            resources.validate_endpoint("https://ride.io/path", origin=True)
 
     def test_release_defines_must_contain_both_routes_and_no_duplicate(self):
         good = encoded(API_BASE_URL="https://gateway.ridersync.io", PUBLIC_WEB_ORIGIN="https://www.ridersync.io")
-        archive.release_defines(good)
+        resources.release_defines(good)
         for bad in ["", encoded(API_BASE_URL="https://gateway.ridersync.io"), good + "," + good, "%%%%"]:
             with self.subTest(value=bad), self.assertRaises(ValueError):
-                archive.release_defines(bad)
+                resources.release_defines(bad)
 
     def test_qa_and_production_get_distinct_bundle_ids(self):
         self.assertEqual("io.ridersync.mobile.qa", archive.bundle_for(archive.DEFAULT_BUNDLE, "qa"))
@@ -52,7 +53,7 @@ class ReleaseSettingsTests(unittest.TestCase):
     def test_signed_device_build_fails_before_packaging_missing_endpoints(self):
         for config in ["Release", "Profile"]:
             with self.assertRaises(ValueError):
-                archive.prepare({"PLATFORM_NAME": "iphoneos", "CONFIGURATION": config})
+                resources.prepare({"PLATFORM_NAME": "iphoneos", "CONFIGURATION": config})
 
     def test_optional_firebase_is_bundle_scoped_and_stale_copy_removed(self):
         with tempfile.TemporaryDirectory() as work:
@@ -64,15 +65,15 @@ class ReleaseSettingsTests(unittest.TestCase):
             env = {"PLATFORM_NAME": "iphonesimulator", "CONFIGURATION": "Debug",
                    "TARGET_BUILD_DIR": work, "UNLOCALIZED_RESOURCES_FOLDER_PATH": "Runner.app",
                    "PRODUCT_BUNDLE_IDENTIFIER": bundle, "RIDERSYNC_APS_ENVIRONMENT": "development",
-                   "RIDERSYNC_FIREBASE_PLIST": str(source), "CODE_SIGN_ENTITLEMENTS": archive.PUSH_ENTITLEMENTS}
-            archive.prepare(env)
-            packaged = root / "Runner.app" / archive.FIREBASE
+                   "RIDERSYNC_FIREBASE_PLIST": str(source), "CODE_SIGN_ENTITLEMENTS": resources.PUSH_ENTITLEMENTS}
+            resources.prepare(env)
+            packaged = root / "Runner.app" / resources.FIREBASE
             self.assertEqual(source.read_bytes(), packaged.read_bytes())
             for changes in [{"PRODUCT_BUNDLE_IDENTIFIER": "other"}, {"CODE_SIGN_ENTITLEMENTS": ""},
                             {"RIDERSYNC_FIREBASE_PLIST": ""}, {"RIDERSYNC_APS_ENVIRONMENT": ""}]:
                 with self.assertRaises(ValueError):
-                    archive.prepare(dict(env, **changes))
-            archive.prepare(dict(env, RIDERSYNC_FIREBASE_PLIST="", CODE_SIGN_ENTITLEMENTS=""))
+                    resources.prepare(dict(env, **changes))
+            resources.prepare(dict(env, RIDERSYNC_FIREBASE_PLIST="", CODE_SIGN_ENTITLEMENTS=""))
             self.assertFalse(packaged.exists())
 
     def test_export_checks_distribution_entitlements_and_identity(self):
