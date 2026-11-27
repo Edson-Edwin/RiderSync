@@ -3,13 +3,12 @@
 <plist version="1.0">
 <dict>
 	<key>FirebaseMessagingAutoInitEnabled</key><false/>
-	<key>UIBackgroundModes</key><array><string>remote-notification</string></array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>RiderSync</string>
+	<string>$(RIDERSYNC_DISPLAY_NAME)</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -17,7 +16,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>roadsync_mobile</string>
+	<string>RiderSync</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -50,9 +49,9 @@
 		</dict>
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Share your location with your ride group while RiderSync is open.</string>
+	<string>Show your position on the map or include it when you choose to share it with your ride group or an SOS contact.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Choose a photo for your rider profile.</string>
+	<string>Choose a photo for your rider profile, ride recap, or rental handover evidence.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo for your rider profile.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>

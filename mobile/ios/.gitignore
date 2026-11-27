@@ -32,3 +32,9 @@ Runner/GeneratedPluginRegistrant.*
 !default.mode2v3
 !default.pbxuser
 !default.perspectivev3
+
+# Signing identities, provider keys and local provisioning files.
+*.p8
+*.p12
+*.mobileprovision
+GoogleService-Info.plist
