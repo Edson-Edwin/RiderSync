@@ -43,6 +43,9 @@ def plan(matches, full=False, gps_pending=False):
 if __name__ == '__main__':
     values = plan(json.loads(os.environ['MATCHED_FILTERS']), os.environ.get('FULL_RUN') == 'true',
                   os.environ.get('GPS_PENDING') == 'true')
+    # GPS deployment belongs to main and is evaluated independently after CI Ready.
+    values['test_selection'] = json.dumps({key: value for key, value in values.items()
+                                           if key != 'catalyst'}, sort_keys=True)
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
         for key, value in values.items():
             output.write(f'{key}={value}\n')

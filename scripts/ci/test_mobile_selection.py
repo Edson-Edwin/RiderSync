@@ -55,6 +55,7 @@ class MobileSelectionTests(unittest.TestCase):
             'services/chat-service/AGENTS.md': set(),
             '.dockerignore': {'android'},
             'docker-bake.ci.hcl': {'android'},
+            'scripts/ci/reuse.py': QUALITY_CHECKS | {'android', 'ios'},
             '.github/mobile-ci-paths.yaml': QUALITY_CHECKS | {'android', 'ios'},
             'mobile/QA.md': set(),
             'services/ai-service/app.py': set(),
@@ -80,7 +81,7 @@ class MobileSelectionTests(unittest.TestCase):
             self.assertEqual(outputs[lane], '${{ steps.filter.outputs.' + lane + ' }}')
 
         job = jobs['quality']
-        self.assertEqual(job['if'], "needs.changes.outputs.quality == 'true'")
+        self.assertEqual(job['if'], "needs.changes.outputs.quality == 'true' && needs.changes.outputs.reused != 'true'")
         full = "needs.changes.outputs.all_quality == 'true'"
         unit = full + " || needs.changes.outputs.unit == 'true'"
         visual = full + " || needs.changes.outputs.visual == 'true'"
@@ -112,7 +113,8 @@ class MobileSelectionTests(unittest.TestCase):
         self.assertIn('github.event_name', group)
         self.assertIn('github.ref', group)
         ios = WORKFLOW['jobs']['ios']
-        self.assertEqual(ios['if'], "needs.changes.outputs.ios == 'true'")
+        self.assertIn("needs.changes.outputs.ios == 'true'", ios['if'])
+        self.assertIn("needs.changes.outputs.reused != 'true' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", ios['if'])
         self.assertEqual(ios['runs-on'], 'macos-26')
         self.assertNotIn('strategy', ios)
         self.assertEqual(ios['env']['EXTENDED'], "${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}")
@@ -154,6 +156,44 @@ class MobileSelectionTests(unittest.TestCase):
                            IOS='false', IOS_RESULT='skipped')
                 result = subprocess.run(['bash', '-ec', gate], env=env, capture_output=True)
                 self.assertEqual(result.returncode == 0, passed, result.stderr)
+
+    def test_reuse_checks_cover_selected_suites_and_record_direct_success_only(self):
+        jobs = WORKFLOW['jobs']
+        selector = jobs['changes']
+        reuse = next(step for step in selector['steps'] if step.get('id') == 'reuse')
+        self.assertIn("env.MIRRORED_PUSH == 'true'", reuse['if'])
+        self.assertIn("steps.filter.outcome", reuse['env']['CI_SELECTION'])
+        for lane in FILTERS:
+            self.assertIn(f"steps.filter.outputs.{lane} == 'true'", reuse['env']['CI_SELECTION'])
+        self.assertEqual(reuse['run'], "python3 scripts/ci/reuse.py mobile-qa.yml 'Mobile QA Ready'")
+        checkout = next(step for step in selector['steps'] if 'checkout@' in step.get('uses', ''))
+        self.assertIn('/scripts/ci/reuse.py', checkout['with']['sparse-checkout'])
+        self.assertIn("env.MIRRORED_PUSH == 'true'", checkout['if'])
+        self.assertEqual(selector['outputs']['selection_key'], '${{ steps.reuse.outputs.key }}')
+        self.assertEqual(selector['outputs']['reused'], '${{ steps.reuse.outputs.reused }}')
+        for lane in ('quality', 'android', 'ios'):
+            self.assertIn("needs.changes.outputs.reused != 'true'", jobs[lane]['if'])
+        self.assertIn('github.sha', WORKFLOW['concurrency']['group'])
+        self.assertEqual(WORKFLOW['concurrency']['cancel-in-progress'],
+                         "${{ !(" + selector['env']['MIRRORED_PUSH'][4:-3] + ") }}")
+        gate, receipt = jobs['ready']['steps']
+        self.assertEqual(receipt['name'], 'Verified selection ${{ needs.changes.outputs.selection_key }}')
+        self.assertEqual(receipt['if'], "needs.changes.outputs.selection_key != '' && needs.changes.outputs.reused == 'false'")
+
+        for default_branch, ios_selected, ios_result, android_result, expected in [
+            ('false', 'true', 'skipped', 'skipped', True),
+            ('true', 'true', 'success', 'skipped', True),
+            ('true', 'false', 'skipped', 'skipped', True),
+            ('true', 'true', 'skipped', 'skipped', False),
+            ('true', 'true', 'failure', 'skipped', False),
+            ('false', 'true', 'skipped', 'failure', False),
+        ]:
+            with self.subTest(default=default_branch, ios=ios_result, android=android_result):
+                env = dict(os.environ, SELECTION_RESULT='success', REUSED='true', QUALITY='true',
+                           ANDROID='true', IOS=ios_selected, QUALITY_RESULT='skipped',
+                           ANDROID_RESULT=android_result, IOS_RESULT=ios_result, DEFAULT_BRANCH=default_branch)
+                result = subprocess.run(['bash', '-ec', gate['run']], env=env, capture_output=True)
+                self.assertEqual(result.returncode == 0, expected, result.stderr)
 
     def test_ios_gate_propagates_failure_cancellation_and_bad_selection(self):
         gate = WORKFLOW['jobs']['ready']['steps'][0]['run']

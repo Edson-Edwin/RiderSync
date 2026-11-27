@@ -12,8 +12,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-qa-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: mobile-qa-${{ github.event_name }}-${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/microservices') && github.sha || github.ref }}
+  cancel-in-progress: ${{ !(github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/microservices')) }}
 
 env:
   # Exact SDK used to validate this repository; upgrade with its regression suite.
@@ -29,10 +29,13 @@ jobs:
       pull-requests: read
       actions: read
     env:
+      MIRRORED_PUSH: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/microservices') }}
       # GitHub's PR files API stops at 3,000 files. An unknown count also
       # requires a full run because the changed-file list may be incomplete.
       USE_PR_FILES: ${{ github.event_name == 'pull_request' && github.event.pull_request.changed_files > 0 && github.event.pull_request.changed_files < 3000 }}
     outputs:
+      selection_key: ${{ steps.reuse.outputs.key }}
+      reused: ${{ steps.reuse.outputs.reused }}
       quality: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.shared == 'true' || steps.filter.outputs.unit == 'true' || steps.filter.outputs.visual == 'true' }}
       all_quality: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.shared == 'true' }}
       unit: ${{ steps.filter.outputs.unit }}
@@ -54,11 +57,13 @@ jobs:
       # PRs use the changed-files API. Pushes compare with the last passing
       # branch run so cancelling an earlier build cannot discard its changes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: env.USE_PR_FILES == 'true' || steps.base.outputs.sha != ''
+        if: env.USE_PR_FILES == 'true' || steps.base.outputs.sha != '' || env.MIRRORED_PUSH == 'true'
         with:
-          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+          fetch-depth: ${{ steps.base.outputs.sha != '' && '0' || '1' }}
           sparse-checkout-cone-mode: false
-          sparse-checkout: /.github/mobile-ci-paths.yaml
+          sparse-checkout: |
+            /.github/mobile-ci-paths.yaml
+            /scripts/ci/reuse.py
           persist-credentials: false
       - name: Use the baseline only if it belongs to this revision's history
         id: compare
@@ -76,9 +81,21 @@ jobs:
           filters: .github/mobile-ci-paths.yaml
           predicate-quantifier: some-with-excludes
           base: ${{ steps.compare.outputs.sha || github.ref }}
+      - name: Check for an identical verified mobile selection
+        id: reuse
+        if: env.MIRRORED_PUSH == 'true' && (steps.filter.outcome == 'skipped' || steps.filter.outputs.changes != '[]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Fingerprint the same filter inputs used by the job and Flutter step guards.
+          CI_SELECTION: >-
+            {"full":${{ steps.filter.outcome == 'skipped' }},"shared":${{ steps.filter.outputs.shared == 'true' }},
+             "unit":${{ steps.filter.outputs.unit == 'true' }},"visual":${{ steps.filter.outputs.visual == 'true' }},
+             "android":${{ steps.filter.outputs.android == 'true' }},"ios":${{ steps.filter.outputs.ios == 'true' }}}
+        run: python3 scripts/ci/reuse.py mobile-qa.yml 'Mobile QA Ready'
+
   quality:
     needs: changes
-    if: needs.changes.outputs.quality == 'true'
+    if: needs.changes.outputs.quality == 'true' && needs.changes.outputs.reused != 'true'
     name: Flutter, accessibility, visuals and APK budget
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -144,7 +161,7 @@ jobs:
 
   android:
     needs: changes
-    if: needs.changes.outputs.android == 'true'
+    if: needs.changes.outputs.android == 'true' && needs.changes.outputs.reused != 'true'
     name: Android ${{ matrix.api }} real-service end-to-end
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -184,6 +201,8 @@ jobs:
               max-parallelism = 2
       - name: Build isolated backend images
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
         with:
           source: .
           files: docker-bake.ci.hcl
@@ -233,7 +252,10 @@ jobs:
   ios:
     name: iOS native and Flutter simulator smoke
     needs: changes
-    if: needs.changes.outputs.ios == 'true'
+    # The default branch must resolve and publish its own native lockfiles.
+    if: >-
+      needs.changes.outputs.ios == 'true' &&
+      (needs.changes.outputs.reused != 'true' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     runs-on: macos-26
     timeout-minutes: 90
     env:
@@ -258,6 +280,9 @@ jobs:
         run: |
           xcodebuild -version
           echo "$GITHUB_WORKSPACE/.flutter-sdk/bin" >> "$GITHUB_PATH"
+          if [[ "$(pod --version 2>/dev/null)" == 1.16.2 ]]; then
+            exit 0
+          fi
           export GEM_HOME="$RUNNER_TEMP/ridersync-ios-gems"
           export GEM_PATH="$GEM_HOME"
           gem install cocoapods --version 1.16.2 --no-document
@@ -301,6 +326,8 @@ jobs:
     steps:
       - name: Require every mobile lane to pass
         env:
+          REUSED: ${{ needs.changes.outputs.reused }}
+          DEFAULT_BRANCH: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
           SELECTION_RESULT: ${{ needs.changes.result }}
           QUALITY: ${{ needs.changes.outputs.quality }}
           ANDROID: ${{ needs.changes.outputs.android }}
@@ -316,6 +343,15 @@ jobs:
               *) echo "$1 selected=$2 result=$3" >&2; return 1 ;;
             esac
           }
+          if [[ "$REUSED" == true ]]; then
+            # Native lockfiles are still collected by the default branch's iOS job.
+            QUALITY=false
+            ANDROID=false
+            if [[ "$DEFAULT_BRANCH" != true ]]; then IOS=false; fi
+          fi
           require_lane quality "$QUALITY" "$QUALITY_RESULT"
           require_lane android "$ANDROID" "$ANDROID_RESULT"
           require_lane ios "$IOS" "$IOS_RESULT"
+      - name: Verified selection ${{ needs.changes.outputs.selection_key }}
+        if: needs.changes.outputs.selection_key != '' && needs.changes.outputs.reused == 'false'
+        run: 'true'

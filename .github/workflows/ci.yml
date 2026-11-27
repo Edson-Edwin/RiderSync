@@ -14,8 +14,10 @@ name: RiderSync CI
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # Serialize each branch while GPS releases are enabled. Otherwise a newer main
+  # deployment can be displaced by an older SHA reaching the deployment job later.
+  group: ci-${{ github.event_name }}-${{ vars.CATALYST_GPS_ENABLED != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/microservices') && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && (vars.CATALYST_GPS_ENABLED == 'true' || github.event_name != 'push' || github.ref != 'refs/heads/microservices') }}
 jobs:
   changes:
     name: Detect Changes
@@ -25,6 +27,8 @@ jobs:
       pull-requests: read
       actions: read
     outputs:
+      selection_key: ${{ steps.reuse.outputs.key }}
+      reused: ${{ steps.reuse.outputs.reused }}
       pipeline: ${{ steps.plan.outputs.pipeline }}
       required: ${{ steps.plan.outputs.required }}
       frontend: ${{ steps.plan.outputs.frontend }}
@@ -45,6 +49,7 @@ jobs:
         sparse-checkout: |
           /.github/ci-paths.yaml
           /scripts/ci/plan.py
+          /scripts/ci/reuse.py
     - name: Compare pushes with the last successful branch run
       id: base
       if: ${{ github.event_name == 'push' }}
@@ -91,11 +96,18 @@ jobs:
         FULL_RUN: ${{ steps.filter.outcome == 'skipped' }}
         GPS_PENDING: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CATALYST_GPS_ENABLED == 'true' && (steps.base.outputs.gps == '' || steps.gps-filter.outputs.catalyst == 'true') }}
       run: python3 scripts/ci/plan.py
+    - name: Check for the same verified tests on the sibling branch
+      id: reuse
+      if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/microservices') && steps.plan.outputs.required != '[]' }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CI_SELECTION: ${{ steps.plan.outputs.test_selection }}
+      run: python3 scripts/ci/reuse.py ci.yml 'CI Ready'
     timeout-minutes: 5
   test-frontend:
     name: Test Frontend (${{ matrix.project }})
     needs: changes
-    if: ${{ needs.changes.outputs.frontend == 'true' }}
+    if: ${{ needs.changes.outputs.reused != 'true' && needs.changes.outputs.frontend == 'true' }}
     # Use the macOS WebKit port for mobile WebGL; Linux WPE stalls animation frames.
     strategy:
       fail-fast: false
@@ -157,7 +169,7 @@ jobs:
   test-go:
     name: Test Go Services
     needs: changes
-    if: ${{ needs.changes.outputs.go != '[]' }}
+    if: ${{ needs.changes.outputs.reused != 'true' && needs.changes.outputs.go != '[]' }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -197,7 +209,7 @@ jobs:
   test-python:
     name: Test Python Services
     needs: changes
-    if: ${{ needs.changes.outputs.python == 'true' }}
+    if: ${{ needs.changes.outputs.reused != 'true' && needs.changes.outputs.python == 'true' }}
     runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -218,7 +230,7 @@ jobs:
   test-java:
     name: Test Java Services
     needs: changes
-    if: ${{ needs.changes.outputs.java != '[]' }}
+    if: ${{ needs.changes.outputs.reused != 'true' && needs.changes.outputs.java != '[]' }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -269,7 +281,7 @@ jobs:
   test-realtime-deployment:
     name: Test Realtime Deployment and Recovery
     needs: changes
-    if: ${{ needs.changes.outputs.realtime == 'true' }}
+    if: ${{ needs.changes.outputs.reused != 'true' && needs.changes.outputs.realtime == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -288,6 +300,8 @@ jobs:
             max-parallelism = 2
     - name: Build cached deployment test images
       uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+      env:
+        DOCKER_BUILD_RECORD_UPLOAD: 'false'
       with:
         source: .
         files: docker-bake.ci.hcl
@@ -304,7 +318,7 @@ jobs:
   test-hybrid-deployment:
     name: Test Render Catalyst Aiven Integration
     needs: changes
-    if: ${{ needs.changes.outputs.hybrid == 'true' }}
+    if: ${{ needs.changes.outputs.reused != 'true' && needs.changes.outputs.hybrid == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -335,6 +349,8 @@ jobs:
             max-parallelism = 2
     - name: Build cached deployment test images
       uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+      env:
+        DOCKER_BUILD_RECORD_UPLOAD: 'false'
       with:
         source: .
         files: docker-bake.ci.hcl
@@ -351,7 +367,7 @@ jobs:
   test-pipeline:
     name: Validate CI and Catalyst tooling
     needs: changes
-    if: ${{ needs.changes.outputs.pipeline == 'true' }}
+    if: ${{ needs.changes.outputs.reused != 'true' && needs.changes.outputs.pipeline == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -396,14 +412,20 @@ jobs:
         results = json.loads(os.environ['RESULTS'])
         if results['changes']['result'] != 'success':
             raise SystemExit('CI change detection did not succeed.')
-        required = {'changes', *json.loads(results['changes']['outputs']['required'])}
-        for name in required | results.keys():
+        outputs = results['changes']['outputs']
+        selected = set(json.loads(outputs['required']))
+        reused = outputs.get('reused') == 'true'
+        required = {'changes'} if reused else {'changes', *selected}
+        for name in selected | required | results.keys():
             expected = 'success' if name in required else 'skipped'
             actual = results.get(name, {}).get('result', 'missing')
             if actual != expected:
                 raise SystemExit(f'{name}: expected {expected}, got {actual}')
-        print('All selected checks passed.')
+        print('Selected checks passed on the sibling branch.' if reused else 'All selected checks passed.')
         PYCODE
+    - name: Verified selection ${{ needs.changes.outputs.selection_key }}
+      if: ${{ github.run_attempt == '1' && needs.changes.outputs.selection_key != '' && needs.changes.outputs.reused == 'false' }}
+      run: echo "Recorded the tests completed by this run."
   deploy-gps:
     name: Deploy GPS
     needs: [changes, ci-ready]

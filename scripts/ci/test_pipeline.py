@@ -41,6 +41,16 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("needs.changes.result == 'success'", condition)
         self.assertIn("needs.changes.outputs.catalyst == 'true'", condition)
 
+    def test_gps_release_pushes_keep_branch_order(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
+        concurrency = workflow['concurrency']
+        # Match the deployment switch used by deploy-gps. The SHA group is only
+        # reachable when releases are disabled; main never cancels a running push.
+        self.assertIn("vars.CATALYST_GPS_ENABLED != 'true' && github.event_name == 'push'", concurrency['group'])
+        self.assertIn("(github.ref == 'refs/heads/main' || github.ref == 'refs/heads/microservices') && github.sha || github.ref", concurrency['group'])
+        self.assertIn("github.ref != 'refs/heads/main' && (vars.CATALYST_GPS_ENABLED == 'true' ||", concurrency['cancel-in-progress'])
+        self.assertIn("github.event_name != 'push' || github.ref != 'refs/heads/microservices'", concurrency['cancel-in-progress'])
+
     def test_new_frontend_push_does_not_lose_pending_gps_release(self):
         result = plan(['frontend'], gps_pending=True)
         self.assertEqual(result['catalyst'], 'true')
@@ -106,7 +116,8 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(result[key], 'true')
 
     def test_changes_to_selection_get_full_validation(self):
-        for path in ['.github/workflows/ci.yml', '.github/ci-paths.yaml', 'scripts/ci/plan.py']:
+        for path in ['.github/workflows/ci.yml', '.github/ci-paths.yaml',
+                     'scripts/ci/plan.py', 'scripts/ci/reuse.py']:
             self.assertEqual(selected(path), plan([], full=True))
 
     def test_shared_inputs_select_their_consumers(self):
@@ -171,6 +182,51 @@ class PipelineTests(unittest.TestCase):
                                         capture_output=True)
                 self.assertEqual(result.returncode == 0, status == 'success', result.stderr)
 
+    def test_cross_branch_proof_covers_only_the_selected_tests(self):
+        def emitted_selection(filters, gps_pending=False):
+            with tempfile.TemporaryDirectory() as directory:
+                output = Path(directory, 'output')
+                subprocess.run(['python3', str(ROOT / 'scripts/ci/plan.py')], check=True, env={
+                    **os.environ, 'MATCHED_FILTERS': json.dumps(filters), 'FULL_RUN': 'false',
+                    'GPS_PENDING': str(gps_pending).lower(), 'GITHUB_OUTPUT': str(output)})
+                values = dict(line.split('=', 1) for line in output.read_text().splitlines())
+                return json.loads(values['test_selection'])
+
+        current = emitted_selection(['frontend-unit'])
+        self.assertEqual(current, {key: value for key, value in plan(['frontend-unit']).items()
+                                   if key != 'catalyst'})
+        self.assertEqual(current, emitted_selection(['frontend-unit'], gps_pending=True))
+        self.assertNotEqual(current, emitted_selection(['frontend']))
+        self.assertNotEqual(emitted_selection(['hybrid']), emitted_selection(['browser_publication']))
+        self.assertNotEqual(emitted_selection(['gps-service']), emitted_selection(['chat-service']))
+
+    def test_reused_ci_checks_must_be_skipped_and_cannot_issue_a_new_proof(self):
+        jobs = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())['jobs']
+        gate = jobs['ci-ready']
+        selected_jobs = set(gate['needs']) - {'changes'}
+        for job_id in selected_jobs:
+            self.assertIn("needs.changes.outputs.reused != 'true'", jobs[job_id]['if'])
+        self.assertNotIn('reused', jobs['deploy-gps']['if'])
+        marker = gate['steps'][-1]
+        self.assertEqual(marker['name'], 'Verified selection ${{ needs.changes.outputs.selection_key }}')
+        self.assertIn("needs.changes.outputs.reused == 'false'", marker['if'])
+        self.assertIn("github.run_attempt == '1'", marker['if'])
+        needs = {job_id: {'result': 'skipped'} for job_id in selected_jobs}
+        needs['changes'] = {'result': 'success', 'outputs': {**plan(['python']), 'reused': 'true'}}
+        for changes, test, expected in [('success', 'skipped', True), ('failure', 'skipped', False),
+                                        ('success', 'failure', False), ('success', 'cancelled', False),
+                                        ('success', 'missing', False)]:
+            with self.subTest(changes=changes, test=test):
+                needs['changes']['result'] = changes
+                if test == 'missing':
+                    del needs['test-python']
+                else:
+                    needs['test-python']['result'] = test
+                result = subprocess.run(['bash', '-ec', gate['steps'][0]['run']],
+                                        env={**os.environ, 'RESULTS': json.dumps(needs)},
+                                        capture_output=True)
+                self.assertEqual(result.returncode == 0, expected, result.stderr)
+
     def test_catalyst_token_stays_in_the_deployment_environment(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
         deploy = workflow['jobs']['deploy-gps']
@@ -220,7 +276,7 @@ class PipelineTests(unittest.TestCase):
         checkout = workflow['jobs']['changes']['steps'][0]['with']
         self.assertEqual(checkout['fetch-depth'], "${{ github.event_name == 'push' && '0' || '1' }}")
         self.assertEqual(set(checkout['sparse-checkout'].splitlines()), {
-            '/.github/ci-paths.yaml', '/scripts/ci/plan.py'})
+            '/.github/ci-paths.yaml', '/scripts/ci/plan.py', '/scripts/ci/reuse.py'})
         self.assertFalse(checkout['persist-credentials'])
 
     def test_no_laptop_or_registry_publish_in_workflows(self):

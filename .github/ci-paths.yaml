@@ -3,6 +3,7 @@ full:
 - .github/workflows/ci.yml
 - .github/ci-paths.yaml
 - scripts/ci/plan.py
+- scripts/ci/reuse.py
 pipeline:
 - deploy/identity/**
 - .github/workflows/*.yml

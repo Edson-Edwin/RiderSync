@@ -2,6 +2,7 @@
 shared:
   - '.github/workflows/mobile-qa.yml'
   - '.github/mobile-ci-paths.yaml'
+  - 'scripts/ci/reuse.py'
   - 'mobile/.metadata'
   - 'mobile/pubspec*'
   - 'mobile/lib/**'
@@ -18,6 +19,7 @@ shared:
 ios:
   - '.github/workflows/mobile-qa.yml'
   - '.github/mobile-ci-paths.yaml'
+  - 'scripts/ci/reuse.py'
   - 'mobile/.metadata'
   - 'mobile/pubspec*'
   - 'mobile/lib/**'
