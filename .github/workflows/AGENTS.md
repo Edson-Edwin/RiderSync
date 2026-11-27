@@ -1,6 +1,6 @@
 # GitHub Actions workflows
 
-Read a changed job together with its callers, `needs`, permissions, and final status job. `ci.yml` derives service selection from [path filters](../ci-paths.yaml) and the [CI planner](../../scripts/ci/plan.py). `mobile-qa.yml` has separate triggers and Android API 31 and 35 jobs. Check both workflows when changing shared build inputs.
+Read a changed job together with its callers, `needs`, permissions, and final status job. `ci.yml` derives service selection from [path filters](../ci-paths.yaml) and the [CI planner](../../scripts/ci/plan.py). `mobile-qa.yml` has separate triggers, Android API 31 and 35 jobs, and an unsigned iOS smoke job. Relevant PRs exercise one iPhone. Scheduled and manual runs exercise the wider matrix serially. Check both workflows when changing shared build inputs.
 
 - Keep PR validation read-only, pin third-party actions to reviewed revisions, and scope secrets to the steps and environment that consume them. Keep the GPS deployment restricted to the enabled Catalyst environment and the current tested revision of main.
 - When adding a job, update its filters and aggregate status dependencies together. Test an affected change and an unrelated change, including a failed selected job and a legitimately skipped job.

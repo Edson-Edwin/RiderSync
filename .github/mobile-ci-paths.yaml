@@ -8,14 +8,25 @@ shared:
   - 'mobile/assets/**'
   - 'mobile/android/**'
   - 'mobile/integration_test/**'
+  - '!mobile/integration_test/ios_smoke_test.dart'
   - 'mobile/tool/qa.py'
   - 'mobile/tool/local_device_backend.py'
   - 'mobile/tool/backend_smoke.py'
   - 'mobile/tool/android_ui.py'
   - 'tests/render/smoke.py'
 
-quality:
+ios:
+  - '.github/workflows/mobile-qa.yml'
+  - '.github/mobile-ci-paths.yaml'
+  - 'mobile/.metadata'
+  - 'mobile/pubspec*'
+  - 'mobile/lib/**'
+  - 'mobile/assets/**'
   - 'mobile/ios/**'
+  - 'mobile/integration_test/ios_smoke_test.dart'
+  - 'mobile/test_support/**'
+  - 'mobile/tool/ios_simulator*.py'
+  - 'mobile/tool/ios_archive*'
 
 unit:
   - 'mobile/analysis_options.yaml'

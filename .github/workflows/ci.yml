@@ -368,9 +368,10 @@ jobs:
     - run: python3 -m unittest discover -s deploy/catalyst/ci -p 'test_*.py'
     - run: python3 -m pip install PyYAML==6.0.3
     - run: python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+    - run: python3 -m unittest discover -s mobile/ios/tests -p 'test_*.py'
     - run: python3 scripts/ci/validate-hybrid.py
     - name: Lint GitHub workflow syntax
-      run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
+      run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
   ci-ready:
     name: CI Ready
     needs:

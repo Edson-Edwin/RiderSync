@@ -72,22 +72,34 @@ Future<void> iphoneOfflineJourney(WidgetTester tester) async {
     ApiClient.client = fixtureClient;
     await SecureStorage.saveTokens(accessToken: token('qa-owner'));
     await open(const OfflineRidePackScreen(rideId: 'qa-ride'));
+    final packScroll = find
+        .descendant(
+            of: find.byType(OfflineRidePackScreen),
+            matching: find.byType(Scrollable))
+        .first;
     final save = find.text('Save on this device');
-    await waitFor(find.text('Choose contacts to keep on this device'));
+    await waitFor(find.text('Check for changes'));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(save.hitTestable(), 160,
-        scrollable: find.byType(Scrollable).first);
+        scrollable: packScroll);
     await tester.pumpAndSettle();
     await tester.tap(save);
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, 1800));
-    await waitFor(find.text('Saved on this device'));
+    await tester.scrollUntilVisible(
+        find.text('Saved on this device').hitTestable(), -280,
+        scrollable: packScroll);
     offline = true;
     await open(const OfflineRidePacksScreen());
     final ride = find.text('Simulator ride');
     await waitFor(ride);
     await tester.tap(ride);
-    await waitFor(find.textContaining('1. Meeting entrance'));
-    await waitFor(find.textContaining('Showing your saved copy'));
+    await tester.pumpAndSettle();
+    await waitFor(find.text('Saved on this device'));
+    for (final label in ['1. Meeting entrance', 'Showing your saved copy']) {
+      await tester.scrollUntilVisible(
+          find.textContaining(label).hitTestable(), 160,
+          scrollable: packScroll);
+    }
     await tester.pumpWidget(const SizedBox());
     await SecureStorage.clearTokens();
     await SecureStorage.saveTokens(accessToken: token('qa-second'));

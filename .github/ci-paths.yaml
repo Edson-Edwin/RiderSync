@@ -9,6 +9,11 @@ pipeline:
 - .github/workflows/*.yaml
 - .github/*paths.yaml
 - scripts/ci/**
+- mobile/ios/**
+- mobile/tool/ios_archive.py
+- mobile/tool/ios_simulator*.py
+- mobile/tool/backend_smoke.py
+- mobile/integration_test/support/local_qa_backend.dart
 - deploy/catalyst/**
 - deploy/aiven/topics.json
 - render.hybrid*.yaml

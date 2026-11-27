@@ -33,10 +33,11 @@ jobs:
       # requires a full run because the changed-file list may be incomplete.
       USE_PR_FILES: ${{ github.event_name == 'pull_request' && github.event.pull_request.changed_files > 0 && github.event.pull_request.changed_files < 3000 }}
     outputs:
-      quality: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.shared == 'true' || steps.filter.outputs.quality == 'true' || steps.filter.outputs.unit == 'true' || steps.filter.outputs.visual == 'true' }}
-      all_quality: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.shared == 'true' || steps.filter.outputs.quality == 'true' }}
+      quality: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.shared == 'true' || steps.filter.outputs.unit == 'true' || steps.filter.outputs.visual == 'true' }}
+      all_quality: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.shared == 'true' }}
       unit: ${{ steps.filter.outputs.unit }}
       visual: ${{ steps.filter.outputs.visual }}
+      ios: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.ios == 'true' }}
       android: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.shared == 'true' || steps.filter.outputs.android == 'true' }}
     steps:
       - name: Find the last passing push for this branch
@@ -229,14 +230,72 @@ jobs:
             mobile/build/qa/**/native/**
             mobile/build/qa/device-diagnostics/**
 
+  ios:
+    name: iOS native and Flutter simulator smoke
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      EXTENDED: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    steps:
+      - name: Record start of hosted runner work
+        run: echo "IOS_RUNNER_STARTED_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: flutter/flutter
+          ref: ${{ env.FLUTTER_REVISION }}
+          path: .flutter-sdk
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Configure simulator toolchain
+        run: |
+          xcodebuild -version
+          echo "$GITHUB_WORKSPACE/.flutter-sdk/bin" >> "$GITHUB_PATH"
+          export GEM_HOME="$RUNNER_TEMP/ridersync-ios-gems"
+          export GEM_PATH="$GEM_HOME"
+          gem install cocoapods --version 1.16.2 --no-document
+          echo "$GEM_HOME/bin" >> "$GITHUB_PATH"
+          echo "GEM_HOME=$GEM_HOME" >> "$GITHUB_ENV"
+          echo "GEM_PATH=$GEM_PATH" >> "$GITHUB_ENV"
+      - name: Run isolated simulator journeys
+        run: |
+          if [[ "$EXTENDED" == true ]]; then
+            python3 mobile/tool/ios_simulator.py --extended
+          else
+            python3 mobile/tool/ios_simulator.py
+          fi
+      - name: Collect resolved native locks from the verified default branch
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request'
+        run: |
+          cp mobile/ios/Podfile.lock mobile/build/qa/ios/Podfile.lock
+          cp mobile/ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved mobile/build/qa/ios/Package.resolved
+      - name: Publish simulator evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mobile-ios-simulator-evidence
+          path: |
+            mobile/build/qa/ios/summary.json
+            mobile/build/qa/ios/Podfile.lock
+            mobile/build/qa/ios/Package.resolved
+          retention-days: 14
+
   ready:
     name: Mobile QA Ready
     # An explicitly empty successful plan needs no additional runner.
     if: >-
       always() && !(needs.changes.result == 'success' &&
       needs.changes.outputs.quality == 'false' && needs.quality.result == 'skipped' &&
-      needs.changes.outputs.android == 'false' && needs.android.result == 'skipped')
-    needs: [changes, quality, android]
+      needs.changes.outputs.android == 'false' && needs.android.result == 'skipped' &&
+      needs.changes.outputs.ios == 'false' && needs.ios.result == 'skipped')
+    needs: [changes, quality, android, ios]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -245,6 +304,8 @@ jobs:
           SELECTION_RESULT: ${{ needs.changes.result }}
           QUALITY: ${{ needs.changes.outputs.quality }}
           ANDROID: ${{ needs.changes.outputs.android }}
+          IOS: ${{ needs.changes.outputs.ios }}
+          IOS_RESULT: ${{ needs.ios.result }}
           QUALITY_RESULT: ${{ needs.quality.result }}
           ANDROID_RESULT: ${{ needs.android.result }}
         run: |
@@ -257,3 +318,4 @@ jobs:
           }
           require_lane quality "$QUALITY" "$QUALITY_RESULT"
           require_lane android "$ANDROID" "$ANDROID_RESULT"
+          require_lane ios "$IOS" "$IOS_RESULT"

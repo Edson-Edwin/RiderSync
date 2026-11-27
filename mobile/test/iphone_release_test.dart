@@ -32,9 +32,11 @@ void main() {
     await SecureStorage.prepareIosInstallation();
     expect(await SecureStorage.getAccessToken(), 'current-account');
   });
-  testWidgets('offline pack journey with a simulated transport',
+  testWidgets('offline pack journey with a simulated transport and large type',
       (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
+    tester.platformDispatcher.textScaleFactorTestValue = 3.2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await iphoneOfflineJourney(tester);
   });
 }

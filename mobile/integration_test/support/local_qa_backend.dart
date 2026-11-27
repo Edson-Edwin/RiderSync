@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:http/http.dart' as http;
 
 /// Opt-in credentials for the disposable local stack. No production defaults.
@@ -20,10 +21,7 @@ class LocalQaConfig {
   factory LocalQaConfig.fromEnvironment() {
     const enabled = bool.fromEnvironment('QA_ALLOW_LOCAL_TESTS');
     const rawBase = String.fromEnvironment('API_BASE_URL');
-    const email = String.fromEnvironment('QA_EMAIL');
-    const password = String.fromEnvironment('QA_PASSWORD');
-    const ownerEmail = String.fromEnvironment('QA_OWNER_EMAIL');
-    const ownerPassword = String.fromEnvironment('QA_OWNER_PASSWORD');
+    const loginFile = String.fromEnvironment('QA_IOS_LOGIN_FILE');
     const rentalId = String.fromEnvironment('QA_RENTAL_LISTING_ID');
     const requestedRun = String.fromEnvironment('QA_RUN_ID');
     const manifestId = String.fromEnvironment('QA_MANIFEST_ID');
@@ -39,8 +37,33 @@ class LocalQaConfig {
         base.hasFragment ||
         base.userInfo.isNotEmpty) {
       throw StateError(
-          'Native QA requires QA_ALLOW_LOCAL_TESTS=true and an HTTP loopback API_BASE_URL ending /api/v1. Forward device port with adb reverse; production hosts are rejected.');
+          'Native QA requires QA_ALLOW_LOCAL_TESTS=true and an HTTP loopback API_BASE_URL ending /api/v1. Use the launcher port on an iOS simulator or adb reverse on Android.');
     }
+    var logins = <String, String>{};
+    if (loginFile.isNotEmpty) {
+      if (!Platform.isIOS ||
+          !const bool.fromEnvironment('RIDERSYNC_IOS_QA') ||
+          !RegExp(r'^ridersync-qa-[a-zA-Z0-9_-]+\.json$').hasMatch(loginFile)) {
+        throw StateError('The disposable iOS QA login file is invalid.');
+      }
+      // Documents survives the simulator's installation of the test bundle.
+      final file =
+          File('${Directory.systemTemp.parent.path}/Documents/$loginFile');
+      try {
+        logins = Map<String, String>.from(
+            jsonDecode(file.readAsStringSync()) as Map);
+      } finally {
+        if (file.existsSync()) file.deleteSync();
+      }
+    }
+    final email =
+        logins['QA_EMAIL'] ?? const String.fromEnvironment('QA_EMAIL');
+    final password =
+        logins['QA_PASSWORD'] ?? const String.fromEnvironment('QA_PASSWORD');
+    final ownerEmail = logins['QA_OWNER_EMAIL'] ??
+        const String.fromEnvironment('QA_OWNER_EMAIL');
+    final ownerPassword = logins['QA_OWNER_PASSWORD'] ??
+        const String.fromEnvironment('QA_OWNER_PASSWORD');
     if (!email.endsWith('@mobile.test') ||
         !ownerEmail.endsWith('@mobile.test') ||
         email == ownerEmail ||

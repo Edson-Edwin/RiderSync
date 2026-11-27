@@ -207,6 +207,8 @@ class PipelineTests(unittest.TestCase):
                                          "${{ matrix.project == 'webkit-mobile' && 'macos-15' || 'ubuntu-24.04' }}")
                         self.assertEqual(job['strategy']['matrix']['project'],
                                          '${{ fromJSON(needs.changes.outputs.frontend_projects) }}')
+                    elif path.name == 'mobile-qa.yml' and job_id == 'ios':
+                        self.assertEqual(job['runs-on'], 'macos-26')
                     else:
                         self.assertEqual(job['runs-on'], 'ubuntu-24.04')
                 for step in job.get('steps', []):

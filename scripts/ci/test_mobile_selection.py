@@ -25,20 +25,22 @@ def selected_lanes(*files):
                 lanes.add(key)
                 break
     if 'shared' in lanes:
-        return QUALITY_CHECKS | {'android'}
-    if 'quality' in lanes:
-        lanes.remove('quality')
-        lanes.update(QUALITY_CHECKS)
+        lanes.remove('shared')
+        lanes.update(QUALITY_CHECKS | {'android'})
     return lanes
 
 
 class MobileSelectionTests(unittest.TestCase):
     def test_inputs_select_the_lanes_that_use_them(self):
         cases = {
-            'mobile/lib/example.dart': QUALITY_CHECKS | {'android'},
-            'mobile/pubspec.lock': QUALITY_CHECKS | {'android'},
+            'mobile/lib/example.dart': QUALITY_CHECKS | {'android', 'ios'},
+            'mobile/pubspec.lock': QUALITY_CHECKS | {'android', 'ios'},
             'mobile/integration_test/app_flows_test.dart': QUALITY_CHECKS | {'android'},
-            'mobile/ios/Runner/Info.plist': QUALITY_CHECKS,
+            'mobile/ios/Runner/Info.plist': {'ios'},
+            'mobile/android/app/build.gradle.kts': QUALITY_CHECKS | {'android'},
+            'mobile/tool/ios_simulator.py': {'ios', 'unit'},
+            'mobile/integration_test/ios_smoke_test.dart': {'ios', 'unit'},
+            'mobile/test_support/iphone_offline_journey.dart': {'ios', 'unit'},
             'mobile/test/login_test.dart': {'unit'},
             'mobile/test/goldens/login.png': {'unit'},
             'mobile/tool/probes/nested.dart': {'unit'},
@@ -53,7 +55,7 @@ class MobileSelectionTests(unittest.TestCase):
             'services/chat-service/AGENTS.md': set(),
             '.dockerignore': {'android'},
             'docker-bake.ci.hcl': {'android'},
-            '.github/mobile-ci-paths.yaml': QUALITY_CHECKS | {'android'},
+            '.github/mobile-ci-paths.yaml': QUALITY_CHECKS | {'android', 'ios'},
             'mobile/QA.md': set(),
             'services/ai-service/app.py': set(),
             'docs/guide.md': set(),
@@ -70,7 +72,7 @@ class MobileSelectionTests(unittest.TestCase):
     def test_quality_commands_and_toolchains_follow_selected_checks(self):
         jobs = WORKFLOW['jobs']
         outputs = jobs['changes']['outputs']
-        all_quality = "steps.filter.outcome == 'skipped' || steps.filter.outputs.shared == 'true' || steps.filter.outputs.quality == 'true'"
+        all_quality = "steps.filter.outcome == 'skipped' || steps.filter.outputs.shared == 'true'"
         self.assertEqual(outputs['all_quality'], '${{ ' + all_quality + ' }}')
         self.assertEqual(outputs['quality'], '${{ ' + all_quality +
                          " || steps.filter.outputs.unit == 'true' || steps.filter.outputs.visual == 'true' }}")
@@ -102,13 +104,20 @@ class MobileSelectionTests(unittest.TestCase):
         path_filter = next(step for step in changes['steps'] if step.get('id') == 'filter')
         self.assertIn("env.USE_PR_FILES == 'true'", path_filter['if'])
         self.assertEqual(path_filter['with']['predicate-quantifier'], 'some-with-excludes')
-        for lane in ('quality', 'android'):
+        for lane in ('quality', 'android', 'ios'):
             self.assertIn("steps.filter.outcome == 'skipped'", changes['outputs'][lane])
         self.assertIn('schedule', events)
         self.assertIn('workflow_dispatch', events)
         group = WORKFLOW['concurrency']['group']
         self.assertIn('github.event_name', group)
         self.assertIn('github.ref', group)
+        ios = WORKFLOW['jobs']['ios']
+        self.assertEqual(ios['if'], "needs.changes.outputs.ios == 'true'")
+        self.assertEqual(ios['runs-on'], 'macos-26')
+        self.assertNotIn('strategy', ios)
+        self.assertEqual(ios['env']['EXTENDED'], "${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}")
+        self.assertEqual(WORKFLOW['permissions'], {'contents': 'read'})
+        self.assertNotIn('environment', ios)
         self.assertEqual(WORKFLOW['jobs']['android']['strategy']['matrix']['api'], [31, 35])
 
     def test_ready_runner_is_skipped_only_for_a_confirmed_empty_plan(self):
@@ -120,11 +129,12 @@ class MobileSelectionTests(unittest.TestCase):
             "needs.changes.result == 'success'",
             "needs.changes.outputs.quality == 'false'", "needs.quality.result == 'skipped'",
             "needs.changes.outputs.android == 'false'", "needs.android.result == 'skipped'",
+            "needs.changes.outputs.ios == 'false'", "needs.ios.result == 'skipped'",
         ])
 
     def test_ready_requires_success_for_selected_lanes(self):
         job = WORKFLOW['jobs']['ready']
-        self.assertEqual(set(job['needs']), {'changes', 'quality', 'android'})
+        self.assertEqual(set(job['needs']), {'changes', 'quality', 'android', 'ios'})
         gate = job['steps'][0]['run']
         for selection, quality, android, quality_result, android_result, passed in [
             ('success', 'true', 'true', 'success', 'success', True),
@@ -140,6 +150,21 @@ class MobileSelectionTests(unittest.TestCase):
             with self.subTest(selection=selection, quality=quality, android=android,
                               quality_result=quality_result, android_result=android_result):
                 env = dict(os.environ, SELECTION_RESULT=selection, QUALITY=quality,
-                           ANDROID=android, QUALITY_RESULT=quality_result, ANDROID_RESULT=android_result)
+                           ANDROID=android, QUALITY_RESULT=quality_result, ANDROID_RESULT=android_result,
+                           IOS='false', IOS_RESULT='skipped')
+                result = subprocess.run(['bash', '-ec', gate], env=env, capture_output=True)
+                self.assertEqual(result.returncode == 0, passed, result.stderr)
+
+    def test_ios_gate_propagates_failure_cancellation_and_bad_selection(self):
+        gate = WORKFLOW['jobs']['ready']['steps'][0]['run']
+        for selected, outcome, passed in [
+            ('true', 'success', True), ('true', 'failure', False),
+            ('true', 'cancelled', False), ('true', 'skipped', False),
+            ('false', 'skipped', True), ('false', 'success', False), ('', 'skipped', False)
+        ]:
+            with self.subTest(selected=selected, outcome=outcome):
+                env = dict(os.environ, SELECTION_RESULT='success', QUALITY='false',
+                           ANDROID='false', QUALITY_RESULT='skipped', ANDROID_RESULT='skipped',
+                           IOS=selected, IOS_RESULT=outcome)
                 result = subprocess.run(['bash', '-ec', gate], env=env, capture_output=True)
                 self.assertEqual(result.returncode == 0, passed, result.stderr)
