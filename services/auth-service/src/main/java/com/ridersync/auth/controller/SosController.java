@@ -21,6 +21,7 @@ public class SosController {
 
     public record Request(UUID requestId, List<UUID> contactIds) {}
     public record Status(String status) {}
+    public record Attempt(String status, String composerOutcome) {}
     public record Acknowledgment(String token) {}
 
     @PostMapping("/users/me/sos")
@@ -42,8 +43,8 @@ public class SosController {
 
     @PostMapping("/users/me/sos/{id}/recipients/{receiptId}/attempt")
     public ResponseEntity<Incident> attempt(@AuthenticationPrincipal User user, @PathVariable UUID id,
-            @PathVariable UUID receiptId, @RequestBody Status request) {
-        return state(service.attempt(user.getId(), id, receiptId, request.status()));
+            @PathVariable UUID receiptId, @RequestBody Attempt request) {
+        return state(service.attempt(user.getId(), id, receiptId, request.status(), request.composerOutcome()));
     }
 
     @PostMapping("/auth/sos/ack")

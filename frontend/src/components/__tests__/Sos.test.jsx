@@ -187,3 +187,13 @@ it('offers manual calling and SMS without creating a request when the service is
   expect(sosApi.create).not.toHaveBeenCalled();
   expect(sosApi.attempt).not.toHaveBeenCalled();
 });
+
+it('shows the native composer outcome on reload and gives contact acknowledgment precedence', async () => {
+  const record = incident();
+  Object.assign(record.recipients[0], { status: 'COMPOSER_OPENED', composer_outcome: 'CANCELLED' });
+  Object.assign(record.recipients[1], { status: 'ACKNOWLEDGED', composer_outcome: 'SUBMITTED' });
+  sosApi.latest.mockResolvedValue(record);
+  renderSender();
+  expect(await screen.findByText('SMS cancelled in Messages · no message sent')).toBeInTheDocument();
+  expect(screen.getByText('Acknowledged via contact link')).toBeInTheDocument();
+});

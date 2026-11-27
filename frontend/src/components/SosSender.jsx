@@ -15,6 +15,12 @@ const recipientStatus = {
   ACKNOWLEDGED: 'Acknowledged via contact link',
 };
 
+const composerOutcome = {
+  SUBMITTED: 'Messages accepted the SMS for sending · delivery unconfirmed',
+  CANCELLED: 'SMS cancelled in Messages · no message sent',
+  FAILED: 'Messages reported that sending failed',
+};
+
 const retryWindow = 24 * 60 * 60 * 1000;
 
 function isRecent(request, now) {
@@ -93,7 +99,7 @@ function Recipient({ recipient, active, location, now, record, busy }) {
   }
   return <article className="sos-recipient">
     <h3>{recipient.name}</h3>
-    <p role="status" aria-label={`Help request for ${recipient.name}`} aria-atomic="true">{recipientStatus[recipient.status] || 'Delivery unconfirmed'}</p>
+    <p role="status" aria-label={`Help request for ${recipient.name}`} aria-atomic="true">{(recipient.status === 'COMPOSER_OPENED' && composerOutcome[recipient.composer_outcome]) || recipientStatus[recipient.status] || 'Delivery unconfirmed'}</p>
     {phone && <a href={`tel:${phone}`}>Call {recipient.name} · {phone}</a>}
     {active && recipient.status !== 'ACKNOWLEDGED' && <>
       <label>Message for {recipient.name}<textarea ref={preview} readOnly value={message} rows={4} /></label>

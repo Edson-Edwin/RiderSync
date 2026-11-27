@@ -24,7 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class ManualSosService {
-    public record Recipient(UUID id, UUID contactId, String name, String phoneNumber, String status, String ackPath) {}
+    public record Recipient(UUID id, UUID contactId, String name, String phoneNumber, String status, String ackPath, String composerOutcome) {}
     public record Incident(UUID id, String status, Instant expiresAt, List<Recipient> recipients) {}
     private record Contact(UUID id, String name, String phone) {}
     private static final Pattern TOKEN = Pattern.compile("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.[A-Za-z0-9_-]{43}");
@@ -105,16 +105,21 @@ public class ManualSosService {
     }
 
     @Transactional
-    public Incident attempt(UUID user, UUID id, UUID receipt, String status) {
+    public Incident attempt(UUID user, UUID id, UUID receipt, String status, String composerOutcome) {
         if (!"COMPOSER_OPENED".equals(status) && !"COMPOSER_FAILED".equals(status)) {
             throw error(HttpStatus.BAD_REQUEST, "Record whether the text composer opened or failed.");
+        }
+        if (composerOutcome != null && (!"COMPOSER_OPENED".equals(status)
+                || !List.of("SUBMITTED", "CANCELLED", "FAILED").contains(composerOutcome))) {
+            throw error(HttpStatus.BAD_REQUEST, "Choose a valid result from the SMS composer.");
         }
         lockOwned(user, id);
         if (!"OPEN".equals(effectiveStatus(id))) throw error(HttpStatus.CONFLICT, "This SOS request has already ended.");
         int changed = db.update("""
-                UPDATE auth_schema.sos_recipients SET status=CASE WHEN status='ACKNOWLEDGED' THEN status ELSE ? END
+                UPDATE auth_schema.sos_recipients SET status=CASE WHEN status='ACKNOWLEDGED' THEN status ELSE ? END,
+                composer_outcome=CASE WHEN status='ACKNOWLEDGED' THEN composer_outcome ELSE ? END
                 WHERE incident_id=? AND id=?
-                """, status, id, receipt);
+                """, status, composerOutcome, id, receipt);
         if (changed != 1) throw error(HttpStatus.NOT_FOUND, "Recipient unavailable.");
         return incident(id);
     }
@@ -165,13 +170,13 @@ public class ManualSosService {
         Instant expiry = db.queryForObject("SELECT expires_at FROM auth_schema.sos_incidents WHERE id=?",
                 (rs, row) -> rs.getTimestamp(1).toInstant(), id);
         var recipients = db.query("""
-                SELECT id,contact_id,name,phone_number,status FROM auth_schema.sos_recipients
+                SELECT id,contact_id,name,phone_number,status,composer_outcome FROM auth_schema.sos_recipients
                 WHERE incident_id=? ORDER BY name,contact_id
                 """, (rs, row) -> {
             UUID receipt = rs.getObject("id", UUID.class);
             String path = "OPEN".equals(status) ? "/sos/respond#" + token(receipt) : null;
             return new Recipient(receipt, rs.getObject("contact_id", UUID.class), rs.getString("name"),
-                    rs.getString("phone_number"), rs.getString("status"), path);
+                    rs.getString("phone_number"), rs.getString("status"), path, rs.getString("composer_outcome"));
         }, id);
         return new Incident(id, status, expiry, recipients);
     }

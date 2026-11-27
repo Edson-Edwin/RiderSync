@@ -82,6 +82,13 @@ class ManualSosIntegrationTest extends AbstractIntegrationTest {
             assertThat(call(HttpMethod.POST, attempt, owner, Map.of("status", result)).getBody()
                     .get("recipients").get(0).get("status").asText()).isEqualTo(result);
         }
+        for (String outcome : List.of("SUBMITTED", "CANCELLED", "FAILED")) {
+            assertThat(call(HttpMethod.POST, attempt, owner, Map.of("status", "COMPOSER_OPENED",
+                    "composer_outcome", outcome)).getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(service.latest(owner).recipients().get(0).composerOutcome()).isEqualTo(outcome);
+        }
+        assertThat(call(HttpMethod.POST, attempt, owner, Map.of("status", "COMPOSER_OPENED",
+                "composer_outcome", "DELIVERED")).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         for (int i=0; i<2; i++) {
             var acked = call(HttpMethod.POST, ACK, null, Map.of("token", ack));
             assertThat(acked.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
