@@ -6,6 +6,8 @@ Run commands in `services/chat-service`. Start at `main.go` for HTTP routes, `se
 - Keep memory and PostgreSQL behavior aligned. Use server sequence numbers for pagination and each user's clear boundary. Preserve idempotency on send retries and the intended recipient set captured at send time.
 - Test delivery, read acknowledgments, and clearing independently. Cross-instance notifications wake clients that then read authorized data.
 
+Run the server and tests from this directory with Node 20+ on PATH for local chat summaries. Keep the trained checkpoint in `summary/model.json` paired with its engine and verifier. The chat image includes Node and the model files.
+
 This focused test covers the handler and membership checks.
 
 ```sh

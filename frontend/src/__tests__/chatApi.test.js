@@ -44,6 +44,15 @@ describe('authenticated chat stream and API transport', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(fetch).toHaveBeenCalledTimes(2); close();
   });
+  it('summarizes through the authenticated history endpoint without posting a receipt', async () => {
+    const signal = new AbortController().signal;
+    await ChatAPI.summary('ride/one', 'unread', signal);
+    expect(apiFetch).toHaveBeenCalledWith('/chat/messages?ride_id=ride%2Fone&summary=unread&scope=unread_snapshot',
+      { signal, cache: 'no-store', timeout: 12000 });
+    await ChatAPI.summary('ride/one', 'recent', signal, 'snapshot');
+    expect(apiFetch).toHaveBeenLastCalledWith('/chat/messages?ride_id=ride%2Fone&summary=recent&known_snapshot=snapshot',
+      { signal, cache: 'no-store', timeout: 12000 });
+  });
   it('uses a stable idempotency key and explicit clear boundary', async () => {
     await ChatAPI.send('ride', 'Hello', 'same-key');
     expect(apiFetch).toHaveBeenCalledWith('/chat/messages', expect.objectContaining({ headers: { 'Idempotency-Key': 'same-key' }, body: JSON.stringify({ ride_id: 'ride', content: 'Hello' }) }));

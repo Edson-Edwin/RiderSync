@@ -1,3 +1,4 @@
+import ChatSummary from './ChatSummary';
 import DecisionDialog from '../core/DecisionDialog';
 import { PlanReviewDialog } from './RidePlanUpdates';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -51,6 +52,7 @@ function RideChat({ rideId, user }) {
   };
   const [draft, setDraft] = useState(''), [clearThrough, setClearThrough] = useState(null), [unseen, setUnseen] = useState(false);
   const [historyPositioned, setHistoryPositioned] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
   const clearButtonRef = useRef(null);
   const logRef = useRef(null), nearBottom = useRef(true), restoring = useRef(null), textRef = useRef(null);
   const membership = useQuery({
@@ -65,7 +67,7 @@ function RideChat({ rideId, user }) {
     ++searchGeneration.current;
     setResults(null); setSearch(''); setSearchQuery(''); setDraft('');
     setReply(null); setMentions([]); setMeeting(null); setMeetingDirections(null);
-    setToolsOpen(false); setPinnedOnly(false); setClearThrough(null);
+    setToolsOpen(false); setPinnedOnly(false); setClearThrough(null); setSummaryOpen(false);
   }, [denied]);
   const canRead = chat.ready && !denied && !membership.isPending;
   const revision = membership.data?.chat_revision ?? membership.data?.chatRevision;
@@ -91,7 +93,7 @@ function RideChat({ rideId, user }) {
     else if (nearBottom.current) scrollToBottom();
     else setUnseen(true);
   }, [chat.messages, chat.outbox, chat.loadingOlder, chat.ready, chat.loading, historyPositioned]);
-  useChatVisibility({ logRef, messages: chat.messages, userId: user.id, canRead: historyPositioned && !search && !pinnedOnly && clearThrough === null && chat.ready && !chat.loading,
+  useChatVisibility({ logRef, messages: chat.messages, userId: user.id, canRead: historyPositioned && !summaryOpen && !search && !pinnedOnly && clearThrough === null && chat.ready && !chat.loading,
     acknowledgeRead: chat.acknowledgeRead, setVisibleOwn: chat.setVisibleOwn });
   const submit = event => {
     event.preventDefault();
@@ -115,7 +117,7 @@ function RideChat({ rideId, user }) {
       <button className="chat-compact-tools" aria-expanded={toolsOpen} onClick={() => { if (!toolsOpen && !chat.denied) { void reloadRide(); void reloadRoster(); } setToolsOpen(v => !v); }}>Tools</button>
       <button ref={clearButtonRef} type="button" className="chat-clear" aria-label="Clear chat for me" title="Clear chat for me" disabled={chat.loading || !chat.ready || chat.denied || chat.sending || chat.clearing} onClick={() => setClearThrough(chat.messages.at(-1)?.sequence || '0')}><Trash2 size={19} /></button>
     </header>
-    <div className="chat-tools chat-search-tools"><label>Search messages<input type="search" value={search} maxLength={200} onChange={e => setSearch(e.target.value)} placeholder="Search this ride" /></label><button type="button" aria-pressed={pinnedOnly} onClick={() => setPinnedOnly(v => !v)}>Pinned messages</button></div>
+    <div className="chat-tools chat-search-tools"><label>Search messages<input type="search" value={search} maxLength={200} onChange={e => setSearch(e.target.value)} placeholder="Search this ride" /></label><button type="button" aria-pressed={pinnedOnly} onClick={() => setPinnedOnly(v => !v)}>Pinned messages</button><ChatSummary rideId={rideId} scope="recent" onOpenChange={setSummaryOpen} /></div>
     {searchBusy && <p role="status">Searching messages…</p>}
     {actionError && <p role="alert">{actionError}</p>}
     {(searchQuery || pinnedOnly) && results && !displayed.length && <p>No matching messages.</p>}

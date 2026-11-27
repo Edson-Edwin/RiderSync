@@ -205,6 +205,10 @@ func handleMessages(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if r.URL.Query().Has("summary") {
+		writeChatSummary(w, r, ride, user)
+		return
+	}
 	if r.URL.Query().Get("scope") == "unread_snapshot" {
 		writeUnreadSnapshot(w, r, ride, user)
 		return

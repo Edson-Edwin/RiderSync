@@ -4,6 +4,8 @@ import '../core/network/api_client.dart';
 import '../models/ride_model.dart';
 import '../widgets/app_ui.dart';
 import 'ride_details_tabs/discussion_tab.dart';
+import 'chat_summary_screen.dart';
+import '../models/chat_summary.dart';
 
 class MessagesScreen extends StatefulWidget {
   const MessagesScreen({super.key});
@@ -178,27 +180,49 @@ class _MessagesScreenState extends State<MessagesScreen>
                     Padding(
                         padding: const EdgeInsets.only(bottom: 12),
                         child: Card(
-                            child: ListTile(
-                                contentPadding: const EdgeInsets.all(16),
-                                leading: const Icon(Icons.forum_outlined),
-                                title: Text(
-                                    group['title']?.toString() ?? 'Ride group'),
-                                subtitle: Text(
-                                    group['last_message'] == null
-                                        ? 'Start the conversation.'
-                                        : '${group['last_message']['sender_name'] ?? 'Rider'}: ${group['last_message']['content'] ?? ''}',
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis),
-                                trailing: group['unread_count'] > 0
-                                    ? Semantics(
-                                        label:
-                                            '${group['unread_count']} unread messages',
-                                        child: StatusPill(
-                                            group['unread_count'] > 99
-                                                ? '99+'
-                                                : '${group['unread_count']}'))
-                                    : const Icon(Icons.chevron_right),
-                                onTap: () => _open(group)))),
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                              ListTile(
+                                  contentPadding: const EdgeInsets.all(16),
+                                  leading: const Icon(Icons.forum_outlined),
+                                  title: Text(group['title']?.toString() ??
+                                      'Ride group'),
+                                  subtitle: Text(
+                                      group['last_message'] == null
+                                          ? 'Start the conversation.'
+                                          : '${group['last_message']['sender_name'] ?? 'Rider'}: ${group['last_message']['content'] ?? ''}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis),
+                                  trailing: group['unread_count'] > 0
+                                      ? Semantics(
+                                          label:
+                                              '${group['unread_count']} unread messages',
+                                          child: StatusPill(
+                                              group['unread_count'] > 99
+                                                  ? '99+'
+                                                  : '${group['unread_count']}'))
+                                      : const Icon(Icons.chevron_right),
+                                  onTap: () => _open(group)),
+                              Align(
+                                  alignment: Alignment.centerRight,
+                                  child: TextButton.icon(
+                                      icon:
+                                          const Icon(Icons.summarize_outlined),
+                                      label: Text(group['unread_count'] > 0
+                                          ? 'Summarize unread'
+                                          : 'Summarize chat'),
+                                      onPressed: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                              builder: (_) => ChatSummaryScreen(
+                                                  rideId: group['ride_id'],
+                                                  initialScope:
+                                                      group['unread_count'] > 0
+                                                          ? SummaryScope.unread
+                                                          : SummaryScope
+                                                              .recent))))),
+                            ]))),
                   if (_hasMore)
                     OutlinedButton(
                         onPressed: _fetching ? null : () => _load(more: true),

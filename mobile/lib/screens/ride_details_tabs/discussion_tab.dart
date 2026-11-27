@@ -10,6 +10,8 @@ import '../../core/errors/exceptions.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_ui.dart';
 import 'message_report_dialog.dart';
+import '../chat_summary_screen.dart';
+import '../../models/chat_summary.dart';
 
 class DiscussionTab extends ConsumerStatefulWidget {
   final RideModel ride;
@@ -225,7 +227,7 @@ class _DiscussionTabState extends ConsumerState<DiscussionTab>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _active = state == AppLifecycleState.resumed;
-    if (_active) {
+    if (_visible) {
       _load();
       _scheduleRead();
     } else {
@@ -248,6 +250,18 @@ class _DiscussionTabState extends ConsumerState<DiscussionTab>
     final user = ref.watch(userProfileProvider).valueOrNull;
     WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleRead());
     return Column(children: [
+      if (!_denied)
+        Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+                icon: const Icon(Icons.summarize_outlined),
+                label: const Text('Summarize chat'),
+                onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => ChatSummaryScreen(
+                            rideId: widget.ride.id,
+                            initialScope: SummaryScope.recent))))),
       if (_error != null)
         Padding(
             padding: const EdgeInsets.all(12),

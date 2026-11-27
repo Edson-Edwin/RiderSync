@@ -51,6 +51,31 @@ def fixture_identity():
   payload=enc(json.dumps(header).encode())+'.'+enc(json.dumps(claims).encode())
   signed=subprocess.run(['openssl','dgst','-sha256','-sign',str(key)],input=payload.encode(),capture_output=True,check=True)
   return base64.b64encode(public).decode(),payload+'.'+enc(signed.stdout)
+def verify_chat_summary(gateway, token):
+ path='/api/v1/chat/messages?ride_id=ride-one&summary=recent'
+ assert request(gateway,path)[0]==401
+ for text in ('Meet at Pump A at 6.', 'Correction: Toolbox Café at 7.',
+              'Anu, please bring the first-aid kit by 2026-12-01.'):
+  status,_=request(gateway,'/api/v1/chat/messages',{'ride_id':'ride-one','content':text},token,
+                   headers={'Idempotency-Key':str(uuid.uuid4())})
+  assert status==201
+ status,summary=request(gateway,path,token=token)
+ # The earlier restart-probe message is ambiguous. The concrete plan and task retain their evidence.
+ assert status==200, f'chat summary returned HTTP {status}'
+ assert (summary['verification'],summary['message_count'])==('NEEDS_REVIEW',4)
+ correction=next(item for item in summary['highlights'] if item['category']=='correction')
+ assert correction['text']=='Correction: Toolbox Café at 7.'
+ assert len(correction['source_ids'])==2
+ sources={item['id']:item['text'] for item in summary['sources']}
+ assert [sources[i] for i in correction['source_ids']]==['Meet at Pump A at 6.',correction['text']]
+ task=next(item for item in summary['tasks'] if item['owner']=='Anu')
+ assert task['deadline']=='2026-12-01' and task['task']=='bring the first-aid kit'
+ status,refresh=request(gateway,path+'&known_snapshot='+summary['snapshot_id'],token=token)
+ assert status==200 and refresh['unchanged'] is True
+ status,unread=request(gateway,'/api/v1/chat/messages?ride_id=ride-one&summary=unread',token=token)
+ assert status==200 and unread['message_count']==0
+ print('PASS: packaged chat model, corrected meeting point, attributed sources, task deadline and unchanged snapshot',flush=True)
+
 def main():
  parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--skip-build',action='store_true');args=parser.parse_args()
  if not args.skip_build:
@@ -170,6 +195,7 @@ location / {{ proxy_pass http://{prefix}-fixture:8080; }}
    assert request(gateway,'/api/v1/rides',{},auth)==(200,{'upstream':True})
    assert request(gateway,'/api/v1/rides',token=auth)==(200,{'upstream':True})
    assert request(gateway,'/api/v1/chat/messages?ride_id=ride-one',token=auth)[1]['count']==1
+   verify_chat_summary(gateway,auth)
    assert request(gateway,'/api/v1/internal/users',token=auth)[0]==404
    assert request(gateway,'/api/v1/chat/messages',method='OPTIONS',headers={'Origin':'https://frontend.example'})[0]==204
    assert request(gateway,'/api/v1/chat/messages',headers={'Origin':'https://evil.example'})[0]==403

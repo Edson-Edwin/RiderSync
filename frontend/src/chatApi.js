@@ -5,6 +5,13 @@ const rideQuery = rideId => `ride_id=${encodeURIComponent(rideId)}`;
 export const ChatAPI = {
   conversations: (page = 0, signal) => apiFetch(`/chat/conversations?page=${page}`, { signal, timeout: 12000 }),
   messages: (rideId, { before, signal, query, pinned, unreadSnapshot } = {}) => apiFetch(`/chat/messages?${rideQuery(rideId)}${unreadSnapshot ? '&scope=unread_snapshot' : ''}${before ? `&before_sequence=${encodeURIComponent(before)}` : ''}${query ? `&q=${encodeURIComponent(query)}` : ''}${pinned ? '&pinned=true' : ''}`, { signal, timeout: 12000 }),
+  summary: (rideId, scope, signal, snapshotId) => {
+    // Earlier servers understand the unread snapshot but ignore the summary parameter.
+    const query = new URLSearchParams({ ride_id: rideId, summary: scope });
+    if (snapshotId) query.set('known_snapshot', snapshotId);
+    if (scope === 'unread') query.set('scope', 'unread_snapshot');
+    return apiFetch(`/chat/messages?${query}`, { signal, cache: 'no-store', timeout: 12000 });
+  },
   send: (rideId, content, key, signal, metadata) => apiFetch('/chat/messages', { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ ride_id: rideId, content, ...(metadata && { metadata }) }), signal, timeout: 20000 }),
   action: (rideId, messageId, action, enabled, emoji) => apiFetch('/chat/actions', { method: 'POST', body: JSON.stringify({ ride_id: rideId, message_id: messageId, action, enabled, emoji }) }),
   receipts: (rideId, ids, state, signal) => apiFetch('/chat/receipts', { method: 'POST', body: JSON.stringify({ ride_id: rideId, message_ids: ids, state }), signal, timeout: 10000 }),

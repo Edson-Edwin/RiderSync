@@ -66,6 +66,27 @@ test('mobile group chat sends messages, shows sender/time and truthful single, d
   await page.screenshot({ path: '/tmp/ridersync-ride-chat-mobile.png' });
 });
 
+test('summarizes recent ride changes on a narrow screen and references the original message', async ({ page }) => {
+  await installChat(page, [makeMessage(1, 'Correction: meet at Gate B at 7.', 'anita')]);
+  await page.route('**/chat/messages?**summary=recent**', route => route.fulfill({ json: {
+    version: 1, ride_id: 'ride-one', scope: 'recent', verification: 'PASS', message_count: 1,
+    highlights: [{ category: 'correction', text: 'Correction: meet at Gate B at 7.', source_ids: ['msg-1'] }],
+    tasks: [], sources: [{ id: 'msg-1', sender_name: 'Anita', text: 'Correction: meet at Gate B at 7.' }],
+  } }));
+  await page.goto('/rides/ride-one/chat');
+  const trigger = page.getByRole('button', { name: 'Summarize chat' });
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: 'Chat summary' });
+  await expect(dialog.getByText('Revised plan')).toBeVisible();
+  await dialog.getByText('View source message').click();
+  await expect(dialog.locator('blockquote')).toContainText('Anita');
+  await expect(dialog.locator('blockquote')).toContainText('Gate B at 7');
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
 test('failed messages retry with the same identity and clearing retains newly arriving messages', async ({ page }) => {
   const state = await installChat(page);
   await page.goto('/rides/ride-one/chat');

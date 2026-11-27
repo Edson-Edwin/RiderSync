@@ -1,0 +1,11 @@
+.chat-summary-trigger { min-height: 44px; padding: 0 8px; background: transparent; color: var(--accent); border: 0; font-weight: 600; cursor: pointer; }
+.chat-summary-body { line-height: 1.5; overflow-wrap: anywhere; }
+.chat-summary-body h3 { margin: 1rem 0 .3rem; font-size: 1rem; }
+.chat-summary-body p { margin: .3rem 0; }
+.chat-summary-body ul { list-style: none; padding: 0; margin: 0; }
+.chat-summary-body li { padding-block: .7rem; border-bottom: 1px solid var(--border); }
+.chat-summary-body li:last-child { border-bottom: 0; }
+.chat-summary-count, .chat-summary-sources { font-size: .875rem; color: var(--text-secondary); }
+.chat-summary-sources summary { cursor: pointer; padding-block: .65rem; }
+.chat-summary-sources blockquote { margin: .25rem 0 .75rem; padding-inline-start: .75rem; border-inline-start: 2px solid var(--border); }
+.chat-summary-sources p { white-space: pre-wrap; }

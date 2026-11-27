@@ -79,6 +79,7 @@ func TestUnreadSnapshotPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	t.Run("recent summary window and clear boundary", func(t *testing.T) { checkRecentSummaryPostgres(t, db) })
 	ride := fmt.Sprintf("unread-%d", time.Now().UnixNano())
 	save := func(id string) ChatMessage {
 		m, err := persistMessage(ctx, db, ChatMessage{ID: ride + id, RideID: ride, SenderID: "other", Content: id}, "", []chatRecipient{{ID: "reader"}})

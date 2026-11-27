@@ -1,6 +1,7 @@
 import 'dart:math';
 import '../core/network/api_client.dart';
 import 'api_service.dart';
+import '../models/chat_summary.dart';
 
 class ChatService {
   static Future<Map<String, dynamic>> messages(String rideId,
@@ -10,6 +11,19 @@ class ChatService {
             'ride_id': rideId,
             if (before != null) 'before_sequence': before,
           })}'));
+
+  static Future<ChatSummary> summary(
+      String rideId, SummaryScope scope, int generation,
+      {ChatSummary? previous}) async {
+    final query = ApiService.query({
+      'ride_id': rideId,
+      'summary': scope.name,
+      if (previous != null) 'known_snapshot': previous.snapshotId
+    });
+    final response = await ApiClient.request('GET', '/chat/messages?$query',
+        expectedGeneration: generation);
+    return ChatSummary.fromJson(response, rideId, scope, previous: previous);
+  }
 
   static Future<void> send(String rideId, String content, String key) async {
     final saved = await ApiClient.post('/chat/messages',

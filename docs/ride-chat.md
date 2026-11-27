@@ -16,6 +16,16 @@ Each message shows its server timestamp in the viewer's local time and its verif
 
 **Clear chat for me** persists a per-user, per-ride sequence boundary. It clears that user's history on their devices, retains everyone else's messages, and preserves messages after the boundary captured when the confirmation opens. Clear is monotonic, and retries cannot clear future messages accidentally.
 
+## Chat summaries
+
+From Messages, a rider can summarize unread messages without entering the conversation. In the group chat, a rider can summarize the most recent messages, including messages already read. Expand a highlight or task to see its source messages and their authors. A correction can cite both the original meeting point and its replacement. A task can show the requested owner, an explicit deadline and a later acceptance. Missing context can leave an owner or deadline unresolved.
+
+The chat service runs the RiderSync-specific trained classifier and evidence verifier from the supplied Threadnote model locally. It shares the same active checkpoint as the web unread summarizer (`aa87ca4621a1c9bcf65ade8137876c7bc5951f51cff7e9b925f132c11c607016`). Summaries are generated on demand. The inputs are group chat messages visible to the signed-in rider. Generating or expanding a summary writes no read receipts. Viewing messages in the regular chat follows the usual receipt rules.
+
+Use `GET /api/v1/chat/messages?ride_id=…&summary=recent` for the latest 100 visible messages at most. Use `summary=unread` for that rider's unread recipient records after their clear boundary, up to 256 messages. The service returns a limit error if the unread set is larger. A summary includes the scope, message count, verification result, highlights, tasks and cited messages. A review flag asks the rider to check the conversation for ambiguous details. An otherwise clear task or correction can still carry supporting messages in that result. A failed evidence check suppresses all generated claims. An empty selection and a conversation with no confidently identified highlights have separate UI states.
+
+While the summary is open, a client can return its opaque `snapshot_id` in `known_snapshot`. The service checks membership and computes the current snapshot before reporting it unchanged. Edits to the visible input, a different scope, a history clear or a change to the unread set invalidate the prior snapshot. Deploying the chat image supplies Node and the packaged model. When running the Go service directly from its directory, install Node 20 or newer on the same host.
+
 ## Transport and storage
 
 The frontend uses `VITE_CHAT_API_URL` (same `/api/v1/chat` service routing as existing APIs). Live updates use authenticated fetch SSE; JWTs are in authorization headers, not URLs. A small coalescing event hub and PostgreSQL `LISTEN/NOTIFY` wake readers across chat instances. Notifications contain only a ride ID; history reads and membership checks stay in HTTP endpoints. Heartbeats check continued membership, stalled streams reconnect, and foreground reconciliation polls recover missed events (2 seconds while reconnecting, 5 seconds with a live stream). Delivery inbox reconciliation runs every 5 seconds while the app is visible. This is not a zero-latency or always-online guarantee.
