@@ -20,9 +20,6 @@ func gpsProtected(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		ride := r.URL.Query().Get("ride_id")
-		if strings.HasPrefix(r.URL.Path, "/api/v1/gps/ride/") {
-			ride = strings.TrimPrefix(r.URL.Path, "/api/v1/gps/ride/")
-		}
 		if r.Method == http.MethodPost {
 			data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
 			if err != nil {
@@ -106,6 +103,10 @@ func consentedGPSPositions(w http.ResponseWriter, r *http.Request, ride string, 
 		writeGPSConsentError(w, err)
 		return nil, false
 	}
+	return filterGPSPositions(positions, senders), true
+}
+
+func filterGPSPositions(positions []LocationUpdate, senders map[string]platform.LocationSender) []LocationUpdate {
 	active := positions[:0]
 	now := time.Now()
 	for _, position := range positions {
@@ -114,5 +115,5 @@ func consentedGPSPositions(w http.ResponseWriter, r *http.Request, ride string, 
 			active = append(active, position)
 		}
 	}
-	return active, true
+	return active
 }

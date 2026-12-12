@@ -272,7 +272,7 @@ func main() {
 
 	http.HandleFunc("/api/v1/gps/location", gpsProtected(handleLocationIngest))
 	http.HandleFunc("/api/v1/gps/nearby", gpsProtected(handleNearbyQuery))
-	http.HandleFunc("/api/v1/gps/ride/", gpsProtected(handleRidePositions))
+	http.HandleFunc("/api/v1/gps/ride/", handleRidePositions)
 	http.HandleFunc("/api/v1/tracking/check-off-route", gpsProtected(handleCheckOffRoute))
 
 	http.HandleFunc("/health/ready", func(w http.ResponseWriter, r *http.Request) {
@@ -438,22 +438,35 @@ func handleNearbyQuery(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleRidePositions(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	auth := r.Header.Get("Authorization")
+	if verifyJWTAndGetUserID(auth) == "" {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
 	rideID := r.URL.Path[len("/api/v1/gps/ride/"):]
 	if rideID == "" {
 		http.Error(w, "ride_id required", http.StatusBadRequest)
 		return
 	}
 
+	// This roster authorizes the viewer and identifies current sender grants
+	// in the same ride-service call used by the realtime snapshot.
+	senders, err := platform.RideLocationSenders(r.Context(), httpClient, gpsRideService(), auth, rideID)
+	if err != nil {
+		writeGPSConsentError(w, err)
+		return
+	}
 	rideRiders, err := store.readRidePositions(r.Context(), rideID)
 	if err != nil {
 		http.Error(w, "Location storage unavailable", 503)
 		return
 	}
 
-	rideRiders, allowed := consentedGPSPositions(w, r, rideID, rideRiders)
-	if !allowed {
-		return
-	}
+	rideRiders = filterGPSPositions(rideRiders, senders)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{

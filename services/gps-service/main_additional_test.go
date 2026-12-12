@@ -84,7 +84,7 @@ func TestRedisGPSStore(t *testing.T) {
 func TestHandleRidePositions(t *testing.T) {
 	gpsConsentFixture(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/gps/ride/ride1", nil)
-	req.Header.Set("Authorization", "Bearer test")
+	req.Header.Set("Authorization", "Bearer "+makeTestJWT("rider"))
 	w := httptest.NewRecorder()
 
 	handleRidePositions(w, req)
