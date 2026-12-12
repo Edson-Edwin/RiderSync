@@ -130,7 +130,7 @@ class PipelineTests(unittest.TestCase):
             'docker-compose.yml': ['hybrid'],
             'scripts/ci/download-go-modules.sh': ['all-go', 'pipeline'],
             'go.work.sum': ['all-go', 'catalyst'],
-            'scripts/ci/maven-central-mirror.xml': ['all-java', 'pipeline'],
+            'scripts/ci/maven-central-mirror.xml': ['all-java', 'pipeline', 'hybrid'],
             'docker-bake.ci.hcl': ['hybrid', 'realtime'],
             '.dockerignore': ['hybrid', 'realtime', 'catalyst'],
             'scripts/ci/test_pipeline.py': ['pipeline'],

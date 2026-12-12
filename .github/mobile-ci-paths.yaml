@@ -44,6 +44,7 @@ visual:
   - 'frontend/.npmrc'
 
 android:
+  - 'scripts/ci/maven-central-mirror.xml'
   - 'mobile/tool/start_ci_emulator.sh'
   - '.dockerignore'
   - 'docker-bake.ci.hcl'

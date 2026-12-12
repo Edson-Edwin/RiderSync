@@ -76,6 +76,7 @@ jobs:
           sparse-checkout: |
             ${{ matrix.context == '.' && '/*' || format('/{0}/', matrix.context) }}
             /scripts/ci/security-findings.py
+            /scripts/ci/maven-central-mirror.xml
       - name: Inspect the built image including OS packages
         env:
           UNIT: ${{ matrix.unit }}
@@ -83,7 +84,8 @@ jobs:
         run: |
           dockerfile="services/$UNIT/Dockerfile"
           case "$UNIT" in frontend|gateway) dockerfile="$UNIT/Dockerfile";; esac
-          docker build -f "$dockerfile" -t "local-review:$UNIT" "$BUILD_CONTEXT"
+          docker build --secret id=maven_settings,src=scripts/ci/maven-central-mirror.xml \
+            -f "$dockerfile" -t "local-review:$UNIT" "$BUILD_CONTEXT"
           mkdir -p "$RUNNER_TEMP/ridersync-scan"
           docker save -o "$RUNNER_TEMP/ridersync-scan/image.tar" "local-review:$UNIT"
           docker run --rm -v "$RUNNER_TEMP/ridersync-scan:/results" "$TRIVY" image --input /results/image.tar \

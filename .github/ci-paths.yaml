@@ -66,6 +66,7 @@ browser_publication:
 - tests/render/smoke.py
 - tests/render/publication_recovery.py
 hybrid:
+- scripts/ci/maven-central-mirror.xml
 - tests/render/database_access.py
 - tests/render/runtime_access.sql
 - DB/runtime-access.sql
