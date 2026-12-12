@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FILTERS = yaml.safe_load((ROOT / '.github/ci-paths.yaml').read_text())
 
 
-def selected(*paths):
+def selected(*paths, **mode):
     with tempfile.TemporaryDirectory() as directory:
         for path in paths:
             file = Path(directory, path)
@@ -27,7 +27,7 @@ def selected(*paths):
                 (excluded if pattern.startswith('!') else included).update(files)
             if (included - excluded).intersection(paths):
                 matches.append(key)
-        return plan(matches)
+        return plan(matches, **mode)
 
 
 class PipelineTests(unittest.TestCase):
@@ -51,26 +51,69 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("github.ref != 'refs/heads/main' && (vars.CATALYST_GPS_ENABLED == 'true' ||", concurrency['cancel-in-progress'])
         self.assertIn("github.event_name != 'push' || github.ref != 'refs/heads/microservices'", concurrency['cancel-in-progress'])
 
-    def test_new_frontend_push_does_not_lose_pending_gps_release(self):
-        result = plan(['frontend'], gps_pending=True)
-        self.assertEqual(result['catalyst'], 'true')
-        self.assertEqual(result['go'], '[]')
-        self.assertEqual(result['java'], '[]')
-        self.assertEqual(plan(['frontend'])['catalyst'], 'false')
+    def test_pending_gps_release_adds_only_shipped_dependencies_and_integration_gates(self):
+        for historical in (None, ['catalyst', 'gps-service', 'auth-service', 'frontend', 'all-go']):
+            with self.subTest(release_changes=historical):
+                result = selected('docs/guide.md', release_changes=historical)
+                self.assertEqual(result['catalyst'], 'true')
+                self.assertEqual(json.loads(result['go']), ['platform', 'gps-service'])
+                self.assertEqual(json.loads(result['java']), [])
+                self.assertEqual(json.loads(result['frontend_projects']), [])
+                self.assertEqual(set(json.loads(result['required'])), {
+                    'test-go', 'test-hybrid-deployment', 'test-realtime-deployment', 'test-pipeline'})
+                self.assertEqual(result['browser_publication'], 'false')
 
-    def test_browser_publication_reuses_hybrid_and_skips_unrelated_changes(self):
-        for path in ['frontend/scripts/browser-publication.cjs', 'frontend/src/api.js',
-                     'frontend/src/lib/ridePublication.js', 'frontend/package-lock.json',
-                     'services/ride-service/src/main/java/com/ridersync/rides/service/PublicationIntent.java',
-                     'services/ride-service/src/main/resources/db/migration/V50__ride_publication_receipts.sql',
-                     'tests/render/smoke.py', 'tests/render/publication_recovery.py']:
-            with self.subTest(path=path):
-                result = selected(path)
-                self.assertEqual(result['browser_publication'], 'true')
-                self.assertEqual(result['hybrid'], 'true')
-        for path in ['docs/guide.md', 'frontend/src/components/AuthModal.jsx', 'services/gps-service/grid.go']:
-            self.assertEqual(selected(path)['browser_publication'], 'false')
-        self.assertEqual(plan([], full=True)['browser_publication'], 'true')
+                mixed = plan(['ride-service', 'frontend'], release_changes=historical)
+                self.assertEqual(json.loads(mixed['java']), ['ride-service'])
+                self.assertEqual(json.loads(mixed['frontend_projects']), ['unit'])
+                self.assertEqual(mixed['go'], result['go'])
+                self.assertEqual(mixed['hybrid'], 'true')
+                self.assertEqual(mixed['realtime'], 'true')
+
+        no_release = plan(['frontend'], release_changes=['ride-service'])
+        self.assertEqual(no_release, plan(['frontend']))
+
+    def test_unknown_ordinary_ci_baseline_preserves_all_fast_checks(self):
+        fallback = plan([], full=True, release_changes=None)
+        self.assertEqual(json.loads(fallback['go']), GO)
+        self.assertEqual(json.loads(fallback['java']), JAVA)
+        self.assertEqual(fallback['python'], 'true')
+        self.assertEqual(json.loads(fallback['frontend_projects']), ['unit'])
+        self.assertEqual(fallback['browser_publication'], 'false')
+        self.assertEqual(fallback['hybrid'], 'true')
+        self.assertEqual(plan([], full=True)['hybrid'], 'false')
+
+    def test_full_manual_validation_is_independent_of_deployment(self):
+        jobs = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
+        dispatch = jobs['on']['workflow_dispatch']['inputs']['deploy_gps']
+        self.assertEqual(dispatch['type'], 'boolean')
+        self.assertIs(dispatch['default'], False)
+        release = next(step for step in jobs['jobs']['changes']['steps'] if step.get('id') == 'release')
+        self.assertIn("github.ref == 'refs/heads/main'", release['if'])
+        self.assertIn("vars.CATALYST_GPS_ENABLED == 'true'", release['if'])
+        self.assertIn("github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_gps)", release['if'])
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(['git', 'init', '-q'], cwd=tmp, check=True)
+            output = Path(tmp, 'output')
+            for message, last_release, base, expected in [
+                    ('Marked [SKIP DEPLOY]', '', '', ''),
+                    ('First release', '', '', 'changes=null'),
+                    ('Same baseline', 'a', 'a', 'changes=["catalyst"]'),
+                    ('Separate baselines', 'a', 'b', 'changes=["gps-service","catalyst"]')]:
+                subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=ci@example.invalid',
+                                'commit', '--allow-empty', '-qm', message], cwd=tmp, check=True)
+                output.write_text('')
+                subprocess.run(['bash', '-eo', 'pipefail', '-c', release['run']], cwd=tmp, check=True,
+                               env={**os.environ, 'GITHUB_OUTPUT': str(output), 'LAST_RELEASE': last_release,
+                                    'CI_BASE': base, 'CI_FILTERS': '["catalyst"]',
+                                    'GPS_FILTERS': '["gps-service","catalyst"]'})
+                self.assertEqual(output.read_text().strip(), expected)
+        manual = plan([], manual=True)
+        self.assertEqual(manual['browser_publication'], 'true')
+        self.assertEqual(manual['hybrid'], 'true')
+        self.assertEqual(manual['realtime'], 'true')
+        self.assertEqual(manual['catalyst'], 'false')
+        self.assertEqual(plan([], manual=True, release_changes=None)['catalyst'], 'true')
 
     def test_frontend_does_not_build_backend(self):
         result = selected('frontend/src/components/AuthModal.jsx')
@@ -80,17 +123,17 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(result['hybrid'], 'false')
         self.assertEqual(result['catalyst'], 'false')
 
-    def test_frontend_unit_changes_use_one_runner_and_mixed_changes_keep_both_browsers(self):
+    def test_automatic_frontend_uses_one_fast_runner_and_dispatch_runs_both_browsers(self):
         unit = 'frontend/src/hooks/__tests__/useRideChat.test.jsx'
         cases = [
             ([unit], ['unit']),
             (['frontend/src/lib/phoneNumber.test.js'], ['unit']),
             (['frontend/src/setupTests.js', 'docs/HOSTING_STEP_BY_STEP.md'], ['unit']),
-            ([unit, 'frontend/src/api.js'], ['chromium', 'webkit-mobile']),
-            (['frontend/package-lock.json'], ['chromium', 'webkit-mobile']),
-            (['frontend/e2e/fixtures/test.js'], ['chromium', 'webkit-mobile']),
-            (['frontend/playwright.config.js'], ['chromium', 'webkit-mobile']),
-            (['.github/ci-paths.yaml'], ['chromium', 'webkit-mobile']),
+            ([unit, 'frontend/src/api.js'], ['unit']),
+            (['frontend/package-lock.json'], ['unit']),
+            (['frontend/e2e/fixtures/test.js'], ['unit']),
+            (['frontend/playwright.config.js'], ['unit']),
+            (['.github/ci-paths.yaml'], []),
             (['docs/guide.md'], []),
         ]
         for paths, expected in cases:
@@ -98,12 +141,13 @@ class PipelineTests(unittest.TestCase):
                 result = selected(*paths)
                 self.assertEqual(json.loads(result['frontend_projects']), expected)
                 self.assertEqual('test-frontend' in json.loads(result['required']), bool(expected))
-        self.assertEqual(json.loads(plan([], full=True)['frontend_projects']), ['chromium', 'webkit-mobile'])
+        self.assertEqual(json.loads(plan([], full=True)['frontend_projects']), ['unit'])
+        self.assertEqual(json.loads(plan([], manual=True)['frontend_projects']), ['chromium', 'webkit-mobile'])
 
-    def test_auth_change_tests_auth_and_hybrid(self):
+    def test_auth_change_tests_auth_without_hybrid(self):
         result = selected('services/auth-service/src/main/AuthService.java')
         self.assertEqual(json.loads(result['java']), ['auth-service'])
-        self.assertEqual(result['hybrid'], 'true')
+        self.assertEqual(result['hybrid'], 'false')
         self.assertEqual(result['go'], '[]')
         self.assertEqual(result['catalyst'], 'false')
 
@@ -113,26 +157,26 @@ class PipelineTests(unittest.TestCase):
                       (ROOT / 'services' / service / 'go.mod').read_text()]
         self.assertEqual(json.loads(result['go']), dependents)
         for key in ['hybrid', 'realtime', 'catalyst']:
-            self.assertEqual(result[key], 'true')
+            self.assertEqual(result[key], 'false')
 
-    def test_changes_to_selection_get_full_validation(self):
+    def test_changes_to_selection_run_workflow_contracts(self):
         for path in ['.github/workflows/ci.yml', '.github/ci-paths.yaml',
                      'scripts/ci/plan.py', 'scripts/ci/reuse.py']:
-            self.assertEqual(selected(path), plan([], full=True))
+            self.assertEqual(selected(path), plan(['pipeline']))
 
     def test_shared_inputs_select_their_consumers(self):
         cases = {
             'deploy/identity/init-keys.sh': ['pipeline'],
-            'tests/render/database_access.py': ['hybrid'],
-            'tests/render/runtime_access.sql': ['hybrid'],
-            'DB/runtime-access.sql': ['hybrid'],
-            'DB/local-logins.sh': ['hybrid'],
-            'docker-compose.yml': ['hybrid'],
+            'tests/render/database_access.py': ['pipeline'],
+            'tests/render/runtime_access.sql': ['pipeline'],
+            'DB/runtime-access.sql': ['pipeline'],
+            'DB/local-logins.sh': ['pipeline'],
+            'docker-compose.yml': ['pipeline'],
             'scripts/ci/download-go-modules.sh': ['all-go', 'pipeline'],
             'go.work.sum': ['all-go', 'catalyst'],
             'scripts/ci/maven-central-mirror.xml': ['all-java', 'pipeline', 'hybrid'],
-            'docker-bake.ci.hcl': ['hybrid', 'realtime'],
-            '.dockerignore': ['hybrid', 'realtime', 'catalyst'],
+            'docker-bake.ci.hcl': ['pipeline'],
+            '.dockerignore': ['pipeline'],
             'scripts/ci/test_pipeline.py': ['pipeline'],
             '.github/workflows/mobile-qa.yml': ['pipeline'],
             'deploy/catalyst/ci/cli.cjs': ['catalyst', 'pipeline'],
@@ -161,13 +205,13 @@ class PipelineTests(unittest.TestCase):
 
     def test_docs_skip_expensive_jobs_and_manual_runs_test_all(self):
         self.assertEqual(selected('docs/HOSTING_STEP_BY_STEP.md'), plan([]))
-        self.assertEqual(json.loads(plan([], full=True)['go']), GO)
-        self.assertEqual(json.loads(plan([], full=True)['java']), JAVA)
+        self.assertEqual(json.loads(plan([], manual=True)['go']), GO)
+        self.assertEqual(json.loads(plan([], manual=True)['java']), JAVA)
 
     def test_ready_rejects_failed_missing_or_unexpectedly_skipped_work(self):
         gate = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())['jobs']['ci-ready']
         all_jobs = set(gate['needs'])
-        self.assertEqual(set(json.loads(plan([], full=True)['required'])), all_jobs - {'changes'})
+        self.assertEqual(set(json.loads(plan([], manual=True)['required'])), all_jobs - {'changes'})
         outputs = selected('services/ai-service/main.py')
         needs = {name: {'result': 'skipped'} for name in all_jobs}
         needs['changes'] = {'result': 'success', 'outputs': outputs}
@@ -183,22 +227,22 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual(result.returncode == 0, status == 'success', result.stderr)
 
     def test_cross_branch_proof_covers_only_the_selected_tests(self):
-        def emitted_selection(filters, gps_pending=False):
+        def emitted_selection(filters, manual=False, release_filters=()):
             with tempfile.TemporaryDirectory() as directory:
                 output = Path(directory, 'output')
                 subprocess.run(['python3', str(ROOT / 'scripts/ci/plan.py')], check=True, env={
                     **os.environ, 'MATCHED_FILTERS': json.dumps(filters), 'FULL_RUN': 'false',
-                    'GPS_PENDING': str(gps_pending).lower(), 'GITHUB_OUTPUT': str(output)})
+                    'MANUAL': str(manual).lower(), 'RELEASE_FILTERS': json.dumps(release_filters),
+                    'GITHUB_OUTPUT': str(output)})
                 values = dict(line.split('=', 1) for line in output.read_text().splitlines())
                 return json.loads(values['test_selection'])
 
-        current = emitted_selection(['frontend-unit'])
-        self.assertEqual(current, {key: value for key, value in plan(['frontend-unit']).items()
-                                   if key != 'catalyst'})
-        self.assertEqual(current, emitted_selection(['frontend-unit'], gps_pending=True))
-        self.assertNotEqual(current, emitted_selection(['frontend']))
-        self.assertNotEqual(emitted_selection(['hybrid']), emitted_selection(['browser_publication']))
+        fast = emitted_selection(['frontend'])
+        self.assertEqual(fast, {key: value for key, value in plan(['frontend']).items() if key != 'catalyst'})
+        self.assertNotEqual(fast, emitted_selection(['frontend'], manual=True))
+        self.assertNotEqual(fast, emitted_selection(['frontend'], release_filters=['catalyst']))
         self.assertNotEqual(emitted_selection(['gps-service']), emitted_selection(['chat-service']))
+        self.assertNotEqual(emitted_selection([], manual=True), emitted_selection([], release_filters=None))
 
     def test_reused_ci_checks_must_be_skipped_and_cannot_issue_a_new_proof(self):
         jobs = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())['jobs']

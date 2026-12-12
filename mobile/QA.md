@@ -159,9 +159,17 @@ Ensure the device port reverse still exists. Prefer a new complete `qa.py device
 
 Start triage with the first failing stage in `summary.md`, then its log and related report. A missing prerequisite or incomplete screenshot bundle is a failed run, not evidence that feature assertions passed. Preserve failure evidence before rerunning into a new directory. The Android CI job also captures an emulator screenshot and filtered Flutter/AndroidRuntime logcat on failure.
 
-On pushes and pull requests, shared app changes select the quality checks and both Android versions. A device backend change selects both emulators. Widget tests and goldens select the analyzer, tests and coverage. Changes to the frontend npm lockfile, Flutter web shell or browser smoke script select the Flutter web build and Chromium checks. A change spanning both groups runs both on one runner. Shared app changes also run the release APK size check. Nightly and manual runs exercise every lane. The same full suite runs when a push lacks a usable baseline or GitHub cannot supply a complete pull request file list. Artifacts are retained for 14 days as `mobile-quality-evidence` and `mobile-android-<api>-evidence`. Branch protection can require **Mobile QA Ready**. It verifies that each selected lane passed. If change detection succeeds and all lanes were correctly skipped, GitHub reports the named check as skipped without allocating another runner.
+Pull requests and pushes to `main`, `develop` and `microservices` run fast Linux checks selected by [mobile CI paths](../.github/mobile-ci-paths.yaml). Changes to Dart, Flutter dependencies, assets, tests or goldens run the pinned Flutter analyzer, widget and accessibility tests, and line coverage gate. Mobile tooling and native project edits select Python harness tests and syntax checks. If the change list is unavailable or incomplete, both fast checks run. Backend-only changes use the service checks in RiderSync CI.
 
-When `main` and `microservices` push the same commit with matching mobile checks, the second run can reuse the first run’s evidence. Open the **Select mobile checks** job summary for the original artifacts. If iOS is selected on the default branch, it still runs its simulator job and publishes its own resolved native lockfiles.
+For the full mobile suite, open **Actions → Mobile QA → Run workflow** and select the branch, or run:
+
+```sh
+gh workflow run mobile-qa.yml --ref main
+```
+
+A manual run includes the fast checks, Flutter web visual checks, the ARM64 APK size budget, Android API 31 and 35 real-service tests, and the extended iOS simulator matrix. A dispatch on the default branch also collects the resolved iOS native lockfiles. Manual evidence stays available for 14 days. An automatic Flutter failure uploads its diagnostics for three days. Successful automatic runs keep their check logs.
+
+Branch protection can require **Mobile QA Ready**. The gate requires every selected check to pass. A confirmed empty selection skips the gate runner. When `main` and `microservices` push an identical revision with matching fast checks, the second run can reuse verified evidence. **Select mobile checks** links the original run.
 
 ## Checks still requiring device/provider validation
 

@@ -10,7 +10,12 @@ name: RiderSync CI
     - main
     - develop
     - microservices
-  workflow_dispatch: null
+  workflow_dispatch:
+    inputs:
+      deploy_gps:
+        description: Deploy the verified main revision to Catalyst Development
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -89,12 +94,35 @@ jobs:
         filters: .github/ci-paths.yaml
         predicate-quantifier: some-with-excludes
         base: ${{ steps.base.outputs.gps }}
+    - name: Select changes since the last healthy GPS release
+      id: release
+      if: github.ref == 'refs/heads/main' && vars.CATALYST_GPS_ENABLED == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_gps))
+      env:
+        LAST_RELEASE: ${{ steps.base.outputs.gps }}
+        CI_BASE: ${{ steps.base.outputs.sha }}
+        CI_FILTERS: ${{ steps.filter.outputs.changes || '[]' }}
+        GPS_FILTERS: ${{ steps.gps-filter.outputs.changes || '[]' }}
+      run: |
+        # A manual dispatch has no head_commit payload. The checked-out commit
+        # message is authoritative for both kinds of release.
+        message=$(git log -1 --format=%B)
+        if grep -Fi '[skip deploy]' <<< "$message" >/dev/null; then
+          exit 0
+        fi
+        if [ -z "$LAST_RELEASE" ]; then
+          echo 'changes=null' >> "$GITHUB_OUTPUT"
+        elif [ "$LAST_RELEASE" = "$CI_BASE" ]; then
+          echo "changes=$CI_FILTERS" >> "$GITHUB_OUTPUT"
+        else
+          echo "changes=$GPS_FILTERS" >> "$GITHUB_OUTPUT"
+        fi
     - name: Select affected test jobs
       id: plan
       env:
         MATCHED_FILTERS: ${{ steps.filter.outputs.changes || '[]' }}
         FULL_RUN: ${{ steps.filter.outcome == 'skipped' }}
-        GPS_PENDING: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CATALYST_GPS_ENABLED == 'true' && (steps.base.outputs.gps == '' || steps.gps-filter.outputs.catalyst == 'true') }}
+        MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+        RELEASE_FILTERS: ${{ steps.release.outputs.changes || '[]' }}
       run: python3 scripts/ci/plan.py
     - name: Check for the same verified tests on the sibling branch
       id: reuse
@@ -389,6 +417,7 @@ jobs:
     - run: python3 -m pip install PyYAML==6.0.3
     - run: python3 -m unittest discover -s scripts/ci -p 'test_*.py'
     - run: python3 -m unittest discover -s mobile/ios/tests -p 'test_*.py'
+    - run: python3 -m compileall -q tests/render
     - run: python3 scripts/ci/validate-hybrid.py
     - name: Lint GitHub workflow syntax
       run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
@@ -433,7 +462,7 @@ jobs:
   deploy-gps:
     name: Deploy GPS
     needs: [changes, ci-ready]
-    if: ${{ always() && needs.ci-ready.result == 'success' && needs.changes.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[skip deploy]') && needs.changes.outputs.catalyst == 'true' && vars.CATALYST_GPS_ENABLED == 'true' }}
+    if: ${{ always() && needs.ci-ready.result == 'success' && needs.changes.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_gps)) && needs.changes.outputs.catalyst == 'true' && vars.CATALYST_GPS_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     environment: catalyst-development

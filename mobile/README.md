@@ -83,8 +83,7 @@ For the complete automated QA workflow, commands, feature coverage, CI gates and
 remaining device checks, see [QA.md](QA.md). From the repository root, run
 `python3 mobile/tool/qa.py unit` for analyzer, Flutter tests, accessibility and
 coverage, or `python3 mobile/tool/qa.py all --device SERIAL` for every lane.
-GitHub Actions runs the suite on relevant PRs/pushes and nightly, including
-Android API 31/35 emulators, real local services and a 25 MB ARM64 APK budget.
+Relevant PRs and pushes run fast Flutter checks. Choose **Actions → Mobile QA → Run workflow** for Android API 31/35 emulators, iOS simulators, real local services, browser visuals and the 25 MB ARM64 APK budget.
 
 After installing the frontend's existing Playwright dependencies and building
 the Flutter web bundle, run from the repository root:

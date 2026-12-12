@@ -10,24 +10,30 @@ FLAGS = ['browser_publication', 'frontend', 'python', 'hybrid', 'realtime', 'cat
 JOBS = {'frontend': 'test-frontend', 'python': 'test-python', 'go': 'test-go',
         'java': 'test-java', 'hybrid': 'test-hybrid-deployment',
         'realtime': 'test-realtime-deployment', 'pipeline': 'test-pipeline'}
+ALL = set(GO + JAVA + FLAGS)
 
 
-def plan(matches, full=False, gps_pending=False):
-    selected = set(GO + JAVA + FLAGS if full or 'full' in matches else matches)
-    projects = []
-    if 'frontend' in selected:
-        projects = ['chromium', 'webkit-mobile']
-    elif 'frontend-unit' in selected:
-        selected.add('frontend')
-        projects = ['unit']
+def plan(matches, full=False, manual=False, release_changes=()):
+    selected = set(ALL if full or manual else matches)
+    # The release baseline determines whether GPS needs publishing. The CI baseline
+    # determines ordinary test selection; older unrelated changes already passed CI.
+    deploy = release_changes is None or 'catalyst' in release_changes
+    if deploy:
+        # The GPS image builds only these two Go modules.
+        selected.update(['catalyst', 'gps-service', 'platform', 'hybrid', 'realtime', 'pipeline'])
+    else:
+        selected.discard('catalyst')
+    if not manual:
+        selected.discard('browser_publication')
+        if not deploy:
+            selected.difference_update(['hybrid', 'realtime'])
     if 'all-go' in selected:
         selected.update(GO)
     if 'all-java' in selected:
         selected.update(JAVA)
-    if 'browser_publication' in selected:
-        selected.add('hybrid')
-    if gps_pending:
-        selected.add('catalyst')
+    projects = []
+    if 'frontend' in selected:
+        projects = ['chromium', 'webkit-mobile'] if manual else ['unit']
     go = [key for key in GO if key in selected]
     java = [key for key in JAVA if key in selected]
     if go:
@@ -42,7 +48,7 @@ def plan(matches, full=False, gps_pending=False):
 
 if __name__ == '__main__':
     values = plan(json.loads(os.environ['MATCHED_FILTERS']), os.environ.get('FULL_RUN') == 'true',
-                  os.environ.get('GPS_PENDING') == 'true')
+                  os.environ.get('MANUAL') == 'true', json.loads(os.environ['RELEASE_FILTERS']))
     # GPS deployment belongs to main and is evaluated independently after CI Ready.
     values['test_selection'] = json.dumps({key: value for key, value in values.items()
                                            if key != 'catalyst'}, sort_keys=True)

@@ -523,7 +523,7 @@ Ensure the following files are committed and pushed to your GitHub `main` branch
 - `services/gps-service/` and `services/platform/`
 
 Open **GitHub → RiderSync → Actions → RiderSync CI**. Pull requests and pushes
-run the selected service tests and integration suites. The **CI Ready** gate must
+run the selected fast checks. Actual GPS releases also require integration checks. The **CI Ready** gate must
 pass before the **Deploy GPS** job runs, and deployment is restricted to
 `main`. GPS/platform tests run once in the main pipeline, not in a second workflow.
 
@@ -579,11 +579,11 @@ The workflow pins CLI version `1.28.0` and its dependencies through the lockfile
 
 1. Set repository variable `CATALYST_GPS_ENABLED` to `true`.
 2. Open **Actions → RiderSync CI → Run workflow**.
-3. Select branch **`main`** and run it.
+3. Select **`main`**, enable the GPS deployment option and run the workflow.
 4. Wait for **CI Ready**, then **Deploy GPS** and its **Upload GPS to Catalyst Development** step.
 5. Open **Catalyst → your project → Serverless → AppSail → ridersync-gps**.
 6. Copy its generated HTTPS origin into GitHub variable `CATALYST_GPS_URL`.
-7. Complete the runtime configuration in step 9.3, then rerun the workflow.
+7. Complete the runtime configuration in step 9.3, then rerun the workflow with the GPS deployment option enabled.
 
 For initial provisioning, the first run can upload the service but fail its final
 verification because its URL or runtime variables have not yet been configured.
@@ -594,8 +594,7 @@ error before continuing. A green deployment requires both `/health` and
 ### 9.2 How subsequent deployments work
 
 Push GPS, shared platform, Catalyst deployment files, or relevant build changes to
-`main`. The workflow tests, builds, uploads and verifies automatically. Documentation
-only changes do not deploy GPS. Use **Run workflow → main** to redeploy after
+`main`. For an eligible release, the workflow tests the GPS and platform modules and runs the hybrid and realtime checks before building, uploading and verifying. A documentation-only push can pick up a pending GPS release if the last healthy release is behind. Select **Run workflow → main** and enable the GPS deployment option to redeploy after
 changing AppSail environment variables or to retry a failed deployment.
 
 Deployments are serialized; an older queued revision is skipped if `main` has
@@ -922,20 +921,9 @@ notification worker. Do not advertise undeployed optional features.
 
 ### Cloud-only CI/CD operation
 
-- Chromium and frontend unit tests run on Ubuntu 24.04 in parallel with mobile
-  WebKit on macOS 15. The other jobs use Ubuntu 24.04. Actions are pinned to
-  reviewed release commit SHAs. Vercel and Render build from
-  GitHub directly; Actions no longer builds or publishes unused GHCR images.
-- `.github/ci-paths.yaml` selects service tests. Changes confined to frontend
-  unit tests or their setup run the npm audit, unit suite and production build
-  on Ubuntu. Frontend app and browser changes also run the two Playwright projects.
-  Shared Go code selects the platform module and its consumers. Changes to the
-  main workflow or its selection rules run every main CI lane. Tool-specific
-  changes run the jobs that use those tools.
-- Pushes compare against the last successful CI run on the same branch, so a
-  skipped queued run cannot hide untested changes. With no successful baseline,
-  all suites run. A change under `docs/` alone runs the selection and status
-  checks. CI tooling, browser tests and Docker suites each have their own filters.
+- On pushes and pull requests, the CI planner selects service, tooling and frontend checks from changed paths. The frontend runs its audit, lint, type checks, unit tests and production build on Linux. Full browser validation runs Chromium on Linux and mobile WebKit on macOS.
+- To run the browsers and cross-service Docker suites, dispatch **RiderSync CI** on the revision to verify. To exercise phones, simulators, responsive Flutter web checks and the release-size budget, dispatch **Mobile QA**. Use the full suites before a release that depends on those behaviors.
+- Pushes compare against a passing baseline. If the baseline is unavailable, CI runs the complete set of fast checks. Shared Go changes select the platform module and its consumers. The weekly security run still inspects every service image.
 - Maven, npm, pip and Go dependencies are cached. Docker Bake caches each test
   image separately in GitHub Actions; tests still execute on every selected run.
   A cache export failure is nonfatal; build or test failures remain fatal.
@@ -950,8 +938,7 @@ notification worker. Do not advertise undeployed optional features.
   stable check if configuring branch protection; no branch-protection policy has
   been changed automatically. Failed Java and integration jobs retain diagnostics
   for three days. Every job has a timeout.
-- For a full validation and GPS retry, use **Actions → RiderSync CI → Run workflow
-  → main**. Production promotion and paid plans are still separate decisions.
+- A manual **RiderSync CI** run defaults to validation only. To request a GPS release, explicitly enable its deployment option on `main`. A commit marked `[skip deploy]` remains ineligible.
 - The Render templates contain service-specific `buildFilter` paths and
   `autoDeployTrigger: checksPass`. Existing manually created services must have
   **Settings → Build & Deploy → Auto-Deploy → After CI Checks Pass** and matching
