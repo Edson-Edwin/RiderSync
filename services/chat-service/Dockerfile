@@ -9,7 +9,7 @@ COPY services/chat-service/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /service .
 
 FROM alpine:3.23
-RUN apk add --no-cache ca-certificates nodejs && adduser -D -u 10001 service
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates nodejs && adduser -D -u 10001 service
 USER service
 WORKDIR /app
 COPY services/chat-service/summary ./summary
