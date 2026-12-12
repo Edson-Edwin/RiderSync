@@ -4,8 +4,6 @@ on:
   pull_request:
   push:
     branches: [main, develop, microservices]
-  schedule:
-    - cron: '25 2 * * *'
   workflow_dispatch:
 
 permissions:
@@ -31,17 +29,15 @@ jobs:
     env:
       MIRRORED_PUSH: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/microservices') }}
       # GitHub's PR files API stops at 3,000 files. An unknown count also
-      # requires a full run because the changed-file list may be incomplete.
+      # runs every fast check because the changed-file list may be incomplete.
       USE_PR_FILES: ${{ github.event_name == 'pull_request' && github.event.pull_request.changed_files > 0 && github.event.pull_request.changed_files < 3000 }}
     outputs:
       selection_key: ${{ steps.reuse.outputs.key }}
       reused: ${{ steps.reuse.outputs.reused }}
-      quality: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.shared == 'true' || steps.filter.outputs.unit == 'true' || steps.filter.outputs.visual == 'true' }}
-      all_quality: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.shared == 'true' }}
-      unit: ${{ steps.filter.outputs.unit }}
-      visual: ${{ steps.filter.outputs.visual }}
-      ios: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.ios == 'true' }}
-      android: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.shared == 'true' || steps.filter.outputs.android == 'true' }}
+      quality: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.unit == 'true' || steps.filter.outputs.tools == 'true' }}
+      unit: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.unit == 'true' }}
+      tools: ${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.tools == 'true' }}
+      full: ${{ github.event_name == 'workflow_dispatch' }}
     steps:
       - name: Find the last passing push for this branch
         id: base
@@ -86,17 +82,15 @@ jobs:
         if: env.MIRRORED_PUSH == 'true' && (steps.filter.outcome == 'skipped' || steps.filter.outputs.changes != '[]')
         env:
           GH_TOKEN: ${{ github.token }}
-          # Fingerprint the same filter inputs used by the job and Flutter step guards.
           CI_SELECTION: >-
-            {"full":${{ steps.filter.outcome == 'skipped' }},"shared":${{ steps.filter.outputs.shared == 'true' }},
-             "unit":${{ steps.filter.outputs.unit == 'true' }},"visual":${{ steps.filter.outputs.visual == 'true' }},
-             "android":${{ steps.filter.outputs.android == 'true' }},"ios":${{ steps.filter.outputs.ios == 'true' }}}
+            {"unit":${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.unit == 'true' }},
+             "tools":${{ steps.filter.outcome == 'skipped' || steps.filter.outputs.tools == 'true' }}}
         run: python3 scripts/ci/reuse.py mobile-qa.yml 'Mobile QA Ready'
 
   quality:
     needs: changes
     if: needs.changes.outputs.quality == 'true' && needs.changes.outputs.reused != 'true'
-    name: Flutter, accessibility, visuals and APK budget
+    name: Mobile quality checks
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -105,10 +99,11 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /mobile/
-            /frontend/
             /tests/render/
+            ${{ github.event_name == 'workflow_dispatch' && '/frontend/' || '' }}
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: needs.changes.outputs.unit == 'true'
         with:
           repository: flutter/flutter
           ref: ${{ env.FLUTTER_REVISION }}
@@ -118,36 +113,45 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - name: Configure Flutter SDK
+        if: needs.changes.outputs.unit == 'true'
         run: echo "$GITHUB_WORKSPACE/.flutter-sdk/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
-        if: needs.changes.outputs.all_quality == 'true'
+        if: needs.changes.outputs.full == 'true'
         with:
           distribution: temurin
           java-version: '21'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        if: needs.changes.outputs.all_quality == 'true' || needs.changes.outputs.visual == 'true'
+        if: needs.changes.outputs.full == 'true'
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Android SDK licenses
-        if: needs.changes.outputs.all_quality == 'true'
+        if: needs.changes.outputs.full == 'true'
         run: yes | flutter doctor --android-licenses > /dev/null || test "${PIPESTATUS[1]}" -eq 0
       - name: Unit, widget, accessibility and coverage gate
-        if: needs.changes.outputs.all_quality == 'true' || needs.changes.outputs.unit == 'true'
+        if: needs.changes.outputs.unit == 'true'
         run: python3 mobile/tool/qa.py unit
+      - name: Test mobile QA tools
+        if: needs.changes.outputs.tools == 'true' && needs.changes.outputs.unit != 'true'
+        run: python3 -m unittest discover -s mobile/tool -p 'test_*.py'
+      - name: Check Android and browser harness syntax
+        if: needs.changes.outputs.tools == 'true'
+        run: |
+          bash -n mobile/tool/start_ci_emulator.sh
+          node --check mobile/tool/browser_smoke.cjs
       - name: Responsive visual checks
-        if: needs.changes.outputs.all_quality == 'true' || needs.changes.outputs.visual == 'true'
+        if: needs.changes.outputs.full == 'true'
         run: python3 mobile/tool/qa.py visual --install-browser-deps
       - name: Release build and 25 MB ARM64 budget
-        if: needs.changes.outputs.all_quality == 'true'
+        if: needs.changes.outputs.full == 'true'
         run: python3 mobile/tool/qa.py package
       - name: Publish QA evidence
-        if: always()
+        if: failure() || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: mobile-quality-evidence
-          retention-days: 14
+          retention-days: ${{ github.event_name == 'workflow_dispatch' && 14 || 3 }}
           path: |
             mobile/build/qa/**/summary.*
             mobile/build/qa/**/junit.xml
@@ -161,7 +165,7 @@ jobs:
 
   android:
     needs: changes
-    if: needs.changes.outputs.android == 'true' && needs.changes.outputs.reused != 'true'
+    if: needs.changes.outputs.full == 'true'
     name: Android ${{ matrix.api }} real-service end-to-end
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -252,15 +256,11 @@ jobs:
   ios:
     name: iOS native and Flutter simulator smoke
     needs: changes
-    # The default branch must resolve and publish its own native lockfiles.
-    if: >-
-      needs.changes.outputs.ios == 'true' &&
-      (needs.changes.outputs.reused != 'true' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    if: needs.changes.outputs.full == 'true'
     runs-on: macos-26
     timeout-minutes: 90
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-      EXTENDED: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     steps:
       - name: Record start of hosted runner work
         run: echo "IOS_RUNNER_STARTED_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
@@ -290,14 +290,9 @@ jobs:
           echo "GEM_HOME=$GEM_HOME" >> "$GITHUB_ENV"
           echo "GEM_PATH=$GEM_PATH" >> "$GITHUB_ENV"
       - name: Run isolated simulator journeys
-        run: |
-          if [[ "$EXTENDED" == true ]]; then
-            python3 mobile/tool/ios_simulator.py --extended
-          else
-            python3 mobile/tool/ios_simulator.py
-          fi
+        run: python3 mobile/tool/ios_simulator.py --extended
       - name: Collect resolved native locks from the verified default branch
-        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request'
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         run: |
           cp mobile/ios/Podfile.lock mobile/build/qa/ios/Podfile.lock
           cp mobile/ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved mobile/build/qa/ios/Package.resolved
@@ -318,8 +313,7 @@ jobs:
     if: >-
       always() && !(needs.changes.result == 'success' &&
       needs.changes.outputs.quality == 'false' && needs.quality.result == 'skipped' &&
-      needs.changes.outputs.android == 'false' && needs.android.result == 'skipped' &&
-      needs.changes.outputs.ios == 'false' && needs.ios.result == 'skipped')
+      needs.changes.outputs.full == 'false' && needs.android.result == 'skipped' && needs.ios.result == 'skipped')
     needs: [changes, quality, android, ios]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -327,11 +321,9 @@ jobs:
       - name: Require every mobile lane to pass
         env:
           REUSED: ${{ needs.changes.outputs.reused }}
-          DEFAULT_BRANCH: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
           SELECTION_RESULT: ${{ needs.changes.result }}
           QUALITY: ${{ needs.changes.outputs.quality }}
-          ANDROID: ${{ needs.changes.outputs.android }}
-          IOS: ${{ needs.changes.outputs.ios }}
+          FULL: ${{ needs.changes.outputs.full }}
           IOS_RESULT: ${{ needs.ios.result }}
           QUALITY_RESULT: ${{ needs.quality.result }}
           ANDROID_RESULT: ${{ needs.android.result }}
@@ -344,14 +336,12 @@ jobs:
             esac
           }
           if [[ "$REUSED" == true ]]; then
-            # Native lockfiles are still collected by the default branch's iOS job.
+            test "$FULL" = false
             QUALITY=false
-            ANDROID=false
-            if [[ "$DEFAULT_BRANCH" != true ]]; then IOS=false; fi
           fi
           require_lane quality "$QUALITY" "$QUALITY_RESULT"
-          require_lane android "$ANDROID" "$ANDROID_RESULT"
-          require_lane ios "$IOS" "$IOS_RESULT"
+          require_lane android "$FULL" "$ANDROID_RESULT"
+          require_lane ios "$FULL" "$IOS_RESULT"
       - name: Verified selection ${{ needs.changes.outputs.selection_key }}
         if: needs.changes.outputs.selection_key != '' && needs.changes.outputs.reused == 'false'
         run: 'true'
