@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { configureTarget, requireDeployment } = require('./cli.cjs');
+const { configureTarget, requireDeployment, readArchiveEntry } = require('./cli.cjs');
 const pkg = require('zcatalyst-cli/package.json');
 require('zcatalyst-cli/lib/runtime-store').default.set('cli.package', pkg);
 const runtime = require('zcatalyst-cli/lib/runtime-store').default;
@@ -56,4 +56,40 @@ test('pinned CLI sends 512 MB and port with RiderSync auth and without runtime s
     assert.deepEqual(JSON.parse(captured.configuration), {catalyst_auth:false, port:9000});
     assert.equal(captured.platform, 'custom_runtime');
   } finally { API.prototype.put = previous; }
+});
+
+test('pinned CLI validates the architecture from an OCI archive with the patched tar reader', async (t) => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { tmpdir } = require('node:os');
+  const { createHash } = require('node:crypto');
+  const { create } = require('tar');
+  const { validateAppSail } = require('zcatalyst-cli/lib/appsail-utils');
+  const container = require('zcatalyst-cli/lib/util_modules/container');
+  const image = require('@zcatalyst/container-plugin/out/endpoints/image');
+  t.mock.method(container, 'isSocketAccessible', async () => true);
+  t.mock.method(image, 'getTarEntry', readArchiveEntry);
+  const dir = await fs.mkdtemp(path.join(tmpdir(), 'catalyst-oci-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  await fs.mkdir(path.join(dir, 'blobs', 'sha256'), { recursive: true });
+
+  async function addBlob(value) {
+    const bytes = JSON.stringify(value);
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    await fs.writeFile(path.join(dir, 'blobs', 'sha256', hash), bytes);
+    return { digest: 'sha256:' + hash };
+  }
+
+  for (const architecture of ['amd64', 'arm64']) {
+    const config = await addBlob({ os: 'linux', architecture });
+    const manifest = await addBlob({ schemaVersion: 2, config, layers: [] });
+    await fs.writeFile(path.join(dir, 'index.json'), JSON.stringify({ schemaVersion: 2, manifests: [manifest] }));
+    const archive = path.join(dir, architecture + '.tar');
+    await create({ cwd: dir, file: archive }, ['index.json', 'blobs']);
+    const target = { runtime: 'custom', source: 'docker-archive://' + archive, validity: { valid: true } };
+    const [validation] = validateAppSail([target], false);
+    const [checked] = await validation;
+    assert.equal(checked.validity.valid, architecture === 'amd64', checked.validity.reason);
+    if (architecture === 'arm64') assert.match(checked.validity.reason, /amd64/i);
+  }
 });

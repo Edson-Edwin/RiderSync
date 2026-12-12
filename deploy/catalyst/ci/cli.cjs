@@ -18,12 +18,29 @@ function requireDeployment(targets) {
   }
   return targets;
 }
-module.exports = { configureTarget, requireDeployment };
+// The vendor plugin expects tar 7 entries to be Node streams. AppSail reads
+// individual OCI metadata files during validation. Keep its validation and
+// provide the same Node stream using the patched tar reader.
+async function readArchiveEntry(archive, name) {
+  const { createReadStream } = require('node:fs');
+  const { Readable } = require('node:stream');
+  const { entries } = require('tar');
+  const input = createReadStream(archive);
+  try {
+    for await (const entry of entries(input)) {
+      if (entry.path === name) return Readable.from([Buffer.from(await entry.bytes())]);
+    }
+  } finally {
+    input.destroy();
+  }
+}
+module.exports = { configureTarget, requireDeployment, readArchiveEntry };
 
 if (require.main === module) {
   const pkg = require('zcatalyst-cli/package.json');
   if (pkg.version !== '1.28.0') throw new Error('Review the adapter before upgrading Catalyst CLI');
   require('zcatalyst-cli/lib/runtime-store').default.set('cli.package', pkg);
+  require('@zcatalyst/container-plugin/out/endpoints/image').getTarEntry = readArchiveEntry;
   const utils = require('zcatalyst-cli/lib/deploy/features/appsail/utils');
   const original = utils.getStandAloneTarget;
   utils.getStandAloneTarget = async (...args) => configureTarget(await original(...args));
