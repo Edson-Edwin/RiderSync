@@ -108,8 +108,9 @@ def main():
             fixture = load(args.backend_manifest)
         report['xcode'] = command('xcodebuild', '-version', capture=True).strip()
         report['cocoapods'] = command('pod', '--version', capture=True).strip()
-        report['flutter_revision'] = json.loads(command('flutter', '--version', '--machine', capture=True))['frameworkRevision']
+        # A fresh SDK can print bootstrap progress on stdout during its first command.
         command('flutter', 'pub', 'get', '--enforce-lockfile')
+        report['flutter_revision'] = json.loads(command('flutter', '--version', '--machine', capture=True))['frameworkRevision']
         inventory = json.loads(command('xcrun', 'simctl', 'list', '--json', capture=True))
         for result in profiles:
             before = time.monotonic()
