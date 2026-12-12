@@ -250,7 +250,7 @@ test('invite dialog validates email, retains failed invitations and returns focu
 test('admin deletion identifies the user and cannot close or repeat while pending', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 }); await installMobileFixtures(page);
   const other = { id: 'other-user', full_name: 'Other Rider', email: 'other@example.com', role: 'ROLE_USER', is_active: true };
-  await page.route('**/api/v1/admin/users', route => route.fulfill({ json: [mobileUser, other] }));
+  await page.route('**/api/v1/admin/users?**', route => route.fulfill({ json: [mobileUser, other] }));
   let calls = 0, complete;
   await page.route('**/api/v1/admin/users/other-user', async route => { calls++; await new Promise(resolve => { complete = resolve; }); return route.fulfill({ status: 403, json: { message: 'Deletion not allowed' } }); });
   await page.goto('/admin'); await page.getByRole('button', { name: 'User Management', exact: true }).click();
@@ -273,7 +273,7 @@ test('deleting an account removes its created rides and refreshes other ride par
   await page.route('**/api/v1/rides?**', route => route.fulfill({ json: [currentRide(), ...(deleted ? [] : [ownedRide])] }));
   await page.route('**/api/v1/rides/ride-one', route => route.fulfill({ json: currentRide() }));
   await page.route('**/api/v1/rides/ride-one/participants', route => route.fulfill({ json: people() }));
-  await page.route('**/api/v1/admin/users', route => route.fulfill({ json: deleted ? [mobileUser] : [mobileUser, other] }));
+  await page.route('**/api/v1/admin/users?**', route => route.fulfill({ json: deleted ? [mobileUser] : [mobileUser, other] }));
   await page.route('**/api/v1/admin/users/other-user', route => { deleted = true; return route.fulfill({ status: 204 }); });
   await page.goto('/rides');
   await expect(page.getByRole('heading', { name: ownedRide.title, exact: true })).toBeVisible();

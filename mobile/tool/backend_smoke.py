@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -40,6 +41,18 @@ def loopback_origin(value):
             parsed.port is not None and 1024 <= parsed.port <= 65535 and parsed.port != 8001,
             'QA only accepts the launcher loopback origins, never port 8001 or remote hosts.')
     return value.rstrip('/')
+
+
+def png_signature(container, image):
+    # The isolated media image already ships ImageMagick. Hash decoded pixels
+    # and include dimensions so a lossless re-encoding can round-trip.
+    signature = subprocess.run(
+        ['docker', 'exec', '-i', container, 'magick', 'identify', '-format', '%wx%h:%#', 'png:-'],
+        input=image, capture_output=True, check=True, timeout=15,
+    ).stdout
+    require(re.fullmatch(rb'[1-9][0-9]*x[1-9][0-9]*:[0-9a-f]{64}', signature),
+            'Could not determine dimensions and pixel signature of uploaded PNG.')
+    return signature
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -272,7 +285,9 @@ class Smoke:
         require(url.startswith(self.base + '/api/v1/media/files/'), 'Upload returned a non-local media URL.')
         path = urllib.parse.urlsplit(url).path
         payload = self.call('GET', path, raw=True)
-        require(hashlib.sha256(payload).digest() == hashlib.sha256(image).digest(), 'Downloaded upload differs from source bytes.')
+        container = self.state['prefix'] + '-media'
+        require(png_signature(container, image) == png_signature(container, payload),
+                'Downloaded profile image dimensions or pixels differ from the uploaded logo.')
         self.call('PATCH', '/api/v1/users/me', 'rider', {'avatar_url': url})
         require(self.call('GET', '/api/v1/users/me', 'rider')['avatar_url'] == url, 'Profile image URL did not persist.')
         self.resources['media_url'] = result['url']

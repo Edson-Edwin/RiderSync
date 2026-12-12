@@ -21,6 +21,33 @@ INVENTORY = {
 
 
 class SimulatorTests(unittest.TestCase):
+    def test_fresh_sdk_bootstraps_before_reading_machine_output(self):
+        initialized = False
+
+        def run(*args, **kwargs):
+            nonlocal initialized
+            if args[0] == 'flutter':
+                first_call = not initialized
+                initialized = True
+                if args == ('flutter', '--version', '--machine'):
+                    version = json.dumps({'frameworkRevision': 'test-revision'})
+                    return ('Bootstrapping SDK\n' if first_call else '') + version
+                self.assertEqual(args, ('flutter', 'pub', 'get', '--enforce-lockfile'))
+            if args[:2] == ('xcrun', 'simctl'):
+                return json.dumps(INVENTORY)
+            return ''
+
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / 'summary.json'
+            with patch.object(sys, 'argv', ['ios_simulator.py', '--report', str(report)]), \
+                    patch.object(ios.platform, 'system', return_value='Darwin'), \
+                    patch.object(ios, 'command', side_effect=run), \
+                    patch.object(ios, 'exercise') as exercise, \
+                    patch.dict(ios.os.environ, {'PUB_CACHE': str(report.parent / 'no-cache')}):
+                ios.main()
+            self.assertEqual(json.loads(report.read_text())['flutter_revision'], 'test-revision')
+            exercise.assert_called_once()
+
     def test_requires_exact_profile_and_runtime(self):
         self.assertEqual(ios.simulator_type(INVENTORY, *ios.PRIMARY), (TYPE, RUNTIME))
         for model, version in [('iPhone 17 Pro Max', '26.5'), ('iPhone 17', '26.2')]:

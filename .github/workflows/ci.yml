@@ -193,7 +193,11 @@ jobs:
           services/platform/go.sum
     - name: Install media codec tools
       if: matrix.service == 'media-service'
-      run: command -v convert >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y imagemagick)
+      run: |
+        if ! command -v magick >/dev/null && { ! command -v convert >/dev/null || ! command -v exiftool >/dev/null; }; then
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends imagemagick libimage-exiftool-perl
+        fi
     - name: Download Go dependencies (retry transport errors)
       working-directory: services/${{ matrix.service }}
       env:
@@ -429,7 +433,7 @@ jobs:
   deploy-gps:
     name: Deploy GPS
     needs: [changes, ci-ready]
-    if: ${{ always() && needs.ci-ready.result == 'success' && needs.changes.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.changes.outputs.catalyst == 'true' && vars.CATALYST_GPS_ENABLED == 'true' }}
+    if: ${{ always() && needs.ci-ready.result == 'success' && needs.changes.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[skip deploy]') && needs.changes.outputs.catalyst == 'true' && vars.CATALYST_GPS_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     environment: catalyst-development

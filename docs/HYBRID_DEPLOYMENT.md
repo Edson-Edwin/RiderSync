@@ -129,7 +129,7 @@ outbox rows are deleted; monitor pending count and oldest age on all four outbox
 Connect the repository and branch `main`, choose New > Blueprint, and
 specify the chosen hybrid YAML path. Review the service list and plan before Apply.
 Enter prompted values using `.env.hybrid.example` as the reference. Auth receives the private session signer, plus the distinct MFA and SOS secrets. Go verification services receive the public key ring.
-Automatic deploys wait for CI checks to pass (`autoDeployTrigger: checksPass`).
+Automatic deploys wait for CI checks to pass (`autoDeployTrigger: checksPass`). To merge a verified change without publishing it, include `[skip deploy]` in the final merge commit message. Render, the Vercel build configuration and the Catalyst push job honor this marker. GitHub CI and mobile QA still run.
 Use the [session key rollout and rotation procedure](session-keys.md) before changing the issuer or retiring old verification keys.
 
 Set `CORS_ORIGINS` to the exact Vercel HTTPS origin, without `/` or `/api/v1`.

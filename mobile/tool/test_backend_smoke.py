@@ -121,7 +121,7 @@ class BackendSmokeTest(unittest.TestCase):
             if path == '/api/v1/media/upload':
                 return {'url': relative} if actor else None
             if path == relative:
-                return image
+                return b're-encoded-image'
             if method == 'PATCH':
                 updates.append(body)
                 return {}
@@ -129,8 +129,13 @@ class BackendSmokeTest(unittest.TestCase):
                 return {'avatar_url': absolute}
             self.fail('Unexpected API call')
 
-        with patch.object(self.runner, 'call', side_effect=call), patch.object(Path, 'read_bytes', return_value=image):
+        with patch.object(self.runner, 'call', side_effect=call), patch.object(Path, 'read_bytes', return_value=image), \
+                patch.object(qa, 'png_signature', return_value=b'2x3:same-pixels') as signature:
             evidence = self.runner.media()
+            self.assertEqual([entry.args[1] for entry in signature.call_args_list], [image, b're-encoded-image'])
+            signature.side_effect = [b'2x3:source', b'2x3:different']
+            with self.assertRaisesRegex(qa.ContractError, 'dimensions or pixels'):
+                self.runner.media()
         self.assertEqual(updates, [{'avatar_url': absolute}])
         self.assertEqual(evidence['url'], relative)
         self.assertEqual(self.runner.resources['media_url'], relative)

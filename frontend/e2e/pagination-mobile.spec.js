@@ -101,7 +101,7 @@ test('agency bikes use the same numbered pages', async ({ page }) => {
 test('admin pages retain whole-platform stats and clamp after deleting the final row', async ({ page }) => {
   await installMobileFixtures(page);
   let users = records(25, n => ({ ...mobileUser, id: `admin-user-${n}`, email: `rider${n}@example.test`, full_name: `Paged user ${n}`, is_active: true, is_verified: true }));
-  await page.route('**/api/v1/admin/users', route => route.fulfill({ json: users }));
+  await page.route('**/api/v1/admin/users?**', route => route.fulfill({ json: users }));
   await page.route('**/api/v1/admin/users/*', route => { users = users.filter(u => !route.request().url().endsWith(u.id)); return route.fulfill({ status: 204 }); });
   await page.goto('/admin');
   await expect(page.getByText('25', { exact: true }).first()).toBeVisible();

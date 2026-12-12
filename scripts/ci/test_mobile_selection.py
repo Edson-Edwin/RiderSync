@@ -55,6 +55,7 @@ class MobileSelectionTests(unittest.TestCase):
             'services/chat-service/AGENTS.md': set(),
             '.dockerignore': {'android'},
             'docker-bake.ci.hcl': {'android'},
+            'scripts/ci/maven-central-mirror.xml': {'android'},
             'scripts/ci/reuse.py': QUALITY_CHECKS | {'android', 'ios'},
             '.github/mobile-ci-paths.yaml': QUALITY_CHECKS | {'android', 'ios'},
             'mobile/QA.md': set(),

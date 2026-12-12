@@ -133,7 +133,7 @@ func handleUpload(w http.ResponseWriter, r *http.Request) {
 // A separate directory distinguishes sanitized objects from pre-upgrade uploads.
 var imageWorkers = make(chan struct{}, 2)
 
-func storePublicImage(ctx context.Context, source io.Reader, name string) error {
+func storePublicImage(ctx context.Context, source io.ReadSeeker, name string) error {
 	select {
 	case imageWorkers <- struct{}{}:
 		defer func() { <-imageWorkers }()
@@ -157,18 +157,29 @@ func storePublicImage(ctx context.Context, source io.Reader, name string) error 
 	// Force the sniffed decoder. Never pass user filenames to ImageMagick.
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
+	args := []string{
+		"-limit", "thread", "1", "-limit", "width", "8192", "-limit", "height", "8192",
+		"-limit", "list-length", "64", "-limit", "memory", "192MiB",
+		"-limit", "map", "0", "-limit", "disk", "0", codec + ":-",
+	}
 	program, err := exec.LookPath("magick")
 	if err != nil {
 		program, err = exec.LookPath("convert")
 		if err != nil {
 			return err
 		}
+		if codec == "png" || codec == "webp" {
+			orientation, err := fallbackOrientation(ctx, source)
+			if err != nil {
+				return err
+			}
+			if orientation != "" {
+				args = append(args, "-orient", orientation)
+			}
+		}
 	}
-	cmd := exec.CommandContext(ctx, program,
-		"-limit", "thread", "1", "-limit", "width", "8192", "-limit", "height", "8192",
-		"-limit", "list-length", "64", "-limit", "memory", "192MiB",
-		"-limit", "map", "0", "-limit", "disk", "0",
-		codec+":-", "-auto-orient", "-strip", "-define", "png:exclude-chunks=all", codec+":-")
+	args = append(args, "-auto-orient", "-strip", "-define", "png:exclude-chunks=all", codec+":-")
+	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Stdin = source
 	stream, err := cmd.StdoutPipe()
 	if err != nil {
@@ -189,6 +200,33 @@ func storePublicImage(ctx context.Context, source io.Reader, name string) error 
 		return err
 	}
 	return os.Rename(target.Name(), filepath.Join(dir, name))
+}
+
+// ImageMagick 6 can rotate these formats but does not read the PNG eXIf
+// chunk or a raw TIFF EXIF profile in WebP into its orientation field.
+func fallbackOrientation(ctx context.Context, source io.ReadSeeker) (string, error) {
+	probe := exec.CommandContext(ctx, "exiftool", "-config", "", "-n", "-s3", "-IFD0:Orientation", "-")
+	input := &io.LimitedReader{R: source, N: maxImageBytes + 1}
+	probe.Stdin = input
+	value, err := probe.Output()
+	if err != nil {
+		return "", err
+	}
+	if input.N == 0 {
+		return "", errors.New("image exceeds size limit")
+	}
+	if _, err := source.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+	tag := strings.TrimSpace(string(value))
+	if tag == "" {
+		return "", nil
+	}
+	names := [...]string{"TopLeft", "TopRight", "BottomRight", "BottomLeft", "LeftTop", "RightTop", "RightBottom", "LeftBottom"}
+	if len(tag) != 1 || tag[0] < '1' || tag[0] > '8' {
+		return "", errors.New("invalid image orientation")
+	}
+	return names[tag[0]-'1'], nil
 }
 
 func handleFile(w http.ResponseWriter, r *http.Request) {

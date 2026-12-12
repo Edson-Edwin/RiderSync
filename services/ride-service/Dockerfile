@@ -4,7 +4,8 @@ WORKDIR /build
 COPY pom.xml .
 COPY src ./src
 # Maven 3.9.6 uses Resolver's native HTTP transport.
-RUN --mount=type=cache,target=/root/.m2,sharing=locked \
+RUN --mount=type=cache,target=/root/.m2/repository,sharing=locked \
+    --mount=type=secret,id=maven_settings,target=/root/.m2/settings.xml \
     set -eu; \
     set -- -B -U -ntp -Daether.connector.http.retryHandler.count=3 \
       -Daether.connector.http.retryHandler.interval=2000 \

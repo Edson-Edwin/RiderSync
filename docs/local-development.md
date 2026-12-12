@@ -62,6 +62,10 @@ docker compose ps
 
 Open the container-built frontend at `http://localhost:3001`. The gateway listens at `http://localhost:8001`. Inspect the affected service when a journey fails, for example with `docker compose logs --tail=80 chat-service`. Stop this stack with `docker compose down` to preserve its named volumes.
 
+## Run the media service on the host
+
+The media container includes ImageMagick 7. For native tests on Ubuntu 24.04, install `imagemagick` and `libimage-exiftool-perl`. Its ImageMagick 6 converter uses `exiftool` to read PNG and WebP orientation before removing private metadata. From `services/media-service`, run `GOWORK=off go test -race -tags=nomsgpack ./...`.
+
 ## Troubleshoot a first run
 
 | Symptom | What to check |

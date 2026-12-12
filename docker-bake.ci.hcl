@@ -11,7 +11,12 @@ target "media-mobile" {
   cache-to = ["type=gha,scope=ci-mobile-media,mode=max,ignore-error=true"]
 }
 
+target "_java-ci" {
+  secret = [{ id = "maven_settings", src = "scripts/ci/maven-central-mirror.xml" }]
+}
+
 target "auth" {
+  inherits = ["_java-ci"]
   context = "services/auth-service"
   dockerfile = "Dockerfile"
   tags = ["ridersync-render-auth:test"]
@@ -20,6 +25,7 @@ target "auth" {
 }
 
 target "rides" {
+  inherits = ["_java-ci"]
   context = "services/ride-service"
   dockerfile = "Dockerfile"
   tags = ["ridersync-render-rides:test"]
@@ -28,6 +34,7 @@ target "rides" {
 }
 
 target "rentals" {
+  inherits = ["_java-ci"]
   context = "services/rental-service"
   dockerfile = "Dockerfile"
   tags = ["ridersync-render-rentals:test"]
