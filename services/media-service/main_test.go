@@ -51,7 +51,7 @@ func TestUploadAndRetrieveImage(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MEDIA_DIR", dir)
 	imageData := new(bytes.Buffer)
-	if err := png.Encode(imageData, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+	if err := png.Encode(imageData, image.NewRGBA(image.Rect(0, 0, 2, 3))); err != nil {
 		t.Fatal(err)
 	}
 	upload := func(data []byte, token string) *httptest.ResponseRecorder {
@@ -97,7 +97,7 @@ func TestUploadAndRetrieveImage(t *testing.T) {
 	fetched := httptest.NewRecorder()
 	handleFile(fetched, req)
 	stored, err := png.Decode(fetched.Body)
-	if fetched.Code != 200 || err != nil || stored.Bounds() != image.Rect(0, 0, 2, 2) {
+	if fetched.Code != 200 || err != nil || stored.Bounds() != image.Rect(0, 0, 2, 3) {
 		t.Fatal("stored image did not round trip")
 	}
 	if w := upload([]byte(`<svg onload="alert(1)"></svg>`), token); w.Code != 415 {
