@@ -1,6 +1,7 @@
 {
   "version": 2,
   "framework": "vite",
+  "ignoreCommand": "git log -1 --format=%B | grep -Fqi '[skip deploy]'",
   "buildCommand": "npm test && npm run build",
   "outputDirectory": "dist",
   "rewrites": [
