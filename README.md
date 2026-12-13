@@ -31,3 +31,11 @@ Open `http://127.0.0.1:3000`. The web server forwards API and WebSocket requests
 Create a private ride and invite a second account. Accept the invitation as the second rider and open group chat. Have the leader change the meeting point, then review the update as the rider. At a stationary regroup, have the leader open roll call and the rider check in. Location sharing is a separate rider action. [Ride coordination](docs/ride-coordination-and-account-controls.md) · [Chat receipts](docs/ride-chat.md) · [Roll call](docs/ride-roll-call.md)
 
 For a field trial, record what happens on the phones and on the road. The local QA backend uses fixture email and routing responses. Carrier delivery, outdoor navigation quality, and managed voice calls have their own verification steps. [Club pilot](docs/india-club-pilot.md) · [Navigation field checks](docs/navigation-field-pilot.md) · [Voice pilot](docs/ride-voice-pilot.md)
+
+## Continuous integration
+
+Pushes and pull requests run fast checks selected by the files that changed. For full QA, manually run both [RiderSync CI](.github/workflows/ci.yml) and [Mobile QA](.github/workflows/mobile-qa.yml) in GitHub Actions. RiderSync CI adds browser and cross-service tests. Mobile QA adds Android device tests and the extended iOS simulator checks. Leave GPS deployment disabled for a verification run.
+
+## License
+
+RiderSync uses the [MIT License](LICENSE).
