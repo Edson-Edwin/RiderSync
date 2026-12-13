@@ -99,3 +99,11 @@ backup/
 !docs/session-keys.md
 !docs/security-and-accessibility.md
 !docs/audits/*.md
+
+# Local compiler downloads, scratch work and diagnostics
+/protoc-*-linux-*.zip
+/protoc3/
+/scratch/
+/gitlog/
+/test_debug.log
+.directory
