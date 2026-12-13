@@ -90,7 +90,19 @@ class NativeSteps {
 
   Future<void> dismissKeyboard() async {
     FocusManager.instance.primaryFocus?.unfocus();
-    await settle();
+    // Platform IME animations can outlast Flutter's scheduled frames.
+    final watch = Stopwatch()..start();
+    final hidden = Stopwatch()..start();
+    while (watch.elapsed < const Duration(seconds: 15)) {
+      await tester.pump(const Duration(milliseconds: 100));
+      if (tester.view.viewInsets.bottom > 0) {
+        hidden.reset();
+      } else if (hidden.elapsed >= const Duration(milliseconds: 400)) {
+        await settle();
+        return;
+      }
+    }
+    throw TestFailure('Keyboard did not close before the next interaction.');
   }
 
   /// Platform IME animation can start after Flutter has no scheduled frames.

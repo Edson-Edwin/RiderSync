@@ -56,6 +56,16 @@ void main() {
     }
   });
 
+  Future<void> signIn(NativeSteps steps) async {
+    await steps.enter('Email address', config.email);
+    await steps.enter('Password', config.password);
+    await steps.dismissKeyboard();
+    final submit = find.text('Login to RiderSync');
+    await steps.reveal(submit);
+    await steps.tap(submit.hitTestable(), scroll: false);
+    await steps.waitFor(find.text('Ride Management'));
+  }
+
   Future<NativeSteps> openApp(WidgetTester tester, {bool login = true}) async {
     // A new provider scope and empty test-device session make each scenario independent.
     await tester.pumpWidget(const SizedBox.shrink());
@@ -64,11 +74,7 @@ void main() {
     final steps = NativeSteps(tester, binding, checkpoints);
     await steps.waitFor(steps.field('Email address'));
     if (login) {
-      await steps.enter('Email address', config.email);
-      await steps.enter('Password', config.password);
-      await steps.dismissKeyboard();
-      await steps.tap(find.text('Login to RiderSync'));
-      await steps.waitFor(find.text('Ride Management'));
+      await signIn(steps);
     }
     return steps;
   }
@@ -79,11 +85,7 @@ void main() {
     await steps.tap(find.text('Login to RiderSync'));
     expect(find.text('Enter a valid email address'), findsOneWidget);
     expect(find.text('Enter your password'), findsOneWidget);
-    await steps.enter('Email address', config.email);
-    await steps.enter('Password', config.password);
-    await steps.dismissKeyboard();
-    await steps.tap(find.text('Login to RiderSync'));
-    await steps.waitFor(find.text('Ride Management'));
+    await signIn(steps);
     await steps.checkpoint('01-authenticated-dashboard');
     await steps.nav('You');
     await steps.tap(find.text('Sign out'));
