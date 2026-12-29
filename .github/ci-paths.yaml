@@ -1,3 +1,9 @@
+images:
+- .dockerignore
+- services/*/Dockerfile
+- frontend/Dockerfile
+- frontend/.dockerignore
+- deploy/go-migration/Dockerfile
 pipeline:
 - .dockerignore
 - .env.example
@@ -99,6 +105,7 @@ catalyst:
 - '!services/*/src/test/**'
 - '!**/AGENTS.md'
 all-go:
+- .dockerignore
 - go.work
 - go.work.sum
 - scripts/ci/download-go-modules.sh

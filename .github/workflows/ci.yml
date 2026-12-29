@@ -35,6 +35,7 @@ jobs:
       selection_key: ${{ steps.reuse.outputs.key }}
       reused: ${{ steps.reuse.outputs.reused }}
       pipeline: ${{ steps.plan.outputs.pipeline }}
+      images: ${{ steps.plan.outputs.images }}
       required: ${{ steps.plan.outputs.required }}
       frontend: ${{ steps.plan.outputs.frontend }}
       frontend_projects: ${{ steps.plan.outputs.frontend_projects }}
@@ -179,6 +180,11 @@ jobs:
     - working-directory: ./frontend
       if: matrix.project == 'unit'
       run: npm run build
+    - name: Check production web image after container changes
+      if: matrix.project == 'unit' && needs.changes.outputs.images == 'true'
+      run: |
+        docker build -t local-review:frontend frontend
+        python3 frontend/scripts/check-image-privacy.py local-review:frontend
     - working-directory: ./frontend
       if: matrix.project != 'unit'
       run: npx playwright install --with-deps ${{ matrix.project == 'webkit-mobile' && 'webkit' || 'chromium-headless-shell' }}
@@ -239,6 +245,11 @@ jobs:
         GOWORK: 'off'
         DOCKER_API_VERSION: '1.44'
       run: go test -race -tags=nomsgpack ./...
+    - name: Build selected Go runtime image after container changes
+      if: needs.changes.outputs.images == 'true' && matrix.service != 'platform' && !endsWith(matrix.service, '/go')
+      env:
+        MODULE: ${{ matrix.service }}
+      run: docker build -f "services/$MODULE/Dockerfile" .
     - name: Build isolated migration image
       if: endsWith(matrix.service, '/go')
       env:

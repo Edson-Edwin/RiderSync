@@ -37,8 +37,8 @@ import java.util.UUID;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
+import com.auth0.jwt.JWT;
+import com.ridersync.rides.security.FixtureSessionTokens;
 import java.nio.charset.StandardCharsets;
 
 import static org.mockito.ArgumentMatchers.anyList;
@@ -55,7 +55,7 @@ public class RideExposureIntegrationTest {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     private com.ridersync.rides.security.SessionAuthority authority;
     @org.springframework.beans.factory.annotation.Autowired
-    private com.ridersync.rides.security.FixtureSessionTokens tokenProvider;
+    private FixtureSessionTokens tokenProvider;
 
     @org.junit.jupiter.api.BeforeEach void activeFixtureSessions() {
         org.mockito.Mockito.when(authority.current(org.mockito.ArgumentMatchers.anyString())).thenAnswer(call->{
@@ -207,10 +207,9 @@ public class RideExposureIntegrationTest {
     }
     private HttpHeaders headers(UUID user) {
         var headers = new HttpHeaders();
-        headers.setBearerAuth(Jwts.builder().subject(user.toString()).claim("role", "ROLE_USER")
-                .expiration(new java.util.Date(System.currentTimeMillis() + 60_000))
-                .signWith(Keys.hmacShaKeyFor("test-only-ride-secret-at-least-32-characters".getBytes(StandardCharsets.UTF_8)))
-                .compact());
+        headers.setBearerAuth(JWT.create().withSubject(user.toString()).withClaim("role", "ROLE_USER")
+                .withExpiresAt(new java.util.Date(System.currentTimeMillis() + 60_000))
+                .sign(FixtureSessionTokens.algorithm("test-only-ride-secret-at-least-32-characters")));
         return headers;
     }
 
