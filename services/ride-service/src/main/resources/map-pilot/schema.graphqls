@@ -1,0 +1,38 @@
+type Query {
+  ride(rideId: ID!): MapRide
+  participants(rideId: ID!): [MapParticipant!]
+}
+
+type MapRide {
+  id: ID!
+  creatorId: ID
+  title: String!
+  privacy: String
+  status: String
+  updatedAt: String
+  waypoints: [Waypoint!]!
+}
+
+type Waypoint {
+  id: ID
+  sequenceOrder: Int
+  locationName: String
+  latitude: Float
+  longitude: Float
+  isStopover: Boolean
+  stopPlan: StopPlan
+}
+
+type StopPlan {
+  kind: String
+  dwellMinutes: Int
+  facilities: String
+}
+
+type MapParticipant {
+  userId: ID!
+  fullName: String
+  avatarUrl: String
+  role: String
+  status: String
+}

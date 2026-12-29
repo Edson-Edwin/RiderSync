@@ -1,0 +1,147 @@
+= Go migration for Auth, Rides and Rentals
+
+== Local decision
+
+The Go replacements are ready for controlled testing. Keep the Java rollback path. The shorter five-rider window has a repeatable p99 regression even though every delivery met the 500 ms budget locally. A successful local run cannot establish performance on Indian mobile networks, real phone energy use, or hosted capacity. No provider or production traffic was changed.
+
+== Full-stack measurements
+
+The link:go-migration-results.jsonl[ten individual runs] contain the image IDs, mounted binary digests, per-service cgroup samples summarized by window, and functional check results. Run `python3 tests/load/compare_migration.py docs/go-migration-results.jsonl` to recompute this table. The columns compare medians of each arm's run-level results. A percentage is calculated from the unrounded medians. A lower value is favorable for each row.
+
+[cols="4,2,2,2,1",options="header"]
+|===
+|Measurement |Original Java |Go |Change |Pairs lower
+|Auth during five-account reads, MiB |250.54 |8.78 |−96.5% |5/5
+|Rides during five-account reads, MiB |310.68 |8.28 |−97.3% |5/5
+|Rentals during five-account reads, MiB |248.76 |6.46 |−97.4% |5/5
+|Three services together, MiB |810.11 |23.63 |−97.1% |5/5
+|All services during five-account reads, MiB |1,229.57 |433.38 |−64.8% |5/5
+|Five-account CPU, cores |0.22372 |0.06296 |−71.9% |5/5
+|Three-request journey p95, ms |153.53 |13.00 |−91.5% |4/5
+|Three-request journey p99, ms |153.85 |89.31 |−41.9% |5/5
+|Early idle, MiB |1,050.83 |347.45 |−66.9% |5/5
+|Early idle CPU, cores |0.05575 |0.05830 |+4.6% |2/5
+|Public ride list CPU, cores |0.21695 |0.08394 |−61.3% |5/5
+|Public ride list p95, ms |17.19 |8.34 |−51.5% |5/5
+|First 15 seconds of live tracking, MiB |1,106.35 |376.51 |−66.0% |5/5
+|First 15 seconds CPU, cores |0.09699 |0.06297 |−35.1% |5/5
+|First 15 seconds peer p95, ms |13.84 |11.82 |−14.6% |5/5
+|First 15 seconds peer p99, ms |14.57 |17.48 |+20.0% |0/5
+|Warm 60-second live window, MiB |1,239.64 |437.97 |−64.7% |3/3
+|Warm live CPU, cores |0.05718 |0.04144 |−27.5% |3/3
+|Warm peer p95, ms |12.49 |10.21 |−18.3% |3/3
+|Warm peer p99, ms |14.20 |11.78 |−17.0% |3/3
+|Service startup after migration, s |14.80 |11.99 |−19.0% |5/5
+|===
+
+The three-service total is the median of the three-service sum in each trial. Each arm completed 500 validated public reads, 250 authenticated journeys (750 requests), 1,275 updates and 5,100 peer deliveries. All arrived within 500 ms. The maximum delivery time was 17.49 ms with Java and 40.93 ms with Go. Five-account journey p95 ranged from 35.32–158.21 ms with Java and 11.48–85.95 ms with Go. The large median improvement should be interpreted with this variation in mind.
+
+The comparison used a shared Linux x86-64 host with an Intel Core Ultra 5 125H, 18 available logical CPUs and 15.2 GiB RAM. Source was a modified tree based on `9bfd36e0e3f6e311d834f5e3314c44c4bde9ee81`. The frozen control archive had SHA-256 `71a939f945ab9fcd6f4db9cb89dd488d7685f2ce84a1852786305336e87504b2`. It predates the Java rapid-login correction. The baseline used three freshly packaged JDK 21 services. Go replacements used Go 1.26.12, CGO disabled and stripped binaries. All other executables and images were held constant. A clean checkout of the Git revision alone cannot reproduce these inputs.
+
+Each pair used fresh isolated projects, alternating Java first, then Go first. The first three pairs included the additional 60-second window. The race suite overlapped early portions of the second Java run on the host. Excluding that pair leaves mixed RAM at 1,229.35 vs 433.08 MiB, mixed CPU at 0.22453 vs 0.06305 cores and early peer p99 at 15.03 vs 17.97 ms. All three conclusions hold. Startup and cold idle measurements include asynchronous broker and database work. Full-stack samples do not establish a minimum host size.
+
+== Switch and rollback
+
+The link:go-migration-rollback.json[separate rollback rehearsal] used the corrected Java Auth build. Java created the split databases. The Flyway job validated the populated histories. The test then replaced Rentals, Rides and Auth individually and reversed that order on the same records. Old and new writers replayed the same booking and ride publication keys without duplicate rows or changes to payment status. All six receipts survived. Refresh worked across the boundary, and a revoked token stayed rejected. No field-type differences appeared in the 41 compared responses.
+
+In this rehearsal the five clients stopped sending requests, the system settled for 15 seconds and then each implementation was sampled for 60 seconds. Whole-stack CPU averaged 0.03280 cores for Java and 0.02508 for Go, a 23.5% decrease. Memory was 1,242.64 and 377.94 MiB respectively. This is a single observation on a reused database with Java first. It does not replace the cold idle result or the paired measurements.
+
+== Recovery and failures
+
+The link:go-migration-peak.json[separate realtime exercise] ran 10 groups of 100 synthetic riders with 1,050 streams, nine replicas limited to half a core and 512 MiB each, a 12 ms batching window and three simultaneous losses at second 8 of 30. All 3,118,500 expected deliveries arrived, without duplicate, reordered or foreign updates. The p95 upper bound was 54 ms and p99 was 91 ms. A total of 7,790 deliveries exceeded 500 ms. All 351 affected streams recovered within 2,041 ms. The test verifies transport behavior with simulated membership. It does not benchmark 1,000 real logins or the database-backed membership path.
+
+An early mixed-workload run returned 401 on immediate sign-in after logout. The issued token could be identical within one second. The isolated regression failed five times in five attempts before adding a unique token ID, then passed five times in five attempts while still rejecting the old token. The Java rollback implementation had the same issue and now issues independent IDs. The first media check also exposed an out-of-date cached image. Both arms mount the same current Media binary. The final pairs exclude all preliminary builds and incomplete runs.
+
+The 41 read checks matched on the three extended pairs. They caught a missing default motorcycle profile and a missing user agent being stored as an empty string during development. The shared database drill also checks active rental protection, completion, account deletion and retry. Kafka outbox delivery uses stable event IDs and lease-based retries. A broker acknowledgement lost after a write can still require consumer deduplication. No test establishes exactly-once external delivery.
+
+== How to run the complete application locally
+
+Follow the link:../README.adoc[local setup] first. Use the same project name, database credentials, JWT secret and MFA key throughout a switch. Keep the original key for existing MFA records. The local test stack uses the existing Kafka, ZooKeeper, Redis and PostgreSQL configuration. The gateway, GraphQL route and client URLs stay unchanged.
+
+The link:../deploy/go-migration/compose.sh[Compose wrapper] enables the full profile and selects the server implementation for each existing service.
+
+[cols="1,1,1,1",options="header"]
+|===
+|Stage |Rentals |Rides |Auth
+|java |Java |Java |Java
+|rentals |Go |Java |Java
+|rides |Go |Go |Java
+|go |Go |Go |Go
+|===
+
+For a fresh local project, build and start all 17 services with the Go replacements. There is one additional short-lived container for schema migration.
+
+[source,bash]
+----
+deploy/go-migration/compose.sh go config --quiet
+deploy/go-migration/compose.sh go up -d --build
+deploy/go-migration/compose.sh go ps --all
+curl --fail http://127.0.0.1:8001/health
+----
+
+Check the gateway port in your Compose settings. An exited migration container with status zero indicates success. To stop the project while retaining its data use `deploy/go-migration/compose.sh go stop`.
+
+== Upgrade and rollback
+
+. Back up the databases and broker state. Restore them into an isolated project and verify the existing Java application first. Follow the link:local-persistence.adoc[storage instructions] if the instance predates the persistent broker or chat database.
+. Prebuild both implementations. Use the same project name and configuration. Keep the last working images available. Stop new writes on the affected service, let requests finish and check its outbox. A relay can still own an unexpired lease after a lost publication response. Preserve those records and the consumer offsets.
+. Run the migration once with `deploy/go-migration/compose.sh go run --rm schema-migration`. The job validates Flyway checksums. It never cleans the database or implicitly baselines an existing schema. A failed service migration can leave earlier services upgraded. Check the Flyway history in each database before retrying.
+. Start with `deploy/go-migration/compose.sh rentals up -d`. Verify an existing booking receipt and a conflicting request before moving to `rides`, then `go`. Confirm the new backend is ready before reopening writes. Each stage replaces the existing service on its existing port. Expect a brief interruption on a single host.
+. Roll back one step at a time with the previous stage's `up -d`, ending with `deploy/go-migration/compose.sh java up -d`. Recheck JWT refresh, revocation, membership, booking and ride publication receipts. Never remove data volumes to switch implementations. Keep any compatible schema upgrades installed.
+
+The split setup uses three database names. Flyway history is in `auth_schema`, `rides_schema` and `public` respectively. Rental data stays in `rental_schema`. The shared PostgreSQL setup uses the `shared` argument to the migration image with `JDBC_URL`, `PGUSER` and `PGPASSWORD` and records Rental history in `rental_schema`. Provision the provider extensions first. Auth runs before the dependent foreign keys and account guards. Events and Chat keep their own migrations. The shared installation must pass the link:account-erasure.adoc[account erasure checks]. The split setup refuses incomplete deletion with HTTP 503.
+
+== Service settings
+
+The Go builds use `services/{auth,ride,rental}-service/go` and `services/platform`. Each image runs one static executable as an unprivileged user. Only the release job uses Java for Flyway. Existing Spring datasource and broker variables are accepted. The local overlays supply explicit PostgreSQL URLs and separate credentials. In hosted environments retain verified database TLS, Kafka CA and SCRAM settings, TLS Redis, internal API tokens and explicit CORS origins. The loopback fixture uses disposable plaintext transports. Never reuse its configuration on a provider.
+
+The Go ports use bounded database pools. The default is five connections per primary pool locally and three in the Render profile. A separate Auth identity database adds up to two connections on Rides. The Go deployment keeps existing service limits until longer memory pressure and recovery tests justify changes. The Render manifests still select Java. A provider switch needs the root build context, the Go Dockerfile with the service argument, and the shared migration release step before traffic moves.
+
+Rides applies authenticated routing limits per verified rider. Geocoding uses the connection peer by default. Set `RIDE_TRUSTED_PROXY_CIDRS` only to known ingress networks that correctly maintain the forwarded address chain. Small routes of up to 12 stops use an exact directed shortest open path with the origin fixed. For 13–25 stops a bounded heuristic keeps the input as a fallback. The hosted stop limit still applies. Large-route order can differ from jsprit. GraphQL revision hashes can change at cutover, requiring one fresh response.
+
+== Reproduce the comparison
+
+Use a Linux cgroup v2 host with Go 1.26, JDK 21, Maven, Python with PyYAML, unzip and Docker Compose. The harness needs the local images in link:resource-budget.adoc[the resource guide], the hybrid test images, Alpine 3.23 and the Java 21 Alpine runtime. It never pulls during a timed run. Place an optional Obscura executable outside the checkout. Its headless DOM check exercises only a local allowlist after measurement. Chromium separately runs the actual frontend publication recovery code.
+
+[source,bash]
+----
+OUT=$(tests/load/build_migration.sh)
+python3 tests/load/go_migration.py "$OUT" java --sustain 0 --rollback
+python3 tests/render/smoke.py --skip-build --hybrid --go-builds "$OUT" --browser-publication
+for trial in a1 b1 b2 a2 a3 b3 b4 a4 a5 b5
+do
+    arm=java
+    if [[ $trial == b* ]]; then arm=go; fi
+    seconds=60
+    if [[ $trial == *[45] ]]; then seconds=0; fi
+    python3 tests/load/go_migration.py "$OUT" "$arm" --seconds 10 --rounds 15 \
+      --sustain "$seconds" --obscura "$OBSCURA" >"$OUT/$trial.json" || exit 1
+done
+python3 tests/load/compare_migration.py "$OUT"/{a1,b1,b2,a2,a3,b3,b4,a4,a5,b5}.json
+----
+
+Set `OBSCURA` to the executable path or omit its flag to skip only that check. The separate live capacity test follows the link:authority-qualification.adoc[realtime qualification procedure]. It uses simulated membership and independent realtime processes.
+
+== Browser and packaged image checks
+
+Obscura 0.3.0 runs the small JavaScript contract check after each timed run. In a separate loopback experiment the fixture delayed each of three parallel responses by 40 ms. With a fixed one-second wait and the default server shutdown interval, five checks took 1,520, 1,522, 1,520, 1,519 and 1,522 ms. Adaptive settling with a 50 ms server polling interval took 120, 68, 66, 66 and 65 ms. This measures test time including process startup and teardown. It does not measure application latency. The ten application benchmarks used the original fixed wait.
+
+The focused test verifies that the page finishes the delayed reads and rejects an unexpected HTTP 200 for an anonymous profile request. Export `OBSCURA` before running it. The image check requires the current Events, Chat, GPS and WebSocket test images from the hybrid build, plus Chromium and the frontend browser dependencies.
+
+[source,bash]
+----
+OBSCURA="$OBSCURA" python3 -m unittest discover -s tests/load -p 'test_obscura_gateway.py'
+deploy/go-migration/compose.sh go --env-file .env.example build schema-migration rental-service ride-service auth-service
+python3 tests/render/smoke.py --skip-build --hybrid --go-images --browser-publication
+----
+
+The local packaged run passed with Auth, Rides, Rentals and Events each limited to 0.1 CPU and 512 MiB. The first Docker module download timed out. After priming the build cache from the pinned local Go modules, all four migration images built from the unchanged Compose definitions. The test used a shared PostgreSQL database and the existing Spring-style connection settings. It exercised OTP and password reset with a mail fixture, authenticated reads during an Auth outage, browser publication recovery, routing fixtures, booking conflicts, event persistence, four Kafka outboxes, chat receipts, two live viewers, a cache outage and account erasure after rental completion. These are functional checks under container limits, separate from the performance comparison.
+
+== Verification boundaries
+
+* The controlled stack seeds 100 published rides. Each timed list response checks membership indicators, visibility, pagination, waypoint order and the absence of a join code. The load generator sends 10 requests per second using the loopback gateway. It rejects a missed window, any unexpected restart, or an out-of-memory kill.
+* The first live window uses five seeded identities and the same signed synthetic JWT fixture in both arms. Each rider publishes once a second and receives four peers. The driver checks the timestamp, sender, sequence and payload. It also reads the five-member roster every five seconds. Outside the timed window the test checks four location readers, removal, late updates after stop, PostgreSQL chat persistence and GraphQL revision changes.
+* Five additional disposable accounts sign in with real passwords. One signs out and signs back in. The booking, owner onboarding, publication, conflict, role, media, AI, event and session checks run before the mixed timer. Each mixed-workload second starts five concurrent journeys. Each journey reads the signed-in profile, the rider's statistics and nearby bikes in sequence. The cold password-hashing cost is outside the reported journey percentiles.
+* The extended window uses another five clients after warming all of those features. These are minute-long samples on the same instances, with no other active user streams. The schema check compares JSON field names and types on 41 reads. Empty arrays do not prove item compatibility. The test does not record response values.
+* Cgroup working set is `memory.current` less `inactive_file`, summed over 17 running containers at one-second intervals. CPU cores are CPU seconds divided by elapsed seconds. The host, test driver, build tools and completed Flyway process are outside these numbers. Startup starts with the infrastructure and schema ready. Provider access is disabled, so routing can report HTTP 503. The shared-database test uses HTTP fixtures for geocoding, email and road directions.
+* The browser fixture runs after timed measurements. It cannot explain savings inside the application containers. Obscura reads only a loopback HTML page and three local gateway responses. Chromium separately verifies publication with the actual frontend API module. Neither measures phone battery use or fix-to-screen latency in India.

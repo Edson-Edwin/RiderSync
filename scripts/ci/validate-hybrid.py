@@ -2,6 +2,7 @@
 """Validate cross-provider deployment wiring before creating cloud resources."""
 from pathlib import Path
 import json
+import runpy
 import yaml
 from urllib.parse import parse_qs, urlsplit
 
@@ -54,7 +55,7 @@ for file, plan in [('render.hybrid.yaml', 'free'), ('render.hybrid.production.ya
     assert len(services) == len(names), f'{file}: duplicate service'
     by_name = {s['name']: {e['key']: e for e in s['envVars']} for s in services}
     for service in services:
-        assert service['plan'] == plan and service['numInstances'] == 1
+        assert service['plan'] == plan and service['numInstances'] == (1 if plan == 'free' else 2)
         assert service['autoDeployTrigger'] == 'checksPass'
         assert (ROOT / service['dockerfilePath']).is_file()
         assert (ROOT / service['dockerContext']).is_dir()
@@ -70,8 +71,13 @@ for file, plan in [('render.hybrid.yaml', 'free'), ('render.hybrid.production.ya
                 assert ref['envVarKey'] == 'RENDER_EXTERNAL_URL' or ref['envVarKey'] in by_name[ref['name']]
         if service['name'] != 'ridersync-auth':
             assert env['JWT_SECRET']['fromService']['name'] == 'ridersync-auth'
+    for name in ('auth', 'rides', 'realtime'):
+        assert by_name['ridersync-' + name]['REALTIME_AUTHORITY_ENABLED']['value'] == 'false'
+    assert by_name['ridersync-rides']['AUTH_IDENTITY_MODE']['value'] == 'database'
     assert by_name['ridersync-auth']['EMAIL_DELIVERY_MODE']['value'] == 'direct'
     assert by_name['ridersync-realtime']['TELEMETRY_MODE']['value'] == 'redis'
+    if plan != 'free':
+        assert by_name['ridersync-realtime']['WS_MAX_STREAMS_PER_RIDE']['value'] == '128'
     assert not any(k.startswith('KAFKA_') for k in by_name['ridersync-realtime'])
     assert by_name['ridersync-events']['APP_ENV']['value'] == 'production'
     assert by_name['ridersync-rides']['SPRING_JPA_HIBERNATE_DDL_AUTO']['value'] == 'validate'
@@ -81,7 +87,41 @@ topics = json.loads((ROOT/'deploy/aiven/topics.json').read_text())['topics']
 assert len(topics) == len(set(topics)) == 5
 assert 'ride-telemetry' not in topics
 catalyst = (ROOT/'deploy/catalyst/.env.example').read_text()
+assert 'REALTIME_AUTHORITY_ENABLED=false' in catalyst and 'REALTIME_URL=https://' in catalyst
 assert 'TELEMETRY_MODE=redis' in catalyst and 'APP_ENV=production' in catalyst
 assert not any(line.startswith(('KAFKA_', 'DB_URL=')) for line in catalyst.splitlines())
 print('PASS: six Render services, shared credentials, five Kafka topics, HTTP-only Catalyst GPS')
 print('PASS: hybrid worksheet covers manual inputs, uses verified TLS and contains placeholder credentials')
+
+trial = runpy.run_path(str(ROOT/'scripts/india_candidate.py'))['blueprint']()['services']
+trial_by_name = {service['name']: service for service in trial}
+assert len(trial) == 9
+assert set(trial_by_name) == {'rs-sg-trial-' + name for name in expected | {'gateway', 'media', 'ai'}}
+assert worksheet['MEDIA_SUPABASE_SERVICE_KEY'] == ''
+for name, service in trial_by_name.items():
+    assert service['autoDeployTrigger'] == 'off' and service['region'] == 'singapore'
+    assert service['numInstances'] == (6 if name.endswith('-realtime') else 2)
+    assert (ROOT / service['dockerfilePath']).is_file()
+    keys = {e['key'] for e in service['envVars']}
+    assert len(keys) == len(service['envVars'])
+    if name.endswith('-gateway'):
+        assert {'AI_URL', 'MEDIA_URL', 'REALTIME_URL', 'GPS_URL'} <= keys
+    for entry in service['envVars']:
+        if entry.get('sync') is False:
+            assert entry['key'] in worksheet
+        if 'fromService' in entry:
+            source = entry['fromService']
+            target = trial_by_name[source['name']]
+            assert source['envVarKey'] in {e['key'] for e in target['envVars']} | {'RENDER_EXTERNAL_URL'}
+print('PASS: isolated Singapore candidate, manual release, six realtime replicas and scoped origins')
+task = runpy.run_path(str(ROOT/'scripts/india_candidate.py'))['mumbai_realtime']()
+container = task['containerDefinitions'][0]
+assert task['networkMode'] == 'awsvpc' and (task['cpu'], task['memory']) == ('512', '1024')
+assert container['memory'] == 512
+env = {item['name']: item['value'] for item in container['environment']}
+assert env['REALTIME_AUTHORITY_ENABLED'] == 'true'
+assert env['GOMAXPROCS'] == '1' and env['GOGC'] == '60'
+assert env['TELEMETRY_MODE'] == 'redis' and env['WS_FANOUT_WINDOW_MS'] == '12'
+assert env['WS_MAX_STREAMS_PER_RIDE'] == '128'
+assert {item['name'] for item in container['secrets']} == {'JWT_SECRET', 'CORS_ORIGINS', 'RIDE_SERVICE_URL', 'REDIS_URL'}
+print('PASS: Mumbai realtime task template matches trial stream limits and leaves secret ARNs unresolved')

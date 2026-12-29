@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"github.com/ridersync/platform"
 	"log"
 	"net/http"
@@ -158,9 +159,13 @@ func handleWebSocketIngest(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Broadcast internally and to Redis
-		if err := hub.Broadcast(r.Context(), msg); err != nil {
+		if err := hub.Broadcast(withBearerToken(r.Context(), token), msg); err != nil {
+			if errors.Is(err, errMembershipDenied) || errors.Is(err, errSuperseded) {
+				_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "sharing denied or superseded"), time.Now().Add(time.Second))
+				return
+			}
 			log.Printf("[WARN] Hub broadcast error: %v", err)
-			if platform.Env("TELEMETRY_MODE", "kafka") == "redis" {
+			if hub.authority || platform.Env("TELEMETRY_MODE", "kafka") == "redis" {
 				_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseTryAgainLater, "shared location storage unavailable"), time.Now().Add(time.Second))
 				return
 			}

@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const baseURL = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3000';
+const previewPort = new URL(baseURL).port || '3000';
+
 /**
  * @see https://playwright.dev/docs/test-configuration
  */
@@ -25,7 +28,7 @@ export default defineConfig({
     /* Maximum time each action such as `click()` can take. Defaults to 0 (no limit). */
     actionTimeout: 0,
     /* Base URL to use in actions like `await page.goto('/')`. */
-    baseURL: process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3000',
+    baseURL,
     /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
     trace: 'on-first-retry',
     video: 'retain-on-failure',
@@ -54,8 +57,8 @@ export default defineConfig({
 
   /* Run your local dev server before starting the tests */
   webServer: {
-    command: 'npm run build && npm run preview -- --host 127.0.0.1 --port 3000',
-    url: 'http://127.0.0.1:3000',
+    command: `npm run build && npm run preview -- --host 127.0.0.1 --port ${previewPort} --strictPort`,
+    url: baseURL,
     reuseExistingServer: !process.env.CI,
   },
 });

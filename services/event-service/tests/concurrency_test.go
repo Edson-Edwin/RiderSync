@@ -123,6 +123,9 @@ func TestRSVPConcurrency(t *testing.T) {
 	}
 
 	t.Logf("Results -> GOING: %d, WAITLISTED: %d, ERRORS: %d", goingCount, waitlistCount, errorCount)
+	if errorCount != 0 {
+		t.Fatalf("concurrent RSVP requests returned %d errors", errorCount)
+	}
 
 	if goingCount != capacity {
 		t.Errorf("Expected exactly %d GOING, got %d", capacity, goingCount)
@@ -137,4 +140,40 @@ func TestRSVPConcurrency(t *testing.T) {
 	if dbCount != capacity {
 		t.Errorf("Database attendee_count mismatch: expected %d, got %d", capacity, dbCount)
 	}
+
+	// A cancellation promotes the earliest waiting rider exactly once.
+	var leaving, earliest uuid.UUID
+	if err := pool.QueryRow(ctx, "SELECT user_id FROM event_attendees WHERE event_id=$1 AND status='GOING' LIMIT 1", eventID).Scan(&leaving); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT user_id FROM event_attendees WHERE event_id=$1 AND status='WAITLISTED' ORDER BY created_at ASC LIMIT 1", eventID).Scan(&earliest); err != nil {
+		t.Fatal(err)
+	}
+	// Make ordering unambiguous even on hosts with coarse timestamp resolution.
+	if _, err := pool.Exec(ctx, "UPDATE event_attendees SET created_at=NOW()-INTERVAL '1 day' WHERE event_id=$1 AND user_id=$2", eventID, earliest); err != nil {
+		t.Fatal(err)
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := repo.CancelRSVPTx(ctx, eventID, leaving); err != nil {
+			t.Fatal(err)
+		}
+		var promoted, cancelled string
+		if err := pool.QueryRow(ctx, "SELECT status FROM event_attendees WHERE event_id=$1 AND user_id=$2", eventID, earliest).Scan(&promoted); err != nil {
+			t.Fatal(err)
+		}
+		if err := pool.QueryRow(ctx, "SELECT status FROM event_attendees WHERE event_id=$1 AND user_id=$2", eventID, leaving).Scan(&cancelled); err != nil {
+			t.Fatal(err)
+		}
+		if err := pool.QueryRow(ctx, "SELECT attendee_count FROM events WHERE id=$1", eventID).Scan(&dbCount); err != nil {
+			t.Fatal(err)
+		}
+		var waiting int
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM event_attendees WHERE event_id=$1 AND status='WAITLISTED'", eventID).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if promoted != "GOING" || cancelled != "CANCELLED" || dbCount != capacity || waiting != workers-capacity-1 {
+			t.Fatalf("cancellation/retry changed capacity or FIFO: promoted=%s cancelled=%s count=%d waiting=%d", promoted, cancelled, dbCount, waiting)
+		}
+	}
+	t.Log("FIFO promotion and repeated cancellation preserved capacity and persisted attendance")
 }

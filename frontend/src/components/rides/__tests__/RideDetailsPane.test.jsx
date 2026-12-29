@@ -1,6 +1,6 @@
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import RideDetailsPane from '../RideDetailsPane';
 import { TrackingAPI } from '../../../api';
@@ -99,6 +99,17 @@ it('shows copy failures accurately and confirms success only after the clipboard
   expect(clipboard.writeText).toHaveBeenCalledWith('RIDE123');
 });
 
+it('opens and reopens a ride as a viewer until the rider explicitly chooses sharing', () => {
+  tracking.isTracking = false;
+  tracking.trackingRideId = null;
+  const first = load({});
+  first.unmount();
+  load({});
+  expect(tracking.startTracking).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Start Sharing' }));
+  expect(tracking.startTracking).toHaveBeenCalledExactlyOnceWith(ride.id);
+});
+
 it('preserves sharing control and displays server/GPS failures inside the sheet', () => {
   tracking.sharingStatus = 'error'; tracking.sharingError = 'Sharing unavailable; retrying';
   load({ actionError: 'Could not leave ride' });
@@ -114,4 +125,31 @@ it('copies a shareable install and join URL preserving the code supplied by the 
   fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
   expect(await screen.findByRole('status')).toHaveTextContent('Invite link copied');
   expect(clipboard.writeText).toHaveBeenCalledWith(`${window.location.origin}/join/aB3xY7kQ`);
+});
+
+it('subscribes only for accepted members and reconciles availability after a missed stop', () => {
+  const outsider = { ...ride, creator_id: 'other', participants: [ride.participants[1]], privacy: 'PUBLIC' };
+  const view = load({ selectedRide: outsider });
+  expect(TrackingAPI.createWebSocket).not.toHaveBeenCalled();
+  view.rerender(<MemoryRouter><RideDetailsPane selectedRide={ride} user={user} /></MemoryRouter>);
+  expect(TrackingAPI.createWebSocket).toHaveBeenCalledOnce();
+  act(() => stream.onmessage({ data: JSON.stringify({ user_id: 'other' }) }));
+  expect(screen.getAllByRole('img', { name: 'Location available' })).toHaveLength(2);
+  const fix = ['other', new Date().toISOString(), 9, 76, 0, 0, null];
+  act(() => stream.onmessage({ data: JSON.stringify({ user_id: 'other', speed_kmh: -1 }) }));
+  expect(screen.getAllByRole('img', { name: 'Location available' })).toHaveLength(1);
+  act(() => stream.onmessage({ data: JSON.stringify([fix, fix.slice(1)]) }));
+  expect(screen.getAllByRole('img', { name: 'Location available' })).toHaveLength(1);
+  act(() => stream.onmessage({ data: JSON.stringify([fix, fix]) }));
+  expect(screen.getAllByRole('img', { name: 'Location available' })).toHaveLength(2);
+  act(() => stream.onsuspend());
+  expect(screen.getAllByRole('img', { name: 'Location available' })).toHaveLength(1);
+  expect(tracking.stopTracking).not.toHaveBeenCalled();
+  act(() => stream.onsnapshot([{ user_id: 'other', offline: true }]));
+  expect(screen.getAllByRole('img', { name: 'Location available' })).toHaveLength(1);
+  view.rerender(<MemoryRouter><RideDetailsPane selectedRide={outsider} user={user} /></MemoryRouter>);
+  expect(stream.close).toHaveBeenCalledOnce();
+  act(() => stream.onmessage({ data: JSON.stringify({ user_id: 'other' }) }));
+  expect(screen.queryByRole('img', { name: 'Location available' })).toBeNull();
+  view.unmount();
 });

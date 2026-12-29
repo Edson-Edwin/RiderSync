@@ -1,0 +1,31 @@
+= Upgrading local chat and event storage
+
+This guide covers the local Compose project. Keep hosted database credentials, TLS and link:account-erasure.adoc[shared database erasure contracts] separate. Local per-service databases do not provide the shared erasure transaction. Use disposable test data. Preserve the project name and confirm the selected Docker context before any upgrade.
+
+== Protect existing data first
+
+. Pause new writes and inventory the running services, saved consumer offsets, topic list and existing mounts. An older chat process may hold the only copy of message history. There is no automatic import. If history matters, keep that process running until an authorized export and compatible import have been verified. Defer the upgrade if this is impossible.
+. Back up PostgreSQL. For an existing broker, drain producers and consumers, stop Kafka gracefully and then stop ZooKeeper. Preserve the original containers and volumes. Take a consistent offline copy of the Kafka log directory, ZooKeeper snapshots and transaction logs, including permissions and cluster identity. Never start an old broker against a new coordination database.
+. Inspect the effective old paths before copying. The new Compose mounts are `kafka_data` at `/var/lib/kafka/data`, `zookeeper_data` at `/var/lib/zookeeper/data` and `zookeeper_log` at `/var/lib/zookeeper/log`. Restore all three into fresh project-scoped named volumes in a separate test project. Verify the same offsets, topic configuration and next pending event before switching. Keep the original project for rollback. See the https://docs.confluent.io/platform/7.5/installation/docker/operations/external-volumes.html[Confluent storage guide].
+. These local services have one copy of each record. A durable volume offers no protection against losing the host. Keep tested backups separately. Never use a volume-removal command on the development project.
+
+== Provision an existing local PostgreSQL cluster
+
+Generate a separate value with `openssl rand -hex 32` and set `CHAT_DB_PASSWORD` in the private local `.env`. Use the original value if the chat role exists. Fresh installations run the same SQL during initialization. The procedure below works after protecting existing data and during the maintenance window. It refreshes only the PostgreSQL container configuration and keeps its original data volume.
+
+[source,sh]
+----
+docker compose up -d --wait --no-deps postgres
+docker compose exec -T postgres sh -ec '
+  test -n "$CHAT_DB_PASSWORD" || { echo "Set CHAT_DB_PASSWORD first" >&2; exit 1; }
+  exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+' < DB/init-chat.sql
+----
+
+The script creates a login and database only if missing. It does not change an existing password, role or database owner. Resolve an ownership conflict before starting chat. Compose passes the login password separately so punctuation is safe. Chat initializes its own schema and fails startup when the database is unavailable.
+
+== Verify and roll back
+
+After starting the live profile, check `docker compose exec -T gateway wget -qO- http://chat-service:8085/health/ready`. Send a test message between accepted members. Record a read and clear one viewer's history. Verify the same behavior after a controlled replacement on disposable data. Confirm removed members lose access. The link:../tests/load/authority_stack.py[isolated benchmark] supports `--five-riders 15 --verify-chat --broker-replay`.
+
+Hold writes on failure. Reconcile all writes made since the backup, including offsets and new messages, before restoring the last compatible deployment. Do not resume a memory-only chat against persisted history. The administrative procedure for uncertain Redis state remains link:authority-qualification.adoc[unchanged].

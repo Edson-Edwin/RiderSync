@@ -61,3 +61,7 @@ spring:
 jwt:
   secret: ${JWT_SECRET}
   expiration-ms: 600000 # 10 minutes
+
+realtime:
+  authority:
+    enabled: ${REALTIME_AUTHORITY_ENABLED:false}

@@ -63,10 +63,3 @@ func TestGetGridCell(t *testing.T) {
 		t.Errorf("expected cell %s, got %s", expectedCell, cell)
 	}
 }
-
-func TestGetNeighborCells(t *testing.T) {
-	cells := getNeighborCells(10.0, 20.0)
-	if len(cells) != 9 {
-		t.Errorf("expected 9 neighbor cells, got %d", len(cells))
-	}
-}

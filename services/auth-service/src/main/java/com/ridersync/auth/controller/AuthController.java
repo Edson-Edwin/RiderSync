@@ -64,6 +64,15 @@ public class AuthController {
         return ResponseEntity.ok(Map.of("message", "Logged out successfully"));
     }
 
+    public record SessionIdentity(@com.fasterxml.jackson.annotation.JsonProperty("user_id") java.util.UUID userId, String role) {}
+
+    @GetMapping("/session-identity")
+    public ResponseEntity<SessionIdentity> sessionIdentity(@AuthenticationPrincipal User user) {
+        if(user==null) return ResponseEntity.status(401).build();
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(new SessionIdentity(user.getId(),user.getRole()==null?"ROLE_USER":user.getRole()));
+    }
+
     @GetMapping("/me")
     public ResponseEntity<AuthDto.UserResponse> getCurrentUser(@AuthenticationPrincipal User proxyUser) {
         User realUser = authService.getUserById(proxyUser.getId());

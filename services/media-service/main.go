@@ -19,6 +19,7 @@ import (
 const maxImageBytes = 5 << 20
 const maxUploadBytes = maxImageBytes + (1 << 20)
 
+var imageTypes = map[string]string{"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
 var mediaName = regexp.MustCompile(`^[a-f0-9]{32}\.(jpg|png|webp)$`)
 
 func mediaDirectory() string {
@@ -32,31 +33,34 @@ func main() {
 	if len(os.Getenv("JWT_SECRET")) < 32 {
 		log.Fatal("JWT_SECRET must be at least 32 characters")
 	}
-	if err := os.MkdirAll(mediaDirectory(), 0750); err != nil {
+	api, err := configuredAPI()
+	if err != nil {
 		log.Fatal(err)
 	}
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8088"
 	}
-	http.HandleFunc("/health", healthHandler)
-	http.HandleFunc("/api/v1/media/upload", handleUpload)
-	http.HandleFunc("/api/v1/media/files/", handleFile)
 	addr := ":" + port
 	if host := os.Getenv("BIND_ADDRESS"); host != "" {
 		addr = net.JoinHostPort(host, port)
 	}
-	srv := &http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 120 * time.Second}
+	srv := &http.Server{Addr: addr, Handler: api.routes(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 120 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }
 
-func handleUpload(w http.ResponseWriter, r *http.Request) {
+func (api mediaAPI) handleUpload(w http.ResponseWriter, r *http.Request) {
+	if api.preflight(w, r, "POST") {
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
-	if bearerUserID(r.Header.Get("Authorization"), os.Getenv("JWT_SECRET")) == "" {
+	origin := r.Header.Get("Origin")
+	denied := len(api.origins) > 0 && origin != "" && !api.origins[origin]
+	if denied || bearerUserID(r.Header.Get("Authorization"), os.Getenv("JWT_SECRET")) == "" {
 		// nginx may still be streaming the multipart body when auth is rejected.
 		// Drain within the same request-size limit before replying so net/http
 		// does not close an unread large body and turn this 401 into a proxy 502.
@@ -68,6 +72,10 @@ func handleUpload(w http.ResponseWriter, r *http.Request) {
 			} else {
 				http.Error(w, "Could not read image upload", http.StatusBadRequest)
 			}
+			return
+		}
+		if denied {
+			http.Error(w, "Origin not allowed", http.StatusForbidden)
 			return
 		}
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
@@ -95,7 +103,7 @@ func handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mime := http.DetectContentType(prefix[:n])
-	extension := map[string]string{"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}[mime]
+	extension := imageTypes[mime]
 	if extension == "" {
 		http.Error(w, "Only JPEG, PNG and WebP images are accepted", http.StatusUnsupportedMediaType)
 		return
@@ -110,21 +118,12 @@ func handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := hex.EncodeToString(random) + "." + extension
-	if err = os.MkdirAll(mediaDirectory(), 0750); err != nil {
-		http.Error(w, "Upload unavailable", http.StatusInternalServerError)
-		return
-	}
-	path := filepath.Join(mediaDirectory(), name)
-	target, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0640)
-	if err != nil {
-		http.Error(w, "Upload unavailable", http.StatusInternalServerError)
-		return
-	}
-	written, copyErr := io.Copy(target, io.LimitReader(source, maxImageBytes+1))
-	closeErr := target.Close()
-	if copyErr != nil || closeErr != nil || written > maxImageBytes {
-		_ = os.Remove(path)
-		http.Error(w, "Could not store image", http.StatusBadRequest)
+	if api.storage != nil {
+		if !api.storage.upload(r.Context(), name, mime, source, header.Size) {
+			http.Error(w, "Image storage unavailable", http.StatusBadGateway)
+			return
+		}
+	} else if !api.storeLocal(w, source, name) {
 		return
 	}
 	url := "/api/v1/media/files/" + name
@@ -136,7 +135,31 @@ func handleUpload(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{"status": "uploaded", "url": url})
 }
 
-func handleFile(w http.ResponseWriter, r *http.Request) {
+func (api mediaAPI) storeLocal(w http.ResponseWriter, source io.Reader, name string) bool {
+	if err := os.MkdirAll(api.directory, 0750); err != nil {
+		http.Error(w, "Upload unavailable", http.StatusInternalServerError)
+		return false
+	}
+	path := filepath.Join(api.directory, name)
+	target, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0640)
+	if err != nil {
+		http.Error(w, "Upload unavailable", http.StatusInternalServerError)
+		return false
+	}
+	written, copyErr := io.Copy(target, io.LimitReader(source, maxImageBytes+1))
+	closeErr := target.Close()
+	if copyErr != nil || closeErr != nil || written > maxImageBytes {
+		_ = os.Remove(path)
+		http.Error(w, "Could not store image", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+func (api mediaAPI) handleFile(w http.ResponseWriter, r *http.Request) {
+	if api.preflight(w, r, "GET, HEAD") {
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -146,9 +169,29 @@ func handleFile(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	path := filepath.Join(api.directory, name)
+	file, err := os.Open(path)
+	if os.IsNotExist(err) && api.storage != nil {
+		api.storage.serve(w, r, name)
+		return
+	}
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	imageHeaders(w)
+	http.ServeContent(w, r, name, info.ModTime(), file)
+}
+
+func imageHeaders(w http.ResponseWriter) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	http.ServeFile(w, r, filepath.Join(mediaDirectory(), name))
 }
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {

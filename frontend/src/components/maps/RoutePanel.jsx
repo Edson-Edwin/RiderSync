@@ -26,7 +26,7 @@ const getCategoryIcon = (cat) => {
 };
 
 const RoutePanel = React.memo(({
-  editable = true, isLeader, canChangeVisibility, hasRide, editing, visibility, visibilityChanged, onChangeVisibility, onEdit, onCancelEdit, onSave, saving, notice,
+  editable = true, isLeader, canChangeVisibility, hasRide, editing, visibility, visibilityChanged, onChangeVisibility, onEdit, onCancelEdit, onSave, saving, refreshDelayed, routeOnly, notice,
   isPanelCollapsed,
   setIsPanelCollapsed,
   routeResult,
@@ -84,7 +84,7 @@ const RoutePanel = React.memo(({
             {isLeader && !editing && <button type="button" onClick={onEdit}>Edit shared ride route</button>}
             {isLeader && editing && <>
               {canChangeVisibility && <RideVisibilityField value={visibility} onChange={onChangeVisibility} disabled={saving} />}
-              <button type="button" onClick={onSave} disabled={saving}>{saving ? 'Saving…' : visibilityChanged ? 'Save visibility and route' : 'Publish route to all riders'}</button>
+              <button type="button" onClick={onSave} disabled={saving || refreshDelayed}>{saving ? 'Saving…' : visibilityChanged ? 'Save visibility and route' : 'Publish route to all riders'}</button>
               <button type="button" onClick={onCancelEdit} disabled={saving}>Cancel edits</button>
             </>}
             {!isLeader && <small>The owner and co-leaders manage these shared stops.</small>}
@@ -206,7 +206,7 @@ const RoutePanel = React.memo(({
 
             <button
               onClick={handleStartNavigation}
-              disabled={!routeResult || calculating || editing}
+              disabled={!routeResult || calculating || editing || routeOnly}
               style={{ background: '#10b981', color: '#ffffff', border: 'none', padding: '0.8rem', borderRadius: '14px', fontWeight: '800', fontSize: '1rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', boxShadow: '0 6px 20px rgba(16, 185, 129, 0.4)' }}
             >
               <Play size={18} /> START RIDE NAVIGATION

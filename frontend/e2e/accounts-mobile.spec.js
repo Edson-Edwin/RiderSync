@@ -30,7 +30,7 @@ test('profile edits survive reload and password changes lead to fresh sign-in', 
   await page.getByRole('dialog', { name: 'Date of Birth calendar' }).getByRole('button', { name: 'Clear', exact: true }).click();
   await page.getByRole('button', { name: 'Save Profile Changes' }).click();
   await expect(page.getByText('Profile updated successfully.')).toBeVisible();
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByLabel('Full Name')).toHaveValue('Updated Mobile Rider');
   await expect(page.getByLabel('Phone Number')).toHaveValue('+919800000001');
   await expect(page.getByLabel('Address', { exact: true })).toHaveValue('Updated Kochi Address');
@@ -69,7 +69,7 @@ test('agency profile is reachable, editable, readable and survives reload', asyn
   await page.getByLabel('Latitude', { exact: true }).fill('9.123456789999');
   await page.getByRole('button', { name: 'Update Agency Details' }).click();
   await expect(page.getByText('Agency profile updated successfully.')).toBeVisible();
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByLabel('Agency / Business Name')).toHaveValue('Apex 24 Rentals');
   await expect(page.getByLabel('Depot Address')).toHaveValue('New Kochi Depot');
   await expect(page.getByLabel('License Valid Until', { exact: true })).toContainText('Dec 31, 2030');
@@ -99,6 +99,11 @@ test('an existing agency signs in and reaches its dashboard', async ({ page }) =
   await page.route('**/api/v1/auth/login', route => route.fulfill({ json: { access_token: 'agency-session', refresh_token: 'agency-refresh', user: mobileUser } }));
   await page.goto('/agency/login');
   await expect(page.getByRole('heading', { name: 'Agency Sign In' })).toBeVisible();
+  const partnerInfo = page.getByText('B2B Exclusive', { exact: true });
+  await expect(partnerInfo).toBeHidden();
+  await page.setViewportSize({ width: 1024, height: 844 });
+  await expect(partnerInfo).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByPlaceholder('Work Email').fill(mobileUser.email);
   await page.getByPlaceholder('Password', { exact: true }).fill('AgencyPassword123!');
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();
@@ -107,3 +112,28 @@ test('an existing agency signs in and reaches its dashboard', async ({ page }) =
   await expect(page.getByRole('region', { name: 'Booking finances' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('ridersync_token'))).toBe('agency-session');
 });
+
+for (const change of ['replace','remove']) {
+  test(`a legacy tab can ${change} a session without exposing the previous profile`, async ({page,context}) => {
+    const other = await context.newPage();
+    await installMobileFixtures(page);
+    await installMobileFixtures(other);
+    await other.route('**/api/v1/users/me',route => route.fulfill({json:
+      route.request().headers().authorization==='Bearer alternate-token'
+        ? {...mobileUser,id:'next',full_name:'Other rider',fullName:'Other rider'}
+        : mobileUser}));
+    await Promise.all([page.goto('/profile'),other.goto('/profile')]);
+    await expect(other.getByLabel('Full Name')).toHaveValue(mobileUser.full_name);
+    await page.evaluate(change => {
+      if (change==='replace') {
+        localStorage.setItem('ridersync_token','alternate-token');
+        localStorage.setItem('ridersync_refresh_token','alternate-refresh');
+      } else {
+        localStorage.removeItem('ridersync_token');
+        localStorage.removeItem('ridersync_refresh_token');
+      }
+    },change);
+    if (change==='replace') await expect(other.getByLabel('Full Name')).toHaveValue('Other rider');
+    else await expect(other.getByLabel('Full Name')).toHaveCount(0);
+  });
+}

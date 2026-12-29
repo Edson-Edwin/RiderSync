@@ -11,12 +11,15 @@ import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.*;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 
+@TestPropertySource(properties = "REALTIME_AUTHORITY_ENABLED=true")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AdminAccountDeletionIntegrationTest extends AbstractIntegrationTest {
     @Autowired TestRestTemplate http;
@@ -25,6 +28,7 @@ class AdminAccountDeletionIntegrationTest extends AbstractIntegrationTest {
     @Autowired PasswordEncoder passwords;
     @Autowired JdbcTemplate db;
     @Autowired DataSource source;
+    @Autowired StringRedisTemplate live;
     @Autowired PlatformTransactionManager transactions;
     private UUID legacyRide;
     private final String rideMigrations="filesystem:../ride-service/src/main/resources/db/migration";
@@ -99,6 +103,121 @@ class AdminAccountDeletionIntegrationTest extends AbstractIntegrationTest {
         assertThat(db.queryForObject("SELECT count(*) FROM auth_schema.outbox_events WHERE topic='account.deleted' AND payload::jsonb->>'userId'=?",Long.class,victim.getId().toString())).isEqualTo(1);
         assertThat(db.queryForObject("SELECT payload::jsonb->>'email' FROM auth_schema.outbox_events WHERE topic='account.deleted' AND payload::jsonb->>'userId'=?",String.class,victim.getId().toString())).isEqualTo(victim.getEmail());
         assertThat(db.queryForObject("SELECT actor_id FROM auth_schema.audit_log WHERE action='ADMIN_ACCOUNT_DELETED' AND target_id=?",UUID.class,victim.getId().toString())).isEqualTo(admin.getId());
+    }
+    private String liveRoom(UUID ride) {
+        return "ride:tracking:{" + ride + "}:";
+    }
+
+    private void addLive(UUID ride, UUID rider) {
+        String key = liveRoom(ride);
+        for (String hash : java.util.List.of("latest", "seen", "sessions")) {
+            live.opsForHash().put(key + hash, rider.toString(), "fixture");
+        }
+        for (String index : java.util.List.of("changes", "timestamps")) {
+            live.opsForZSet().add(key + index, rider.toString(), 1);
+        }
+        live.opsForValue().set(key+"cursor", "1");
+    }
+
+    @Test void accountDeletionFencesEveryOwnedRiderAndPreservesOtherMembers() {
+        User victim=account("ROLE_USER"), other=account("ROLE_ADMIN");
+        UUID owner=victim.getId(), rider=other.getId(), owned=ride(owner,"ACTIVE"), joined=ride(rider,"ACTIVE");
+        participant(owned,rider);
+        participant(joined,owner);
+        participant(joined,rider);
+        for (UUID room : java.util.List.of(owned,joined)) {
+            addLive(room, owner);
+            addLive(room, rider);
+        }
+        addLive(owned, UUID.randomUUID());
+        service.adminDeleteUser(owner, rider);
+        service.adminDeleteUser(owner, rider);
+        for (String suffix : java.util.List.of("latest","seen","sessions","timestamps","changes","cursor")) {
+            assertThat(live.hasKey(liveRoom(owned)+suffix)).isFalse();
+        }
+        for (UUID id : java.util.List.of(owner,rider)) {
+            String fence = live.<String,String>opsForHash().get(liveRoom(owned)+"fences",id.toString());
+            assertThat(Long.parseLong(fence)).isPositive();
+        }
+        String key = liveRoom(joined);
+        for (String suffix : java.util.List.of("latest","seen","sessions")) {
+            assertThat(live.opsForHash().hasKey(key+suffix,owner.toString())).isFalse();
+            assertThat(live.opsForHash().hasKey(key+suffix,rider.toString())).isTrue();
+        }
+        for (String suffix : java.util.List.of("timestamps","changes")) {
+            assertThat(live.opsForZSet().score(key+suffix,owner.toString())).isNull();
+            assertThat(live.opsForZSet().score(key+suffix,rider.toString())).isEqualTo(1.0);
+        }
+        assertThat(live.opsForHash().hasKey(key+"fences",owner.toString())).isTrue();
+        assertThat(live.opsForHash().hasKey(key+"fences",rider.toString())).isFalse();
+        assertThat(live.getExpire(key+"fences")).isBetween(1L,86400L);
+        assertThat(live.hasKey(key+"cursor")).isTrue();
+    }
+
+    @Test void failedLiveRevocationBlocksAccountCascadeAndReceipt() {
+        User victim=account("ROLE_USER"), admin=account("ROLE_ADMIN");
+        UUID group=ride(admin.getId(),"ACTIVE");
+        participant(group,victim.getId());
+        live.opsForValue().set(liveRoom(group)+"fences","invalid-type");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.adminDeleteUser(victim.getId(),admin.getId()))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                    failure -> assertThat(failure.getStatusCode().value()).isEqualTo(503));
+        assertThat(users.existsById(victim.getId())).isTrue();
+        assertThat(count("auth_schema.account_deletions","user_id",victim.getId())).isZero();
+        assertThat(count("rides_schema.ride_participants","user_id",victim.getId())).isEqualTo(1);
+    }
+
+    @Test void liveErasureRequiresOnlyExplicitContractGrant() {
+        User victim=account("ROLE_USER"), admin=account("ROLE_ADMIN");
+        UUID group=ride(admin.getId(),"ACTIVE");
+        participant(group,victim.getId());
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            db.execute("""
+                    CREATE ROLE live_cleanup;
+                    GRANT USAGE ON SCHEMA rides_schema TO live_cleanup;
+                    """);
+            assertThat(db.queryForObject("""
+                    SELECT has_function_privilege('live_cleanup','rides_schema.lock_live_erasure_v1(uuid)','EXECUTE')
+                    """,Boolean.class)).isFalse();
+            db.execute("""
+                    GRANT EXECUTE ON FUNCTION rides_schema.lock_live_erasure_v1(uuid) TO live_cleanup;
+                    SET LOCAL ROLE live_cleanup
+                    """);
+            assertThat(db.queryForObject("""
+                    SELECT has_table_privilege(current_user,'rides_schema.ride_participants','SELECT')
+                    """,Boolean.class)).isFalse();
+            // Other owner schemas may be present in a shared suite. Exercise only the
+            // Rides contract and the same advisory locks as the coordinator here.
+            assertThat(db.queryForList("SELECT room FROM rides_schema.lock_live_erasure_v1(?)",
+                    UUID.class, victim.getId())).containsExactly(group);
+            tx.setRollbackOnly();
+        });
+    }
+
+    @Test void missingLiveContractBlocksDeletion() {
+        User victim=account("ROLE_USER"), admin=account("ROLE_ADMIN");
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            db.execute("ALTER FUNCTION rides_schema.lock_live_erasure_v1(uuid) RENAME TO erasure_upgrading");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.adminDeleteUser(victim.getId(),admin.getId()))
+                    .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                            failure -> assertThat(failure.getStatusCode().value()).isEqualTo(503));
+            tx.setRollbackOnly();
+        });
+        assertThat(users.existsById(victim.getId())).isTrue();
+    }
+
+    @Test void missingAccountCascadeBlocksDeletion() {
+        User victim=account("ROLE_USER"), admin=account("ROLE_ADMIN");
+        UUID owned=ride(victim.getId(),"ACTIVE");
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            db.execute("ALTER TABLE rides_schema.rides DROP CONSTRAINT creator_account");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.adminDeleteUser(victim.getId(),admin.getId()))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                        failure -> assertThat(failure.getStatusCode().value()).isEqualTo(503));
+            tx.setRollbackOnly();
+        });
+        assertThat(users.existsById(victim.getId())).isTrue();
+        assertThat(count("rides_schema.rides","id",owned)).isEqualTo(1);
     }
     @Test void aRolledBackDeletionRestoresMembershipAndDoesNotQueueAnEmail() {
         User victim=account("ROLE_USER"), leader=account("ROLE_ADMIN"); UUID group=ride(leader.getId(),"ACTIVE"),owned=ride(victim.getId(),"ACTIVE");

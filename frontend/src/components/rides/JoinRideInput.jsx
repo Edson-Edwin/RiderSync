@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { normalizeWaypoints } from '../../lib/navigation';
 import { RidesAPI } from '../../api';
-import { Scanner } from '@yudiel/react-qr-scanner';
-import MapCanvas from '../maps/MapCanvas';
 import { BriefingSummary } from './RideBriefing';
 import { admissionMessage, joinLabel, pendingAdmission, stopSummary } from '../../lib/rideBriefing';
 import DecisionDialog from '../core/DecisionDialog';
 import { QrCode, X } from 'lucide-react';
+
+const MapCanvas = React.lazy(() => import('../maps/MapCanvas'));
+const Scanner = React.lazy(() => import('@yudiel/react-qr-scanner').then(module => ({ default: module.Scanner })));
 
 export default function JoinRideInput({ 
   initialJoinCode, viewerId, onAdmissionChanged,
@@ -130,7 +131,9 @@ export default function JoinRideInput({
             >
               <X size={20} />
             </button>
-            <Scanner onScan={handleScan} />
+            <React.Suspense fallback={<p role="status">Loading scanner…</p>}>
+              <Scanner onScan={handleScan} />
+            </React.Suspense>
             <div className="absolute bottom-0 left-0 right-0 bg-black/60 text-white text-center text-xs py-2 font-bold uppercase tracking-wider">
               Position QR Code in frame
             </div>
@@ -169,16 +172,18 @@ export default function JoinRideInput({
               }}>Cancel join request</button></div>}
             {mapWaypoints.length > 0 && (
               <div className="w-full h-56 rounded-2xl overflow-hidden mb-6 border border-gray-200 shadow-sm relative z-0">
-                <MapCanvas 
-                  mapStyle="streets"
-                  is3D={false}
-                  waypoints={mapWaypoints}
-                  setWaypoints={() => {}}
-                  updateWaypointMarkers={() => {}}
-                  handleCalculateRoute={() => {}}
-                  onMapInit={() => {}}
-                  readOnly={true}
-                />
+                <React.Suspense fallback={<p role="status">Loading map…</p>}>
+                  <MapCanvas
+                    mapStyle="streets"
+                    is3D={false}
+                    waypoints={mapWaypoints}
+                    setWaypoints={() => {}}
+                    updateWaypointMarkers={() => {}}
+                    handleCalculateRoute={() => {}}
+                    onMapInit={() => {}}
+                    readOnly={true}
+                  />
+                </React.Suspense>
               </div>
             )}
 

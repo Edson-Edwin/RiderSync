@@ -28,9 +28,9 @@ it('scores locally, explains suggestions, and permits a server-valid password th
   expect(meter).toHaveAttribute('aria-valuenow', '0');
   fireEvent.change(field, { target: { value: 'ab' } });
   expect(meter).toHaveAttribute('aria-valuetext', 'Too short');
-  expect(field.checkValidity()).toBe(false);
+  expect(field.validity.valid).toBe(false);
   fireEvent.change(field, { target: { value: 'simple' } });
-  expect(field.checkValidity()).toBe(true);
+  expect(field.validity.valid).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
   expect(submit).toHaveBeenCalledWith('simple');
   fireEvent.change(field, { target: { value: 'LongerPassword12!' } });
@@ -44,11 +44,11 @@ it('blocks overlong UTF-8 input, never truncates it, and clears its error when c
   fireEvent.change(field, { target: { value: 'é'.repeat(37) } });
   expect(field).toHaveValue('é'.repeat(37));
   expect(field).toHaveAttribute('aria-invalid', 'true');
-  expect(field.checkValidity()).toBe(false);
+  expect(field.validity.valid).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
   expect(submit).not.toHaveBeenCalled();
   fireEvent.change(field, { target: { value: 'é'.repeat(36) } });
-  expect(field.checkValidity()).toBe(true);
+  expect(field.validity.valid).toBe(true);
   expect(field).not.toHaveAttribute('aria-invalid', 'true');
 });
 

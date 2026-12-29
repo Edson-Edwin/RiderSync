@@ -310,6 +310,51 @@ void main() {
     await ApiService.sendLiveLocation(
         rideId: 'ride', latitude: 0, longitude: 0, speedKmh: -1);
   });
+  test(
+      'live upload retries transport and gateway failures with one observation',
+      () async {
+    final bodies = <String>[];
+    final keys = <String?>[];
+    ApiClient.client = MockClient((req) async {
+      bodies.add(req.body);
+      keys.add(req.headers['Idempotency-Key']);
+      if (bodies.length == 1) throw http.ClientException('lost response');
+      return http.Response('{}', bodies.length == 2 ? 503 : 200);
+    });
+    await ApiService.sendLiveLocation(
+        rideId: 'ride', latitude: 5, longitude: 12);
+    expect(bodies.length, 3);
+    expect(bodies.toSet(), hasLength(1));
+    expect(keys.toSet(),
+        {'position-ride-${jsonDecode(bodies.first)['timestamp']}'});
+  });
+
+  test('stopping sharing or changing account prevents a pending position retry',
+      () async {
+    for (final switchAccount in [false, true]) {
+      final first = Completer<void>();
+      var calls = 0;
+      var current = true;
+      ApiClient.client = MockClient((req) async {
+        calls++;
+        if (!first.isCompleted) first.complete();
+        return http.Response('{}', 504);
+      });
+      final sending = ApiService.sendLiveLocation(
+          rideId: 'ride', latitude: 5, longitude: 12, isCurrent: () => current);
+      final result =
+          switchAccount ? expectLater(sending, throwsException) : sending;
+      await first.future;
+      if (switchAccount) {
+        await SecureStorage.saveTokens(accessToken: 'new-account');
+      } else {
+        current = false;
+      }
+      await result;
+      expect(calls, 1);
+    }
+  });
+
   test('routing failure stays an error instead of generating fictional roads',
       () async {
     ApiClient.client = MockClient((req) async => http.Response('{}', 503));

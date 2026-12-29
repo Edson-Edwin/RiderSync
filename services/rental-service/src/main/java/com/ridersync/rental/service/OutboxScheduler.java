@@ -2,12 +2,16 @@ package com.ridersync.rental.service;
 
 import com.ridersync.rental.domain.OutboxEvent;
 import com.ridersync.rental.repository.OutboxEventRepository;
+
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.kafka.core.KafkaOperations;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import java.util.UUID;
+import java.util.concurrent.TimeoutException;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @Service
@@ -22,44 +26,36 @@ public class OutboxScheduler {
         this.kafkaTemplate = kafkaTemplate;
     }
 
-    /**
-     * Processes outbox events in bounded batches of {@value BATCH_SIZE}.
-     *
-     * Key changes from original:
-     * 1. No @Transactional on this method — the original design held a single DB
-     *    connection open across ALL Kafka sends (which are network I/O). Under load
-     *    this would exhaust the HikariCP connection pool. Each delete is now its own
-     *    small transaction (see deleteEvent below).
-     * 2. Paginated query instead of findAll() — prevents loading an unbounded
-     *    number of rows into heap memory in a single scheduler tick.
-     */
+    // Each claim commits before broker I/O. A stopped worker's lease expires.
     @Scheduled(fixedDelay = 5000)
     public void processOutboxEvents() {
-        List<OutboxEvent> events = outboxEventRepository.findByOrderByCreatedAtAsc(PageRequest.of(0, BATCH_SIZE));
+        List<OutboxEvent> events = outboxEventRepository.findByOrderByCreatedAtAscIdAsc(PageRequest.of(0, BATCH_SIZE));
         for (OutboxEvent event : events) {
+            UUID lease = UUID.randomUUID();
+            if (outboxEventRepository.claim(event.getId(), lease) == 0) break;
             String topic = "rental." + event.getAggregateType() + ".events";
             try {
-                kafkaTemplate.send(topic, event.getAggregateId(), event.getPayload())
+                var record = new ProducerRecord<String, String>(topic, event.getAggregateId(), event.getPayload());
+                record.headers().add("SchemaVersion", "1".getBytes(StandardCharsets.US_ASCII));
+                record.headers().add("EventID", event.getId().toString().getBytes(StandardCharsets.US_ASCII));
+                kafkaTemplate.send(record)
                         .get(5, java.util.concurrent.TimeUnit.SECONDS);
-                deleteEvent(event);
+            } catch (TimeoutException pending) {
+                // The broker may still accept this send. Keep ownership until expiry.
+                break;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                break;
             } catch (Exception e) {
                 // Leave the row pending until delivery is confirmed. A crash
                 // after acknowledgement may cause redelivery, never data loss.
-                if (e instanceof InterruptedException) { Thread.currentThread().interrupt(); }
+                outboxEventRepository.release(event.getId(), lease);
                 org.slf4j.LoggerFactory.getLogger(OutboxScheduler.class)
                         .warn("Outbox delivery failed for {}: {}", event.getId(), e.getClass().getSimpleName());
                 break;
             }
+            if (outboxEventRepository.acknowledge(event.getId(), lease) == 0) break;
         }
     }
 
-    /**
-     * Deletes a single outbox event in its own short transaction.
-     * Keeping delete scope tight ensures DB connections are released immediately
-     * after each deletion rather than being held for the full batch duration.
-     */
-    @Transactional
-    public void deleteEvent(OutboxEvent event) {
-        outboxEventRepository.delete(event);
-    }
 }

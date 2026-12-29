@@ -48,6 +48,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        // This authenticated service-to-service read may serve many riders behind one peer.
+        return "GET".equals(request.getMethod()) && "/api/v1/auth/session-identity".equals(request.getRequestURI());
+    }
+
+    @Override
     @SuppressWarnings("null")
     protected void doFilterInternal(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response, @NonNull FilterChain filterChain)
             throws ServletException, IOException {

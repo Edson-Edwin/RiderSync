@@ -39,12 +39,12 @@ it('does not reuse an expired fix and clears discovery data when permission is d
   expect(client.getQueryData(['browser', 'discovery-location'])).toBeUndefined();
   hook.unmount(); client.clear();
 });
-it('ignores an old browser callback after unmount so it cannot repopulate cleared caches', () => {
+it('ignores an old browser callback after unmount so it cannot repopulate cleared caches', async () => {
   let finish;
   vi.stubGlobal('navigator', { geolocation: { getCurrentPosition: success => { finish = success; } } });
   const { client, wrapper } = setup();
   const hook = renderHook(useGeolocation, { wrapper });
   hook.unmount(); client.clear();
-  act(() => finish({ coords: { latitude: 9, longitude: 76 }, timestamp: Date.now() }));
+  await act(async () => { await finish({ coords: { latitude: 9, longitude: 76 }, timestamp: Date.now() }); });
   expect(client.getQueryData(['browser', 'discovery-location'])).toBeUndefined();
 });

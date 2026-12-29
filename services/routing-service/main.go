@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/md5"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,14 +24,13 @@ import (
 
 var (
 	rdb         *redis.Client
-	kafkaWriter *kafka.Writer
 	ctx         = context.Background()
 	jwtSecret   string
-	routeEvents = make(chan RouteCalculatedEvent, 32)
+	routeEvents chan RouteCalculatedEvent
 
 	// Memory-leaking map removed: rate limiting now backed by Redis
 
-	osrmBaseURL   = "http://router.project-osrm.org"
+	osrmBaseURL   = "https://router.project-osrm.org"
 	photonBaseURL = "https://photon.komoot.io"
 
 	// Metrics
@@ -88,26 +89,10 @@ func main() {
 		log.Printf("[WARN] Redis connection failed, continuing with degraded cache: %v", err)
 	}
 
-	// Initialize Kafka with retry
-	kafkaURL := os.Getenv("KAFKA_URL")
-	if kafkaURL == "" {
-		kafkaURL = os.Getenv("KAFKA_BROKER")
+	if writer, queue := newRouteEventPublisher(); writer != nil {
+		routeEvents = queue
+		go runRouteEventPublisher(writer, queue)
 	}
-	if kafkaURL == "" {
-		kafkaURL = "kafka:29092"
-	}
-	kafkaWriter = &kafka.Writer{
-		Addr:            kafka.TCP(kafkaURL),
-		Topic:           "route_calculated_events",
-		BatchTimeout:    100 * time.Millisecond,
-		WriteTimeout:    2 * time.Second,
-		Balancer:        &kafka.LeastBytes{},
-		MaxAttempts:     3,
-		WriteBackoffMin: 100 * time.Millisecond,
-		WriteBackoffMax: 1 * time.Second,
-	}
-
-	go runRouteEventPublisher()
 
 	// Health check goroutine
 	go monitorUpstreamHealth()
@@ -173,7 +158,7 @@ func monitorUpstreamHealth() {
 	defer ticker.Stop()
 
 	for range ticker.C {
-		client := http.Client{Timeout: 3 * time.Second}
+		client := providerHTTPClient(3 * time.Second)
 		resp, err := client.Get(fmt.Sprintf("%s/route/v1/driving/13.388860,52.517037;13.397634,52.529407?overview=false", osrmBaseURL))
 
 		upstreamHealthyMu.Lock()
@@ -209,8 +194,6 @@ func reportMetricsPeriodicly() {
 func withLogging(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		userID := r.Header.Get("X-User-Id")
-		log.Printf("[%s] %s %s from %s", r.Method, r.URL.Path, userID, r.RemoteAddr)
 		next(w, r)
 		log.Printf("[%s] %s completed in %dms", r.Method, r.URL.Path, time.Since(start).Milliseconds())
 	}
@@ -374,15 +357,21 @@ func isValidCoordinate(latStr, lonStr string) bool {
 	return true
 }
 
-func generateRouteHash(waypoints []struct {
-	Latitude  float64 `json:"latitude"`
-	Longitude float64 `json:"longitude"`
-}, profile string) string {
-	coordStr := profile + ":"
-	for _, wp := range waypoints {
-		coordStr += fmt.Sprintf("%f,%f;", wp.Longitude, wp.Latitude)
+// Keep the original cache key bytes, including the trailing separator.
+// The provider accepts the same ordered points without that separator.
+func routeCacheInput(req FrontendRouteRequest) (string, []byte) {
+	data := make([]byte, 0, len(req.VehicleProfile)+1+24*len(req.Waypoints))
+	data = append(data, req.VehicleProfile...)
+	data = append(data, ':')
+	start := len(data)
+	for _, wp := range req.Waypoints {
+		data = strconv.AppendFloat(data, wp.Longitude, 'f', 6, 64)
+		data = append(data, ',')
+		data = strconv.AppendFloat(data, wp.Latitude, 'f', 6, 64)
+		data = append(data, ';')
 	}
-	return fmt.Sprintf("%x", md5.Sum([]byte(coordStr)))
+	digest := md5.Sum(data)
+	return hex.EncodeToString(digest[:]), data[start : len(data)-1]
 }
 
 func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
@@ -404,20 +393,19 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 
 	// Validate request
 	if err := req.Validate(); err != nil {
-		log.Printf("[WARN] Route request validation failed: %v", err)
+		log.Print("[WARN] Invalid route request")
 		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusBadRequest)
 		return
 	}
 
 	userID := r.Header.Get("X-User-Id")
-	routeHash := generateRouteHash(req.Waypoints, req.VehicleProfile)
+	routeHash, coordStr := routeCacheInput(req)
 
 	// Check Redis Cache
 	cachedRoute, err := rdb.Get(ctx, "route:"+routeHash).Result()
 	if err == nil && cachedRoute != "" {
 		atomic.AddInt64(&cacheHitsTotal, 1)
 		atomic.StoreInt64(&routeLatencyMs, time.Since(start).Milliseconds())
-		log.Printf("[CACHE_HIT] route=%s user=%s latency=%dms", routeHash[:8], userID, time.Since(start).Milliseconds())
 
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Cache", "HIT")
@@ -430,15 +418,6 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 
 	atomic.AddInt64(&cacheMissesTotal, 1)
 
-	// Build coordinate string for OSRM
-	coordStr := ""
-	for i, wp := range req.Waypoints {
-		if i > 0 {
-			coordStr += ";"
-		}
-		coordStr += fmt.Sprintf("%f,%f", wp.Longitude, wp.Latitude)
-	}
-
 	// Map profiles to OSRM supported profiles
 	osrmProfile := req.VehicleProfile
 	if osrmProfile == "car" || osrmProfile == "motorcycle" {
@@ -449,7 +428,7 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 	osrmURL := fmt.Sprintf("%s/route/v1/%s/%s?overview=full&geometries=geojson&steps=true",
 		osrmBaseURL, osrmProfile, coordStr)
 
-	client := http.Client{Timeout: 8 * time.Second}
+	client := providerHTTPClient(8 * time.Second)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, osrmURL, nil)
 	if err != nil {
 		http.Error(w, "Invalid routing endpoint", 500)
@@ -466,7 +445,7 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 	if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
 		atomic.AddInt64(&routeFailoverTotal, 1)
 		isFallback = true
-		log.Printf("[FALLBACK] OSRM request failed for route %s: %v, using Haversine", routeHash[:8], err)
+		log.Print("[FALLBACK] OSRM request failed, using distance estimate")
 
 		dist := 0.0
 		var coords [][]float64
@@ -581,7 +560,7 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 	frontendResp.Approximate = isFallback
 	respJSON, _ := json.Marshal(frontendResp)
 
-	// Cache result (10 days TTL for successful routes, 1 day for fallbacks)
+	// Keep provider outages out of the long-lived route cache.
 	ttl := 10 * 24 * time.Hour
 	if isFallback {
 		ttl = 30 * time.Second
@@ -599,7 +578,35 @@ func handleCalculateRoute(w http.ResponseWriter, r *http.Request) {
 	w.Write(respJSON)
 }
 
+// Disable only after confirming that downstream analytics no longer depend on the topic.
+func newRouteEventPublisher() (*kafka.Writer, chan RouteCalculatedEvent) {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("ROUTE_EVENTS_ENABLED")), "false") {
+		return nil, nil
+	}
+	kafkaURL := os.Getenv("KAFKA_URL")
+	if kafkaURL == "" {
+		kafkaURL = os.Getenv("KAFKA_BROKER")
+	}
+	if kafkaURL == "" {
+		kafkaURL = "kafka:29092"
+	}
+	writer := &kafka.Writer{
+		Addr:            kafka.TCP(kafkaURL),
+		Topic:           "route_calculated_events",
+		BatchTimeout:    100 * time.Millisecond,
+		WriteTimeout:    2 * time.Second,
+		Balancer:        &kafka.LeastBytes{},
+		MaxAttempts:     3,
+		WriteBackoffMin: 100 * time.Millisecond,
+		WriteBackoffMax: 1 * time.Second,
+	}
+	return writer, make(chan RouteCalculatedEvent, 32)
+}
+
 func publishRouteEvent(routeHash, userID string, cacheHit bool, latencyMs int64) {
+	if routeEvents == nil {
+		return
+	}
 	event := RouteCalculatedEvent{RouteID: routeHash, Timestamp: time.Now().Format(time.RFC3339), UserId: userID, CacheHit: cacheHit, LatencyMs: latencyMs}
 	select {
 	case routeEvents <- event:
@@ -608,14 +615,14 @@ func publishRouteEvent(routeHash, userID string, cacheHit bool, latencyMs int64)
 	}
 }
 
-func runRouteEventPublisher() {
-	for event := range routeEvents {
+func runRouteEventPublisher(writer *kafka.Writer, queue <-chan RouteCalculatedEvent) {
+	for event := range queue {
 		payload, err := json.Marshal(event)
 		if err != nil {
 			continue
 		}
 		publishCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		err = kafkaWriter.WriteMessages(publishCtx, kafka.Message{Key: []byte(event.RouteID), Value: payload})
+		err = writer.WriteMessages(publishCtx, kafka.Message{Key: []byte(event.RouteID), Value: payload})
 		cancel()
 		if err != nil {
 			log.Printf("route telemetry publish failed: %v", err)
@@ -692,7 +699,7 @@ func handleSearch(w http.ResponseWriter, r *http.Request) {
 		photonURL += fmt.Sprintf("&lat=%s&lon=%s", lat, lon)
 	}
 
-	client := http.Client{Timeout: 5 * time.Second}
+	client := providerHTTPClient(5 * time.Second)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, photonURL, nil)
 	if err != nil {
 		http.Error(w, "Invalid geocoding endpoint", 500)
@@ -700,7 +707,7 @@ func handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := client.Do(request)
 	if err != nil {
-		log.Printf("[ERROR] Photon search request failed: %v", err)
+		log.Print("[ERROR] Photon search request failed")
 		http.Error(w, `{"error":"upstream_unavailable"}`, http.StatusServiceUnavailable)
 		return
 	}
@@ -806,7 +813,7 @@ func handleReverse(w http.ResponseWriter, r *http.Request) {
 
 	photonURL := fmt.Sprintf("%s/reverse?lat=%s&lon=%s", photonBaseURL, lat, lon)
 
-	client := http.Client{Timeout: 5 * time.Second}
+	client := providerHTTPClient(5 * time.Second)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, photonURL, nil)
 	if err != nil {
 		http.Error(w, "Invalid geocoding endpoint", 500)
@@ -814,7 +821,7 @@ func handleReverse(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := client.Do(request)
 	if err != nil {
-		log.Printf("[ERROR] Photon reverse request failed: %v", err)
+		log.Print("[ERROR] Photon reverse request failed")
 		http.Error(w, `{"error":"upstream_unavailable"}`, http.StatusServiceUnavailable)
 		return
 	}
@@ -880,4 +887,14 @@ func handleReverse(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Cache", "MISS")
 	w.Write(respJSON)
+}
+
+// Provider redirects must never send a route or geocoding request over plaintext.
+func providerHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, CheckRedirect: func(next *http.Request, previous []*http.Request) error {
+		if len(previous) >= 10 || (len(previous) > 0 && previous[0].URL.Scheme == "https" && next.URL.Scheme != "https") {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
 }

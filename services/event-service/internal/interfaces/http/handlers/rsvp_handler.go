@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/ridersync/event-service/internal/application/attendee"
+	domainAttendee "github.com/ridersync/event-service/internal/domain/attendee"
 	"github.com/ridersync/event-service/internal/domain/event"
 	"github.com/ridersync/event-service/internal/interfaces/http/middleware"
 )
@@ -42,8 +43,8 @@ func (h *RSVPHandler) RSVP(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": event.ErrEventNotFound.Error()})
 			return
 		}
-		if err.Error() == "already rsvped" {
-			c.JSON(http.StatusConflict, gin.H{"error": "already registered for this event"})
+		if errors.Is(err, domainAttendee.ErrRejectedRegistration) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "status": domainAttendee.StatusRejected})
 			return
 		}
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})

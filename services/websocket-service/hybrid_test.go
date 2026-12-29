@@ -43,3 +43,22 @@ func TestRedisTelemetryNeedsNoKafkaAndAcknowledgesSharedGPS(t *testing.T) {
 		t.Fatal("storage outage falsely acknowledged")
 	}
 }
+
+func TestRideStreamLimitOnSurvivingReplica(t *testing.T) {
+	t.Setenv("WS_MAX_STREAMS_PER_RIDE", "128")
+	h := newHub("")
+	defer h.Close()
+	for _, ride := range []string{"first", "second"} {
+		for i := 0; i < 128; i++ {
+			if !h.Register(&SSEClient{ride: ride}) {
+				t.Fatalf("viewer %d unexpectedly refused", i+1)
+			}
+		}
+		if h.Register(&SSEClient{ride: ride}) {
+			t.Fatal("per-ride limit exceeded")
+		}
+	}
+	if h.Register(&SSEClient{ride: "third"}) {
+		t.Fatal("instance limit exceeded")
+	}
+}

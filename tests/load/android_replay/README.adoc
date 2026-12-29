@@ -1,0 +1,46 @@
+= Local Android tracking replay
+
+Use a dedicated authorized Android test phone and an unused application ID. This is an offline Flutter release app comparing two snapshots of the same mobile project, using the current lockfile, SDK, resources and compiler for both. Keep both versions compatible with the harness. To check source changes, preserve a clean copy of the mobile directory before modifying it. The stock app is never installed by this procedure. The isolated application uses a synthetic session, no actual GPS, a mock HTTP transport and offline tiles. Do not use it with real accounts.
+
+From the repository root prepare the fixture in a new temporary directory. Replace the baseline path and explicitly select your dedicated Android device with ANDROID_SERIAL. Inspect the application ID and permissions in the built APK. Stop if internet, camera or location permissions appear or if the package already exists on the device.
+
+[source,sh]
+----
+runner=tests/load/android_replay
+out=$(mktemp -d)
+python3 "$runner/prepare.py" /path/to/before/mobile "$out/device"
+(cd "$out/device" && flutter pub get --offline && flutter build apk --release --no-pub --target-platform android-arm64)
+apk="$out/device/build/app/outputs/flutter-apk/app-release.apk"
+app=com.ridersync.performancefixture
+aapt dump permissions "$apk"
+aapt dump badging "$apk" | head -1
+adb shell pm path "$app"
+----
+
+After verifying the fixture, install it and launch the short check. The test window stays awake only while the comparison runs. Leave the phone plugged in for this brief check. After completion, read the four summaries and confirm no invalid markers, one active stream and 30 moving frames per version.
+
+[source,sh]
+----
+adb install "$apk"
+adb shell am start -W -n "$app/.MainActivity" --ez smoke true
+# Wait for the completion screen.
+report="/sdcard/Android/data/$app/files/replay.jsonl"
+adb shell cat "$report" > "$out/smoke.jsonl"
+----
+
+Start the comparison from the computer. Unplug when prompted on the phone, leave brightness and other conditions unchanged, keep the test in the foreground, and reconnect only at the final completion screen. The app proceeds after two minutes even when plugged in. Exclude plugged samples from battery results. Capture the output before launching the app again. Uninstall only the newly created fixture when finished.
+
+[source,sh]
+----
+adb shell am start -S -W -n "$app/.MainActivity"
+# After the six arms and reconnection
+adb shell cat "$report" > "$out/device.jsonl"
+python3 "$runner/results.py" "$out/device.jsonl"
+adb uninstall "$app"
+----
+
+After unplugging or reaching the two-minute timeout the app waits for ten consecutive foreground seconds. It aborts if the activity does not settle within a minute. The sequence is AB, BA, AB. Each arm warms up for 3.8 seconds, then runs two 30-second phases with 100 stationary and then 100 moving peers. Ten observations arrive every 100 ms, one per rider per second. Each batch is checked against all 100 marker coordinates at 80 ms. Submission time measures injection to the first matching Flutter post-frame callback, excluding GPS acquisition, network transport and display scanout. A missing moving callback or coordinate mismatch fails the report. Late generator ticks over 50 ms are counted separately.
+
+The validator requires six completed arms. A stream restart invalidates the run by default. When reporting partial evidence from a completed run, use `results.py --complete-pairs` with the report path to drop both arms of any interrupted pair. Report the exclusions and order of all remaining pairs. Workload, duration and marker checks still apply.
+
+Android process CPU time includes the local generator. Process PSS is sampled six times per phase. Flutter timing batches can arrive after a phase boundary. A stationary screen may produce no frames. The charge counter is a whole-device measurement. Its granularity, the display, background activity, thermal state and gauge refresh interval limit inference from short runs. Report each pair and missing measurements. Never convert these samples to promised hours of riding.

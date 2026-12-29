@@ -14,6 +14,7 @@ import (
 )
 
 func setupTestDB(t *testing.T) (*pgxpool.Pool, func()) {
+	t.Helper()
 	ctx := context.Background()
 
 	postgresContainer, err := postgres.RunContainer(ctx,
@@ -24,12 +25,14 @@ func setupTestDB(t *testing.T) (*pgxpool.Pool, func()) {
 		testcontainers.WithWaitStrategy(
 			wait.ForLog("database system is ready to accept connections").
 				WithOccurrence(2).
-				WithStartupTimeout(5*time.Second),
+				WithStartupTimeout(45*time.Second),
 		),
 	)
 	if err != nil {
-		t.Skipf("failed to start postgres container: %s", err)
-		return nil, func() {}
+		if testing.Short() {
+			t.Skipf("optional PostgreSQL fixture unavailable in short mode: %v", err)
+		}
+		t.Fatalf("required PostgreSQL fixture unavailable: %v", err)
 	}
 
 	connStr, err := postgresContainer.ConnectionString(ctx, "sslmode=disable")

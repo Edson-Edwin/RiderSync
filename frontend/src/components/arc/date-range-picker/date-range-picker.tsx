@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { forwardRef, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, CSSProperties, FocusEvent as ReactFocusEvent, ReactNode } from "react";
 import { AnimatePresence, animate, motion, useIsPresent, useMotionValue, useReducedMotion, useTransform } from "framer-motion";
 import type { Transition, Variants } from "framer-motion";
@@ -258,12 +258,19 @@ function Month({ month, range, tabbable, today, minDate, maxDate, weekStartsOn, 
   </div>;
 }
 
-/** The visible months travel together; a leaving set turns inert so focus and queries only find the current one. */
-function Months({ children, direction, reduced, viewKey }: { children: ReactNode; direction: number; reduced: boolean; viewKey: string }) {
-  const present = useIsPresent();
-  return <motion.div className={styles.months} data-current={present || undefined} data-month-view={viewKey} inert={present ? undefined : ""} custom={direction}
-    variants={reduced ? fade : slide} initial="enter" animate="center" exit="exit">{children}</motion.div>;
+interface MonthsProps {
+  children: ReactNode;
+  direction: number;
+  reduced: boolean;
+  viewKey: string;
 }
+
+/** The visible months travel together; a leaving set turns inert so focus and queries only find the current one. */
+const Months = forwardRef<HTMLDivElement, MonthsProps>(function Months({ children, direction, reduced, viewKey }, ref) {
+  const present = useIsPresent();
+  return <motion.div ref={ref} className={styles.months} data-current={present || undefined} data-month-view={viewKey} inert={present ? undefined : ""} custom={direction}
+    variants={reduced ? fade : slide} initial="enter" animate="center" exit="exit">{children}</motion.div>;
+});
 
 export function DateRangePicker({ value, defaultValue = null, onChange, label = "Date range", placeholder = "Select dates", presets = defaultDateRangePresets, minDate, maxDate, weekStartsOn = 0, locale = "en-US", months = "auto", boundary, className, minimumDaysBetween = 0 }: DateRangePickerProps) {
   const reduced = useReducedFlag();
@@ -619,7 +626,7 @@ export function DateRangePicker({ value, defaultValue = null, onChange, label = 
     <motion.div ref={surfaceRef} inert={open ? undefined : ""} popover={open ? "manual" : undefined} className={styles.surface} style={{ width, height, borderRadius: radius, x }}>
       <AnimatePresence>
         {open && today && <motion.div key="panel" ref={panelRef} id={`${uid}-panel`} className={styles.panel} role="dialog" aria-label={label} inert={open ? undefined : ""} data-compact={compact || undefined}
-          style={{ "--cell": `${cellSize}px`, width: compact && panelWidth ? panelWidth : undefined } as CSSProperties} exit={{ opacity: 1, transition: { duration: .14 } }}>
+          style={{ "--cell": `${cellSize}px`, opacity: 1, width: compact && panelWidth ? panelWidth : undefined } as CSSProperties} exit={{ opacity: 1, transition: { duration: .14 } }}>
           <motion.div className={styles.body} variants={reduced ? faceFade : faceIn} initial="hidden" animate="shown" exit="gone">
             <div ref={railRef} className={styles.rail} hidden={!presets.length} role="group" aria-label="Presets" onKeyDown={onRailKey}>
               <motion.span className={styles.railHighlight} style={{ x: gx, y: gy, width: gw, height: gh, opacity: go }} aria-hidden="true" />

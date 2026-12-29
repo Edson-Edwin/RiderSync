@@ -42,7 +42,13 @@ export const AuthProvider = ({ children }) => {
     void checkAuth();
     const expired = () => { ++authRequest.current; setUser(null); setLoading(false); setAuthError(null); queryClient.clear(); };
     window.addEventListener('ridersync:logout', expired);
-    return () => { ++authRequest.current; window.removeEventListener('ridersync:logout', expired); };
+    const external = () => { expired(); void checkAuth(); };
+    window.addEventListener('ridersync:external-session', external);
+    return () => {
+      ++authRequest.current;
+      window.removeEventListener('ridersync:logout', expired);
+      window.removeEventListener('ridersync:external-session', external);
+    };
   }, []);
 
   const handleLogout = () => {

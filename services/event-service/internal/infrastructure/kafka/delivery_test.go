@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	broker "github.com/confluentinc/confluent-kafka-go/v2/kafka"
+	"os"
 	"testing"
 	"time"
 )
@@ -38,6 +39,13 @@ func TestOutboxWaitsForAcknowledgementAndRetainsFailedRows(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		upgrade, err := os.ReadFile("../../../migrations/052_outbox_delivery_leases.up.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = pool.Exec(ctx, string(upgrade)); err != nil {
+			t.Fatal(err)
+		}
 		producer := &fakeProducer{queued: make(chan struct{}), release: make(chan struct{})}
 		if failed {
 			producer.result = errors.New("broker rejected delivery")
@@ -57,6 +65,8 @@ func TestOutboxWaitsForAcknowledgementAndRetainsFailedRows(t *testing.T) {
 		if published {
 			t.Fatal("row marked before broker ack")
 		}
+		// A second replica must skip the leased row while the first waits for Kafka.
+		publisher.publishBatch(ctx)
 		close(producer.release)
 		select {
 		case <-done:
@@ -65,6 +75,10 @@ func TestOutboxWaitsForAcknowledgementAndRetainsFailedRows(t *testing.T) {
 		}
 		if err = pool.QueryRow(ctx, `SELECT published_at IS NOT NULL FROM event_outbox`).Scan(&published); err != nil {
 			t.Fatal(err)
+		}
+		var leaseReleased bool
+		if err := pool.QueryRow(ctx, "SELECT lease_id IS NULL FROM event_outbox").Scan(&leaseReleased); err != nil || !leaseReleased {
+			t.Fatalf("unexpected remaining lease after delivery result: %v", err)
 		}
 		if published == failed {
 			t.Fatalf("published=%v after failed=%v delivery", published, failed)

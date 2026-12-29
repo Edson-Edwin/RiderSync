@@ -1,0 +1,71 @@
+= RiderSync performance benchmark snapshot
+
+WARNING: Use this branch only with disposable local data in an isolated Compose project. Its split databases, token format and Flyway history differ from current main. Never point these services at an existing installation or deploy this snapshot. Set a distinct COMPOSE_PROJECT_NAME before startup.
+
+The default Docker Compose stack serves the web app, accounts, group rides, routing and the email worker. It uses a shared PostgreSQL/PostGIS instance, Redis, Kafka and ZooKeeper. Live tracking, chat, rentals, events, media and AI can be started when needed.
+
+See the link:docs/optimization-review.adoc[five-rider measurements and rollout checks] for local resource use, the separate 1,000-rider transport test and the remaining deployment limits.
+
+To test Auth, Rides and Rentals in Go, see the link:docs/go-migration.adoc[Go migration, measurements and rollback guide]. The regular Compose command still runs the Java services.
+
+== Start on a laptop
+
+Use Docker with Compose, Buildx 0.14 or newer, Bash and Python 3. From the repository root, copy the example if this is a fresh checkout:
+
+[source,sh]
+----
+cp -n .env.example .env
+----
+
+Set a random JWT secret, a local database password and a separate `CHAT_DB_PASSWORD` in `.env`. Generate each secret separately with `openssl rand -hex 32`. Keep the existing project name, passwords and keys when reusing a development database. Email verification and recovery need a working mail configuration.
+
+IMPORTANT: Before upgrading an existing checkout, follow the link:docs/local-persistence.adoc[storage upgrade procedure]. Stopping an old chat process loses its in-memory history. Recreating old broker containers with empty mounts can hide previously acknowledged events.
+
+[source,sh]
+----
+./scripts/local-build.sh
+docker compose --parallel 1 up -d --no-build
+----
+
+Open http://localhost:3001[the web app]. The gateway listens on port 8001. Its `/health` endpoint checks that the ride service can query its database. Check the containers with `docker compose ps`. After the first build, the second command alone starts the installed images. To rebuild a changed image, run `./scripts/local-build.sh ride-service` (substitute the service you changed) and run the startup command again.
+
+The build script compiles one image at a time on a BuildKit worker capped at two CPUs and 2 GiB RAM with zero additional swap. The chat, GPS, live connection and notification builds reuse compiled Go packages. The script releases the worker after building and keeps its cache for later builds. Use this path for a cold build or rebuild on a small machine. Compose's ordinary `up --build` uses its own builder. If a machine restart interrupted a build and Buildx reports that `ridersync-local-build` already exists, check that no build is running and release the abandoned worker with `docker buildx rm --keep-state ridersync-local-build` before retrying.
+
+== Start extra features
+
+[cols="1,2"]
+|===
+|Profile |Additional features
+|live |GPS, live connections and group chat
+|events |Event discovery and tickets
+|rentals |Rental listings and bookings
+|media |Media uploads
+|ai |AI service
+|full |All of the above
+|===
+
+To add live services, provision chat first. Fresh PostgreSQL clusters initialize it automatically when `CHAT_DB_PASSWORD` is set. Older clusters need the link:docs/local-persistence.adoc[one-time provisioning step]. The database readiness probe must pass.
+
+[source,sh]
+----
+./scripts/local-build.sh --profile live
+docker compose --parallel 1 --profile live up -d --no-build
+----
+
+GPS and realtime use Redis by default. For a legacy Kafka telemetry environment, use both Compose files on every command, including targeted service starts. For example, use `docker compose -f docker-compose.yml -f docker-compose.legacy-telemetry.yml --profile live config --quiet`. The override selects the same mode on all four services and adds the broker dependencies. Do not switch the location authority of an active ride.
+
+Substitute `full` for `live` to run all 17 containers. The example environment enables the event service’s migrations for a fresh database. If you use an older `.env` with an empty event database, add `EVENT_MIGRATIONS_ENABLED=true` before starting events. For manually provisioned Event tables, apply `services/event-service/migrations/052_outbox_delivery_leases.up.sql` to the existing Events database with its normal schema search path before upgrading. It preserves queued events and can be applied again. If this is a shared database that supports account deletion, also install its owner contracts as described in link:docs/account-erasure.adoc[account erasure]. A request to an inactive service returns a gateway error. The gateway discovers the service after it starts, usually within five seconds. Features that use external providers still need their existing provider configuration.
+
+== Stop and measure
+
+[source,sh]
+----
+docker compose --profile full stats --no-stream
+docker compose --profile full stop
+----
+
+The stop command releases runtime resources for all profiles and preserves local data. To switch from a larger selection to a smaller one, stop all profiles first, then start the desired selection. Services also stay stopped after restarting Docker until you start them again.
+
+On a Linux Docker host with swap accounting, each container's combined memory-and-swap limit equals its RAM limit. The ten default containers have a combined RAM ceiling of 2,624 MiB and CPU quotas totaling four CPU cores. Individual containers use less when idle. The browser, Docker daemon, filesystem cache outside container accounting and other applications also consume host resources. Under memory pressure, a container at its hard limit can be killed. Inspect `docker compose ps -a` and `docker compose logs SERVICE` if a service exits during a heavier workload.
+
+For frontend-only development against an existing development gateway, run Vite from `frontend/` with `VITE_API_PROXY_TARGET` set to that gateway's origin. This uses zero local backend containers. For native client setup, see link:mobile/README.md[the mobile development guide].

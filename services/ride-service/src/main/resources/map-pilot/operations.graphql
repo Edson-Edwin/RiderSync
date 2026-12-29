@@ -1,0 +1,17 @@
+query RideMap($rideId: ID!) {
+  ride(rideId: $rideId) {
+    id creator_id: creatorId title privacy status updated_at: updatedAt
+    waypoints {
+      id sequence_order: sequenceOrder location_name: locationName latitude longitude
+      is_stopover: isStopover
+      stop_plan: stopPlan { kind dwell_minutes: dwellMinutes facilities }
+    }
+  }
+  participants(rideId: $rideId) {
+    user_id: userId full_name: fullName avatar_url: avatarUrl role status
+  }
+}
+
+query RollCallNames($rideId: ID!) {
+  participants(rideId: $rideId) { user_id: userId full_name: fullName }
+}

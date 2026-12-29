@@ -17,6 +17,8 @@ services:
   dockerContext: ./services/auth-service
   healthCheckPath: /health
   envVars:
+  - key: REALTIME_AUTHORITY_ENABLED
+    value: "false"
   - key: JWT_SECRET
     generateValue: true
   - key: CORS_ORIGINS
@@ -59,7 +61,7 @@ services:
     sync: false
   - key: EMAIL_DELIVERY_MODE
     value: direct
-  numInstances: 1
+  numInstances: 2
 - type: web
   name: ridersync-rides
   runtime: docker
@@ -76,6 +78,8 @@ services:
   dockerContext: ./services/ride-service
   healthCheckPath: /health
   envVars:
+  - key: REALTIME_AUTHORITY_ENABLED
+    value: "false"
   - key: JWT_SECRET
     fromService:
       type: web
@@ -146,6 +150,8 @@ services:
       type: web
       name: ridersync-auth
       envVarKey: INTERNAL_API_TOKEN
+  - key: AUTH_IDENTITY_MODE
+    value: database
   - key: AUTH_SERVICE_URL
     fromService:
       type: web
@@ -160,7 +166,7 @@ services:
       envVarKey: KAFKA_CA_PEM
   - key: SPRING_JPA_HIBERNATE_DDL_AUTO
     value: validate
-  numInstances: 1
+  numInstances: 2
 - type: web
   name: ridersync-rentals
   runtime: docker
@@ -247,7 +253,7 @@ services:
       type: web
       name: ridersync-auth
       envVarKey: KAFKA_CA_PEM
-  numInstances: 1
+  numInstances: 2
 - type: web
   name: ridersync-events
   runtime: docker
@@ -312,7 +318,7 @@ services:
       envVarKey: KAFKA_CA_PEM
   - key: APP_ENV
     value: production
-  numInstances: 1
+  numInstances: 2
 - type: web
   name: ridersync-chat
   runtime: docker
@@ -358,7 +364,7 @@ services:
       name: ridersync-events
       envVarKey: DB_URL
   healthCheckPath: /health/ready
-  numInstances: 1
+  numInstances: 2
 - type: web
   name: ridersync-realtime
   runtime: docker
@@ -377,6 +383,8 @@ services:
   dockerfilePath: ./services/websocket-service/Dockerfile
   dockerContext: .
   envVars:
+  - key: REALTIME_AUTHORITY_ENABLED
+    value: "false"
   - key: APP_ENV
     value: production
   - key: GOMEMLIMIT
@@ -403,7 +411,9 @@ services:
       type: web
       name: ridersync-events
       envVarKey: REDIS_URL
+  - key: WS_MAX_STREAMS_PER_RIDE
+    value: '128'
   - key: TELEMETRY_MODE
     value: redis
   healthCheckPath: /health/ready
-  numInstances: 1
+  numInstances: 2

@@ -1,0 +1,19 @@
+FROM maven:3.9.6-eclipse-temurin-21 AS build
+WORKDIR /build
+COPY services/auth-service/pom.xml .
+COPY services/auth-service/src src
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -Dmaven.wagon.http.retryHandler.count=3 clean package -Dmaven.test.skip=true
+RUN jar -xf target/auth-service-1.0.0.jar BOOT-INF/lib
+COPY deploy/go-migration/SchemaMigration.java .
+RUN javac -cp 'BOOT-INF/lib/*' SchemaMigration.java
+
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /migrate
+COPY --from=build /build/BOOT-INF/lib BOOT-INF/lib
+COPY --from=build /build/SchemaMigration.class .
+COPY services/auth-service/src/main/resources/db/migration sql/auth
+COPY services/ride-service/src/main/resources/db/migration sql/ride
+COPY services/rental-service/src/main/resources/db/migration sql/rental
+USER 65532:65532
+ENTRYPOINT ["java","-Xmx96m","-XX:+UseSerialGC","-cp","/migrate:/migrate/BOOT-INF/lib/*","SchemaMigration"]
+CMD ["split"]

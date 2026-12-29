@@ -31,6 +31,35 @@ import static org.mockito.Mockito.*;
 @SuppressWarnings("null")
 class RideServiceTest {
 
+    @Test void activeRideRejectsJoiningByIdAndCodeWithoutChangingMembership() {
+        UUID id = UUID.randomUUID(), user = UUID.randomUUID();
+        Ride ride = Ride.builder().id(id).creatorId(UUID.randomUUID())
+                .status("ACTIVE").privacy("PRIVATE").joinCode("REPORT01").build();
+        when(rideRepository.findForUpdate(id)).thenReturn(Optional.of(ride));
+        when(rideRepository.findPrivateForJoin("REPORT01")).thenReturn(Optional.of(ride));
+        assertEquals(409, assertThrows(ResponseStatusException.class,
+                () -> rideService.joinRide(id, user)).getStatusCode().value());
+        assertEquals(409, assertThrows(ResponseStatusException.class,
+                () -> rideService.joinRideByCode("REPORT01", user)).getStatusCode().value());
+        verifyNoInteractions(participantRepository, eventPublisher);
+    }
+
+    @Test void ordinaryMemberCannotStartOrEndAnotherLeadersRide() {
+        UUID id = UUID.randomUUID(), user = UUID.randomUUID();
+        Ride ride = Ride.builder().id(id).creatorId(UUID.randomUUID()).status("PLANNED").build();
+        when(rideRepository.findByIdWithWaypoints(id)).thenReturn(Optional.of(ride));
+        when(participantRepository.findByRideIdAndUserId(id, user)).thenReturn(Optional.of(
+                RideParticipant.builder().rideId(id).userId(user).status("ACCEPTED").role("RIDER").build()));
+        assertEquals(403, assertThrows(ResponseStatusException.class,
+                () -> rideService.startRide(id, user)).getStatusCode().value());
+        assertEquals("PLANNED", ride.getStatus());
+        ride.setStatus("ACTIVE");
+        assertEquals(403, assertThrows(ResponseStatusException.class,
+                () -> rideService.endRide(id, user)).getStatusCode().value());
+        assertEquals("ACTIVE", ride.getStatus());
+        verify(rideRepository, never()).updateStatusConditional(any(), any(), any());
+    }
+
     @Test void deletedLeaderIsNotInventedAsAParticipantAndCannotGrantLeadership() {
         UUID rideId=UUID.randomUUID(), member=UUID.randomUUID();
         var ride=Ride.builder().id(rideId).creatorId(null).title("Retained ride").status("CANCELLED").privacy("PRIVATE").build();
@@ -95,7 +124,7 @@ class RideServiceTest {
                 graphHopperClient,
                 eventPublisher,
                 optimizerService,
-                authServiceClient, org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class), java.time.Clock.systemUTC()
+                authServiceClient, org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class), java.time.Clock.systemUTC(), org.mockito.Mockito.mock(org.springframework.jdbc.core.JdbcTemplate.class), java.util.Optional.empty()
         );
     }
 
@@ -373,14 +402,14 @@ class RideServiceTest {
         UUID userId=UUID.randomUUID();
         Ride publicRide = Ride.builder().id(UUID.randomUUID()).privacy("PUBLIC").build();
 
-        when(rideRepository.findVisibleRideIds(eq(null),eq(false),eq(userId),eq(""),eq("all"),any())).thenReturn(List.of(publicRide.getId()));
-        when(rideRepository.findAllWithWaypoints(List.of(publicRide.getId()))).thenReturn(List.of(publicRide));
+        when(rideRepository.findVisibleRides(null, false, userId, "", "all", 50, 0))
+                .thenReturn(List.of(new RideRepository.PageRide(publicRide, 1, false)));
 
         List<RideDto.RideResponse> responses = rideService.getAllRides(null, false, userId);
 
         assertEquals(1, responses.size());
         assertEquals("PUBLIC", responses.get(0).getPrivacy());
-        verify(rideRepository).findVisibleRideIds(eq(null),eq(false),eq(userId),eq(""),eq("all"),any());
+        verify(rideRepository).findVisibleRides(null, false, userId, "", "all", 50, 0);
     }
     @Test
     void privateRideCannotBeJoinedByIdWithoutInvitationOrCode() {
@@ -407,13 +436,17 @@ class RideServiceTest {
     @Test
     void ridePageFetchesAssociationsInBatchesAndPreservesPageOrder() {
         UUID first=UUID.randomUUID(), second=UUID.randomUUID(),user=UUID.randomUUID();
-        when(rideRepository.findVisibleRideIds(eq(null),eq(false),eq(user),eq(""),eq("all"),any())).thenReturn(List.of(first,second));
         Ride a=Ride.builder().id(first).creatorId(user).title("first").privacy("PUBLIC").build();
         Ride b=Ride.builder().id(second).creatorId(user).title("second").privacy("PUBLIC").build();
-        when(rideRepository.findAllWithWaypoints(List.of(first,second))).thenReturn(List.of(b,a));
-        when(rideRepository.countParticipantsByRideIds(List.of(first,second))).thenReturn(List.of());
+        when(rideRepository.findVisibleRides(null, false, user, "", "all", 24, 0))
+                .thenReturn(List.of(new RideRepository.PageRide(a, 2, false), new RideRepository.PageRide(b, 3, true)));
+        when(waypointRepository.findPageWaypoints(List.of(first, second)))
+                .thenReturn(List.of(new WaypointRepository.PageWaypoint(second, UUID.randomUUID(), 0, "second stop", 1.0, 2.0, false, null)));
         List<RideDto.RideResponse> result=rideService.getAllRides(null,false,user,0,24,"","all");
         assertEquals(List.of(first,second),result.stream().map(RideDto.RideResponse::getId).toList());
+        assertTrue(result.get(0).getWaypoints().isEmpty());
+        assertEquals("second stop", result.get(1).getWaypoints().get(0).getLocationName());
+        assertEquals(3, result.get(1).getParticipantCount());
         verify(participantRepository,never()).countByRideId(any());
     }
 

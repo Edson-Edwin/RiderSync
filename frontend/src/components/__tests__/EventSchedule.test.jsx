@@ -110,6 +110,7 @@ it('can recover an edit if the event starts while the form is open', async () =>
   fireEvent.click(screen.getByRole('button', { name: 'Restore saved start time' }));
   expect(start.value).toBe(original);
   fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+  expect(await screen.findByText('Saved')).toBeVisible();
   expect(save).toHaveBeenCalledOnce();
   expect(save.mock.calls[0][0].eventData).not.toHaveProperty('start_at');
 });

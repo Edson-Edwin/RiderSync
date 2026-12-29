@@ -6,7 +6,8 @@ WORKDIR /src/services/websocket-service
 ENV GOWORK=off
 RUN go mod download || (sleep 2 && GODEBUG=http2client=0 go mod download)
 COPY services/websocket-service/ ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /service .
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /service .
 
 FROM alpine:3.23
 RUN apk add --no-cache ca-certificates && adduser -D -u 10001 service

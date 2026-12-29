@@ -15,6 +15,7 @@ export function createApiRouter(env = {}) {
     chat: env.VITE_CHAT_API_URL,
     routing: env.VITE_ROUTING_API_URL || env.VITE_RIDE_API_URL,
     geocoding: env.VITE_GEOCODING_API_URL || env.VITE_ROUTING_API_URL || env.VITE_RIDE_API_URL,
+    ai: env.VITE_AI_API_URL,
     media: env.VITE_MEDIA_API_URL,
   };
   return (endpoint) => {
@@ -29,6 +30,7 @@ export function createApiRouter(env = {}) {
     else if (/^\/chat(?:[/?]|$)/.test(path)) service = 'chat';
     else if (/^\/routing(?:[/?]|$)/.test(path)) service = 'routing';
     else if (/^\/geocoding(?:[/?]|$)/.test(path)) service = 'geocoding';
+    else if (/^\/ai(?:[/?]|$)/.test(path)) service = 'ai';
     else if (/^\/media(?:[/?]|$)/.test(path)) service = 'media';
     else if (/^\/(auth|users|admin)(?:[/?]|$)/.test(path)) service = 'auth';
     const override = configured[service];

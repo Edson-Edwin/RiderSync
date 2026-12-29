@@ -1,0 +1,25 @@
+= Public images
+
+Authenticated clients send a JPEG, PNG or WebP file up to 5 MiB to `POST /api/v1/media/upload`. Anyone with the returned URL can read the image. Keep private rider records, identity documents and dispute evidence in a separately authorized service.
+
+== Deploying the service
+
+Set the same `JWT_SECRET` used for RiderSync authentication. The default `MEDIA_STORAGE_MODE=local` stores images under `MEDIA_DIR`, which defaults to `./uploads`. If clients reach media on a different host from the main API, set `MEDIA_PUBLIC_BASE_URL` to the media service's public origin, without the API path.
+
+For shared storage, provision a public Supabase Storage bucket dedicated to these images. Restrict writes to the service and limit bucket uploads to the supported formats and size. Use the following server settings on every replica.
+
+[cols="1,2",options="header"]
+|===
+| Setting | Value
+| `MEDIA_STORAGE_MODE` | `supabase`
+| `MEDIA_SUPABASE_URL` | Project origin such as `https://PROJECT_REF.supabase.co`
+| `MEDIA_SUPABASE_BUCKET` | Bucket name such as `public-images`
+| `MEDIA_SUPABASE_SERVICE_KEY` | Dedicated backend https://supabase.com/docs/guides/api/api-keys[secret key] from the hosting secret store. Legacy service role JWTs are supported.
+| `MEDIA_CORS_ORIGINS` | Comma-separated exact web origins, e.g. `https://app.example,https://www.example`. Leave empty when the same-origin gateway handles CORS.
+|===
+
+The service uses https://supabase.com/docs/guides/storage/uploads/standard-uploads[create-only uploads] and https://supabase.com/docs/guides/storage/serving/downloads[anonymous downloads] over HTTPS. The service key stays on the server. Provider write failures return 502 without falling back to local storage. The health endpoint checks the process only.
+
+Existing URLs still resolve through `/api/v1/media/files/`. Replicas look for local images first. Before replacing the original instance or distributing reads across replicas, copy legacy images into the bucket under their existing filenames and verify them from a replica without the original disk. To revert to local mode, first restore all new bucket images to the serving disk under the same names. Switching modes alone does not migrate data.
+
+Run `GOWORK=off go test -race -tags=nomsgpack ./...` for local and loopback HTTPS coverage. Verify a disposable upload and retrieval through separate deployed replicas before relying on a hosted bucket.

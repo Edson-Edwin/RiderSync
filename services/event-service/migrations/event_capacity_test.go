@@ -81,7 +81,9 @@ func checkEventCapacity(t *testing.T, pool *pgxpool.Pool) {
 		require.NoError(t, err)
 		require.Equal(t, want, got)
 	}
-	rsvp(uuid.New(), attendee.StatusGoing)
+	confirmed := uuid.New()
+	rsvp(confirmed, attendee.StatusGoing)
+	rsvp(confirmed, attendee.StatusGoing)
 	rsvp(first, attendee.StatusWaitlisted)
 	rsvp(middle, attendee.StatusWaitlisted)
 	rsvp(last, attendee.StatusWaitlisted)
@@ -139,8 +141,15 @@ func checkEventCapacity(t *testing.T, pool *pgxpool.Pool) {
 	status, err := attendees.RSVPTx(ctx, legacy.ID, newcomer)
 	require.NoError(t, err)
 	require.Equal(t, attendee.StatusWaitlisted, status)
-	_, err = attendees.RSVPTx(ctx, legacy.ID, newcomer)
-	require.EqualError(t, err, "already rsvped")
+	replayed, err := attendees.RSVPTx(ctx, legacy.ID, newcomer)
+	require.NoError(t, err)
+	require.Equal(t, status, replayed)
+	rejected := uuid.New()
+	_, err = pool.Exec(ctx, "INSERT INTO event_attendees(event_id,user_id,status) VALUES($1,$2,'REJECTED')", legacy.ID, rejected)
+	require.NoError(t, err)
+	require.ErrorIs(t, attendees.CancelRSVPTx(ctx, legacy.ID, rejected), attendee.ErrRejectedRegistration)
+	_, err = attendees.RSVPTx(ctx, legacy.ID, rejected)
+	require.ErrorIs(t, err, attendee.ErrRejectedRegistration)
 	earliest := first
 	if bytes.Compare(last[:], first[:]) < 0 {
 		earliest = last

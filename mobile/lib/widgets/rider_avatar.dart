@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../services/media_service.dart';
 
@@ -9,6 +13,38 @@ String riderAvatarAsset(String userId) {
     hash = ((hash ^ unit) * 16777619) & 0xffffffff;
   }
   return 'assets/avatars/${names[hash % names.length]}.webp';
+}
+
+// A square BoxFit.cover crop needs the shorter side at display resolution.
+// Constraining just width blurs landscape photos. Setting both distorts them.
+typedef _PhotoKey = ({NetworkImage image, int pixels});
+
+class _AvatarPhoto extends ImageProvider<_PhotoKey> {
+  const _AvatarPhoto(this.key);
+  final _PhotoKey key;
+
+  @override
+  Future<_PhotoKey> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(key);
+
+  @override
+  ImageStreamCompleter loadImage(_PhotoKey key, ImageDecoderCallback decode) {
+    final stream = key.image.loadImage(key.image, (buffer, {getTargetSize}) {
+      return decode(buffer, getTargetSize: (width, height) {
+        if (width <= key.pixels || height <= key.pixels) {
+          return const ui.TargetImageSize();
+        }
+        return width <= height
+            ? ui.TargetImageSize(width: key.pixels)
+            : ui.TargetImageSize(height: key.pixels);
+      });
+    });
+    // A failed network fetch must also evict the size-specific cache key.
+    stream.addEphemeralErrorListener((_, __) {
+      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
+    });
+    return stream;
+  }
 }
 
 class RiderAvatar extends StatelessWidget {
@@ -31,7 +67,11 @@ class RiderAvatar extends StatelessWidget {
     Widget image = ClipOval(
         child: source == null
             ? fallback()
-            : Image.network(source,
+            : Image(
+                image: _AvatarPhoto((
+                  image: NetworkImage(source),
+                  pixels: (size * MediaQuery.devicePixelRatioOf(context)).ceil()
+                )),
                 width: size,
                 height: size,
                 fit: BoxFit.cover,

@@ -1,0 +1,17 @@
+services:
+  auth-service:
+    image: ridersync-auth-go:local
+    build:
+      context: .
+      dockerfile: deploy/go-migration/Dockerfile
+      args:
+        SERVICE: auth-service
+    depends_on:
+      schema-migration:
+        condition: service_completed_successfully
+    environment:
+      PGUSER: ${POSTGRES_USER:-roadsync}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      DATABASE_URL: postgresql://postgres:5432/auth_db?sslmode=disable
+      REDIS_URL: redis://redis:6379
+      KAFKA_BROKER: kafka:29092

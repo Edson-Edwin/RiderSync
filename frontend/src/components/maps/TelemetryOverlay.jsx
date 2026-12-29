@@ -30,8 +30,12 @@ const TelemetryOverlay = React.memo(({
   otherRiderCount = 0,
   offlineRiderCount = 0,
   connectionStatus,
+  refreshDelayed,
+  routeOnly,
   connectionError,
   sharingStatus,
+  sharingThisRide,
+  toggleSharing,
   sharingError,
   fitAllRiders,
   toggleLiveGpsTracking,
@@ -49,8 +53,9 @@ const TelemetryOverlay = React.memo(({
   useDialogAccessibility(showLayerModal, () => setShowLayerModal(false), layerRef);
   return (
     <>
-      {hasRide && (
+      {hasRide && !routeOnly && (
         <div role="status" className={`map-live-status${isNavigating ? ' is-navigating' : ''}${statusExpanded ? ' is-expanded' : ''}`} style={{ position: 'absolute', bottom: isNavigating ? '8rem' : '1.25rem', left: '1rem', zIndex: 1150, maxWidth: 'min(360px, calc(100vw - 90px))', padding: '0.75rem 1rem', borderRadius: '14px', background: 'rgba(255,255,255,0.96)', color: '#0f172a', boxShadow: '0 4px 16px rgba(0,0,0,0.15)', fontSize: '0.8rem' }}>
+          {refreshDelayed && <strong>Map refresh delayed</strong>}
           <div className="map-live-status-heading">
           <button onClick={fitAllRiders} style={{ border: 'none', background: 'none', padding: 0, color: '#0a5c53', cursor: 'pointer', fontWeight: 800 }}>
             {otherRiderCount ? `${otherRiderCount} other rider${otherRiderCount === 1 ? '' : 's'} live · Show riders` : offlineRiderCount ? `${offlineRiderCount} rider${offlineRiderCount === 1 ? '' : 's'} offline · Show last locations` : 'No other live riders yet'}
@@ -62,8 +67,12 @@ const TelemetryOverlay = React.memo(({
             {connectionError || (connectionStatus === 'live' ? 'Receiving live rider updates' : connectionStatus === 'refreshing' ? 'Refreshing rider positions every 10 seconds' : 'Connecting to rider updates…')}
           </div>
           <div style={{ marginTop: 4, color: sharingError ? '#b45309' : '#475569' }}>
-            {sharingError || (sharingStatus === 'sharing' ? 'Your location is shared with this ride' : isLiveGpsTracking ? 'Waiting to share your GPS location…' : 'Your location sharing is off')}
+            {sharingError || (sharingStatus === 'sharing' ? 'Your location is shared with this ride' : sharingThisRide ? 'Waiting to share your GPS location…' : 'Your location sharing is off')}
           </div>
+          {toggleSharing && <button type="button" onClick={toggleSharing}
+            style={{ marginTop: 6, minHeight: 44, padding: '0 14px', border: 0, borderRadius: 10, fontWeight: 700, background: sharingThisRide ? '#b91c1c' : '#0a5c53', color: 'white' }}>
+            {sharingThisRide ? 'Stop sharing' : 'Share my location with this ride'}
+          </button>}
           </div>
         </div>
       )}
@@ -193,6 +202,7 @@ const TelemetryOverlay = React.memo(({
           <button
             className={`fab-circle-btn ${isLiveGpsTracking && (!hasRide || sharingStatus === 'sharing') ? 'primary' : ''}`}
             onClick={toggleLiveGpsTracking}
+            disabled={routeOnly}
             title="My GPS Location"
           >
             <Radio size={20} className={isLiveGpsTracking ? 'animate-pulse' : ''} />
@@ -201,6 +211,7 @@ const TelemetryOverlay = React.memo(({
           <button
             className="fab-circle-btn"
             onClick={fitAllRiders}
+            disabled={routeOnly}
             title="View All Riders"
           >
             <Users size={20} />

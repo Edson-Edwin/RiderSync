@@ -1,0 +1,5 @@
+**
+!nginx.render.conf
+!templates/default.conf.template
+!docker-entrypoint.d/15-ridersync-config.sh
+!ridersync-proxy.inc

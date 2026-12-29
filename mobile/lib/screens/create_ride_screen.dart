@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/errors/exceptions.dart';
 import '../services/api_service.dart';
+import '../services/ride_publication_service.dart';
+import '../models/ride_model.dart';
 import '../services/geocoding_service.dart';
 import '../providers/app_providers.dart';
 import '../widgets/app_ui.dart';
@@ -35,7 +37,7 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
   bool _private = false, _busy = false, _immediate = false;
   final _departureField = GlobalKey();
   String _vehicle = 'motorcycle';
-  String? _error, _departureError;
+  String? _error, _departureError, _pendingKey;
   String? get _scheduleError =>
       !_immediate && (_date == null || !_date!.isAfter(widget.now()))
           ? 'Choose a departure time in the future.'
@@ -55,6 +57,7 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
   @override
   void initState() {
     super.initState();
+    _refreshPending();
     if (widget.start != null) _stops.add(_DraftStop(widget.start!));
     if (widget.destination != null) _stops.add(_DraftStop(widget.destination!));
   }
@@ -183,6 +186,45 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
     }
   }
 
+  Future<void> _refreshPending() async {
+    try {
+      final key = await RidePublicationService.pendingKey();
+      if (mounted && key != _pendingKey) setState(() => _pendingKey = key);
+    } catch (e) {
+      if (mounted) setState(() => _error = friendlyError(e));
+    }
+  }
+
+  void _published(RideModel ride) {
+    if (!mounted) return;
+    ref.invalidate(ridesProvider);
+    ref.invalidate(dashboardStatsProvider);
+    Navigator.pushReplacement(context,
+        MaterialPageRoute(builder: (_) => RideDetailsScreen(ride: ride)));
+  }
+
+  Future<void> _recover(String key, {bool dismiss = false}) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      if (dismiss) {
+        await RidePublicationService.dismiss(key);
+      } else {
+        _published(await RidePublicationService.publish(null, retryKey: key));
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = friendlyError(e));
+    } finally {
+      if (mounted) {
+        await _refreshPending();
+        if (mounted) setState(() => _busy = false);
+      }
+    }
+  }
+
   Future<void> _save() async {
     if (_busy || !_form.currentState!.validate()) return;
     if (_stops.length < 2) {
@@ -228,12 +270,7 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
                 })
             .toList()
       });
-      ref.invalidate(ridesProvider);
-      ref.invalidate(dashboardStatsProvider);
-      if (mounted) {
-        Navigator.pushReplacement(context,
-            MaterialPageRoute(builder: (_) => RideDetailsScreen(ride: ride)));
-      }
+      _published(ride);
     } catch (e) {
       if (!mounted) return;
       if (e is ServerException &&
@@ -243,7 +280,10 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
         setState(() => _error = friendlyError(e));
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        await _refreshPending();
+        if (mounted) setState(() => _busy = false);
+      }
     }
   }
 
@@ -257,6 +297,19 @@ class _CreateRideScreenState extends ConsumerState<CreateRideScreen> {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_pendingKey != null) ...[
+                      const Text(
+                          'The previous ride may already be published. Retry to open it, or check your rides before starting another.'),
+                      OutlinedButton(
+                          onPressed:
+                              _busy ? null : () => _recover(_pendingKey!),
+                          child: const Text('Retry previous publication')),
+                      TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _recover(_pendingKey!, dismiss: true),
+                          child: const Text('Dismiss previous publication')),
+                    ],
                     Text('Good roads.\nBetter company.',
                         style: Theme.of(context).textTheme.displaySmall),
                     const SizedBox(height: 10),

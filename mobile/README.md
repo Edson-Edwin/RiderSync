@@ -66,11 +66,22 @@ API. Sharing persists while navigating inside the app and a banner provides a
 stop action. It stops when the app enters the background or the user signs out.
 This release does not provide background tracking or automatic SOS alerts.
 
-The sender keeps one request in flight and one newest pending point. A slow
-network does not build an unbounded position queue. The map refreshes the current
-ride snapshot every three seconds while visible; chat polls every six seconds
-while active. Lists are paged, location search caches at most 32 queries, and
-profile uploads are resized and limited to 5 MB.
+The sender keeps one request in flight and one newest pending point. The map
+restores authorized positions on entry and resume, then subscribes to
+`/ws/tracking` with a bearer header. It requests compact updates and quiet
+pulses, reconciles every 15 seconds and falls back to snapshots on older
+servers. Backgrounding, revocation or an account change closes the stream and
+clears the map. A last fix turns grey after 30 seconds and expires after a day.
+
+For split hosting use `--dart-define=REALTIME_API_URL=https://live.example.com`
+alongside `API_BASE_URL`. The realtime origin serves the stream and both
+`/api/v1/ws/locations` and `/api/v1/ws/broadcast`. It defaults to the API
+origin. Sign-in, token renewal and participants still use the main API.
+Only use a trusted HTTPS origin in release builds. To roll back streaming,
+rebuild with `--dart-define=LIVE_STREAM_ENABLED=false` for three-second snapshots.
+
+Chat polls every six seconds while active. Lists are paged, location search
+caches at most 32 queries, and profile uploads are resized and limited to 5 MB.
 
 Chat keeps at most 250 messages in memory while allowing older-page navigation.
 Read receipts are sent only for visible messages on the active screen. Retrying

@@ -1,3 +1,4 @@
+import RidePublicationRecovery from './RidePublicationRecovery';
 import { Dialog, DialogTrigger, DialogClose, DialogContent } from '../arc/dialog/dialog';
 import '../core/DecisionDialog.css';
 import { BriefingEditor, BriefingSummary, StopPlanFields } from './RideBriefing';
@@ -84,6 +85,7 @@ export default function CreateRideForm({
   const handleCreateRide = async (e) => {
     if (e) e.preventDefault();
     if (publishing.current || uploadingImage || waypointError || !validateStep1()) return;
+    const accountSession = RidesAPI.publicationSession?.();
     publishing.current = true;
     setCreating(true);
 
@@ -131,6 +133,7 @@ export default function CreateRideForm({
         waypoints: processedWaypoints
       };
 
+      if (accountSession !== RidesAPI.publicationSession?.()) throw Error('The signed-in account changed. Review your ride before publishing.');
       const created = await RidesAPI.create(payload);
 
       setReviewOpen(false);
@@ -150,6 +153,7 @@ export default function CreateRideForm({
     <Dialog open={reviewOpen} onOpenChange={next => { if (!creating && (!next || validateStep1())) setReviewOpen(next); }}>
     <div style={{ padding: '24px 28px', background: '#ffffff', borderRadius: '16px' }}>
 
+      <RidePublicationRecovery disabled={creating} onPublished={onRideCreated} />
       {/* Header bar matching mockup */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', paddingBottom: '16px', marginBottom: '20px', borderBottom: '1px solid #f0f1f3', flexWrap: 'wrap', gap: '12px' }}>
         <div>

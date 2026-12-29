@@ -89,7 +89,8 @@ export default function RideRollCallPanel({ ride, userId, query }) {
     submitting.current = true; setBusy(true); setNotice(''); setError('');
     try {
       const saved = await RidesAPI.recordRollCall(ride.id, { action, revision, ...fields });
-      client.setQueryData(['rides', 'roll-call', userId, ride.id], saved);
+      if (query.isMemberView) await query.refetch();
+      else client.setQueryData(['rides', 'roll-call', userId, ride.id], saved);
       setDecision(null); setInput(''); setNotice('Roll call updated.');
     } catch (failure) {
       setError(failure.message || 'Unable to save roll call. Check your connection and try again.');

@@ -1,3 +1,4 @@
+import RidePublicationRecovery from '../rides/RidePublicationRecovery';
 import DecisionDialog from '../core/DecisionDialog';
 import { mapViewportPadding } from '../../lib/mapViewport';
 import { initialRideDeparture, rideDeparture } from '../rides/rideDeparture';
@@ -30,6 +31,7 @@ import { useLiveTracking } from '../../context/LiveTrackingContext';
 export default function GeospatialExplorer({
   onBackToHome,
   rideToLoad = null,
+  projected = false,
   onRideUpdated = null,
   rideDraft = null,
   onChangeRideDraft,
@@ -57,16 +59,26 @@ export default function GeospatialExplorer({
   const [showLayerModal, setShowLayerModal] = useState(false);
 
   const { user } = useAuth();
-  const role = rideRole(rideToLoad, user?.id);
-  const isLeader = canLeadRide(role);
-  const [editing, setEditing] = useState(false);
-  useEffect(() => { if (!isLeader) setEditing(false); }, [isLeader]);
-  const editRevision = useRef(null);
-  const originalVisibility = useRef('');
+  const refreshDelayed = Boolean(rideToLoad?.refreshDelayed);
+  const routeOnly = Boolean(rideToLoad?.routeOnly);
+  const role = refreshDelayed ? rideToLoad.refreshRole : rideRole(rideToLoad, user?.id);
+  const [editRide, setEditRide] = useState(null);
+  const keepEdit = (refreshDelayed && role === undefined) || (canLeadRide(role) && (!rideToLoad?.rosterError || refreshDelayed) && role === editRide?.editRole);
+  const editing = Boolean(editRide && keepEdit);
+  const isLeader = (!rideToLoad?.rosterError && canLeadRide(role)) || editing;
+  const openingEdit = useRef(null);
+  const [routeNotice, setRouteNotice] = useState('');
+  useEffect(() => {
+    if (editRide && !keepEdit) {
+      setEditRide(null);
+      setRouteNotice('');
+    }
+    return () => { openingEdit.current?.abort(); openingEdit.current = null; };
+  }, [role, isLeader, editRide, keepEdit, refreshDelayed, rideToLoad?.id, user?.id]);
+  const originalVisibility = rideVisibility(editRide?.privacy);
   const [editVisibility, setEditVisibility] = useState('');
   const editable = !rideToLoad?.id || (isLeader && editing);
   const [savingRoute, setSavingRoute] = useState(false);
-  const [routeNotice, setRouteNotice] = useState('');
   const [voiceEnabled, setVoiceEnabled] = useState(true);
 
   const [waypoints, setWaypoints] = useState(() => {
@@ -91,7 +103,7 @@ export default function GeospatialExplorer({
   const { calculating, routeResult, error, handleCalculateRoute, renderRouteOnMap } = useMapRouting();
   const navigation = useRideNavigation({ mapRef, waypoints, calculate: handleCalculateRoute, location: myLatestLocation, voiceEnabled });
   const isNavigating = navigation.active;
-  const { renderGoogleMapsTorchMarker, fitAllRiders, otherRiderCount, offlineRiderCount, connectionStatus, connectionError, selectedRider, closeRiderDetails } = useLiveRiders(rideToLoad, mapRef, mapLoaded);
+  const { renderGoogleMapsTorchMarker, fitAllRiders, otherRiderCount, offlineRiderCount, connectionStatus, connectionError, selectedRider, closeRiderDetails } = useLiveRiders(routeOnly ? null : rideToLoad, mapRef, mapLoaded);
 
   const {
     activeQuery, setActiveQuery, searchResults, setSearchResults,
@@ -120,7 +132,9 @@ export default function GeospatialExplorer({
   }, [rideToLoad?.updatedAt, rideToLoad?.updated_at, rideToLoad?.id, mapLoaded, editing]);
 
   useEffect(() => {
-    if (navigator.geolocation) {
+    // A ride already has a route to frame. Do not wake GPS or request
+    // permission just to display the map, including the route-only preview.
+    if (!rideToLoad?.id && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const lat = pos.coords.latitude;
@@ -199,7 +213,7 @@ export default function GeospatialExplorer({
 
   useEffect(() => {
     myTelemetryRef.current = myLatestLocation;
-    if (myLatestLocation && mapRef.current && (!rideToLoad?.id || trackingRideId === rideToLoad.id)) {
+    if (myLatestLocation && mapRef.current && (!rideToLoad?.id || trackingRideId === rideToLoad.id || trackingRideId === 'solo')) {
       renderGoogleMapsTorchMarker(mapRef.current, myLatestLocation);
 
       // Auto center if navigating
@@ -221,36 +235,34 @@ export default function GeospatialExplorer({
     const map = mapRef.current, restore = () => { if (routeResult) renderRouteOnMap(routeResult, map, isNavigating); };
     map.on('style.load', restore); return () => map.off('style.load', restore);
   }, [mapLoaded, routeResult, renderRouteOnMap, isNavigating]);
-  const autoStartedTracking = useRef(null);
-
+  // Navigation uses GPS locally. Viewing a ride or starting directions
+  // must never grant permission to publish a location to the group.
+  const sharingThisRide = Boolean(rideToLoad?.id && isTracking && trackingRideId === rideToLoad.id);
   useEffect(() => {
-    if (mapLoaded && rideToLoad?.id && autoStartedTracking.current !== rideToLoad.id) {
-      if (!isTracking || trackingRideId !== rideToLoad.id) {
-        startTracking(rideToLoad.id);
-      }
-      autoStartedTracking.current = rideToLoad.id;
-    }
-  }, [mapLoaded, rideToLoad, isTracking, trackingRideId, startTracking]);
+    if (isNavigating && !sharingThisRide) return startTracking('solo', { onlyWhenIdle: true });
+  }, [isNavigating, sharingThisRide, startTracking]);
 
-  const toggleLiveGpsTracking = React.useCallback(() => {
-    if (isTracking && trackingRideId === rideToLoad?.id) {
-      stopTracking();
-      // DO NOT reset autoStartedTracking.current, otherwise the useEffect will immediately restart it!
-    } else {
-      if (rideToLoad?.id) {
-        startTracking(rideToLoad.id);
-        autoStartedTracking.current = rideToLoad.id;
-      } else {
-        startTracking("solo");
-      }
+  const canStartSharing = Boolean(role && !routeOnly && !rideToLoad?.rosterError &&
+    !['COMPLETED', 'CANCELLED'].includes(String(rideToLoad?.status).toUpperCase()));
+  const toggleSharing = () => {
+    if (sharingThisRide) {
+      void stopTracking();
+    } else if (canStartSharing && rideToLoad?.id) {
+      startTracking(rideToLoad.id);
     }
-  }, [isTracking, trackingRideId, rideToLoad, startTracking, stopTracking]);
+  };
+  const toggleLiveGpsTracking = () => {
+    if (trackingRideId === 'solo') void stopTracking();
+    else if (!isTracking) startTracking('solo');
+    else if (myLatestLocation) {
+      mapRef.current?.easeTo({ center: [myLatestLocation.lon, myLatestLocation.lat] });
+    }
+  };
 
   const handleStartNavigation = React.useCallback(async () => {
     if (editing) { setRouteNotice('Save or cancel your route edits before navigating.'); return; }
-    if (!(isTracking && trackingRideId === rideToLoad?.id)) toggleLiveGpsTracking();
     if (await navigation.start()) setIsPanelCollapsed(true);
-  }, [editing, isTracking, trackingRideId, rideToLoad?.id, toggleLiveGpsTracking, navigation.start]);
+  }, [editing, navigation.start]);
 
   const handleStopNavigation = React.useCallback(() => {
     navigation.stop(); setIsPanelCollapsed(false);
@@ -258,27 +270,52 @@ export default function GeospatialExplorer({
     mapRef.current?.easeTo({ pitch: 0, zoom: 11, bearing: 0 });
   }, [navigation.stop, handleCalculateRoute, waypoints]);
 
+  const beginRouteEdit = async () => {
+    if (!isLeader || refreshDelayed || openingEdit.current) return;
+    const controller = new AbortController();
+    openingEdit.current = controller;
+    try {
+      let fullRide = rideToLoad;
+      if (projected) {
+        setRouteNotice('Loading ride for editing…');
+        fullRide = await RidesAPI.get(rideToLoad.id, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (fullRide?.id !== rideToLoad.id || !(fullRide.updatedAt || fullRide.updated_at)) {
+          throw new Error('Unable to load the current ride revision.');
+        }
+        setWaypoints(normalizeWaypoints(fullRide));
+      }
+      setEditVisibility(rideVisibility(fullRide.privacy));
+      setEditRide({ ...fullRide, editRole: role });
+      setRouteNotice('');
+    } catch (error) {
+      if (!controller.signal.aborted) setRouteNotice(error.message || 'Unable to open the route editor.');
+    } finally {
+      if (openingEdit.current === controller) openingEdit.current = null;
+    }
+  };
+
   const saveSharedRoute = async () => {
-    if (!isLeader || savingRoute) return;
+    if (!editing || savingRoute || refreshDelayed) return;
     setSavingRoute(true); setRouteNotice('');
     try {
       if (waypointError) throw new Error(waypointError);
       const updated = await RidesAPI.update(rideToLoad.id, {
         ...(role === 'OWNER' ? {
-          title: rideToLoad.title, description: rideToLoad.description,
-          ...(editVisibility !== originalVisibility.current ? { privacy: editVisibility } : {}),
-          image_url: rideToLoad.imageUrl || rideToLoad.image_url,
-          vehicle_profile: rideToLoad.vehicleProfile || rideToLoad.vehicle_profile || 'motorcycle',
-          scheduled_at: rideToLoad.scheduledAt || rideToLoad.scheduled_at,
+          title: editRide.title, description: editRide.description,
+          ...(editVisibility !== originalVisibility ? { privacy: editVisibility } : {}),
+          image_url: editRide.imageUrl || editRide.image_url,
+          vehicle_profile: editRide.vehicleProfile || editRide.vehicle_profile || 'motorcycle',
+          scheduled_at: editRide.scheduledAt || editRide.scheduled_at,
         } : {}),
-        expected_updated_at: editRevision.current,
+        expected_updated_at: editRide.updatedAt || editRide.updated_at,
         start_location_name: waypoints[0].name, end_location_name: waypoints.at(-1).name,
-        waypoints: waypoints.map((w, i) => ({ ...(rideToLoad.waypoints?.some(saved => saved.id && String(saved.id) === w.id) ? { id: w.id } : {}),
+        waypoints: waypoints.map((w, i) => ({ ...(editRide.waypoints?.some(saved => saved.id && String(saved.id) === w.id) ? { id: w.id } : {}),
           ...stopPlanPayload(w.stop_plan), sequence_order: i, location_name: w.name, latitude: w.lat, longitude: w.lon, is_stopover: i > 0 && i < waypoints.length - 1 })),
       });
       onRideUpdated?.(updated);
-      setEditing(false);
-      setRouteNotice(editVisibility !== originalVisibility.current
+      setEditRide(null);
+      setRouteNotice(editVisibility !== originalVisibility
         ? `Route saved. Visibility is now ${editVisibility.toLowerCase()}.` : 'Route saved.');
     } catch (e) { setRouteNotice(e.message || 'Unable to save route. Your edits are preserved.'); }
     finally { setSavingRoute(false); }
@@ -417,8 +454,9 @@ export default function GeospatialExplorer({
   }, [waypoints, isNavigating, handleCalculateRoute]);
 
   return (
-    <div className="ride-map-view" style={{ position: 'fixed', inset: 0, width: '100%', height: '100dvh', zIndex: 1000, overflow: 'hidden', background: '#0f172a' }}>
+    <div className="ride-map-view" data-roster-state={rideToLoad?.rosterError ? 'unavailable' : rideToLoad?.participantsLoaded ? 'ready' : 'pending'} style={{ position: 'fixed', inset: 0, width: '100%', height: '100dvh', zIndex: 1000, overflow: 'hidden', background: '#0f172a' }}>
 
+      {rideDraft && <RidePublicationRecovery overlay disabled={publishingRide} onPublished={onRideCreatedSuccess} />}
       <MapCanvas
         readOnly={!editable || isNavigating}
         mapStyle={mapStyle}
@@ -431,7 +469,7 @@ export default function GeospatialExplorer({
       />
 
       <RiderDetails rider={selectedRider} connection={connectionStatus} onClose={closeRiderDetails} />
-      {rideToLoad?.id && <RideTools ride={rideToLoad} userId={user?.id} waypoints={normalizeWaypoints(rideToLoad)} />}
+      {rideToLoad?.id && !routeOnly && <RideTools ride={rideToLoad} userId={user?.id} waypoints={normalizeWaypoints(rideToLoad)} />}
       <TelemetryOverlay
         navigation={navigation}
         isNavigating={isNavigating}
@@ -448,12 +486,16 @@ export default function GeospatialExplorer({
         setShowInstructionsList={setShowInstructionsList}
         handleStopNavigation={handleStopNavigation}
         isLiveGpsTracking={isTracking}
+        sharingThisRide={sharingThisRide}
+        toggleSharing={sharingThisRide || canStartSharing ? toggleSharing : null}
         hasRide={Boolean(rideToLoad?.id)}
         otherRiderCount={otherRiderCount}
         offlineRiderCount={offlineRiderCount}
         connectionStatus={connectionStatus}
-        connectionError={connectionError}
-        sharingStatus={sharingStatus}
+        refreshDelayed={refreshDelayed}
+        routeOnly={routeOnly}
+        connectionError={rideToLoad?.rosterError || connectionError}
+        sharingStatus={sharingThisRide ? sharingStatus : 'idle'}
         sharingError={sharingError}
         fitAllRiders={fitAllRiders}
         toggleLiveGpsTracking={toggleLiveGpsTracking}
@@ -472,18 +514,15 @@ export default function GeospatialExplorer({
           canChangeVisibility={role === 'OWNER'}
           hasRide={!!rideToLoad?.id}
           editing={editing}
-          visibilityChanged={editVisibility !== originalVisibility.current}
+          visibilityChanged={editVisibility !== originalVisibility}
           visibility={editVisibility}
           onChangeVisibility={setEditVisibility}
-          onEdit={() => {
-            editRevision.current = rideToLoad.updatedAt || rideToLoad.updated_at;
-            originalVisibility.current = rideVisibility(rideToLoad.privacy);
-            setEditVisibility(originalVisibility.current);
-            setEditing(true); setRouteNotice('');
-          }}
-          onCancelEdit={() => setEditing(false)}
+          onEdit={beginRouteEdit}
+          onCancelEdit={() => setEditRide(null)}
           onSave={saveSharedRoute}
           saving={savingRoute}
+          refreshDelayed={refreshDelayed}
+          routeOnly={routeOnly}
           notice={routeNotice}
           isPanelCollapsed={isPanelCollapsed}
           setIsPanelCollapsed={setIsPanelCollapsed}

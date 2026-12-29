@@ -7,9 +7,11 @@ const participants = [
 ];
 
 for (const order of [['leader-one', 'rider-two'], ['rider-two', 'leader-one']]) {
-  test(`both riders see each other with a failed stream and a wrong device clock: ${order.join(' then ')}`, async ({ browser }) => {
+  test(`both riders see each other with a failed stream and a wrong device clock: ${order.join(' then ')}`, async ({ browser }, testInfo) => {
     test.setTimeout(60000);
     const locations = new Map();
+    let historyPosts = 0;
+    const sessions = new Map();
     const contexts = [];
     const pages = [];
     try {
@@ -34,13 +36,20 @@ for (const order of [['leader-one', 'rider-two'], ['rider-two', 'leader-one']]) 
           if (path.endsWith('/participants')) return route.fulfill({ json: participants });
           if (path === '/api/v1/ws/clock') return route.fulfill({ json: { server_time: new Date().toISOString() } });
           if (path === `/api/v1/rides/${rideId}/locations`) {
-            // A slow history database must not delay the live acknowledgement.
-            await new Promise(resolve => setTimeout(resolve, 3000));
-            return route.fulfill({ json: {} }).catch(() => {});
+            historyPosts++;
+            return route.fulfill({ status: 410 });
           }
           if (path === '/api/v1/ws/locations') return route.fulfill({ json: [...locations.values()] });
           if (path === '/api/v1/ws/broadcast') {
             const data = route.request().postDataJSON();
+            if (!sessions.has(id)) {
+              expect(data.start_sharing).toBe(true);
+              expect(data.sharing_session).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+              sessions.set(id, data.sharing_session);
+            } else {
+              expect(data.start_sharing).toBeUndefined();
+              expect(data.sharing_session).toBe(sessions.get(id));
+            }
             const age = Date.now() - Date.parse(data.timestamp);
             if (age > 120000 || age < -5000) return route.fulfill({ status: 400, contentType: 'text/plain', body: age > 120000 ? 'stale location payload' : 'future location timestamp' });
             if (data.speed_kmh === -1) locations.delete(id);
@@ -50,9 +59,26 @@ for (const order of [['leader-one', 'rider-two'], ['rider-two', 'leader-one']]) 
           return route.fulfill({ json: {} });
         });
         const page = await context.newPage();
-        if (index === 1) await page.clock.setSystemTime(Date.now() + (order[0] === 'leader-one' ? -600000 : 600000));
+        if (index === 1) {
+          const skew = order[0] === 'leader-one' ? -600000 : 600000;
+          await page.clock.setSystemTime(Date.now() + skew);
+          // Playwright changes JS wall time but leaves the emulated GPS
+          // hardware timestamp on host time. Model one skewed device clock
+          // across both APIs, preserving the actual age of every fix.
+          await page.addInitScript(offset => {
+            for (const method of ['getCurrentPosition', 'watchPosition']) {
+              const read = navigator.geolocation[method].bind(navigator.geolocation);
+              navigator.geolocation[method] = (success, ...args) => read(position => {
+                success({ coords: position.coords, timestamp: position.timestamp + offset });
+              }, ...args);
+            }
+          }, skew);
+        }
         pages.push(page);
         await page.goto(`/maps/${rideId}`);
+        await expect(page.getByText('Your location sharing is off', { exact: true })).toBeVisible();
+        expect(locations.has(id)).toBe(false);
+        await page.getByRole('button', { name: 'Share my location with this ride' }).click();
         await expect.poll(() => locations.has(id)).toBe(true);
         await expect(page.getByText('Your location is shared with this ride', { exact: true })).toBeVisible({ timeout: 2000 });
       }
@@ -67,11 +93,12 @@ for (const order of [['leader-one', 'rider-two'], ['rider-two', 'leader-one']]) 
       await contexts[1].setGeolocation({ latitude: 9.96, longitude: 76.28 });
       await expect(remoteMarker).not.toHaveAttribute('style', oldStyle, { timeout: 20000 });
       await pages[0].getByRole('button', { name: '1 other rider live · Show riders' }).click();
-      if (order[0] === 'leader-one') await pages[0].screenshot({ path: '/tmp/ridersync-two-riders-fixed.png' });
-      await pages[1].getByRole('button', { name: 'My GPS Location', exact: true }).click();
+      if (order[0] === 'leader-one') await pages[0].screenshot({ path: testInfo.outputPath('two-riders.png') });
+      await pages[1].getByRole('button', { name: 'Stop sharing', exact: true }).click();
       await expect(pages[1].getByText('Your location sharing is off', { exact: true })).toBeVisible();
       await expect(remoteMarker).toHaveCount(0, { timeout: 20000 });
       await expect(pages[0].getByText('No other live riders yet', { exact: true })).toBeVisible();
+      expect(historyPosts).toBe(0);
     } finally {
       await Promise.all(pages.map(page => page.unrouteAll({ behavior: 'ignoreErrors' })));
       await Promise.all(contexts.map(context => context.close()));

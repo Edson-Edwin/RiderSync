@@ -61,3 +61,21 @@ func TestMemberCacheMemoryBound(t *testing.T) {
 		t.Fatal("expired cache value retained on write")
 	}
 }
+
+func TestMembershipCacheIsolatedBetweenSessions(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer accepted" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"member": true, "status": "ACCEPTED"})
+	}))
+	defer server.Close()
+	t.Setenv("RIDE_SERVICE_URL", server.URL)
+	for _, token := range []string{"accepted", "removed", "accepted"} {
+		err := verifyRideMembership(withBearerToken(context.Background(), token), "same-user", "session-ride")
+		if (err == nil) != (token == "accepted") {
+			t.Fatal("membership shared across credentials")
+		}
+	}
+}

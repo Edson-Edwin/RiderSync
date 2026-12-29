@@ -20,7 +20,7 @@ class PlatformAccountDeletionIntegrationTest extends AbstractIntegrationTest {
     @Autowired PlatformTransactionManager transactions;
     @Autowired com.ridersync.auth.service.PlatformAccountDeletion deletion;
 
-    @BeforeAll void sharedSchemas() {
+    @BeforeAll void sharedSchemas() throws java.io.IOException {
         // The cleanup uses ordinary relational fields. Spatial behavior is tested
         // in the rental/ride suites using their real PostGIS migrations.
         db.execute("""
@@ -48,6 +48,15 @@ class PlatformAccountDeletionIntegrationTest extends AbstractIntegrationTest {
           SELECT auth_schema.install_account_guard('events_schema.events',ARRAY['creator_id']);
           SELECT auth_schema.install_account_guard('chat_schema.messages',ARRAY['sender_id']);
         """);
+        String rental = java.nio.file.Files.readString(java.nio.file.Path.of("../rental-service/src/main/resources/db/migration/V51__account_erasure_contract.sql"));
+        String events = java.nio.file.Files.readString(java.nio.file.Path.of("../event-service/migrations/051_account_erasure_contract.up.sql"));
+        String chat = java.nio.file.Files.readString(java.nio.file.Path.of("../chat-service/account_erasure_v1.sql"));
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            db.execute("SET LOCAL search_path=events_schema,public");
+            db.execute(rental);
+            db.execute(events);
+            db.execute(chat);
+        });
     }
     private User account() {
         return users.save(User.builder().email(UUID.randomUUID()+"@example.com").fullName("Private name")
@@ -131,6 +140,63 @@ class PlatformAccountDeletionIntegrationTest extends AbstractIntegrationTest {
                     .isInstanceOfSatisfying(ResponseStatusException.class,e -> assertThat(e.getStatusCode().value()).isEqualTo(503));
             assertThat(users.existsById(victim.getId())).isTrue();
         } finally { org.springframework.test.util.ReflectionTestUtils.setField(deletion,"requiredTables",original); }
+    }
+    @Test void coordinatorWithOnlyContractGrantsCleansOwnerData() {
+        User victim=account(), other=account();
+        UUID ownedListing=listing(victim.getId()), ownedEvent=event(victim.getId());
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            db.execute("CREATE ROLE erasure_coordinator");
+            for (String function : java.util.List.of("rental_schema.erase_account_v1(uuid,boolean)",
+                    "events_schema.erase_account_v1(uuid,boolean)", "chat_schema.erase_account_v1(uuid,uuid[])",
+                    "chat_schema.erase_room_v1(text)")) {
+                assertThat(db.queryForObject("SELECT has_function_privilege('erasure_coordinator',?,'EXECUTE')",Boolean.class,function)).isFalse();
+            }
+            db.execute("""
+                GRANT USAGE ON SCHEMA auth_schema,chat_schema,rental_schema,events_schema TO erasure_coordinator;
+                GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA auth_schema TO erasure_coordinator;
+                GRANT SELECT ON chat_schema.erasure_accounts_v1,chat_schema.erasure_rooms_v1,
+                    rental_schema.erasure_accounts_v1,events_schema.erasure_accounts_v1 TO erasure_coordinator;
+                GRANT EXECUTE ON FUNCTION chat_schema.erase_account_v1(uuid,uuid[]),chat_schema.erase_room_v1(text),
+                    rental_schema.erase_account_v1(uuid,boolean),events_schema.erase_account_v1(uuid,boolean)
+                    TO erasure_coordinator;
+                """);
+            boolean sharedRides = Boolean.TRUE.equals(db.queryForObject("SELECT to_regnamespace('rides_schema') IS NOT NULL",Boolean.class));
+            UUID room = UUID.randomUUID();
+            if (sharedRides) {
+                db.update("INSERT INTO rides_schema.rides(id,creator_id,title,status) VALUES(?,?,'Owned room','PLANNED')",room,victim.getId());
+                db.update("INSERT INTO chat_schema.messages(id,ride_id,sender_id,content) VALUES(?,?,?,'Room message')",UUID.randomUUID().toString(),room.toString(),other.getId().toString());
+                db.execute("""
+                    GRANT USAGE ON SCHEMA rides_schema TO erasure_coordinator;
+                    GRANT SELECT ON rides_schema.erasure_rooms_v1 TO erasure_coordinator;
+                    GRANT EXECUTE ON FUNCTION rides_schema.lock_erasure_rooms_v1(uuid),rides_schema.erasure_ready_v1()
+                        TO erasure_coordinator;
+                    """);
+            }
+            db.execute("SET LOCAL ROLE erasure_coordinator");
+            assertThat(db.queryForObject("SELECT has_table_privilege(current_user,'rental_schema.rental_listings','UPDATE')",Boolean.class)).isFalse();
+            assertThat(db.queryForObject("SELECT has_table_privilege(current_user,'events_schema.events','SELECT')",Boolean.class)).isFalse();
+            service.adminDeleteUser(victim.getId(),other.getId());
+            deletion.reconcileOrphans();
+            db.execute("RESET ROLE");
+            if (sharedRides) {
+                assertThat(db.queryForObject("SELECT count(*) FROM rides_schema.rides WHERE id=?",Integer.class,room)).isZero();
+                assertThat(db.queryForObject("SELECT count(*) FROM chat_schema.messages WHERE ride_id=?",Integer.class,room.toString())).isZero();
+            }
+            assertThat(db.queryForObject("SELECT status FROM rental_schema.rental_listings WHERE id=?",String.class,ownedListing)).isEqualTo("INACTIVE");
+            assertThat(db.queryForObject("SELECT status FROM events_schema.events WHERE id=?",String.class,ownedEvent)).isEqualTo("DELETED");
+            tx.setRollbackOnly();
+        });
+    }
+    @Test void installedOwnerAwaitingItsContractKeepsTheAccountIntact() {
+        User victim=account(), other=account();
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            db.execute("ALTER FUNCTION rental_schema.erase_account_v1(uuid,boolean) RENAME TO erasure_under_upgrade");
+            assertThatThrownBy(() -> service.adminDeleteUser(victim.getId(),other.getId()))
+                    .isInstanceOfSatisfying(ResponseStatusException.class,e -> assertThat(e.getStatusCode().value()).isEqualTo(503));
+            tx.setRollbackOnly();
+        });
+        assertThat(users.existsById(victim.getId())).isTrue();
+        assertThat(deletion.completed(victim.getId())).isFalse();
     }
     @Test void unresolvedPaidTicketsRollBackEarlierRentalCleanup() {
         User victim=account(), other=account();

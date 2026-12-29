@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MessageCircle, Trash2, MapPin, Navigation, UserPlus, Radio, Copy, Wifi, WifiOff } from 'lucide-react';
 import { useLiveTracking } from '../../context/LiveTrackingContext';
+import { decodeTrackingBatch } from '../../lib/trackingStream';
 import { TrackingAPI } from '../../api';
 import { rideVisibility } from './RideVisibilityField';
 import { canLeadRide, participantId, rideRole, roleLabel } from '../../lib/rideRoles';
@@ -11,6 +12,9 @@ import UserAvatar from '../core/UserAvatar';
 import './RideDetailsPane.css';
 
 const EMPTY = [];
+const presentRiders = locations => new Set((Array.isArray(locations) ? locations : EMPTY)
+  .filter(loc => !loc.offline && loc.speed_kmh !== -1)
+  .map(loc => String(loc.user_id || loc.userId || '')).filter(Boolean));
 const displayName = person => person?.full_name || person?.fullName || person?.email;
 const dateLabel = value => {
   if (!value) return 'Not scheduled';
@@ -29,7 +33,6 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
   const { isTracking, trackingRideId, startTracking, stopTracking, sharingStatus, sharingError } = useLiveTracking();
   const [activeTelemetryUsers, setActiveTelemetryUsers] = useState(new Set());
   const [notice, setNotice] = useState('');
-  const autoStarted = useRef(null);
   const creatorId = String(selectedRide?.creator_id || selectedRide?.creatorId || '');
   const participants = selectedRide?.participants || EMPTY;
   const isCreator = Boolean(user?.id) && String(user.id) === creatorId;
@@ -39,36 +42,48 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
   const isMember = !pendingSeat && (Boolean(memberRole) || membershipKnown || admission?.member === true);
   const sharing = isTracking && trackingRideId === selectedRide?.id;
 
+  const streamRideId = user?.id && isMember && (memberRole || admission?.member) ? selectedRide?.id : null;
   useEffect(() => {
-    const locations = Array.isArray(liveLocations) ? liveLocations : EMPTY;
-    setActiveTelemetryUsers(new Set(locations.filter(location => location.speed_kmh !== -1).map(location => String(location.user_id || location.userId)).filter(id => id && id !== 'undefined')));
-  }, [liveLocations]);
-  useEffect(() => {
-    if (!selectedRide?.id) return;
+    setActiveTelemetryUsers(presentRiders(streamRideId && !document.hidden ? liveLocations : EMPTY));
+    if (!streamRideId) return;
+    const controller = new AbortController();
+    const replace = locations => {
+      if (!controller.signal.aborted) setActiveTelemetryUsers(presentRiders(locations));
+    };
     let stream;
     try {
-      stream = TrackingAPI.createWebSocket(selectedRide.id);
+      // SSE sends current fixes when opening, then changes. Its reconnect
+      // snapshot also removes any riders who stopped during the outage.
+      stream = TrackingAPI.createWebSocket(streamRideId);
+      stream.onsnapshot = replace;
+      stream.onsuspend = () => replace([]);
+      stream.onerror = error => {
+        if ([401, 403, 404].includes(error?.status)) replace([]);
+      };
       stream.onmessage = event => {
+        if (controller.signal.aborted) return;
         try {
-          const data = JSON.parse(event.data), id = String(data.user_id || data.userId || '');
-          if (!id) return;
+          const fixes = decodeTrackingBatch(event, streamRideId);
+          if (!fixes.length) return;
           setActiveTelemetryUsers(previous => {
-            const next = new Set(previous);
-            if (data.speed_kmh === -1) next.delete(id); else next.add(id);
+            let next = previous;
+            for (const data of fixes) {
+              const id = String(data.user_id || data.userId || '');
+              const active = !data.offline && data.speed_kmh !== -1;
+              if (!id || next.has(id) === active) continue;
+              if (next === previous) next = new Set(previous);
+              if (active) next.add(id); else next.delete(id);
+            }
             return next;
           });
         } catch { /* Ignore malformed stream events. */ }
       };
-    } catch { /* The snapshot remains available while live updates recover. */ }
-    return () => stream?.close();
-  }, [selectedRide?.id]);
-  useEffect(() => {
-    if (isMember && selectedRide?.id && autoStarted.current !== selectedRide.id) {
-      if (!isTracking || trackingRideId !== selectedRide.id) startTracking(selectedRide.id);
-      autoStarted.current = selectedRide.id;
+    } catch {
+      // Browsers without EventSource can still show an authorized snapshot.
+      void TrackingAPI.getLiveLocations(streamRideId, { signal: controller.signal }).then(replace).catch(() => replace([]));
     }
-  }, [isMember, selectedRide?.id, isTracking, trackingRideId, startTracking]);
-
+    return () => { controller.abort(); stream?.close(); };
+  }, [streamRideId, user?.id, liveLocations]);
   if (!selectedRide) return null;
   const waypoints = [...(selectedRide.waypoints || [])].sort((a, b) => (a.sequence_order ?? a.sequenceOrder ?? a.order ?? 0) - (b.sequence_order ?? b.sequenceOrder ?? b.order ?? 0));
   if (!waypoints.length) {
@@ -136,7 +151,7 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
       </div>
       <ul className="ride-details-riders">{riders.map(participant => {
           const id = participantId(participant), role = rideRole(selectedRide, id, [participant]);
-          const locationAvailable = activeTelemetryUsers.has(id) || (id === String(user?.id) && sharing && sharingStatus === 'sharing');
+          const locationAvailable = (streamRideId && activeTelemetryUsers.has(id)) || (id === String(user?.id) && sharing && sharingStatus === 'sharing');
           return <li key={id}><span className="ride-details-avatar"><UserAvatar user={id === String(user?.id) ? user : participant} /></span>
             <div><strong>{displayName(participant) || 'Rider'}</strong><span>{role === 'OWNER' ? 'Ride Leader' : roleLabel(role)}{participant.status && participant.status !== 'ACCEPTED' ? ` · ${participant.status}` : ''}</span></div>
             <span role="img" aria-label={locationAvailable ? 'Location available' : 'No location available'} title={locationAvailable ? 'Location available' : 'No location available'}>{locationAvailable ? <Wifi size={18} /> : <WifiOff size={18} />}</span>
@@ -144,8 +159,8 @@ export default function RideDetailsPane({ selectedRide, user, liveLocations = EM
       })}</ul>
     </section>
     {isMember && children}
-    {isMember && <section className="ride-details-section" aria-label="Live location sharing">
-      <div className="ride-details-section-heading"><h3><Radio size={16} />Live GPS Stream</h3><button type="button" className={sharing ? 'ride-details-stop-sharing' : undefined} onClick={() => sharing ? stopTracking() : startTracking(selectedRide.id)}>{sharing ? 'Stop Sharing' : 'GPS Position: OFF'}</button></div>
+    {isMember && (sharing || (streamRideId && !finished)) && <section className="ride-details-section" aria-label="Live location sharing">
+      <div className="ride-details-section-heading"><h3><Radio size={16} />Live GPS Stream</h3><button type="button" className={sharing ? 'ride-details-stop-sharing' : undefined} onClick={() => sharing ? stopTracking() : startTracking(selectedRide.id)}>{sharing ? 'Stop Sharing' : 'Start Sharing'}</button></div>
       <p>{sharingError || (sharing ? sharingStatus === 'sharing' ? 'Your location is shared with this ride.' : 'Waiting for an accurate GPS position to share.' : 'Location sharing is off. You can still view the ride.')}</p>
     </section>}
     {offRouteAlert && <div role="alert" className="ride-details-notice"><p>{offRouteAlert}</p><button type="button" onClick={onClearOffRouteAlert}>Dismiss route alert</button></div>}

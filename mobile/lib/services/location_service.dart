@@ -16,8 +16,11 @@ class LocationService {
     if (permission == LocationPermission.denied) {
       throw Exception('Allow location access to use your current position.');
     }
-    return Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15)));
+    return freshFix();
   }
+
+  /// A foreground share already has permission. Do not prompt again on a timer.
+  static Future<Position> freshFix() => Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15)));
 }

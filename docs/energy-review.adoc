@@ -1,0 +1,206 @@
+= RiderSync resource and latency review
+
+== Scope
+
+This comparison starts at the end of the link:live-qualification.adoc[previous optimization pass]. Both arms include its features. The earlier 97 ms result is not the control here. The workspace was based on 9bfd36e with inherited changes. The control was snapshotted before this pass, including untracked source. Results use local, synthetic data. No production traffic, hosted rollout or billed provider actions were involved. See link:energy-results.jsonl[aggregate observations].
+
+The host is a Linux x86-64 development machine with an Intel Core Ultra 5 125H, 18 logical CPUs and 15.2 GiB RAM. Timings are medians across matched runs unless a row says otherwise. CPU time, working set, allocated bytes and process memory measure different resources. The same byte can be counted by multiple instruments. Keep the measurements separate.
+
+== Mobile rendering
+
+The Flutter client maintains observation age and ordering even when the marker does not move. It schedules expiration at state boundaries, reuses avatar widgets, rebuilds the marker layer independently of tiles and avoids rebuilding a screen after an unchanged upload status. It also cancels the GPS subscription on session change and denied sharing. The GPS accuracy setting and distance filter remain unchanged. See link:../mobile/QA.md[mobile regression and measurement instructions].
+
+=== Physical Android test
+
+An RMX3987 running Android 16 on ARM64 ran both code paths inside one release APK. The separate package had no internet or location permissions. Both versions used the same Flutter engine, screen, avatars, offline tile provider and synthetic authenticated stream. The fixture was removed after collecting the measurements. The phone was unplugged throughout every included sample.
+
+Each arm lasted 60 measured seconds, 30 stationary followed by 30 moving. It showed 100 markers and injected ten observations every 100 ms. All four included arms retained one subscription, checked every marker after every batch, submitted all 300 moving batches, and had zero checks with incorrect positions or generator starts over 50 ms late. This covers 12,000 fixes per version. The first pair was excluded completely because the baseline activity was interrupted and its single-use synthetic stream could not accept the new subscription. The two complete pairs ran in candidate-first and control-first order.
+
+[cols="3,2,2,2",options="header"]
+|===
+|Metric |Before |After |Interpretation
+|CPU ms per stationary 30 s |9,458 |1,656 |82.5% less
+|CPU ms per moving 30 s |10,574 |8,886 |16.0% less
+|CPU ms per full minute |20,031 |10,542 |47.4% less
+|Stationary frame timings per 30 s |296 |0 |Fresh observations without redundant frames
+|Moving frame build p95, ms |19.45 |15.67 |19.4% lower
+|Moving frame raster p95, ms |9.03 |9.52 |5.4% higher
+|Fix injection to matching frame submission p95, ms |30.87 |27.35 |11.4% lower
+|Sampled peak process PSS, MiB |76.41 |77.14 |0.73 MiB higher
+|Whole-phone discharge, two 60 s arms |6 + 7 mAh |7 + 7 mAh |Inconclusive
+|===
+
+The table averages the two arm results except for charge, shown per pair. Process CPU includes generation and assertions. PSS was sampled every five seconds. The two versions shared one process and caches, limiting attribution of small memory differences. Frame times are per-arm percentiles averaged across arms. Flutter may deliver timing reports across phase boundaries. Submission is measured from injection to the post-frame callback with matching coordinates. This excludes satellite acquisition, radio, remote servers, real tile loading and display scanout.
+
+Android's https://developer.android.com/reference/android/os/BatteryManager#BATTERY_PROPERTY_CHARGE_COUNTER[charge counter] reports remaining charge in microampere-hours. This phone changed in 1,000 µAh increments. The entire measured difference was one step. The first valid pair used one step more after optimization, and the second tied. Do not infer a gain or project battery life from these short whole-device samples.
+
+The link:../tests/load/android_replay/README.adoc[replay procedure] describes the fixture. The later harness adds a foreground settling delay and resubscription support. This revised harness compiled but was not installed. The figures above use only the two completed original pairs, with the same workload for both arms.
+
+=== Host widget replay
+
+Flutter 3.52.0-0.2.pre, three pairs of fresh flutter_tester processes, alternating order. Each phase contains 30 simulated one-second batches of 100 peers following five warmups. The test checks all expected marker latitudes. Local CPU time includes the framework, fixtures, blocked tile downloads and checks. Host contention affected the absolute times.
+
+[cols="3,2,2",options="header"]
+|===
+|Metric per 3,000 updates |Before |After
+|Stationary CPU ms |1,560 (1,110–1,790) |300 (150–360)
+|Moving CPU ms |2,610 (1,660–2,780) |880 (870–1,250)
+|Whole screen builds per phase |30 |0
+|Tile layer builds per phase |30 |0
+|Moving avatar builds |3,000 |0
+|Moving marker layer builds |30 |30
+|Stationary peak tester RSS, MiB |230.4 |222.8
+|Moving peak tester RSS, MiB |226.7 |234.0
+|===
+
+One stream and two scheduled snapshot reads per phase were retained. Host RSS varied across pairs, with no consistent memory benefit.
+
+== Browser
+
+A hidden map closes the viewer stream, cancels stale reads and clears private positions. Returning to the map takes one authorized snapshot before reconnecting. GPS publication remains controlled by the rider's separate sharing state. Other changes defer popup creation until requested, maintain peer counts incrementally and pause hidden detail timers.
+
+Five pairs using Node 22.23.4 and Chromium 153 at 1366 × 768. From frontend run npm run build, then node scripts/web-delivery-benchmark.mjs dist --live-workload. Use the same driver for both builds. The test simulates document visibility and injects four visible batches and three hidden batches of 99 peers. Each arm sampled all 396 visible fixes. Values below use the quieter repeat. Earlier trials under heavy build load had higher variability.
+
+[cols="3,2,2",options="header"]
+|===
+|Measurement |Before |After
+|Whole scenario main-thread work, ms |1,831 |1,341
+|Hidden section, 3 s, main-thread ms |548.8 |88.9
+|Hidden fixes delivered to viewer |297 |0
+|Hidden script execution alone, ms |18.0 |20.7
+|Visible section, 4 s, main-thread ms |798.1 |787.6
+|Post-GC DOM nodes |4,151 |2,072
+|Post-GC JS heap, bytes |9,904,500 |9,796,356
+|Cold map ready, ms |483 |481
+|Map assets, gzip bytes |740,251 |740,469
+|Scheduled-frame p95, ms |41 (35–44) |43 (35–90)
+|===
+
+The simulated hidden view used 83.8% less main-thread time. Visible CPU and frame latency results are inconclusive. The candidate median frame p95 rose by 2 ms with one 90 ms sample. This measures scheduled frames with a synthetic local map. A visible-frame latency improvement has not been established.
+
+== Realtime service
+
+The server keeps sorted revisions for each ride. On the first change after a read it copies the pointer slice once. Further changes before the next read update the unpublished slice in place. Stops, changes in the set of riders and elapsed freshness deadlines force a rebuild. Readers retain an immutable view. Older viewers can request full frames, whose shared JSON is encoded on first use. Each viewer still receives the current observation age. A lock and race tests protect concurrent readers and stop ordering.
+
+Inside services/websocket-service run GOWORK=off GOMAXPROCS=1 go test -tags=nomsgpack -run '^$' -bench '^BenchmarkFullRoom$' -benchmem -count=3. Go 1.26.12, three alternating pairs. A single change followed by 100 cursor reads took 16.658 µs (16.033–16.770) before and 6.829 µs (6.757–7.212) after. Allocations fell from 14 to 7 and bytes allocated from 2,100 to 1,588. This excludes HTTP, Redis and network transfer.
+
+=== Steady delivery to 1,000 riders
+
+Three pairs, 20 seconds per arm, with the same 12 ms batching window on both builds. Each of ten groups has 100 riders uploading one fix per second at staggered offsets. Six realtime containers each have 0.5 CPU and 512 MiB. The driver uses real Redis and compact SSE, synthetic membership and direct loopback connections. The resource counters cover the six realtime processes only. Latencies are upper edges of 1 ms histogram buckets from scheduled observation to a complete SSE data line.
+
+[cols="3,2,2",options="header"]
+|===
+|Metric |Before |After
+|CPU cores |1.844 (1.821–1.855) |1.668 (1.654–1.713)
+|Mean RSS, MiB |150.8 (121.4–151.6) |147.7 (119.4–148.4)
+|Peak RSS, MiB |155.0 |153.9
+|Transport p95, ms |55 |54
+|Transport p99, ms |57 |57
+|SSE bytes per rider-minute |1,119,516 |1,119,516
+|Validated peer deliveries per arm |1,980,000 / 1,980,000 |1,980,000 / 1,980,000
+|Missed, reordered, duplicate or over 500 ms |0 |0
+|===
+
+CPU fell by 9.5%. Mean RSS was lower in each matched pair, with substantial variation between pairs. The sums omit the Redis, gateway, driver and host overhead. See the link:../tests/load/README.adoc[fixed-rate workload] for build commands and the definition of counted bytes. Use --window-ms 12 for both arms and match the binary digests in the results. The earlier 30-minute soak was on an earlier build.
+
+=== Recovery
+
+One 30-second run per build with the same caps. Add --first-percent 24 --fail-after 8 to place 240 viewers on the busiest replica, then freeze and kill it. Recovery requires each affected viewer to see a new fix from all 99 peers. The clock starts at the scheduled fault.
+
+[cols="3,2,2",options="header"]
+|===
+|Metric |Before |After
+|Recovered viewers |240 / 240 |240 / 240
+|Recovery p95 / maximum, ms |2,015 / 2,015 |2,025 / 2,026
+|Validated peer deliveries |2,970,000 |2,970,000
+|Arrivals over 500 ms |5,103 |4,719
+|Full run transport p95 / p99, ms |55 / 60 |54 / 58
+|CPU cores |1.753 |1.593
+|Mean RSS, MiB |142.5 |139.8
+|===
+
+Recovery remained within the five-second budget. The candidate maximum increased by 11 ms in this single comparison. There were 240 upload retries per build and no lost observations.
+
+A separate Nginx test synchronized 100 riders on two replicas and interrupted 50 streams during a write. Both runs used the same candidate server. Only the driver's retry policy and pass criteria differed. The web setting uses the current browser delay function. It does not run an actual browser. The legacy delay is 1–1.5 s and the web delay is 0–299 ms for the first retry. Each cutover phase stopped at recovery, so their durations and denominators differ. Snapshot responses were excluded from delivery counts.
+
+[cols="3,2,2",options="header"]
+|===
+|Metric |Legacy retry |Web retry
+|Before / after interruption p95, ms |122.3 / 46.8 |86.2 / 46.3
+|During interruption p95, ms |861.1 |740.9
+|Intermediate observations missed |4,950 / 29,700 |0 / 19,800
+|Final observations missed |0 |0
+|Stream reopen p95, ms |1,491.6 |279.2
+|Maximum time to a fresh fix after disconnection, ms |1,503.9 |623.9
+|===
+
+Both policies delivered all 99,000 expected updates in each steady phase and recovered 50 of 50 streams. Both exceeded 500 ms p95 during the interruption. One successful run with the current delay cannot guarantee lossless cutover. Legacy clients can still miss intermediate observations. The proxy test measures time to one fresh fix after disconnect, a different endpoint from the all-peer recovery test.
+
+== Local Compose
+
+A cold start failed before measurement when Kafka exhausted its ZooKeeper connection deadline. The local launcher now waits for the ZooKeeper port with a bounded retry before executing the stock entry point. Both arms include that change. All six fresh projects completed without a restart, OOM kill or failed page validation. Only the Kafka and ZooKeeper compiler setting varied. The local Compose file limits the compiler to C1 on those two services. No managed broker, application JVM, heap limit, CPU limit or health cadence was changed.
+
+The link:resource-budget.adoc[stack sampler commands] reproduce three alternating pairs of ten-container default stacks with identical image digests. Each arm seeded 100 public rides, checked one cold page, warmed up 30 reads, settled 15 seconds, measured 30 seconds idle, then verified 300 pages at ten reads per second through Nginx. Each page contained 20 rides with participants and waypoints. There were 1,800 measured reads. The cgroup working set excludes inactive file cache. Live tracking uses a separate profile and is excluded here.
+
+[cols="3,2,2",options="header"]
+|===
+|Median per run |Normal compilation |C1 only
+|Readiness, seconds |28.448 |25.844
+|First page, ms |256.887 |229.085
+|Idle stack working set, MiB |843.507 |797.864
+|Idle Kafka and ZooKeeper, MiB |244.978 |211.578
+|Idle stack CPU cores |0.05193 |0.04765
+|Idle Kafka and ZooKeeper CPU cores |0.0186 |0.0132
+|Read stack working set, MiB |851.347 |805.253
+|Read Kafka and ZooKeeper, MiB |246.849 |210.308
+|Read stack CPU cores |0.14294 |0.13621
+|Stack CPU ms per page |14.295 |13.622
+|Page p50, ms |9.151 |9.176
+|Page p95, ms |12.052 (11.940–12.913) |12.276 (11.742–12.421)
+|===
+
+The broker pair used less memory and idle CPU in every pair. Other services varied, especially on the first start, so the 46.1 MiB difference across the stack cannot all be attributed to JIT compilation. The median page p95 was 0.224 ms higher. Within-pair p95 differences were −0.637, +0.481 and −0.310 ms. These results do not establish a change in steady page latency. The faster startup and lower idle footprint justify using C1 locally. Remove -XX:TieredStopAtLevel=1 from both services to roll back. This workload did not stress sustained broker traffic.
+
+In a separate trial with the retained local settings, Kafka acknowledged a synthetic record with acks=all. After a broker restart the consumer read the same record and a gateway page passed content and ordering checks. This is a single-broker restart check. Replication and provider durability require independent tests.
+
+== Engineering assessment
+
+The scores below use the previous review's 16 equally weighted dimensions. They express judgment about readiness for an India launch, rounded to one decimal place. They are separate from measured percentages.
+
+[cols="3,1,1,5",options="header"]
+|===
+|Area |Before |After |Evidence or remaining limit
+|Live delivery and phone latency |7.0 |7.5 |Measured release rendering and server transport independently. Carrier observation-to-screen timing remains open.
+|Capacity and scaling |8.0 |8.5 |Repeated peak with six capped replicas. Continuous recommendations now track cooldowns. Hosted actuation remains open.
+|Recovery and degraded networks |7.5 |8.0 |All 240 viewers recovered. The web delay passed locally. Legacy gaps and cellular interruptions remain risks.
+|CPU efficiency |8.0 |9.0 |Lower measured CPU on Android and across all three realtime pairs. Fewer hidden browser tasks.
+|Memory efficiency |7.5 |8.0 |Lower broker working set, realtime RSS and browser DOM count. Device PSS increased slightly.
+|API and database performance |8.0 |8.0 |Verified ordered public reads. Large production datasets and write contention remain untested.
+|Write correctness and event delivery |8.5 |8.5 |All logical location uploads succeeded with retries. Managed delivery remains open.
+|Web performance |8.0 |8.5 |Lower hidden work and fewer retained nodes. Frame variance limits the score.
+|Mobile performance and battery |7.0 |8.0 |Two complete Android pairs with correct positions and lower CPU. No battery savings demonstrated.
+|Network efficiency |8.0 |8.0 |Hidden streams stop. Foreground SSE bytes unchanged. Radio energy remains unknown.
+|Privacy and access controls |8.5 |8.5 |Snapshot checks on resume and GPS cancellation on denial. Test removal through deployed infrastructure.
+|Hosted feature coverage |7.0 |7.0 |Provider deployment and integrated hosted flows remain unverified.
+|India deployment and cost |5.5 |5.5 |No regional load test, carrier comparison or billing evidence.
+|Observability and load testing |8.0 |9.0 |Matched local builds, device replay, cutover accounting and isolated stack tests.
+|Release, rollback and restore |7.5 |7.5 |Local evidence only. Managed restore and regional cutover remain unverified.
+|Maintainability |8.0 |8.0 |Existing protocols remain compatible. Cache and lifecycle optimizations require regression tests.
+|Overall |7.6 |8.0 |Local gains with material launch risks still open.
+|===
+
+=== Release decision
+
+Keep the current product accuracy, sharing consent, delivery checks, service boundaries and replica limits. The link:live-scaling.md[capacity observer] can follow or replay telemetry and discards discontinuous cooldown evidence. It does not change cloud capacity. No external rollout or provider configuration was attempted.
+
+Before an India launch, qualify this exact build in an authorized regional environment with ten groups of 100 over sustained load. Measure observation-to-visible-peer p95 against 500 ms on real carrier networks and fresh authorized maps within 5 seconds after loss. Include an actual membership removal, network handoff, mixed client versions, replica loss and rollback. Instrument the same observations across devices with clock uncertainty recorded. Do not add independent p95 values. Repeat longer paired energy measurements with GPS, map tiles, radio and display active on Android and iOS before making an efficiency claim about battery life. Check managed backups, provider billing and safe replica draining separately.
+
+== Verification commands
+
+Run from the repository root unless the module is specified.
+
+* In mobile, `flutter analyze --no-pub` reported no issues. `TZ=America/New_York flutter test --no-pub --concurrency=1 --reporter expanded` passed all 195 tests. Widget tests block external tile downloads. The offline Android release replay is separate.
+* In frontend, `npm test -- --maxWorkers=1` passed 493 tests. `npm run build` with an isolated output directory succeeded. The Chromium case selected by `npm run test:e2e -- e2e/navigation-mobile.spec.js --grep 'rider profile avatars'` passed using a temporary preview configuration. This fixture exercises selection, recovery and explicit stop with mocked network responses.
+* In services/websocket-service, `GOWORK=off go test -race -p 1 -tags=nomsgpack ./...` passed. The default suite skips the opt-in Kafka test. With WS_KAFKA_TEST_BROKER set to a fresh loopback broker using the updated Compose settings, `GOWORK=off go test -count=1 -race -p 1 -tags=nomsgpack -run "^TestKafkaAcknowledgedTelemetryDelivery$" -v .` also passed. The service acknowledged the write, cleared the pending item and verified the consumed record.
+* `python3 -m unittest discover -s tests/load -p 'test_*.py'` passed 6 tests. `python3 -m unittest scripts.testing.test_benchmark_stack scripts.testing.test_live_scaling scripts.testing.test_local_resources` passed 32. `python3 -m unittest discover -s scripts/ci -p 'test_*.py'` passed 23.
+* `docker compose --env-file .env.example config --quiet` and the same check with `--profile full` passed. `python3 scripts/ci/validate-hybrid.py`, `python3 scripts/knowledge.py check`, `git diff --check` and `git diff --cached --check` passed.

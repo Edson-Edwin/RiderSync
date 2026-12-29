@@ -138,6 +138,8 @@ test("navigation starts at current GPS, follows ordered ride stops, and advances
 }) => {
   const state = await install(page);
   await page.goto("/maps/ride-one");
+  const broadcasts = [];
+  page.on('request', req => { if (req.url().endsWith('/ws/broadcast')) broadcasts.push(req); });
   await page.getByRole("button", { name: "START RIDE NAVIGATION" }).click();
   await expect(
     page.getByText("Continue to stop 1", { exact: true }),
@@ -167,6 +169,7 @@ test("navigation starts at current GPS, follows ordered ride stops, and advances
   await expect(
     page.getByText("Continue to stop 3", { exact: true }),
   ).toBeVisible();
+  expect(broadcasts).toHaveLength(0);
 });
 test('an owner can change ride visibility in either direction and route-only edits preserve it', async ({ page }) => {
   const state = await install(page);
@@ -415,6 +418,8 @@ for (const viewport of [{ width: 320, height: 640 }, { width: 368, height: 796 }
     const point = { x: viewport.width / 4, y: (bounds.y + status.y + status.height) / 2 };
     expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.classList.contains('maplibregl-canvas'), point)).toBe(true);
     await page.getByRole('button', { name: 'Live sharing details' }).click();
+    await expect(page.getByText('Your location sharing is off', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Share my location with this ride' }).click();
     await expect(page.getByText('Your location is shared with this ride', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Live sharing details' }).click();
     await page.getByRole('button', { name: 'Edit shared ride route' }).click();

@@ -7,6 +7,9 @@ import 'rider_avatar.dart';
 class RideMap extends StatelessWidget {
   final List<LatLng> route;
   final List<Marker> markers;
+
+  /// A live layer can listen to fixes without rebuilding the tile layer.
+  final Widget? markerLayer;
   final LatLng? center;
   final MapController? controller;
   final void Function(LatLng)? onTap;
@@ -14,6 +17,7 @@ class RideMap extends StatelessWidget {
       {super.key,
       this.route = const [],
       this.markers = const [],
+      this.markerLayer,
       this.center,
       this.controller,
       this.onTap});
@@ -44,7 +48,7 @@ class RideMap extends StatelessWidget {
                     borderColor: Colors.white,
                     borderStrokeWidth: 2)
               ]),
-            MarkerLayer(markers: markers),
+            markerLayer ?? MarkerLayer(markers: markers),
             const SimpleAttributionWidget(
                 source: Text('© OpenStreetMap contributors'),
                 alignment: Alignment.bottomRight),
@@ -52,28 +56,35 @@ class RideMap extends StatelessWidget {
 }
 
 Marker placeMarker(LatLng point, String label,
-        {bool rider = false,
-        String? userId,
-        String? avatarUrl,
-        bool offline = false}) =>
-    Marker(
-        point: point,
-        width: 44,
-        height: 44,
-        child: Tooltip(
-            message: label,
-            child: Container(
-                decoration: BoxDecoration(
-                    color: offline
-                        ? Colors.grey
-                        : rider
-                            ? AppTheme.lime
-                            : AppTheme.primaryTeal,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 3)),
-                child: rider
-                    ? RiderAvatar(
-                        userId: userId ?? label,
-                        url: avatarUrl,
-                        offline: offline)
-                    : const Icon(Icons.place, color: Colors.white, size: 23))));
+    {bool rider = false,
+    String? userId,
+    String? avatarUrl,
+    bool offline = false,
+    CustomPainter? frameProbe}) {
+  final child = Tooltip(
+      message: label,
+      child: Container(
+          decoration: BoxDecoration(
+              color: offline
+                  ? Colors.grey
+                  : rider
+                      ? AppTheme.lime
+                      : AppTheme.primaryTeal,
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 3)),
+          child: rider
+              ? RiderAvatar(
+                  userId: userId ?? label, url: avatarUrl, offline: offline)
+              : const Icon(Icons.place, color: Colors.white, size: 23)));
+  // The live layer moves each rider independently. Retain the avatar paint
+  // between fixes, with any frame probe outside so it still sees movement.
+  final content = rider ? RepaintBoundary(child: child) : child;
+  return Marker(
+    point: point,
+    width: 44,
+    height: 44,
+    child: frameProbe == null
+        ? content
+        : CustomPaint(foregroundPainter: frameProbe, child: content),
+  );
+}

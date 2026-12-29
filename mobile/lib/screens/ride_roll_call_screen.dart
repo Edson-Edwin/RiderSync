@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/errors/exceptions.dart';
 import '../core/network/api_client.dart';
+import '../core/storage/secure_storage.dart';
 import '../models/ride_model.dart';
 import '../models/roll_call_model.dart';
 import '../services/api_service.dart';
@@ -26,6 +27,7 @@ class _RideRollCallScreenState extends State<RideRollCallScreen>
   bool _reading = false, _writing = false, _loadingNames = false;
   Timer? _poll;
   int _generation = 0;
+  int _namesGeneration = 0;
   String get _path => '/rides/${widget.ride.id}/roll-call';
 
   @override
@@ -47,6 +49,20 @@ class _RideRollCallScreenState extends State<RideRollCallScreen>
   }
 
   @override
+  void didUpdateWidget(covariant RideRollCallScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.userId == oldWidget.userId &&
+        widget.ride.id == oldWidget.ride.id) {
+      return;
+    }
+    _reading = _writing = false;
+    _call = null;
+    _error = _notice = null;
+    _clearNames();
+    _load();
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
@@ -58,7 +74,8 @@ class _RideRollCallScreenState extends State<RideRollCallScreen>
     final generation = ++_generation;
     setState(() => _reading = true);
     try {
-      final next = RideRollCall.fromJson(await ApiClient.get(_path));
+      final next = RideRollCall.fromJson(await ApiClient.request('GET', _path,
+          expectedGeneration: SecureStorage.sessionGeneration));
       if (!mounted || generation != _generation) return;
       _apply(next);
     } catch (e) {
@@ -68,7 +85,7 @@ class _RideRollCallScreenState extends State<RideRollCallScreen>
         if (e is UnauthorizedException ||
             (e is ServerException && {403, 404}.contains(e.statusCode))) {
           _call = null;
-          _names = {};
+          _clearNames();
         }
       });
     } finally {
@@ -82,6 +99,7 @@ class _RideRollCallScreenState extends State<RideRollCallScreen>
     setState(() {
       _call = next;
       _error = null;
+      if (!next.enabled || !next.canManage) _clearNames();
     });
     if (next.enabled &&
         next.canManage &&
@@ -92,23 +110,27 @@ class _RideRollCallScreenState extends State<RideRollCallScreen>
     }
   }
 
+  void _clearNames() {
+    _namesGeneration++;
+    _names = {};
+    _loadingNames = false;
+  }
+
   Future<void> _loadNames() async {
+    final generation = _namesGeneration;
     _loadingNames = true;
     try {
-      final list = await ApiService.participants(widget.ride.id);
-      if (mounted && _call?.canManage == true) {
-        setState(() {
-          _names = {
-            ..._names,
-            for (final p in list)
-              p['user_id'] as String: (p['full_name'] as String? ?? '').trim()
-          };
-        });
+      final names = await ApiService.rollCallNames(widget.ride.id);
+      if (mounted && generation == _namesGeneration) {
+        setState(() => _names = names);
       }
     } catch (_) {
       // A missing profile must not prevent an attendance confirmation.
+      if (mounted && generation == _namesGeneration) {
+        setState(() => _names = {});
+      }
     } finally {
-      _loadingNames = false;
+      if (generation == _namesGeneration) _loadingNames = false;
     }
   }
 
@@ -121,7 +143,7 @@ class _RideRollCallScreenState extends State<RideRollCallScreen>
   Future<void> _act(RideRollCall viewed, String action,
       {String? userId, String? note, String? checkpoint}) async {
     if (!mounted || _writing || _error != null) return;
-    ++_generation;
+    final generation = ++_generation;
     setState(() {
       _reading = false;
       _writing = true;
@@ -129,23 +151,25 @@ class _RideRollCallScreenState extends State<RideRollCallScreen>
     });
     var recover = false;
     try {
-      final next =
-          RideRollCall.fromJson(await ApiClient.post('$_path/actions', body: {
-        'revision': viewed.revision,
-        'action': action,
-        if (userId != null) 'user_id': userId,
-        if (note != null) 'note': note,
-        if (checkpoint != null) 'checkpoint_name': checkpoint,
-      }));
-      if (mounted) _apply(next);
+      final next = RideRollCall.fromJson(await ApiClient.request(
+          'POST', '$_path/actions',
+          expectedGeneration: SecureStorage.sessionGeneration,
+          body: {
+            'revision': viewed.revision,
+            'action': action,
+            if (userId != null) 'user_id': userId,
+            if (note != null) 'note': note,
+            if (checkpoint != null) 'checkpoint_name': checkpoint,
+          }));
+      if (mounted && generation == _generation) _apply(next);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       recover = true;
       setState(() {
         if (e is UnauthorizedException ||
             e is ServerException && {403, 404}.contains(e.statusCode)) {
           _call = null;
-          _names = {};
+          _clearNames();
         }
         _notice = e is ServerException && e.statusCode == 409
             ? 'Review the current roll call before trying again. ${e.message}'
@@ -154,7 +178,7 @@ class _RideRollCallScreenState extends State<RideRollCallScreen>
                 : friendlyError(e));
       });
     } finally {
-      if (mounted) {
+      if (mounted && generation == _generation) {
         setState(() => _writing = false);
         if (recover) await _load();
       }

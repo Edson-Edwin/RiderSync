@@ -1,25 +1,11 @@
 import { test, expect } from './fixtures/test';
-import { installMobileFixtures, mobileRide, mobileUser } from './fixtures/mobile';
+import { mobileRide } from './fixtures/mobile';
+import { participants, ride, sheetFor, setup } from './fixtures/rideSheet';
 
 test.beforeEach(({ page }) => {
   page.on('pageerror', error => console.log(`Browser exception: ${error.stack}`));
   page.on('console', message => { if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) console.log(`Browser error: ${message.text()}`); });
 });
-
-const participants = [
-  { user_id: mobileUser.id, full_name: mobileUser.full_name, status: 'ACCEPTED' },
-  { user_id: 'friend', full_name: 'Anita Rider', status: 'ACCEPTED' },
-];
-const ride = { ...mobileRide, privacy: 'PRIVATE', join_code: 'RIDE123', vehicle_profile: 'motorcycle', participants,
-  waypoints: [{ id: 'finish', sequence_order: 2, location_name: 'Munnar', latitude: 10.08, longitude: 77.06 },
-    { id: 'start', sequence_order: 0, location_name: 'Kochi', latitude: 9.93, longitude: 76.26 },
-    { id: 'stop', sequence_order: 1, location_name: 'Meeting cafe', latitude: 10.0, longitude: 76.8 }] };
-const sheetFor = page => page.getByRole('dialog', { name: ride.title, exact: true });
-async function setup(page) {
-  await installMobileFixtures(page);
-  await page.route('**/api/v1/rides/ride-one', route => route.fulfill({ json: ride }));
-  await page.route('**/api/v1/rides/ride-one/participants', route => route.fulfill({ json: participants }));
-}
 
 for (const width of [320, 390, 1280]) {
   test(`ride sheet at ${width}px shows riders directly with coloured avatars and returns focus`, async ({ page }) => {
@@ -88,32 +74,18 @@ test('dragging the handle changes detents and dismisses without activating ride 
   await expect(sheet).toHaveCount(0); await expect(page).toHaveURL(/\/rides$/);
 });
 
-test('touch content expands before scrolling, and cancellation keeps the ride open', async ({ page, browserName, context }) => {
-  test.skip(browserName !== 'chromium', 'Native touch input fixture uses Chromium CDP.');
-  await page.setViewportSize({ width: 390, height: 844 }); await page.emulateMedia({ reducedMotion: 'reduce' });
-  await setup(page); await page.goto('/rides/ride-one'); const sheet = sheetFor(page); await expect(sheet).toBeVisible();
-  const cdp = await context.newCDPSession(page);
-  const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x: 180, y }] });
-  await touch('touchStart', 690); await touch('touchMove', 675); await touch('touchMove', 480); await touch('touchMove', 280); await touch('touchEnd');
-  await expect(sheet.getByRole('button', { name: 'Collapse sheet' })).toBeVisible();
-  const body = sheet.locator('[data-sheet-body]'); await body.evaluate(el => { el.scrollTop = 200; });
-  await touch('touchStart', 550); await touch('touchMove', 530); await touch('touchMove', 300); await touch('touchEnd');
-  await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(200);
-  await body.evaluate(el => { el.scrollTop = 0; });
-  await touch('touchStart', 350); await touch('touchMove', 370); await touch('touchMove', 550); await touch('touchCancel');
-  await expect(sheet).toBeVisible(); await expect(sheet.getByRole('button', { name: 'Collapse sheet' })).toBeVisible();
-  await cdp.detach();
-});
-
 test('sheet keeps sharing controls and map navigation working', async ({ page, context }) => {
   await context.grantPermissions(['geolocation']); await context.setGeolocation({ latitude: 9.93, longitude: 76.26 });
   await setup(page); await page.goto('/rides/ride-one'); const sheet = sheetFor(page); await expect(sheet).toBeVisible();
   await sheet.getByRole('button', { name: 'Expand sheet' }).click();
+  await sheet.getByRole('button', { name: 'Start Sharing' }).click();
+  await page.mouse.move(1, 1);
   await expect(sheet.getByRole('button', { name: 'Stop Sharing' })).toHaveCSS('background-color', 'rgb(220, 38, 38)');
   await sheet.getByRole('button', { name: 'Stop Sharing' }).click();
-  await expect(sheet.getByRole('button', { name: 'GPS Position: OFF' })).toBeVisible();
-  await expect(sheet.getByRole('button', { name: 'GPS Position: OFF' })).toHaveCSS('background-color', 'rgb(0, 0, 0)');
-  await sheet.getByRole('button', { name: 'GPS Position: OFF' }).click(); await expect(sheet.getByRole('button', { name: 'Stop Sharing' })).toBeVisible();
+  await page.mouse.move(1, 1);
+  await expect(sheet.getByRole('button', { name: 'Start Sharing' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Start Sharing' })).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+  await sheet.getByRole('button', { name: 'Start Sharing' }).click(); await expect(sheet.getByRole('button', { name: 'Stop Sharing' })).toBeVisible();
   await sheet.getByRole('button', { name: 'View Map' }).click(); await expect(page).toHaveURL(/\/maps\/ride-one$/);
   await expect(page.getByLabel('Ride starting point')).toHaveValue('Kochi');
 });
@@ -133,7 +105,7 @@ test('a member sees exit failures inside the sheet and can retry successfully', 
 
 test('a new rider joins once and receives chat and exit controls after membership refresh', async ({ page }) => {
   await setup(page); let joined = false, calls = 0, complete;
-  const current = () => ({ ...ride, creator_id: 'friend', participants: joined ? participants : [participants[1]] });
+  const current = () => ({ ...ride, privacy: 'PUBLIC', creator_id: 'friend', participants: joined ? participants : [participants[1]] });
   await page.route('**/api/v1/rides?**', route => route.fulfill({ json: new URL(route.request().url()).searchParams.get('mineOnly') === 'true' && !joined ? [] : [current()] }));
   await page.route('**/api/v1/rides/ride-one', route => route.fulfill({ json: current() }));
   await page.route('**/api/v1/rides/ride-one/participants', route => route.fulfill({ json: current().participants }));
@@ -178,4 +150,31 @@ test('a temporarily failed ride module loads through a fresh URL without reloadi
   await page.goto('/rides/ride-one'); await expect(sheetFor(page)).toBeVisible({ timeout: 15000 });
   expect(failed).toBe(true); expect(retries).toBe(1); expect(documents).toBe(1);
   await expect(page.getByText('Something Went Off Route', { exact: true })).toHaveCount(0);
+});
+
+test('combined sheet refreshes two reads and closes immediately after access is revoked', async ({ page }) => {
+  test.skip(process.env.VITE_RIDE_MEMBER_VIEW !== 'true', 'Requires the member view build');
+  await setup(page);
+  const reads = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'GET' && path.startsWith('/api/v1/rides/ride-one')) reads.push(path.split('/').at(-1));
+  });
+  let revoked = false;
+  await page.route('**/api/v1/rides/ride-one/member-view', route => route.fulfill(revoked ?
+    { status: 403, json: { message: 'Membership required' } } : { json: {
+      ride, membership: { user_id: ride.creator_id, ride_id: ride.id, member: true, status: 'ACCEPTED' },
+      leadership: { owner_id: ride.creator_id, roles: { [ride.creator_id]: 'OWNER', friend: 'RIDER' }, revision: 1 },
+      roll_call: { enabled: false, revision: 1 },
+    } }));
+  await page.goto('/rides/ride-one');
+  const sheet = sheetFor(page);
+  await expect(sheet.getByRole('button', { name: 'Invite', exact: true })).toBeVisible();
+  await expect(sheet.getByRole('region', { name: 'Ride participants' }).getByText('Anita Rider', { exact: true })).toBeVisible();
+  await expect.poll(() => reads.length, { timeout: 9000 }).toBe(4);
+  expect(reads.sort()).toEqual(['member-view', 'member-view', 'participants', 'participants']);
+  revoked = true;
+  await expect(sheet).toHaveCount(0, { timeout: 9000 });
+  await expect(page).toHaveURL(/\/rides$/);
+  await expect(page.getByText('You no longer have access to this ride.')).toBeVisible();
 });

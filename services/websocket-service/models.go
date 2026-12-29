@@ -7,6 +7,9 @@ import (
 )
 
 type LocationBroadcast struct {
+	// Ingest metadata must never be sent to viewers.
+	session    string
+	start      bool
 	AgeSeconds float64   `json:"age_seconds,omitempty"`
 	Offline    bool      `json:"offline,omitempty"`
 	Accuracy   *float64  `json:"accuracy,omitempty"`
@@ -25,25 +28,26 @@ type AuthClaims struct {
 }
 
 type SSEClient struct {
-	id    string
-	ride  string
-	user  string
-	ch    chan LocationBroadcast
-	close func()
+	user   string
+	opened time.Time
+	ride   string
+	ch     chan LocationBroadcast
+	close  func()
 }
 
 // Stops win ties, and equal-time coordinate changes still advance live state.
 // Client timestamps have millisecond precision, so timestamps alone cannot
 // distinguish every valid update received in the same millisecond.
 func isNewerLocation(msg, old LocationBroadcast) bool {
-	if msg.Timestamp.Before(old.Timestamp) {
+	// Redis orders observations by microsecond. Stops must win the same ties here.
+	if msg.Timestamp.UnixMicro() < old.Timestamp.UnixMicro() {
 		return false
 	}
-	if msg.Timestamp.After(old.Timestamp) {
+	if msg.Timestamp.UnixMicro() > old.Timestamp.UnixMicro() {
 		return true
 	}
 	if old.SpeedKmh == -1 {
 		return false
 	}
-	return msg.SpeedKmh != old.SpeedKmh || msg.Latitude != old.Latitude || msg.Longitude != old.Longitude || msg.Heading != old.Heading
+	return (msg.Accuracy == nil) != (old.Accuracy == nil) || (msg.Accuracy != nil && *msg.Accuracy != *old.Accuracy) || msg.SpeedKmh != old.SpeedKmh || msg.Latitude != old.Latitude || msg.Longitude != old.Longitude || msg.Heading != old.Heading
 }

@@ -8,7 +8,6 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -49,14 +48,25 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
            "AND (:view = 'all' OR (:view = 'upcoming' AND r.status <> 'COMPLETED') OR (:view = 'history' AND r.status = 'COMPLETED')) " +
            "AND (:search = '' OR LOWER(r.title) LIKE CONCAT('%', :search, '%') OR LOWER(r.description) LIKE CONCAT('%', :search, '%') OR LOWER(r.startLocationName) LIKE CONCAT('%', :search, '%') OR LOWER(r.endLocationName) LIKE CONCAT('%', :search, '%')) " ;
 
-    @Query("SELECT r.id " + VISIBLE_FILTER + " ORDER BY r.createdAt DESC, r.id DESC")
-    List<UUID> findVisibleRideIds(@Param("status") String status, @Param("mine") boolean mine, @Param("userId") UUID userId, @Param("search") String search, @Param("view") String view, org.springframework.data.domain.Pageable pageable);
+    record PageRide(Ride ride, long occupiedSeats, boolean joined) {}
+
+    // Limit IDs first so deep pages never calculate seat counts for skipped rides.
+    @Query("""
+            SELECT new com.ridersync.rides.repository.RideRepository$PageRide(
+                page, cast(function('rides_schema.occupied_seats', page.id) as long),
+                exists (SELECT 1 FROM RideParticipant member
+                        WHERE member.rideId = page.id AND member.userId = :userId AND member.status = 'ACCEPTED'))
+            FROM Ride page WHERE page.id IN (SELECT r.id
+            """ + VISIBLE_FILTER + """
+                ORDER BY r.createdAt DESC, r.id DESC LIMIT :limit OFFSET :offset)
+            ORDER BY page.createdAt DESC, page.id DESC
+            """)
+    List<PageRide> findVisibleRides(@Param("status") String status, @Param("mine") boolean mine,
+                                    @Param("userId") UUID userId, @Param("search") String search,
+                                    @Param("view") String view, @Param("limit") int limit, @Param("offset") int offset);
 
     @Query("SELECT COUNT(r) " + VISIBLE_FILTER)
     long countVisibleRides(@Param("status") String status, @Param("mine") boolean mine, @Param("userId") UUID userId, @Param("search") String search, @Param("view") String view);
-
-    @Query("SELECT DISTINCT r FROM Ride r LEFT JOIN FETCH r.waypoints WHERE r.id IN :ids")
-    List<Ride> findAllWithWaypoints(@Param("ids") List<UUID> ids);
 
     @Query("SELECT r.status, COUNT(r), COALESCE(SUM(r.totalDistanceKm), 0), COALESCE(SUM(r.estimatedDurationMin), 0) FROM Ride r WHERE r.creatorId = :userId OR r.id IN (SELECT p.rideId FROM RideParticipant p WHERE p.userId = :userId AND p.status = 'ACCEPTED') GROUP BY r.status")
     List<Object[]> aggregateUserRides(@Param("userId") UUID userId);
@@ -70,14 +80,6 @@ public interface RideRepository extends JpaRepository<Ride, UUID> {
 
     @Query("SELECT DISTINCT r FROM Ride r WHERE r.status = :status AND (r.creatorId = :userId OR r.id IN (SELECT p.rideId FROM RideParticipant p WHERE p.userId = :userId AND p.status = 'ACCEPTED'))")
     List<Ride> findRidesByUserIdAndStatus(@Param("userId") UUID userId, @Param("status") String status);
-
-    /**
-     * Batch participant count for a list of ride IDs.
-     * Returns a list of [rideId, count] object arrays to populate the participantCount field
-     * without issuing N individual queries.
-     */
-    @Query(value="SELECT id,rides_schema.occupied_seats(id) FROM rides_schema.rides WHERE id IN (:rideIds)", nativeQuery=true)
-    List<Object[]> countParticipantsByRideIds(@Param("rideIds") List<UUID> rideIds);
 
     /**
      * Atomic conditional status update for ride state transitions.

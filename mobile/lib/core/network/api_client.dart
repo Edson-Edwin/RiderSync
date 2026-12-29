@@ -19,6 +19,16 @@ class ApiClient {
   }
 
   static void setBaseUrl(String url) => _overrideUrl = url;
+  static String? _realtimeUrl;
+  @visibleForTesting
+  static void setRealtimeBaseUrl(String? url) => _realtimeUrl = url;
+  static String get realtimeOrigin {
+    final configured =
+        _realtimeUrl ?? const String.fromEnvironment('REALTIME_API_URL');
+    return (configured.isEmpty ? baseUrl : configured)
+        .replaceFirst(RegExp(r'(/api/v1)?/*$'), '');
+  }
+
   static http.Client client = http.Client();
   static Future<bool>? _refreshing;
   static int? _refreshGeneration;
@@ -90,13 +100,29 @@ class ApiClient {
   static Future<dynamic> request(String method, String endpoint,
       {Map<String, dynamic>? body,
       Map<String, String>? headers,
+      int? expectedGeneration,
+      Future<void>? abortTrigger,
+      VoidCallback? beforeSend,
       bool requiresAuth = true,
       bool form = false}) async {
     try {
       final generation = SecureStorage.sessionGeneration;
+      void checkAccount() {
+        if (expectedGeneration != null &&
+            expectedGeneration != SecureStorage.sessionGeneration) {
+          throw UnauthorizedException('The signed-in account changed.');
+        }
+      }
+
+      checkAccount();
       String? sentToken;
       Future<http.Response> send() async {
-        final req = http.Request(method, Uri.parse('$baseUrl$endpoint'));
+        final base =
+            endpoint.startsWith('/ws/') ? '$realtimeOrigin/api/v1' : baseUrl;
+        final url = Uri.parse('$base$endpoint');
+        final req = abortTrigger == null
+            ? http.Request(method, url)
+            : http.AbortableRequest(method, url, abortTrigger: abortTrigger);
         if (headers != null) req.headers.addAll(headers);
         req.headers['Accept'] = 'application/json';
         if (requiresAuth) {
@@ -111,6 +137,8 @@ class ApiClient {
           req.headers['Content-Type'] = 'application/json';
           if (body != null) req.body = jsonEncode(body);
         }
+        checkAccount();
+        beforeSend?.call();
         return http.Response.fromStream(await client.send(req))
             .timeout(const Duration(seconds: 15));
       }
@@ -137,6 +165,7 @@ class ApiClient {
           onSessionExpired?.call();
         }
       }
+      checkAccount();
       return processResponseDirect(response);
     } on http.ClientException {
       throw NetworkException(

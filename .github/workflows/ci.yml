@@ -14,7 +14,7 @@ name: RiderSync CI
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   changes:
@@ -25,8 +25,12 @@ jobs:
       pull-requests: read
       actions: read
     outputs:
+      pipeline: ${{ steps.plan.outputs.pipeline }}
+      required: ${{ steps.plan.outputs.required }}
       frontend: ${{ steps.plan.outputs.frontend }}
+      frontend_projects: ${{ steps.plan.outputs.frontend_projects }}
       python: ${{ steps.plan.outputs.python }}
+      browser_publication: ${{ steps.plan.outputs.browser_publication }}
       hybrid: ${{ steps.plan.outputs.hybrid }}
       realtime: ${{ steps.plan.outputs.realtime }}
       catalyst: ${{ steps.plan.outputs.catalyst }}
@@ -36,64 +40,92 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-        fetch-depth: 0
+        fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /.github/ci-paths.yaml
+          /scripts/ci/plan.py
     - name: Compare pushes with the last successful branch run
       id: base
       if: ${{ github.event_name == 'push' }}
       env:
         GH_TOKEN: ${{ github.token }}
         BRANCH: ${{ github.ref_name }}
+        GPS_ENABLED: ${{ vars.CATALYST_GPS_ENABLED }}
       run: |
         base=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
           -f branch="$BRANCH" -f status=success -f per_page=50 \
           --jq '[.workflow_runs[] | select(.event != "pull_request")][0].head_sha // empty')
-        echo "sha=$base" >> "$GITHUB_OUTPUT"
-        if [ "$BRANCH" = 'main' ]; then
+        # Force-pushes can leave a successful baseline outside the current history.
+        if [ -n "$base" ] && git merge-base --is-ancestor "$base" HEAD; then
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+        fi
+        if [ "$BRANCH" = 'main' ] && [ "$GPS_ENABLED" = 'true' ]; then
           gps=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
             -f name=catalyst-gps-release -f per_page=100 \
             --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")] | sort_by(.created_at) | last | .workflow_run.head_sha // empty')
-          echo "gps=$gps" >> "$GITHUB_OUTPUT"
+          if [ -n "$gps" ] && git merge-base --is-ancestor "$gps" HEAD; then
+            echo "gps=$gps" >> "$GITHUB_OUTPUT"
+          fi
         fi
     - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
       id: filter
+      # The PR files API is capped at 3,000. Use a full run for an unknown or large diff.
+      if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.changed_files > 0 && github.event.pull_request.changed_files < 3000) || steps.base.outputs.sha != '' }}
       with:
         filters: .github/ci-paths.yaml
+        predicate-quantifier: some-with-excludes
         base: ${{ steps.base.outputs.sha || github.ref }}
     - name: Detect GPS changes since its last healthy release
       id: gps-filter
-      if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      if: ${{ steps.base.outputs.gps != '' && steps.base.outputs.gps != steps.base.outputs.sha }}
       uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
       with:
         filters: .github/ci-paths.yaml
-        base: ${{ steps.base.outputs.gps || github.ref }}
+        predicate-quantifier: some-with-excludes
+        base: ${{ steps.base.outputs.gps }}
     - name: Select affected test jobs
       id: plan
       env:
-        MATCHED_FILTERS: ${{ steps.filter.outputs.changes }}
-        FULL_RUN: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && steps.base.outputs.sha == '') }}
-        GPS_PENDING: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && (steps.base.outputs.gps == '' || steps.gps-filter.outputs.catalyst == 'true') }}
+        MATCHED_FILTERS: ${{ steps.filter.outputs.changes || '[]' }}
+        FULL_RUN: ${{ steps.filter.outcome == 'skipped' }}
+        GPS_PENDING: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CATALYST_GPS_ENABLED == 'true' && (steps.base.outputs.gps == '' || steps.gps-filter.outputs.catalyst == 'true') }}
       run: python3 scripts/ci/plan.py
     timeout-minutes: 5
   test-frontend:
-    name: Test Frontend
+    name: Test Frontend (${{ matrix.project }})
     needs: changes
     if: ${{ needs.changes.outputs.frontend == 'true' }}
     # Use the macOS WebKit port for mobile WebGL; Linux WPE stalls animation frames.
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(needs.changes.outputs.frontend_projects) }}
+    runs-on: ${{ matrix.project == 'webkit-mobile' && 'macos-15' || 'ubuntu-24.04' }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+        sparse-checkout-cone-mode: false
+        sparse-checkout: /frontend/
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: '22'
         cache: npm
         cache-dependency-path: frontend/package-lock.json
     - working-directory: ./frontend
-      run: npm ci
+      run: npm ci --no-audit
     - working-directory: ./frontend
+      if: matrix.project != 'webkit-mobile'
       run: npm audit --audit-level=high
     - working-directory: ./frontend
+      if: matrix.project != 'webkit-mobile'
+      run: |
+        npm run lint
+        npm run typecheck
+        npm run format:check
+    - working-directory: ./frontend
+      if: matrix.project != 'webkit-mobile'
       run: npm run test
       env:
         VITE_API_URL: https://gateway.example
@@ -105,19 +137,23 @@ jobs:
         VITE_REALTIME_API_URL: https://realtime.example
         VITE_CHAT_API_URL: https://chat.example
     - working-directory: ./frontend
+      if: matrix.project == 'unit'
       run: npm run build
     - working-directory: ./frontend
-      run: npx playwright install --with-deps chromium webkit
+      if: matrix.project != 'unit'
+      run: npx playwright install --with-deps ${{ matrix.project == 'webkit-mobile' && 'webkit' || 'chromium-headless-shell' }}
     - working-directory: ./frontend
-      run: npm run test:e2e -- --reporter=line
+      if: matrix.project != 'unit'
+      # Playwright's webServer builds and serves the production bundle.
+      run: npm run test:e2e -- --project=${{ matrix.project }} --reporter=line
     - name: Keep browser failure traces
-      if: ${{ failure() }}
+      if: ${{ failure() && matrix.project != 'unit' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: frontend-browser-failures
+        name: frontend-browser-failures-${{ matrix.project }}
         path: frontend/test-results/
         retention-days: 3
-    timeout-minutes: 20
+    timeout-minutes: 40
   test-go:
     name: Test Go Services
     needs: changes
@@ -131,6 +167,11 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /services/${{ matrix.service }}/
+          /services/platform/
+          /scripts/ci/download-go-modules.sh
     - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
       with:
         go-version-file: services/${{ matrix.service }}/go.mod
@@ -159,6 +200,8 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+        sparse-checkout-cone-mode: false
+        sparse-checkout: /services/ai-service/
     - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
       with:
         python-version: '3.11'
@@ -170,7 +213,7 @@ jobs:
       run: python3 -m pytest test_ai_service.py
     timeout-minutes: 20
   test-java:
-    name: Test Java Services
+    name: Test Java services and Go replacements
     needs: changes
     if: ${{ needs.changes.outputs.java != '[]' }}
     runs-on: ubuntu-24.04
@@ -182,16 +225,57 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /services/${{ matrix.service }}/
+          /services/ride-service/src/main/resources/db/migration/
+          /services/auth-service/src/main/resources/db/migration/
+          /services/rental-service/src/main/resources/db/migration/V51__account_erasure_contract.sql
+          /services/event-service/migrations/051_account_erasure_contract.up.sql
+          /services/chat-service/account_erasure_v1.sql
+          /services/platform/
+          /deploy/go-migration/SchemaMigration.java
+          /scripts/ci/
+    - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: services/${{ matrix.service }}/go/go.mod
+        cache-dependency-path: |
+          services/${{ matrix.service }}/go/go.sum
+          services/platform/go.sum
+    - name: Check the replacement with the race detector
+      working-directory: services/${{ matrix.service }}/go
+      env:
+        GOWORK: 'off'
+      run: |
+        bash ../../../scripts/ci/download-go-modules.sh
+        go test -race -tags=nomsgpack ./...
+        CGO_ENABLED=0 go build -mod=readonly -tags=nomsgpack,timetzdata -o "$RUNNER_TEMP/service" .
     - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
       with:
         java-version: '21'
         distribution: temurin
         cache: maven
+        cache-dependency-path: services/${{ matrix.service }}/pom.xml
     - name: Run Java Tests
       env:
         DOCKER_API_VERSION: '1.44'
       working-directory: services/${{ matrix.service }}
-      run: mvn -B -ntp -Dmaven.wagon.http.retryHandler.count=3 verify
+      run: |
+        args=(-B -ntp -Dmaven.wagon.http.retryHandler.count=3 verify)
+        log="$RUNNER_TEMP/maven-verify.log"
+        if ! mvn "${args[@]}" > "$log" 2>&1; then
+          cat "$log"
+          # Retry resolution failures through a separately hosted copy of Maven Central.
+          grep -Eq 'Non-resolvable parent POM|Could not resolve dependencies|Could not resolve plugin|PluginResolutionException' "$log" || exit 1
+          mvn -U --settings ../../scripts/ci/maven-central-mirror.xml "${args[@]}"
+        else
+          cat "$log"
+        fi
+    - name: Check the one-shot migration runner against the packaged Flyway version
+      if: matrix.service == 'auth-service'
+      run: |
+        unzip -q services/auth-service/target/auth-service-1.0.0.jar 'BOOT-INF/lib/*' -d "$RUNNER_TEMP/migrate"
+        javac -cp "$RUNNER_TEMP/migrate/BOOT-INF/lib/*" -d "$RUNNER_TEMP/migrate" deploy/go-migration/SchemaMigration.java
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
@@ -228,6 +312,28 @@ jobs:
         load: true
     - name: Verify deployment images, persistence, broker recovery and TLS gateway
       run: python3 tests/render/realtime_smoke.py --skip-build
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: '22'
+    - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: services/websocket-service/go.mod
+        cache: false
+    - name: Exercise live tracking across a replica loss
+      run: |
+        if ! command -v nginx >/dev/null; then
+          sudo apt-get update -qq
+          sudo apt-get install -y nginx
+        fi
+        fixture=$(docker create ridersync-render-realtime:test)
+        trap 'docker rm "$fixture" >/dev/null' EXIT
+        docker cp "$fixture:/service" "$RUNNER_TEMP/realtime"
+        python3 -m py_compile tests/load/authority_stack.py
+        go test tests/load/peak/*.go
+        go build -o "$RUNNER_TEMP/peer-driver" tests/load/peak/main.go
+        python3 tests/load/realtime_peak.py --driver "$RUNNER_TEMP/peer-driver" --binary "$RUNNER_TEMP/realtime" --rides 1 --replicas 2 --rounds 4
+        python3 tests/load/realtime_peak.py --driver "$RUNNER_TEMP/peer-driver" --binary "$RUNNER_TEMP/realtime" --rides 1 --replicas 2 --rounds 4 --batch --authority --window-ms 12
+        python3 tests/load/realtime_failover.py --binary "$RUNNER_TEMP/realtime" --riders 12 --rounds 4 --cap-replicas --in-flight
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
@@ -249,8 +355,18 @@ jobs:
     - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
       with:
         python-version: '3.11'
-    - run: python3 -m pip install PyYAML==6.0.3
-    - run: python3 scripts/ci/validate-hybrid.py
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      if: needs.changes.outputs.browser_publication == 'true'
+      with:
+        node-version: '22'
+        cache: npm
+        cache-dependency-path: frontend/package-lock.json
+    - name: Install the browser publication fixture
+      if: needs.changes.outputs.browser_publication == 'true'
+      working-directory: frontend
+      run: |
+        npm ci --no-audit
+        npx playwright install --with-deps chromium-headless-shell
     - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       with:
         buildkitd-config-inline: |
@@ -264,16 +380,13 @@ jobs:
         targets: hybrid
         load: true
     - name: Verify business flows, shared GPS, restart and outage recovery
-      run: python3 tests/render/smoke.py --hybrid --skip-build
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      if: failure()
-      with:
-        name: hybrid-smoke-diagnostics
-        path: /tmp/rs-render-test-*.log
-        retention-days: 3
+      run: python3 tests/render/smoke.py --hybrid --skip-build ${{ needs.changes.outputs.browser_publication == 'true' && '--browser-publication' || '' }}
+    - name: Verify the same application workflows on Go and check erasure rollback
+      run: python3 tests/render/smoke.py --hybrid --skip-build --go-images ${{ needs.changes.outputs.browser_publication == 'true' && '--browser-publication' || '' }}
   test-pipeline:
     name: Validate CI and Catalyst tooling
     needs: changes
+    if: ${{ needs.changes.outputs.pipeline == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -291,6 +404,11 @@ jobs:
     - run: python3 -m pip install PyYAML==6.0.3
     - run: python3 -m unittest discover -s scripts/ci -p 'test_*.py'
     - run: python3 scripts/ci/validate-hybrid.py
+    - run: python3 -m unittest scripts.testing.test_live_scaling scripts.testing.test_compare_live
+    - run: python3 -m unittest discover -s tests/load/peak -p 'test*.py'
+    - run: python3 -m unittest scripts.testing.test_benchmark_stack
+    - run: python3 -m unittest discover -s tests/load -p 'test_go_migration.py'
+    - run: python3 scripts/testing/test_release_routes.py
     - name: Lint GitHub workflow syntax
       run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
   ci-ready:
@@ -315,9 +433,14 @@ jobs:
         python3 - <<'PYCODE'
         import json, os
         results = json.loads(os.environ['RESULTS'])
-        failed = [name for name, job in results.items() if job['result'] not in ('success', 'skipped')]
-        if failed:
-            raise SystemExit('Required checks failed or were cancelled: ' + ', '.join(failed))
+        if results['changes']['result'] != 'success':
+            raise SystemExit('CI change detection did not succeed.')
+        required = {'changes', *json.loads(results['changes']['outputs']['required'])}
+        for name in required | results.keys():
+            expected = 'success' if name in required else 'skipped'
+            actual = results.get(name, {}).get('result', 'missing')
+            if actual != expected:
+                raise SystemExit(f'{name}: expected {expected}, got {actual}')
         print('All selected checks passed.')
         PYCODE
   deploy-gps:
@@ -353,6 +476,12 @@ jobs:
       with:
         ref: ${{ github.sha }}
         persist-credentials: false
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /.dockerignore
+          /deploy/catalyst/ci/
+          /services/gps-service/
+          /services/platform/
     - name: Validate deployment settings
       if: ${{ steps.candidate.outputs.current == 'true' }}
       env:
@@ -372,23 +501,23 @@ jobs:
       if: ${{ steps.candidate.outputs.current == 'true' }}
     - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       if: ${{ steps.candidate.outputs.current == 'true' }}
-    - name: Build cached GPS image without a registry
+    - name: Prepare the Catalyst package directory
+      if: ${{ steps.candidate.outputs.current == 'true' }}
+      run: |
+        mkdir -p build/catalyst-gps
+        printf '{}\n' > build/catalyst-gps/catalyst.json
+    - name: Build the GPS release archive
       if: ${{ steps.candidate.outputs.current == 'true' }}
       uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:
         context: .
         file: services/gps-service/Dockerfile
         platforms: linux/amd64
-        load: true
+        outputs: type=oci,dest=build/catalyst-gps/ridersync-gps.tar
+        provenance: mode=min
         tags: ridersync-gps:${{ github.sha }}
         cache-from: type=gha,scope=ci-gps
         cache-to: type=gha,scope=ci-gps,mode=max,ignore-error=true
-    - name: Package the tested revision
-      if: ${{ steps.candidate.outputs.current == 'true' }}
-      run: |
-        mkdir -p build/catalyst-gps
-        docker save --output build/catalyst-gps/ridersync-gps.tar "ridersync-gps:$GITHUB_SHA"
-        printf '{}\n' > build/catalyst-gps/catalyst.json
     - name: Check revision is still current
       if: ${{ steps.candidate.outputs.current == 'true' }}
       env:

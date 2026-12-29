@@ -1,0 +1,156 @@
+= RiderSync resource budget and measurement plan
+
+See the link:live-qualification.adoc[paired tracking, client and read benchmarks] for implementation results and open release checks.
+
+== Decisions
+
+* Use the default profile for accounts and ride development. Use `live` for tracking and chat. In this run choosing the default over `full` saved 330 MiB at idle. Choosing `live` over `full` saved 312 MiB. The smaller profiles omit features. The link:../README.adoc[local guide] explains how to stop unused profiles without deleting data.
+* Focus backend memory work on the Java services and local broker. Focus CPU work on the ride list and repeated client reads. Keep the hosted replica count, delivery guarantees and memory limits while measuring.
+* Treat the following budgets as engineering targets. Production, physical phones and sustained live tracking require separate measurements.
+
+== Observed local baseline
+
+Linux x86-64, Fedora 44, Core Ultra 5 125H, 18 logical CPUs, 15.2 GiB RAM.
+Working tree based on `9bfd36e` with uncommitted changes. One 30-second window per row.
+One CPU core means one fully occupied logical CPU. RAM is the sum of container working sets.
+Maxima are sampled, so brief spikes and startup peaks can be higher.
+
+[cols="2,1,1,1,1,1,1,1",options="header"]
+|===
+|Workload |Containers |Mean MiB |Max MiB |Mean cores |Max 1 s cores |p50 ms |p95 ms
+|Default idle |10 |878 |882 |0.076 |0.370 |– |–
+|Default reads |10 |884 |890 |0.237 |0.496 |16.3 |20.5
+|Live idle |13 |895 |898 |0.061 |0.228 |– |–
+|Full idle |17 |1,208 |1,211 |0.061 |0.154 |– |–
+|Full reads |17 |1,210 |1,213 |0.197 |0.420 |13.8 |18.3
+|===
+
+Both read windows passed 300/300 response checks. No container restarted or recorded an OOM kill.
+Profiles were enabled sequentially. Shared services stayed warm, so the lower CPU in the later full run cannot be attributed to enabling extra services.
+The default stack's first seeded read took 954 ms before warmup. Keep first-use latency separate.
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Component |Default idle MiB |Default reads MiB |Default reads millicores |Full idle MiB
+|Rides |301.2 |305.1 |156 |306.6
+|Auth |208.7 |208.9 |3 |227.7
+|Kafka |171.9 |170.2 |19 |178.4
+|PostgreSQL |82.9 |84.3 |41 |100.8
+|ZooKeeper |71.2 |72.1 |1 |72.9
+|Routing |13.6 |13.7 |<1 |12.9
+|Redis |10.2 |10.0 |13 |10.3
+|Gateway |8.4 |9.7 |5 |8.4
+|Frontend server |6.7 |6.7 |<1 |6.7
+|Notifications |3.1 |3.0 |<1 |3.2
+|Rentals |– |– |– |218.0
+|AI |– |– |– |45.6
+|Events |– |– |– |6.7
+|GPS, WebSocket, Chat |– |– |– |8.3
+|Media |– |– |– |1.3
+|===
+
+The link:../docker-compose.yml[Compose] limits total 2,624 MiB and 4 cores by default, 3,008 MiB and 5.25 cores for live, and 3,936 MiB and 7.25 cores for full.
+These are ceilings. Cutting Redis's 384 MiB limit would recover little at its measured 10 MiB working set and reduce burst capacity.
+
+== Broker experiment and decision
+
+Keep the current broker configuration for now. A disposable alternative ran the same Kafka 7.5.0 image and quotas as a combined KRaft broker and controller, without ZooKeeper. It used new volumes, the same application images, the same seed shape and the default read workload. Kafka started and all 300 responses passed.
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Measurement |Default idle |Trial idle |Default reads |Trial reads
+|Broker group MiB |243.1 |172.1 |242.3 |172.0
+|Stack MiB |878 |764 |884 |770
+|Stack cores |0.076 |0.084 |0.237 |0.254
+|p95 ms |– |– |20.5 |22.9
+|===
+
+The broker group saved about 71 MiB. Other containers also differed, particularly PostgreSQL and cache accounting. Only budget the broker group's saving. Idle CPU rose by 0.009 core and read p95 was about 12% higher using unrounded values. This missed the latency gate in a single run. Repeat with alternating start order and identical warmup before making a decision. Test publication, replay, consumer recovery and restart on disposable data. Keep existing ZooKeeper volumes intact. This experiment covers local development only.
+
+== Proposed targets and order of work
+
+Start with an estimated 25–50 MiB saving on the default stack from Java work alone, for roughly 828–853 MiB idle. With a further 70 MiB broker saving the estimate becomes 758–783 MiB. The following stretch targets assume both improvements pass the checks below. The CPU goals require separate work on queries and background activity. They are not measured outcomes.
+
+[cols="2,2,2,3",options="header"]
+|===
+|Workload |Mean RAM target |Mean CPU target |Acceptance check
+|Default idle |750–790 MiB |≤0.055 core |Same accounts, rides and message delivery
+|Live idle |770–805 MiB |≤0.055 core |All three live services ready
+|Full idle |1,065–1,105 MiB |≤0.055 core |All application features available
+|Default reads |≤810 MiB |≤0.19 core |10 requests/s, p95 ≤22.6 ms, zero errors
+|Full reads |≤1,110 MiB |≤0.17 core |10 requests/s, p95 ≤20.1 ms, zero errors
+|===
+
+. *Reduce work per ride list.* Rides used 156 of 237 millicores during default reads. Profile allocation and query time in `RideService.getAllRides` and `getRidePage`. Test a summary projection that avoids loading full waypoint entities for list cards. Keep the existing response for old clients and detail views. Compare ordered results, counts, visibility and membership. Aim for ≤120 millicores in Rides and ≤19 CPU-ms per successful page across the default stack, including background work, down from 23.7.
+. *Measure Java memory before tuning it.* Rides and Auth together used 510 MiB at idle. Include Rentals for full. Split retained heap, class metadata, native buffers and thread stacks using a diagnostic run. Test class data sharing, unnecessary startup components and minimum idle threads one at a time. Seek 25–50 MiB combined on core services and 10–20 MiB more on Rentals. Keep heap headroom for allocation bursts. Reject higher GC pauses, pool waits or increased first-request time.
+. *Reduce background CPU.* Kafka, PostgreSQL and Redis used 64 of 76 idle millicores in the first window. Correlate CPU spikes with the 10-second database and cache probes, broker activity and empty outbox polls. Try less frequent local probes after readiness and event-driven outbox wakeups with the existing periodic recovery path. Measure broker lag and time to detect failures before adoption.
+. *Load maps on demand.* A fresh Node 22 production build referenced 515.7 KiB gzip of JS and CSS in the HTML. The homepage actually requested 521.2 KiB across ten JS/CSS assets using offline headless Chromium 153 at 1366 × 768. MapLibre accounted for 285.2 KiB. Move the CSS import in `frontend/src/main.jsx` and any eager map imports behind the map route. Check the Vite chunk graph. Aim for ≤260 KiB and zero MapLibre requests on the homepage. Verify first map interaction and navigation back.
+. *Reduce client polling and rendering.* The Chromium sample used 6.1 MiB of JS heap after 15 seconds and 0.99 seconds of main-thread task time in the last ten seconds. These counters exclude much of the browser. Profile animation and timer work and target ≤0.5 seconds per ten seconds at rest. In `RidesView.jsx` and `useRideLeadership.js`, five conditional five-second queries can schedule 60 reads/minute. Consolidate to ≤24 reads/minute on a steady member view. Preserve five-second revocation detection and refresh on reconnect.
+. *Measure phones separately.* Index participants once per roster refresh in `live_tracking_screen.dart` to replace two linear searches per marker. On a fixed physical Android device in Flutter profile mode, record baseline PSS, CPU, frame times and battery drain during a ten-minute, 100-rider replay. Target 20% lower p95 UI build time, ≤16.7 ms at 60 Hz and no peak PSS increase. Repeat background, offline, resume and permission-removal scenarios. Collect iOS CPU and memory in Instruments before setting iOS budgets.
+
+== How to repeat and judge the results
+
+. Start from a clean disposable Compose project using the link:../README.adoc[profile commands], fresh volumes, synthetic credentials, local ports and event migrations enabled. Record the commit, working-tree changes, runtime versions and image IDs. The benchmark used current source, Java Compose builds, local Go 1.26.12 and Node 22.23.4 builds, and cached runtime layers including AI dependencies after Docker downloads stalled. It did not verify a clean release build. The default measurement overlapped optional image preparation outside the measured containers. Rerun with builds finished for a controlled comparison.
+. Seed 100 public published rides scheduled one day ahead, each with one organizer and three waypoints. Wait for gateway health. Request one cold page and 30 warmups spaced 100 ms apart, then wait 15 seconds. Measure 30 seconds idle, then issue 300 anonymous GETs through the local gateway at ten per second, cycling page 0 through 4 on `/api/v1/rides?paginate=true&limit=20&page=0`. Time through body receipt and require HTTP 200, total 100 and 20 rows. Separately test the web client's 24-row size, authenticated reads, writes and concurrent users.
+. Enable `live`, wait 25 seconds and sample idle for 30 seconds. Enable `full`, wait 45 seconds, repeat idle and reads. Idle includes normal workers and health checks. The live profile had no connected riders. The full read workload only exercised ride browsing.
+. Sample each container's Linux cgroup v2 once per second including both endpoints. Sum `memory.current - inactive_file` from `memory.stat` and divide by 1,048,576. Compute CPU cores from `cpu.stat` usage_usec deltas divided by elapsed microseconds. Check restart counts and `memory.events`. For comparison, raw memory including inactive file cache averaged 1,361 MiB default idle and 1,710 MiB full idle. Host processes, browser, builds and Docker daemon are outside these totals. Use `docker compose --profile full stats --no-stream` for a spot check.
+. Run at least three interleaved clean control and candidate pairs. Compare medians, record the range and reject gains within run-to-run noise. Include cold-start peaks, a 30-minute soak and burst recovery. Require zero errors, OOM kills and restarts, stable queues, and p95 latency within 10% of a matched control. Test membership removal, stop sharing, outbox replay and broker restart before adoption.
+. Repeat the link:../tests/load/README.adoc[100-rider failover test] with one update per rider per second and capped replicas. Require complete steady-state deliveries, p95 ≤1 second, zero final upload failures and recovery of each latest fix. Measure hosted services separately using provider metrics before proposing any production resizing.
+
+== Repeat an isolated stack comparison
+
+Run link:../scripts/testing/benchmark_stack.py[the local sampler] on Linux with cgroup v2, Compose v2 and the images already built locally. Keep the same other images in both arms. The driver uses a new project and random credentials each time, restricts external network access, seeds an empty database and deletes only the volumes it created. The routing provider cannot be verified from this internal network. An initial UP status for routing can precede its first upstream probe.
+
+[source,sh]
+----
+python3 -m unittest scripts.testing.test_benchmark_stack
+python3 scripts/testing/benchmark_stack.py --profile default --pairs 3 \
+  --auth-image ridersync-render-auth:test \
+  --control-ride-image rs-trial:before --candidate-ride-image rs-trial:after
+----
+
+Tag the two ride images from the same Dockerfile and use a current Auth image with a working health route. Use --profile full to measure live and full after the initial default phase. Pass --candidate-min-spare 1 instead of changing the candidate image for an independent Java idle-thread experiment. The --trial option is an abbreviated smoke check. Keep results from that mode out of the performance comparison.
+
+== Rehearse a restore and Rides image rollback
+
+Use two distinct local images. The current image starts first. The command takes a custom-format dump inside the temporary PostGIS container, restores it transactionally into a new database created from template0 and compares 100 rides, 100 participants and 300 waypoints row by row. It changes titles only in the restored copy. The gateway must return the restored titles and correct ordering on all five pages after switching the candidate to this database and again after rolling back the application image.
+
+[source,sh]
+----
+python3 scripts/testing/benchmark_stack.py --trial \
+  --auth-image ridersync-render-auth:test \
+  --control-ride-image rs-trial:after --rollback-image rs-trial:before
+----
+
+This exercises synthetic Rides records, Flyway startup and a single local gateway. A managed backup, multiple schemas across services, historical deletion obligations, media copies, retained positions and the regional cutover still require a staging drill. Never reuse the benchmark process for a production database.
+
+== Attribute Java memory in a diagnostic trial
+
+Use --trial --diagnose-java with the same two application images as the candidate. Diagnostic mode waits for ZooKeeper to listen before starting Kafka. The normal sampler retains Compose startup order. Add --profile full to include Rentals. The sampler takes final cgroup counters, stops the disposable Java services gracefully and reads HotSpot Native Memory Tracking summaries. Only numerical category totals and pause metrics leave the sampler. These figures include startup and warmup. Committed Java memory, physical RSS and cgroup working set overlap and must not be added together. The Other category may include direct buffers and unrelated allocations. It cannot isolate buffer usage. A missing HotSpot summary fails the trial.
+
+[source,sh]
+----
+python3 scripts/testing/benchmark_stack.py --trial --profile full --diagnose-java \
+  --auth-image ridersync-render-auth:test --control-ride-image rs-trial:after \
+  --service-image gps-service=ridersync-render-gps:test \
+  --service-image websocket-service=ridersync-render-realtime:test \
+  --service-image rental-service=ridersync-render-rentals:test \
+  --service-image event-service=ridersync-render-events:test
+----
+
+== Broker startup and resource comparison
+
+Local Kafka waits for the ZooKeeper TCP port before starting its normal launcher. The wait has 90 attempts with a one-second pause. The launcher still checks the session. No recurring probe is added. This prevents a slow cold start from consuming Kafka's session deadline before ZooKeeper is listening.
+
+Use locally built application images. The comparison below alternates the order of two otherwise identical Compose projects per pair. Both use the startup wait and the same heap, GC and CPU limits. The control removes -XX:TieredStopAtLevel=1 from Kafka and ZooKeeper. The candidate sets it once on each service to limit JIT compilation to C1. This comparison isolates the compiler setting even when the checkout's defaults change.
+
+[source,sh]
+----
+python3 scripts/testing/benchmark_stack.py --profile default --pairs 3 \
+  --auth-image ridersync-render-auth:test --control-ride-image ridersync-render-rides:test \
+  --compare-broker-jit
+python3 scripts/testing/benchmark_stack.py --trial --verify-broker \
+  --auth-image ridersync-render-auth:test --control-ride-image ridersync-render-rides:test
+----
+
+The second command verifies the checkout's configuration. After the five-second smoke windows a transient producer on the isolated network writes one synthetic record with acks=all. The sampler restarts the disposable Kafka container, checks that a consumer can replay the record and checks a page through the gateway. The single local broker has no redundant copy. This smoke test covers retained data on restart. Qualify sustained broker throughput and tail latency separately before applying these settings to hosted services.

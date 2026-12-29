@@ -1,15 +1,14 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/ride_model.dart';
-import '../services/api_service.dart';
+import '../services/live_location_feed.dart';
 import '../services/live_tracking_controller.dart';
-import '../widgets/app_ui.dart';
 import '../widgets/ride_map.dart';
+import '../widgets/live_frame_metrics.dart';
+import '../providers/app_providers.dart';
 import '../theme/app_theme.dart';
-import '../core/errors/exceptions.dart';
 
 class LiveTrackingScreen extends ConsumerStatefulWidget {
   final RideModel ride;
@@ -21,149 +20,140 @@ class LiveTrackingScreen extends ConsumerStatefulWidget {
 class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
     with WidgetsBindingObserver {
   final _map = MapController();
-  Timer? _timer;
-  List<dynamic> _locations = [], _riders = [];
-  bool _loading = true, _fetching = false, _active = true;
-  String? _error;
-  final _clock = Stopwatch()..start();
-  int _lastResponse = 0, _lastRiderRefresh = -15000;
-  bool _fetchingRiders = false;
+  late LiveLocationFeed _feed;
+  late (bool, String?, int, int) _status;
+  (bool, String?, int, int) get _summary =>
+      (_feed.loading, _feed.error, _feed.liveCount, _feed.count);
+  final _markers =
+      <String, ({RiderInfo? rider, bool offline, Marker marker})>{};
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _refresh();
-    _loadRiders();
-    _timer = Timer.periodic(const Duration(seconds: 3), (_) => _refresh());
+    _subscribe();
   }
 
-  Future<void> _loadRiders() async {
-    if (_fetchingRiders) return;
-    _fetchingRiders = true;
-    _lastRiderRefresh = _clock.elapsedMilliseconds;
-    try {
-      final result = await ApiService.participants(widget.ride.id);
-      if (mounted) setState(() => _riders = result);
-    } catch (_) {
-      /* Positions remain usable when names are unavailable. */
-    } finally {
-      _fetchingRiders = false;
+  void _subscribe() {
+    _feed = LiveLocationFeed(widget.ride.id)..addListener(_changed);
+    _status = _summary;
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state == null || state == AppLifecycleState.resumed) _feed.start();
+  }
+
+  void _changed() {
+    // Marker motion is rendered independently of controls and map tiles.
+    if (_feed.count == 0) _markers.clear();
+    final next = _summary;
+    if (_status != next) setState(() => _status = next);
+  }
+
+  @override
+  void didUpdateWidget(LiveTrackingScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ride.id != widget.ride.id) {
+      _feed.dispose();
+      _markers.clear();
+      _subscribe();
     }
   }
-
-  Future<void> _refresh() async {
-    if (_fetching || !_active) return;
-    _fetching = true;
-    try {
-      final result = await ApiService.liveLocations(widget.ride.id);
-      if (mounted) {
-        setState(() {
-          _locations = result;
-          _lastResponse = _clock.elapsedMilliseconds;
-          _error = null;
-        });
-        if (_clock.elapsedMilliseconds - _lastRiderRefresh >= 15000) {
-          unawaited(_loadRiders());
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = friendlyError(e);
-          // Keep an honest last fix on a network outage; permission failures
-          // must clear private positions rather than retaining cached access.
-          final transient = e is NetworkException ||
-              (e is ServerException && (e.statusCode ?? 500) >= 500);
-          _locations = transient
-              ? _locations
-                  .map((p) => {...p as Map<String, dynamic>, 'offline': true})
-                  .toList()
-              : [];
-        });
-      }
-    } finally {
-      _fetching = false;
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  String _name(dynamic p) {
-    for (final rider in _riders) {
-      if ((rider['user_id'] ?? rider['userId']) == p['user_id']) {
-        return rider['full_name'] ?? rider['fullName'] ?? 'Rider';
-      }
-    }
-    return 'Rider';
-  }
-
-  String? _avatar(dynamic p) {
-    for (final rider in _riders) {
-      if ((rider['user_id'] ?? rider['userId']) == p['user_id']) {
-        return rider['avatar_url'] ?? rider['avatarUrl'];
-      }
-    }
-    return null;
-  }
-
-  bool _offline(dynamic p) =>
-      p['offline'] == true ||
-      _clock.elapsedMilliseconds - _lastResponse > 30000;
-  double _ageSeconds(dynamic p) =>
-      (p['age_seconds'] as num? ?? 0).toDouble() +
-      (_clock.elapsedMilliseconds - _lastResponse) / 1000;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _active = state == AppLifecycleState.resumed;
-    if (_active) _refresh();
+    if (state == AppLifecycleState.resumed) {
+      _feed.start();
+    } else {
+      _feed.pause();
+      _changed();
+    }
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
-    _map.dispose();
     WidgetsBinding.instance.removeObserver(this);
+    _feed.dispose();
+    _map.dispose();
     super.dispose();
+  }
+
+  Marker _marker(
+      String id, LivePoint point, bool offline, LiveFrameMetrics? metrics) {
+    final cached = _markers[id];
+    final rider = _feed.rider(id);
+    final moved = cached != null &&
+        (cached.marker.point.latitude != point.latitude ||
+            cached.marker.point.longitude != point.longitude);
+    if (cached != null && cached.rider == rider && cached.offline == offline) {
+      if (!moved) return cached.marker;
+      // Reposition an unchanged avatar without rebuilding its image subtree.
+      // Instrumented peers still need a new probe for each painted movement.
+      if (metrics == null && cached.marker.child is! CustomPaint) {
+        final old = cached.marker;
+        final marker = Marker(
+            point: LatLng(point.latitude, point.longitude),
+            width: old.width,
+            height: old.height,
+            alignment: old.alignment,
+            rotate: old.rotate,
+            key: old.key,
+            child: old.child);
+        _markers[id] = (rider: rider, offline: offline, marker: marker);
+        return marker;
+      }
+    }
+    final name = rider?.name ?? 'Rider';
+    final marker = placeMarker(LatLng(point.latitude, point.longitude),
+        offline ? '$name · Offline · last known location' : name,
+        rider: true,
+        userId: id,
+        avatarUrl: rider?.avatar,
+        offline: offline,
+        frameProbe: moved && !offline
+            ? metrics?.onMovement(_feed.observedAt(id))
+            : null);
+    _markers[id] = (rider: rider, offline: offline, marker: marker);
+    return marker;
+  }
+
+  Widget _markerLayer(LiveFrameMetrics? metrics, String? viewer) {
+    final markers = <Marker>[];
+    _markers.removeWhere((id, _) => !_feed.contains(id));
+    for (final entry in _feed.points) {
+      final offline = _feed.error != null || entry.value.offline;
+      final peer = viewer != null && viewer.isNotEmpty && entry.key != viewer;
+      markers
+          .add(_marker(entry.key, entry.value, offline, peer ? metrics : null));
+    }
+    return MarkerLayer(markers: markers);
+  }
+
+  void _fitRiders() {
+    final points = [
+      for (final entry in _feed.points)
+        LatLng(entry.value.latitude, entry.value.longitude)
+    ];
+    if (points.length == 1) {
+      _map.move(points.first, 15);
+    } else if (points.isNotEmpty) {
+      _map.fitCamera(CameraFit.bounds(
+          bounds: LatLngBounds.fromPoints(points),
+          padding: const EdgeInsets.all(60)));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final tracking = ref.watch(liveTrackingProvider);
     final sharing = tracking.ride?.id == widget.ride.id;
-    final visibleLocations =
-        _locations.where((p) => _ageSeconds(p) <= 86400).toList();
-    final markers = visibleLocations
-        .where((p) =>
-            p['latitude'] is num &&
-            p['longitude'] is num &&
-            (p['speed_kmh'] as num? ?? 0) >= 0)
-        .map((p) => placeMarker(
-            LatLng((p['latitude'] as num).toDouble(),
-                (p['longitude'] as num).toDouble()),
-            _offline(p)
-                ? '${_name(p)} · Offline · last known location'
-                : _name(p),
-            rider: true,
-            userId: p['user_id']?.toString(),
-            avatarUrl: _avatar(p),
-            offline: _offline(p)))
-        .toList();
+    final metrics = ref.watch(liveFrameMetricsProvider);
+    final viewer =
+        metrics == null ? null : ref.watch(userProfileProvider).valueOrNull?.id;
+    final live = _feed.liveCount;
     return Scaffold(
         appBar: AppBar(title: const Text('Ride together'), actions: [
           IconButton(
               tooltip: 'Fit all riders',
-              onPressed: markers.isEmpty
-                  ? null
-                  : () {
-                      if (markers.length == 1) {
-                        _map.move(markers.first.point, 15);
-                      } else {
-                        _map.fitCamera(CameraFit.bounds(
-                            bounds: LatLngBounds.fromPoints(
-                                markers.map((m) => m.point).toList()),
-                            padding: const EdgeInsets.all(60)));
-                      }
-                    },
+              onPressed: _feed.count == 0 ? null : _fitRiders,
               icon: const Icon(Icons.center_focus_strong))
         ]),
         body: Column(children: [
@@ -175,7 +165,9 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
                     ? null
                     : LatLng(widget.ride.waypoints.first.latitude,
                         widget.ride.waypoints.first.longitude),
-                markers: markers),
+                markerLayer: ListenableBuilder(
+                    listenable: _feed,
+                    builder: (_, __) => _markerLayer(metrics, viewer))),
             Positioned(
                 top: 16,
                 left: 16,
@@ -189,14 +181,14 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
                           const SizedBox(width: 10),
                           Expanded(
                               child: Text(
-                                  _loading
+                                  _feed.loading
                                       ? 'Finding your group…'
-                                      : '${visibleLocations.where((p) => !_offline(p) && (p['speed_kmh'] as num? ?? 0) >= 0).length} live · ${visibleLocations.where((p) => _offline(p) && (p['speed_kmh'] as num? ?? 0) >= 0).length} last known',
+                                      : '$live live · ${_feed.count - live} last known',
                                   style: const TextStyle(
                                       fontWeight: FontWeight.w600))),
                           IconButton(
                               tooltip: 'Refresh positions',
-                              onPressed: _refresh,
+                              onPressed: _feed.refresh,
                               icon: const Icon(Icons.refresh))
                         ]))))
           ])),
@@ -214,10 +206,10 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
                             'Only ride members can see your location. Sharing pauses when the app goes into the background.',
                             style:
                                 TextStyle(color: AppTheme.muted, fontSize: 12)),
-                        if (_error != null || tracking.error != null)
+                        if (_feed.error != null || tracking.error != null)
                           Padding(
                               padding: const EdgeInsets.symmetric(vertical: 10),
-                              child: Text(_error ?? tracking.error!,
+                              child: Text(_feed.error ?? tracking.error!,
                                   style: const TextStyle(
                                       color: AppTheme.accentCrimson))),
                         const SizedBox(height: 16),
@@ -230,7 +222,7 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
                                     } else {
                                       await tracking.start(widget.ride);
                                     }
-                                    await _refresh();
+                                    await _feed.refresh();
                                   },
                             icon: Icon(sharing
                                 ? Icons.location_off_outlined

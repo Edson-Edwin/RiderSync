@@ -133,6 +133,8 @@ services:
       type: web
       name: ridersync-auth
       envVarKey: INTERNAL_API_TOKEN
+  - key: AUTH_IDENTITY_MODE
+    value: database
   - key: AUTH_SERVICE_URL
     fromService:
       type: web

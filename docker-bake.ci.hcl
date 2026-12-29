@@ -1,5 +1,5 @@
 // Images are loaded into the isolated test runner; nothing is published.
-group "hybrid" { targets = ["auth", "rides", "rentals", "events", "chat", "gps", "realtime"] }
+group "hybrid" { targets = ["auth", "rides", "rentals", "events", "chat", "gps", "realtime", "go-auth", "go-ride", "go-rental", "schema-migration"] }
 group "realtime-suite" { targets = ["chat", "gps", "realtime", "notifications", "gateway"] }
 group "mobile-suite" { targets = ["auth", "rides", "rentals", "events", "chat", "gps", "realtime", "media-mobile"] }
 
@@ -81,4 +81,39 @@ target "gateway" {
   tags = ["ridersync-render-gateway:test"]
   cache-from = ["type=gha,scope=ci-gateway"]
   cache-to = ["type=gha,scope=ci-gateway,mode=max,ignore-error=true"]
+}
+
+target "schema-migration" {
+  context = "."
+  dockerfile = "deploy/go-migration/Dockerfile.migrate"
+  tags = ["ridersync-schema-migration:local"]
+  cache-from = ["type=gha,scope=ci-schema-migration"]
+  cache-to = ["type=gha,scope=ci-schema-migration,mode=max,ignore-error=true"]
+}
+
+target "go-auth" {
+  context = "."
+  dockerfile = "deploy/go-migration/Dockerfile"
+  args = { SERVICE = "auth-service" }
+  tags = ["ridersync-auth-go:local"]
+  cache-from = ["type=gha,scope=ci-go-auth"]
+  cache-to = ["type=gha,scope=ci-go-auth,mode=max,ignore-error=true"]
+}
+
+target "go-ride" {
+  context = "."
+  dockerfile = "deploy/go-migration/Dockerfile"
+  args = { SERVICE = "ride-service" }
+  tags = ["ridersync-ride-go:local"]
+  cache-from = ["type=gha,scope=ci-go-ride"]
+  cache-to = ["type=gha,scope=ci-go-ride,mode=max,ignore-error=true"]
+}
+
+target "go-rental" {
+  context = "."
+  dockerfile = "deploy/go-migration/Dockerfile"
+  args = { SERVICE = "rental-service" }
+  tags = ["ridersync-rental-go:local"]
+  cache-from = ["type=gha,scope=ci-go-rental"]
+  cache-to = ["type=gha,scope=ci-go-rental,mode=max,ignore-error=true"]
 }

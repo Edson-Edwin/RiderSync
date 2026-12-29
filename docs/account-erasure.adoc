@@ -1,0 +1,66 @@
+= Account erasure on shared PostgreSQL
+
+Auth owns the administrator request, account lock, deletion receipt, audit record and notification outbox. Rides, Rentals, Events and Chat own the SQL that locks or changes their records. Their versioned functions run inside Auth's existing transaction using their owner's privileges. Each mutation function uses a fixed search path and revokes public execution. Read views expose the identifiers used for reconciliation.
+
+When a rental is active or a paid ticket needs resolution, the owner returns the affected identifier. Auth returns 409 and rolls back the entire transaction, including changes made by earlier owners. Legacy orphan repair retains those financial records and files support cases. The repair worker uses the owners' versioned views to discover candidates. Rides locks the organizer's rooms while Chat removes their messages. The existing Rides foreign keys cascade when Auth deletes the account. The client may retry after a lost reply using the original account ID.
+
+== Rollout and rollback
+
+. On the shared PostgreSQL 15+ deployment, apply the Rides and Rentals V51 migrations and the Events 051 migration. Restart the updated Chat service once to install its contract. Preserve Auth's account-write guards and the Rides foreign keys to Auth when moving a schema.
+. If Auth uses a dedicated database role, grant it access to the contracts listed below. Use trusted migration roles to own the functions and service schemas. Only those roles should have CREATE on the schemas used in function search paths. Deployments using one shared database role already own these objects.
+. From Auth's database, verify that all four functions are present and that `rides_schema.erasure_ready_v1()` returns true. Rides V10 and V11 create their four Auth foreign keys only when Auth is present during migration.
+. Roll out Auth. Its existing `account.deletion.required-tables` configuration still defines which owners are mandatory. Missing contracts on required owners or on detected legacy owners return 503. With the default configuration, this also prevents a partial deletion when services use different databases.
+. To roll back Auth, keep all four owner migrations installed. The old coordinator can use the existing table layouts. When an owner needs to change a table layout, finish rolling out the new Auth coordinator and drain old instances before applying an incompatible migration.
+
+[source,sql]
+----
+SELECT to_regprocedure('rides_schema.lock_erasure_rooms_v1(uuid)'),
+       to_regprocedure('rental_schema.erase_account_v1(uuid,boolean)'),
+       to_regprocedure('events_schema.erase_account_v1(uuid,boolean)'),
+       to_regprocedure('chat_schema.erase_account_v1(uuid,uuid[])'),
+       rides_schema.erasure_ready_v1();
+----
+
+When deploying on a database that has previously run the microservices and club migration lines, follow the existing out-of-order upgrade procedure for the lower-numbered Flyway migrations. Separate databases need a durable cross-database erasure workflow before enabling account deletion there.
+
+== Live position erasure
+
+With the shared realtime authority, install Rides V52 and V53 before enabling
+the coordinated switch. Give a separate Auth runtime role execute access to
+`rides_schema.lock_live_erasure_v1(uuid)`. The function locks affected memberships.
+Auth erases the rider's live state, including the sharing session, or the entire
+room for an organizer deletion. It broadcasts revocation and keeps a temporary
+fence against late writes. Redis failure aborts deletion. If PostgreSQL later
+rolls back, sharing remains stopped. Direct manual SQL deletes bypass this path.
+See link:../services/ride-service/realtime-authority.adoc[the migration and rollout guide].
+
+== Grants for a dedicated coordinator role
+
+Run the following as the objects' owner or as a database administrator in psql with `-v auth_runtime=<role>`. Auth also needs its usual rights in its own schema. After draining all older Auth replicas, review and remove any cross-service table grants previously used solely for deletion.
+
+[source,sql]
+----
+GRANT USAGE ON SCHEMA rides_schema,rental_schema,events_schema,chat_schema TO :"auth_runtime";
+GRANT SELECT ON rides_schema.erasure_rooms_v1,rental_schema.erasure_accounts_v1,
+    events_schema.erasure_accounts_v1,chat_schema.erasure_rooms_v1,chat_schema.erasure_accounts_v1
+    TO :"auth_runtime";
+GRANT EXECUTE ON FUNCTION rides_schema.erasure_ready_v1(),rides_schema.lock_erasure_rooms_v1(uuid),
+    rental_schema.erase_account_v1(uuid,boolean),events_schema.erase_account_v1(uuid,boolean),
+    chat_schema.erase_account_v1(uuid,uuid[]),chat_schema.erase_room_v1(text)
+    TO :"auth_runtime";
+----
+
+== Repair a Rides-first installation
+
+An installation that migrated Rides before creating Auth may lack the original cascade constraints. The coordinator returns 503 until all four exist. Confirm that the shared Auth database is authoritative for the ride records before attaching foreign keys. Identify the missing constraints, resolve historic orphan rows using the Rides V10 and V11 policies, then add and validate the missing foreign keys. Use a maintenance window appropriate for the table sizes. Each foreign key references `auth_schema.users(id) ON DELETE CASCADE`.
+
+[cols="1,1,1", options="header"]
+|===
+|Table in rides_schema |Column |Constraint name
+|rides |creator_id |creator_account
+|ride_participants |user_id |participant_account
+|ride_location_snapshots |user_id |snapshot_account
+|rider_statuses |user_id |rider_status_account
+|===
+
+Verify `rides_schema.erasure_ready_v1()` using the Auth runtime role before resuming deletion requests.

@@ -226,7 +226,7 @@ function InnerApp() {
           <Route path="/rides/:rideId?" element={
             <ProtectedRoute>
               <div className="page-container-responsive" style={{ maxWidth: '1280px' }}>
-                <RidesRouteWrapper
+                <RidesRouteWrapper key={user?.id}
                   initialJoinCode={pendingJoinCode}
                   onClearJoinCode={() => rememberInvite(null)}
                   onOpenMapWithRide={ride => navigate(`/maps/${ride.id}`)}

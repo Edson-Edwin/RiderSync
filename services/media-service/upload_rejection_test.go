@@ -55,7 +55,7 @@ func TestUnauthorizedUploadDrainsBodyBeforeReplying(t *testing.T) {
 			req.Header.Set("Authorization", authorization)
 			recorder := httptest.NewRecorder()
 			writer := uploadDrainResponse{recorder, t, reader, int64(len(body))}
-			handleUpload(writer, req)
+			mediaAPI{directory: dir}.handleUpload(writer, req)
 			if recorder.Code != http.StatusUnauthorized {
 				t.Fatalf("status = %d, want 401", recorder.Code)
 			}
@@ -72,7 +72,7 @@ func TestUnauthorizedUploadDrainIsSizeBounded(t *testing.T) {
 	reader := &uploadCountingReader{reader: uploadEndlessReader{}}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/media/upload", io.NopCloser(reader))
 	recorder := httptest.NewRecorder()
-	handleUpload(recorder, req)
+	mediaAPI{}.handleUpload(recorder, req)
 	if recorder.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d, want 413", recorder.Code)
 	}

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"github.com/redis/go-redis/v9"
 	"math"
+	"os"
+	"strings"
 	"time"
 )
 
@@ -22,6 +24,17 @@ type GPSLocation struct {
 // Redis mode is request-driven: AppSail never needs to run a background consumer.
 // Kafka mode remains available for existing always-on installations.
 func TelemetryMode() (string, error) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("REALTIME_AUTHORITY_ENABLED"))) {
+	case "", "true", "false":
+	default:
+		return "", fmt.Errorf("REALTIME_AUTHORITY_ENABLED must be true or false")
+	}
+	if LiveAuthorityEnabled() {
+		if Env("TELEMETRY_MODE", "redis") != "redis" {
+			return "", fmt.Errorf("live authority requires TELEMETRY_MODE=redis")
+		}
+		return "redis", nil
+	}
 	mode := Env("TELEMETRY_MODE", "kafka")
 	if mode != "redis" && mode != "kafka" {
 		return "", fmt.Errorf("TELEMETRY_MODE must be redis or kafka")

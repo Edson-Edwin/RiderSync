@@ -1,0 +1,263 @@
+{
+  "candidate_hashes": {
+    "auth-service": "f581946048ddb463356a0b6a085f5f4425bd6a51c02985c5b538ffb24f998b25",
+    "chat-service": "63f3b2e21841392b6b052f1b770e9505e34c18b9595e7d23cb9497cc571c6360",
+    "gps-service": "689d0c7ee6ae1b76e3ed4d69c29f4503e46f033bfe9bde296ae6d9c83d19d628",
+    "media-service": "7c120f71b23c45122b981bd6a34ce87b75d274d3b8a1e981ea903cf2c41f8b59",
+    "rental-service": "460ced83f37242a92866923cd860c973c67ca1ddb7345d65c0d7015332e59551",
+    "ride-service": "ba2e6a5a435e16b12962a1d1a805b7327e90f7e7915bf6673e57d6ac64ca2a79",
+    "routing-service": "ef99c9b66dcbb63692eb2b4c9a36f615e4a2083d55f9f1ba00440bcb0b77b353",
+    "websocket-service": "642b06b6e68cdd258da0825b949525ea985a3a30d68d47026f99d1c0dd4ae772"
+  },
+  "contracts": {
+    "receipts": 6,
+    "refresh": true,
+    "revoked_denied": true
+  },
+  "mounted_sha256": {
+    "auth-service": "5a718e060c6ea6fea1f8959f2d7c6e762ad461a912aacb313b42317c755d9638",
+    "chat-service": "63f3b2e21841392b6b052f1b770e9505e34c18b9595e7d23cb9497cc571c6360",
+    "gps-service": "689d0c7ee6ae1b76e3ed4d69c29f4503e46f033bfe9bde296ae6d9c83d19d628",
+    "media-service": "7c120f71b23c45122b981bd6a34ce87b75d274d3b8a1e981ea903cf2c41f8b59",
+    "rental-service": "c889beec68ea9887c4c5bd9d5258601134f5d94fae00e2ba6f2b9fd820a97219",
+    "ride-service": "7f2773a3a45f6aedc0a4cd94ec390405cc18ed713014b7e7a2c6ed0062b65053",
+    "routing-service": "ef99c9b66dcbb63692eb2b4c9a36f615e4a2083d55f9f1ba00440bcb0b77b353",
+    "websocket-service": "642b06b6e68cdd258da0825b949525ea985a3a30d68d47026f99d1c0dd4ae772"
+  },
+  "obscura_gateway": true,
+  "revision": "9bfd36e0e3f6e311d834f5e3314c44c4bde9ee81",
+  "round_trip": true,
+  "schema_checks": 41,
+  "schema_differences": [],
+  "settled_idle_go": {
+    "max_cores": 0.11966,
+    "max_mib": 383.613,
+    "mean_cores": 0.02508,
+    "mean_mib": 377.944,
+    "samples": 61,
+    "seconds": 60.0,
+    "services": {
+      "ai-service": {
+        "max_cores": 0.00177,
+        "max_mib": 38.453,
+        "mean_cores": 0.00127,
+        "mean_mib": 38.453
+      },
+      "auth-service": {
+        "max_cores": 0.00108,
+        "max_mib": 7.566,
+        "mean_cores": 0.00013,
+        "mean_mib": 7.12
+      },
+      "chat-service": {
+        "max_cores": 0.00026,
+        "max_mib": 3.34,
+        "mean_cores": 0.0,
+        "mean_mib": 3.34
+      },
+      "event-service": {
+        "max_cores": 0.00241,
+        "max_mib": 6.703,
+        "mean_cores": 0.00123,
+        "mean_mib": 5.598
+      },
+      "frontend": {
+        "max_cores": 0.0,
+        "max_mib": 2.703,
+        "mean_cores": 0.0,
+        "mean_mib": 2.703
+      },
+      "gateway": {
+        "max_cores": 0.00026,
+        "max_mib": 6.328,
+        "mean_cores": 3e-05,
+        "mean_mib": 6.32
+      },
+      "gps-service": {
+        "max_cores": 0.00185,
+        "max_mib": 4.191,
+        "mean_cores": 3e-05,
+        "mean_mib": 3.773
+      },
+      "kafka": {
+        "max_cores": 0.01471,
+        "max_mib": 152.957,
+        "mean_cores": 0.00559,
+        "mean_mib": 151.184
+      },
+      "media-service": {
+        "max_cores": 2e-05,
+        "max_mib": 1.77,
+        "mean_cores": 0.0,
+        "mean_mib": 1.77
+      },
+      "notification-service": {
+        "max_cores": 0.00208,
+        "max_mib": 3.484,
+        "mean_cores": 0.00015,
+        "mean_mib": 2.804
+      },
+      "postgres": {
+        "max_cores": 0.0631,
+        "max_mib": 74.625,
+        "mean_cores": 0.00712,
+        "mean_mib": 73.676
+      },
+      "redis": {
+        "max_cores": 0.04345,
+        "max_mib": 9.93,
+        "mean_cores": 0.00868,
+        "mean_mib": 5.244
+      },
+      "rental-service": {
+        "max_cores": 0.00046,
+        "max_mib": 3.98,
+        "mean_cores": 7e-05,
+        "mean_mib": 3.818
+      },
+      "ride-service": {
+        "max_cores": 0.00118,
+        "max_mib": 4.77,
+        "mean_cores": 0.00011,
+        "mean_mib": 4.288
+      },
+      "routing-service": {
+        "max_cores": 0.0007,
+        "max_mib": 2.812,
+        "mean_cores": 2e-05,
+        "mean_mib": 2.311
+      },
+      "websocket-service": {
+        "max_cores": 0.00318,
+        "max_mib": 5.004,
+        "mean_cores": 5e-05,
+        "mean_mib": 4.588
+      },
+      "zookeeper": {
+        "max_cores": 0.00147,
+        "max_mib": 61.391,
+        "mean_cores": 0.00059,
+        "mean_mib": 60.955
+      }
+    }
+  },
+  "settled_idle_java": {
+    "max_cores": 0.12489,
+    "max_mib": 1248.008,
+    "mean_cores": 0.0328,
+    "mean_mib": 1242.637,
+    "samples": 61,
+    "seconds": 60.001,
+    "services": {
+      "ai-service": {
+        "max_cores": 0.00181,
+        "max_mib": 38.445,
+        "mean_cores": 0.00117,
+        "mean_mib": 38.445
+      },
+      "auth-service": {
+        "max_cores": 0.00641,
+        "max_mib": 252.164,
+        "mean_cores": 0.00216,
+        "mean_mib": 251.444
+      },
+      "chat-service": {
+        "max_cores": 0.00012,
+        "max_mib": 3.305,
+        "mean_cores": 0.0,
+        "mean_mib": 3.305
+      },
+      "event-service": {
+        "max_cores": 0.01172,
+        "max_mib": 5.691,
+        "mean_cores": 0.00136,
+        "mean_mib": 5.086
+      },
+      "frontend": {
+        "max_cores": 0.0,
+        "max_mib": 2.703,
+        "mean_cores": 0.0,
+        "mean_mib": 2.703
+      },
+      "gateway": {
+        "max_cores": 0.00044,
+        "max_mib": 6.812,
+        "mean_cores": 3e-05,
+        "mean_mib": 6.519
+      },
+      "gps-service": {
+        "max_cores": 3e-05,
+        "max_mib": 3.691,
+        "mean_cores": 0.0,
+        "mean_mib": 3.691
+      },
+      "kafka": {
+        "max_cores": 0.01867,
+        "max_mib": 153.391,
+        "mean_cores": 0.00657,
+        "mean_mib": 151.745
+      },
+      "media-service": {
+        "max_cores": 3e-05,
+        "max_mib": 1.77,
+        "mean_cores": 0.0,
+        "mean_mib": 1.77
+      },
+      "notification-service": {
+        "max_cores": 0.00062,
+        "max_mib": 3.73,
+        "mean_cores": 0.00015,
+        "mean_mib": 2.822
+      },
+      "postgres": {
+        "max_cores": 0.07363,
+        "max_mib": 132.453,
+        "mean_cores": 0.00773,
+        "mean_mib": 130.537
+      },
+      "redis": {
+        "max_cores": 0.04516,
+        "max_mib": 9.902,
+        "mean_cores": 0.00923,
+        "mean_mib": 5.494
+      },
+      "rental-service": {
+        "max_cores": 0.00863,
+        "max_mib": 249.883,
+        "mean_cores": 0.00207,
+        "mean_mib": 249.458
+      },
+      "ride-service": {
+        "max_cores": 0.00525,
+        "max_mib": 322.551,
+        "mean_cores": 0.00161,
+        "mean_mib": 322.276
+      },
+      "routing-service": {
+        "max_cores": 0.00088,
+        "max_mib": 2.527,
+        "mean_cores": 2e-05,
+        "mean_mib": 2.335
+      },
+      "websocket-service": {
+        "max_cores": 2e-05,
+        "max_mib": 4.508,
+        "mean_cores": 0.0,
+        "mean_mib": 4.505
+      },
+      "zookeeper": {
+        "max_cores": 0.00157,
+        "max_mib": 61.293,
+        "mean_cores": 0.00068,
+        "mean_mib": 60.501
+      }
+    }
+  },
+  "visibility": {
+    "explicit_restart": true,
+    "late_writes_hidden": true,
+    "readers": 4,
+    "removed_member_denied": true,
+    "two_members": true
+  }
+}

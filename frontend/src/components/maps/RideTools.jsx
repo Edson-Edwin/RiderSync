@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
 import { apiFetch } from "../../api";
+import { rideRole } from "../../lib/rideRoles";
 import useDialogAccessibility from "../../hooks/useDialogAccessibility";
 import "./RideTools.css";
 
@@ -15,9 +16,22 @@ const labels = {
 export function RiderDetails({ rider, connection, onClose }) {
   const [now, setNow] = useState(performance.now());
   useEffect(() => {
-    const timer = setInterval(() => setNow(performance.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+    if (!rider?.id) return;
+    let timer;
+    const tick = () => setNow(performance.now());
+    const refresh = () => {
+      clearInterval(timer);
+      if (document.hidden) return;
+      tick();
+      timer = setInterval(tick, 1000);
+    };
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [rider?.id]);
   if (!rider) return null;
   return (
     <aside className="rider-details" aria-label="Selected rider details">
@@ -48,33 +62,47 @@ export default function RideTools({ ride, userId, waypoints }) {
   const [open, setOpen] = useState(false),
     [sharing, setSharing] = useState(false),
     [busy, setBusy] = useState(false),
-    [message, setMessage] = useState("");
+    [message, setMessage] = useState(""),
+    [statusMessage, setStatusMessage] = useState("");
   const [selected, setSelected] = useState(0),
     dialog = useRef(null),
     client = useQueryClient();
   useDialogAccessibility(sharing, () => setSharing(false), dialog);
-  const { data: statuses = [], error: statusError } = useQuery({
-    queryKey: ["ride-statuses", ride.id, userId],
-    queryFn: async () => {
-      const data = await apiFetch(`/rides/${ride.id}/statuses`);
-      if (!Array.isArray(data)) throw new Error("Rider statuses are temporarily unavailable.");
-      return data;
+  const member = !ride.rosterError && Boolean(rideRole(ride, userId));
+  const statusKey = ["ride-statuses", ride.id, userId, member];
+  const { data, error: statusError } = useQuery({
+    queryKey: statusKey,
+    enabled: member,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      try {
+        const rows = await apiFetch(`/rides/${ride.id}/statuses`, { signal });
+        if (!Array.isArray(rows)) throw new Error("Rider statuses are temporarily unavailable.");
+        return rows;
+      } catch (error) {
+        if ([401, 403, 404].includes(error.status)) return null;
+        throw error;
+      }
     },
     refetchInterval: 5000,
     retry: 1,
   });
+  const canShareStatus = member && !statusError && Array.isArray(data);
+  const statuses = canShareStatus ? data : [];
   const setStatus = async (status) => {
+    if (!canShareStatus || busy) return;
     setBusy(true);
-    setMessage("");
+    setStatusMessage("");
     try {
       await apiFetch(`/rides/${ride.id}/statuses/me`, {
         method: "PUT",
         body: JSON.stringify({ status }),
       });
       await client.invalidateQueries({ queryKey: ["ride-statuses", ride.id] });
-      setMessage(`Shared: ${labels[status]}`);
+      setStatusMessage(`Shared: ${labels[status]}`);
     } catch (e) {
-      setMessage(e.message);
+      if ([401, 403, 404].includes(e.status)) client.setQueryData(statusKey, null);
+      setStatusMessage(e.message);
     } finally {
       setBusy(false);
     }
@@ -114,8 +142,8 @@ export default function RideTools({ ride, userId, waypoints }) {
       {open && (
         <section aria-label="Ride coordination">
           <h2>Ride coordination</h2>
-          {statusError && <p role="alert">{statusError.message}</p>}
-          <div className="quick-statuses">
+          {member && statusError && <p role="alert">{statusError.message}</p>}
+          {canShareStatus && <><div className="quick-statuses">
             {Object.entries(labels).map(([key, label]) => (
               <button key={key} disabled={busy} onClick={() => setStatus(key)}>
                 {label}
@@ -137,6 +165,8 @@ export default function RideTools({ ride, userId, waypoints }) {
               </li>
             ))}
           </ul>
+          {statusMessage && <p role="status">{statusMessage}</p>}
+          </>}
           <button disabled={!point} onClick={() => setSharing(true)}>
             Share meeting point
           </button>

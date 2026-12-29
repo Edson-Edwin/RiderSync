@@ -1,0 +1,5 @@
+# Apply before a ride-service downgrade and remove after all replicas support receipts.
+services:
+  gateway:
+    volumes:
+      - ./gateway/release/hold-publication.map:/etc/nginx/ridersync-release/hold-publication.map:ro

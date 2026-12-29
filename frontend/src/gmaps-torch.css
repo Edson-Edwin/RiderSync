@@ -1,7 +1,8 @@
 /* Google Maps Style Live Rider Location Torch / Beam Indicator */
 
 .gmaps-rider-wrapper {
-  position: relative;
+  /* MapLibre translates each marker from the same map origin. */
+  position: absolute;
   width: 36px;
   height: 36px;
   display: flex;

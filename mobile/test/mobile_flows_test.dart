@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'package:latlong2/latlong.dart';
+import 'package:roadsync_mobile/services/api_service.dart';
+import 'package:roadsync_mobile/core/errors/exceptions.dart';
 import 'package:roadsync_mobile/screens/create_ride_screen.dart';
 import 'package:roadsync_mobile/screens/event_details_screen.dart';
 import 'package:roadsync_mobile/screens/profile_screen.dart';
@@ -37,7 +39,8 @@ final ride = {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
-    FlutterSecureStorage.setMockInitialValues({'access_token': 'access'});
+    FlutterSecureStorage.setMockInitialValues(
+        {'access_token': 'test.eyJzdWIiOiJyaWRlciJ9.signature'});
     ApiClient.setBaseUrl('http://localhost/api/v1');
   });
   tearDown(() {
@@ -141,7 +144,8 @@ void main() {
     await tester.tap(find.text('Join ride'));
     await tester.pumpAndSettle();
     expect(submittedCode, 'aB3xY7kQ');
-    final details = tester.widget<RideDetailsScreen>(find.byType(RideDetailsScreen));
+    final details =
+        tester.widget<RideDetailsScreen>(find.byType(RideDetailsScreen));
     expect(details.ride.id, ride['id']);
     expect(tester.takeException(), isNull);
   });
@@ -572,6 +576,33 @@ void main() {
     expect(find.text('Ride details'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets(
+      'reopened planner retries a lost response and opens the existing ride',
+      (tester) async {
+    final keys = <String>[];
+    ApiClient.client = MockClient((req) async {
+      if (req.method == 'POST' && req.url.path.endsWith('/rides')) {
+        keys.add(req.headers['Idempotency-Key']!);
+        if (keys.length == 1) throw http.ClientException('lost response');
+        return response(ride);
+      }
+      if (req.url.path.endsWith('/rides/ride-1')) return response(ride);
+      if (req.url.path.endsWith('/membership')) {
+        return response({'member': true, 'user_id': 'me'});
+      }
+      return defaults(req);
+    });
+    await expectLater(ApiService.createRide({'title': 'Sunday coast ride'}),
+        throwsA(isA<NetworkException>()));
+    await host(tester, const CreateRideScreen());
+    await tester.tap(find.text('Retry previous publication'));
+    await tester.pumpAndSettle();
+    expect(keys, hasLength(2));
+    expect(keys.first, keys.last);
+    expect(find.text('Ride details'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('stale departure and server rejection keep the route editable',
       (tester) async {
     var now = DateTime(2026, 11, 19, 23, 55);

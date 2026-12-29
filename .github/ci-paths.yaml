@@ -1,19 +1,78 @@
-# Shared dependencies deliberately select every affected service.
+# A change to selection or orchestration exercises every main CI lane.
+full:
+- .github/workflows/ci.yml
+- .github/ci-paths.yaml
+- scripts/ci/plan.py
+pipeline:
+- tests/load/*migration*.py
+- tests/load/build_migration.sh
+- tests/load/obscura_gateway.py
+- tests/load/five_riders.py
+- deploy/go-migration/**
+- .github/workflows/*.yml
+- .github/workflows/*.yaml
+- .github/*paths.yaml
+- scripts/ci/**
+- scripts/india_candidate.py
+- scripts/live_scaling.py
+- scripts/testing/test_live_scaling.py
+- scripts/testing/compare_live.py
+- scripts/testing/test_compare_live.py
+- scripts/testing/benchmark_stack.py
+- scripts/testing/test_benchmark_stack.py
+- scripts/testing/test_release_routes.py
+- deploy/catalyst/**
+- deploy/aiven/topics.json
+- render.hybrid*.yaml
+- .env.hybrid.example
+- services/*/Dockerfile
+- services/*/go.mod
 frontend:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - frontend/**
+- '!**/AGENTS.md'
+- '!frontend/src/**/*.test.js'
+- '!frontend/src/**/*.test.jsx'
+- '!frontend/src/setupTests.js'
+frontend-unit:
+- frontend/src/**/*.test.js
+- frontend/src/**/*.test.jsx
+- frontend/src/setupTests.js
 python:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/ai-service/**
+- '!**/AGENTS.md'
+browser_publication:
+- frontend/scripts/browser-publication.cjs
+- frontend/src/api.js
+- frontend/src/apiRouting.js
+- frontend/src/lib/ridePublication.js
+- frontend/src/lib/accountRideDraft.js
+- frontend/src/components/rides/CreateRideForm.jsx
+- frontend/src/components/rides/RidePublicationRecovery.jsx
+- frontend/src/components/rides/AccountRideDraft.jsx
+- frontend/src/components/maps/GeospatialExplorer.jsx
+- frontend/vite.config.js
+- frontend/package*.json
+- services/ride-service/src/main/java/com/ridersync/rides/controller/RideController.java
+- services/ride-service/src/main/java/com/ridersync/rides/dto/RideDto.java
+- services/ride-service/src/main/java/com/ridersync/rides/service/PublicationIntent.java
+- services/ride-service/src/main/java/com/ridersync/rides/service/RidePublication.java
+- services/ride-service/src/main/java/com/ridersync/rides/service/RidePlanRules.java
+- services/ride-service/src/main/java/com/ridersync/rides/service/RideService.java
+- services/ride-service/src/main/java/com/ridersync/rides/service/RideDraftService.java
+- services/ride-service/src/main/java/com/ridersync/rides/security/**
+- services/ride-service/src/main/resources/db/migration/*publication*.sql
+- services/auth-service/src/main/java/com/ridersync/auth/controller/AuthController.java
+- services/auth-service/src/main/java/com/ridersync/auth/security/JwtAuthenticationFilter.java
+- mobile/lib/services/ride_publication_service.dart
+- mobile/lib/services/ride_draft_service.dart
+- gateway/nginx*.conf
+- gateway/templates/default.conf.template
+- gateway/release/hold-publication.map
+- deploy/compose.hold-ride-publication.yaml
+- tests/render/smoke.py
+- tests/render/publication_recovery.py
 hybrid:
-- .github/**
-- scripts/ci/**
+- deploy/go-migration/**
 - docker-bake.ci.hcl
 - .dockerignore
 - services/auth-service/**
@@ -24,13 +83,18 @@ hybrid:
 - services/chat-service/**
 - services/gps-service/**
 - services/websocket-service/**
-- tests/render/**
-- deploy/**
+- tests/render/smoke.py
+- tests/render/publication_recovery.py
+- tests/render/hybrid_checks.py
+- deploy/aiven/**
+- deploy/catalyst/.env.example
 - render*.yaml
 - .env.hybrid.example
+- '!services/**/*_test.go'
+- '!services/*/src/test/**'
+- '!**/AGENTS.md'
 realtime:
-- .github/**
-- scripts/ci/**
+- deploy/compose.hold-ride-publication.yaml
 - docker-bake.ci.hcl
 - .dockerignore
 - services/platform/**
@@ -39,109 +103,89 @@ realtime:
 - services/websocket-service/**
 - services/notification-service/**
 - gateway/**
-- tests/render/**
-- deploy/**
+- tests/render/smoke.py
+- tests/render/publication_recovery.py
+- tests/render/realtime_smoke.py
+- tests/load/authority_stack.py
+- tests/load/realtime_failover.py
+- tests/load/peak/**
+- tests/load/realtime_peak.py
+- tests/load/websocket-load.js
+- deploy/aiven/**
+- deploy/catalyst/.env.example
 - render*.yaml
+- '!services/**/*_test.go'
+- '!services/*/src/test/**'
+- '!**/AGENTS.md'
 catalyst:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
+# The release comparison also runs independently of the CI baseline.
+- .github/workflows/ci.yml
+- .github/ci-paths.yaml
+- scripts/ci/plan.py
 - .dockerignore
 - services/gps-service/**
 - services/platform/**
 - deploy/catalyst/**
 - go.work
 - go.work.sum
-platform:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
-- services/platform/**
-- services/platform/**
+- '!services/**/*_test.go'
+- '!services/*/src/test/**'
+- '!**/AGENTS.md'
+all-go:
 - go.work
 - go.work.sum
+- scripts/ci/download-go-modules.sh
+platform:
+- services/platform/**
+- '!**/AGENTS.md'
 chat-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/chat-service/**
 - services/platform/**
-- go.work
-- go.work.sum
+- '!**/AGENTS.md'
+- '!services/platform/**/*_test.go'
 event-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/event-service/**
-- services/platform/**
-- go.work
-- go.work.sum
+- '!**/AGENTS.md'
 gps-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/gps-service/**
 - services/platform/**
-- go.work
-- go.work.sum
+- '!**/AGENTS.md'
+- '!services/platform/**/*_test.go'
 media-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/media-service/**
-- services/platform/**
-- go.work
-- go.work.sum
+- '!**/AGENTS.md'
 notification-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/notification-service/**
 - services/platform/**
-- go.work
-- go.work.sum
+- '!**/AGENTS.md'
+- '!services/platform/**/*_test.go'
 routing-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/routing-service/**
-- services/platform/**
-- go.work
-- go.work.sum
+- '!**/AGENTS.md'
 websocket-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/websocket-service/**
 - services/platform/**
-- go.work
-- go.work.sum
+- '!**/AGENTS.md'
+- '!services/platform/**/*_test.go'
+all-java:
+- pom.xml
+- scripts/ci/maven-central-mirror.xml
+- scripts/ci/download-go-modules.sh
+- services/platform/**
+- deploy/go-migration/**
+- '!services/platform/**/*_test.go'
+- '!**/AGENTS.md'
 auth-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/auth-service/**
-- pom.xml
+- services/ride-service/src/main/resources/db/migration/**
+- services/rental-service/src/main/resources/db/migration/V51__account_erasure_contract.sql
+- services/event-service/migrations/051_account_erasure_contract.up.sql
+- services/chat-service/account_erasure_v1.sql
+- '!**/AGENTS.md'
 rental-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/rental-service/**
-- pom.xml
+- '!**/AGENTS.md'
 ride-service:
-- .github/**
-- scripts/ci/**
-- docker-bake.ci.hcl
-- .dockerignore
 - services/ride-service/**
-- pom.xml
+- services/auth-service/src/main/resources/db/migration/**
+- '!**/AGENTS.md'

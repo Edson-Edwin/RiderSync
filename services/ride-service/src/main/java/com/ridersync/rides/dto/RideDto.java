@@ -21,6 +21,18 @@ import java.util.UUID;
 
 public class RideDto {
 
+    public record MapRide(UUID id, UUID creatorId, String title, String privacy, String status,
+                          String updatedAt, List<WaypointResponse> waypoints) {}
+
+    public record MapParticipant(UUID userId, String fullName, String avatarUrl, String role, String status) {
+        public static MapParticipant from(ParticipantResponse person) {
+            return new MapParticipant(person.getUserId(), person.getFullName(), person.getAvatarUrl(),
+                    person.getRole(), person.getStatus());
+        }
+    }
+
+    public record ParticipantName(UUID userId, String fullName) {}
+
     public static class WaypointRequest {
         public static final String INVALID_ORDER = "Give every stop a unique, nonnegative integer sequence_order.";
 

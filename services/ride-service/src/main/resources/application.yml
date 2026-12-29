@@ -58,8 +58,20 @@ spring:
 graphhopper:
   url: ${GRAPHHOPPER_URL:http://localhost:8989}
 
+ridersync:
+  map-pilot:
+    enabled: ${RIDERSYNC_MAP_PILOT_ENABLED:false}
+
 auth-service:
+  identity-mode: ${AUTH_IDENTITY_MODE:http}
+  identity-jdbc-url: ${AUTH_IDENTITY_JDBC_URL:}
+  identity-jdbc-username: ${AUTH_IDENTITY_JDBC_USERNAME:${spring.datasource.username}}
+  identity-jdbc-password: ${AUTH_IDENTITY_JDBC_PASSWORD:${spring.datasource.password}}
   url: ${AUTH_SERVICE_URL:http://auth-service:8081}
 
 jwt:
   secret: ${JWT_SECRET}
+
+realtime:
+  authority:
+    enabled: ${REALTIME_AUTHORITY_ENABLED:false}

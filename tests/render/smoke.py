@@ -5,12 +5,17 @@ Docker and network access are required. Email/routing use HTTP fixtures, never
 production credentials. The database, Kafka and Redis are real isolated servers.
 All containers/network created by this script are removed even on failure.
 """
+from publication_recovery import book_after_lost_response, publish_after_lost_response, rsvp_after_lost_response
+
 import argparse
+import os
+import socket
 import datetime as dt
 import json
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -77,15 +82,77 @@ def request(base, path, body=None, token=None, method=None, headers=None):
 def ok(base, path, body=None, token=None, method=None, headers=None):
     status, result = request(base, path, body, token, method, headers)
     if status not in (200, 201, 204):
-        raise AssertionError(f'{method or "GET"} {path}: {status}: {result}')
+        raise AssertionError(f'{method or ("POST" if body is not None else "GET")} {path.split("?")[0]}: {status}')
     return result
+
+
+def verify_browser_publication(rides, token, query, port=0):
+    with tempfile.NamedTemporaryFile(mode='w') as token_file:
+        token_file.write(token)
+        token_file.flush()
+        output = subprocess.check_output(
+            ['node', 'scripts/browser-publication.cjs', token_file.name, rides],
+            cwd=ROOT / 'frontend', text=True, timeout=120,
+            env={**os.environ, 'PUBLICATION_BROWSER_PORT': str(port)},
+        )
+    receipt = json.loads(output.strip().splitlines()[-1])
+    ride = uuid.UUID(receipt['id'])
+    title = 'chromium-recovery-' + str(uuid.UUID(receipt['title'].removeprefix('chromium-recovery-')))
+    assert receipt['recovered'] is True and receipt['title'] == title
+    counts = query(f"""SELECT
+      (SELECT count(*) FROM rides_schema.rides WHERE title='{title}'),
+      (SELECT count(*) FROM rides_schema.ride_publication_receipts WHERE ride_id='{ride}')""")
+    assert counts == '1|1', 'Expected one ride and receipt after Chromium reloaded and retried'
+    print('browser: recovered the original ride after reload, one persisted ride and receipt', flush=True)
+
+
+def verify_erasure(auth, rentals, owner_token, rider, query):
+    # Claim a separate administrator only in the disposable shared database.
+    target = uuid.UUID(rider['user']['id'])
+    query("UPDATE auth_schema.users SET role='ROLE_ADMIN' WHERE email='logout-fixture@example.com'")
+    admin = ok(auth, '/api/v1/auth/login', {'email':'logout-fixture@example.com',
+                                            'password':'RenderTest123!'})['access_token']
+    booking = uuid.UUID(query(f"SELECT id FROM rental_schema.bookings WHERE renter_user_id='{target}'"))
+    path = f'/api/v1/rent/bookings/{booking}/status?status='
+    for state in ('CONFIRMED', 'ACTIVE'):
+        ok(rentals, path+state, token=owner_token, method='PATCH')
+    deletion = f'/api/v1/admin/users/{target}'
+    assert request(auth, deletion, token=admin, method='DELETE')[0] == 409
+    def counts():
+        return query(f"""SELECT (SELECT count(*) FROM auth_schema.users WHERE id='{target}'),
+            (SELECT count(*) FROM auth_schema.account_deletions WHERE user_id='{target}'),
+            (SELECT status FROM rental_schema.bookings WHERE id='{booking}')""")
+    assert counts() == '1|0|ACTIVE'
+    ok(rentals, path+'COMPLETED', token=owner_token, method='PATCH')
+    for _ in range(2):
+        assert request(auth, deletion, token=admin, method='DELETE')[0] == 204
+        assert counts() == '0|1|COMPLETED'
+    print('erasure: active rental blocked deletion, completion and idempotent retry passed', flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--browser-publication', action='store_true', help='Verify ride recovery in Chromium using the current fixture')
     parser.add_argument('--skip-build', action='store_true')
+    runtime = parser.add_mutually_exclusive_group()
+    runtime.add_argument('--go-builds', type=Path, help='Local migration builds directory with auth, ride, rental and migrate/')
+    runtime.add_argument('--go-images', action='store_true', help='Use the Go Compose images and migration job')
     parser.add_argument('--hybrid', action='store_true', help='Also verify chat, realtime and Catalyst GPS with real auth/ride membership')
     args = parser.parse_args()
+    if args.go_images and not args.skip_build:
+        parser.error('Build the migration Compose images first and use --skip-build')
+    if args.go_builds:
+        args.go_builds = args.go_builds.resolve(strict=True)
+        if not args.skip_build:
+            parser.error('Use --skip-build with local Go migration artifacts')
+    browser_port = 0
+    allowed_origins = 'https://frontend.example'
+    if args.browser_publication:
+        # Register the test browser's exact Origin for this isolated deployment.
+        with socket.socket() as local:
+            local.bind(('127.0.0.1', 0))
+            browser_port = local.getsockname()[1]
+        allowed_origins += f',http://127.0.0.1:{browser_port}'
     if not args.skip_build:
         for service, image in [('auth-service','auth'), ('ride-service','rides'), ('rental-service','rentals'), ('event-service','events')]:
             subprocess.run(['docker', 'build', '-t', f'ridersync-render-{image}:test', str(ROOT/'services'/service)], check=True)
@@ -97,8 +164,19 @@ def main():
     network = docker('network', 'create', prefix)
 
     def start(name, image, env, public=False, limited=False, command=()):
+        binary = {'auth': 'auth', 'rides': 'ride', 'rentals': 'rental'}.get(name)
         name = prefix + '-' + name
         values = ['run', '-d', '--name', name, '--network', prefix]
+        if args.go_images and binary:
+            image = f'ridersync-{binary}-go:local'
+        if args.go_builds and binary:
+            image = 'alpine:3.23'
+            executable = (args.go_builds / binary).resolve(strict=True)
+            values += ['--user','65532:65532','-v',f'{executable}:/service:ro','--entrypoint','/service']
+        if args.go_builds and name.endswith(('-chat', '-gps', '-realtime')):
+            short = name.split('-')[-1]
+            executable = args.go_builds / ('websocket' if short == 'realtime' else short)
+            values += ['-v',f'{executable}:/service:ro','--entrypoint','/service']
         if public: values += ['-p', '127.0.0.1::8080']
         if limited: values += ['--memory', '512m', '--memory-swap', '512m', '--cpus', '0.1']
         for key, value in env.items(): values += ['-e', f'{key}={value}']
@@ -124,11 +202,21 @@ def main():
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             try:
-                docker('exec', database, 'pg_isready', '-U', 'test', '-d', 'render_test')
+                docker('exec', database, 'pg_isready', '-h', '127.0.0.1', '-U', 'test', '-d', 'render_test')
                 break
             except subprocess.CalledProcessError: time.sleep(1)
-        common = {'PORT':'8080', 'JWT_SECRET':'test-only-render-jwt-secret-with-at-least-32-characters',
-            'CORS_ORIGINS':'https://frontend.example', 'KAFKA_BOOTSTRAP_SERVERS':kafka+':9092',
+        else:
+            raise RuntimeError('PostgreSQL did not accept TCP connections')
+        if args.go_images or args.go_builds:
+            runner = ['ridersync-schema-migration:local']
+            if args.go_builds:
+                runner = ['-v', f'{args.go_builds}/migrate:/migrate:ro', 'eclipse-temurin:21-jre-alpine',
+                          'java', '-Xmx96m', '-XX:+UseSerialGC', '-cp', '/migrate:/migrate/BOOT-INF/lib/*',
+                          'SchemaMigration']
+            docker('run', '--rm', '--network', prefix, '-e', 'PGUSER=test', '-e', 'PGPASSWORD=test',
+                   '-e', f'JDBC_URL=jdbc:postgresql://{database}:5432/render_test', *runner, 'shared')
+        common = {'PORT':'8080', 'AUTH_SERVICE_URL':f'http://{prefix}-auth:8080', 'JWT_SECRET':'test-only-render-jwt-secret-with-at-least-32-characters',
+            'CORS_ORIGINS':allowed_origins, 'KAFKA_BOOTSTRAP_SERVERS':kafka+':9092',
             'KAFKA_SECURITY_PROTOCOL':'PLAINTEXT', 'KAFKA_SASL_MECHANISM':'SCRAM-SHA-256',
             'KAFKA_USERNAME':'test', 'KAFKA_PASSWORD':'test', 'KAFKA_CA_PEM':'unused-with-plaintext-test-broker'}
         java = {**common, 'SPRING_PROFILES_ACTIVE':'render',
@@ -138,7 +226,7 @@ def main():
             'INTERNAL_API_TOKEN':'test-only-internal-token-with-at-least-32-characters'}
         auth = start('auth', 'ridersync-render-auth:test', {**java, 'BREVO_API_KEY':'fixture-key', 'EMAIL_FROM':'verified@example.com',
             'EMAIL_API_URL':f'http://{prefix}-fixture:8080/email'}, public=True, limited=True)
-        rides = start('rides', 'ridersync-render-rides:test', {**java, 'AUTH_SERVICE_URL':f'http://{prefix}-auth:8080',
+        rides = start('rides', 'ridersync-render-rides:test', {**java, 'AUTH_IDENTITY_MODE':'database',
             'ROUTING_API_KEY':'fixture-key', 'ROUTING_API_URL':f'http://{prefix}-fixture:8080', 'GEOCODING_API_URL':f'http://{prefix}-fixture:8080'}, public=True, limited=True)
         rentals = start('rentals', 'ridersync-render-rentals:test', java, public=True, limited=True)
         events = start('events', 'ridersync-render-events:test', {**common,
@@ -185,6 +273,28 @@ def main():
         rider_token = rider['access_token']
         print('auth: OTP, login, refresh, password reset and internal access protection passed', flush=True)
 
+        # Process readiness can precede the first authenticated cross-service request
+        # on throttled cold instances. Probe a read before exercising writes.
+        for attempt in range(1, 6):
+            status, _ = request(rides, '/api/v1/rides/stats/me', token=token)
+            if status == 200:
+                print(f'authenticated ride service ready on probe {attempt}', flush=True)
+                break
+            if status != 503 or attempt == 5:
+                raise AssertionError(f'authenticated ride readiness failed with HTTP {status}')
+            time.sleep(1)
+
+        # Keep the session stores live while taking the Auth process out of the path.
+        revoked = register('logout-fixture@example.com')['access_token']
+        ok(auth, '/api/v1/auth/logout', token=revoked, method='POST')
+        docker('pause', prefix+'-auth')
+        try:
+            ok(rides, '/api/v1/rides/stats/me', token=token)
+            assert request(rides, '/api/v1/rides/stats/me', token=revoked)[0] == 401
+        finally:
+            docker('unpause', prefix+'-auth')
+        print('rides: authenticated stats available during Auth process outage', flush=True)
+
         mapped = ok(rides, '/api/v1/routing/calculate-route', {'waypoints':[{'latitude':9,'longitude':76},{'latitude':9.01,'longitude':76.01}],'vehicle_profile':'motorcycle'}, token)
         assert mapped['geometry']['type']=='LineString' and len(mapped['geometry']['coordinates'])==3
         assert mapped['distance_meters']==25000 and len(mapped['instructions'])==2
@@ -194,8 +304,15 @@ def main():
         assert request(rides, '/api/v1/rides/admin/analytics/growth', token=rider_token)[0]==403
         print('maps: authenticated road geometry, instructions, location search/reverse and admin isolation passed',flush=True)
 
-        ride = ok(rides, '/api/v1/rides', {'title':'Render smoke ride','privacy':'PUBLIC','waypoints':[
-            {'sequence_order':i+1,'latitude':9+i*0.01,'longitude':76+i*0.01} for i in range(3)]}, token)
+        def query(sql):
+            return docker('exec', database, 'psql', '-U', 'test', '-d', 'render_test', '-Atc', sql)
+
+        if args.browser_publication:
+            verify_browser_publication(rides, token, query, browser_port)
+
+        ride = publish_after_lost_response(rides, token, {'privacy':'PUBLIC','waypoints':[
+            {'sequence_order':i+1,'latitude':9+i*0.01,'longitude':76+i*0.01} for i in range(3)]},
+            query)
         ride_id = ride['id']
         assert ride['total_distance_km']==25
         ok(rides, f'/api/v1/rides/{ride_id}/optimize', {}, token)
@@ -211,7 +328,7 @@ def main():
         assert any(item['id'] == listing['id'] for item in nearby), 'PostGIS search did not return the created listing'
         tomorrow = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=2)
         booking = {'listingId':listing['id'],'startTime':tomorrow.isoformat(),'endTime':(tomorrow+dt.timedelta(days=1)).isoformat(),'pricingUnit':'DAILY'}
-        ok(rentals, '/api/v1/rent/bookings', booking, rider_token, headers={'Idempotency-Key':str(uuid.uuid4())})
+        book_after_lost_response(rentals, rider_token, rider['user']['id'], booking, 1000, query)
         assert request(rentals, '/api/v1/rent/bookings', booking, token, headers={'Idempotency-Key':str(uuid.uuid4())})[0] in (400,409)
         print('rentals: agency, listing, PostGIS nearby search, booking and conflict protection passed', flush=True)
 
@@ -220,7 +337,7 @@ def main():
         publication_headers = {'Idempotency-Key': str(uuid.uuid4())}
         event = ok(events, '/api/v1/events', event_draft, token, headers=publication_headers)
         event_id = event['id']
-        ok(events, f'/api/v1/events/{event_id}/rsvp', {}, rider_token)
+        rsvp_after_lost_response(events, rider_token, rider['user']['id'], event_id, event_draft['capacity'], query)
         ok(events, f'/api/v1/events/{event_id}/bookmark', {}, rider_token)
         discovered = ok(events, '/api/v1/events?lat=9&lon=76')
         assert any(item['id'] == event_id for item in discovered['data']), 'PostGIS discovery did not return the created event'
@@ -259,20 +376,20 @@ def main():
         if args.hybrid:
             from hybrid_checks import verify
             # Invited but not accepted rider must not read private realtime data.
-            verify(start, prefix, common, database, redis, rides, token, rider_token, ride_id, owner['user']['id'])
+            verify(start, prefix, common, database, redis, rides, token, rider_token, ride_id, owner['user']['id'], query)
+            if args.go_builds or args.go_images:
+                verify_erasure(auth, rentals, token, rider, query)
 
         print(docker('stats','--no-stream','--format','{{.Name}}: {{.MemUsage}}',*[prefix+'-'+s for s in ['auth','rides','rentals','events']]), flush=True)
         print('PASS: four Render deployment images verified locally; provider TLS/inbox delivery still require live checks.', flush=True)
     except Exception:
         for name in containers:
             if name.endswith(('-auth','-rides','-rentals','-events','-kafka','-fixture','-chat','-gps','-realtime')):
-                log = docker('logs', name)
-                (Path('/tmp')/(name+'.log')).write_text(log)
-                print('Diagnostic log saved: /tmp/'+name+'.log', flush=True)
+                print(name, docker('inspect', '--format', '{{.State.Status}} exit={{.State.ExitCode}}', name), flush=True)
         raise
     finally:
         for name in reversed(containers):
-            subprocess.run(['docker','rm','-f',name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(['docker','rm','-fv',name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         subprocess.run(['docker','network','rm',network], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

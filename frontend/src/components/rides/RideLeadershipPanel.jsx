@@ -69,8 +69,10 @@ export default function RideLeadershipPanel({ ride, userId, leadership, rollCall
     pending.current = true; setBusy(true); setError('');
     try {
       const result = await decision.perform(decision.revision);
-      if (result?.revision != null) client.setQueryData(key, result);
-      if (result?.id === rideId && result.status) client.setQueryData(['rides', 'detail', userId, rideId], result);
+      if (!leadership.isMemberView) {
+        if (result?.revision != null) client.setQueryData(key, result);
+        if (result?.id === rideId && result.status) client.setQueryData(['rides', 'detail', userId, rideId], result);
+      }
       setDecision(null); setNotice('Ride updated.');
       await Promise.all([client.invalidateQueries({ queryKey: ['rides'] }), client.invalidateQueries({ queryKey: ['my_rides'] })]);
     } catch (failure) {

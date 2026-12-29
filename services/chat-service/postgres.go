@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	_ "embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,6 +16,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ridersync/platform"
 )
+
+//go:embed account_erasure_v1.sql
+var accountErasureSQL string
 
 var chatDB *pgxpool.Pool
 
@@ -124,7 +128,7 @@ func openChatDB(ctx context.Context, uri string) (*pgxpool.Pool, error) {
   PERFORM auth_schema.install_account_guard('chat_schema.reactions',ARRAY['user_id']);
   PERFORM auth_schema.install_account_guard('chat_schema.message_recipients',ARRAY['user_id']);
  END IF;
- END $$;`)
+ END $$;`+accountErasureSQL)
 	if err != nil {
 		_ = tx.Rollback(ctx)
 		pool.Close()

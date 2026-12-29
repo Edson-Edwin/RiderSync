@@ -55,10 +55,27 @@ public class RideController {
         throw ex;
     }
 
+    private static UUID parsePublicationKey(String value) {
+        if (value == null) return null;
+        try {
+            UUID key = UUID.fromString(value);
+            if (key.toString().equalsIgnoreCase(value)) return key;
+        } catch (IllegalArgumentException ignored) {
+            // Report malformed and noncanonical values through the same HTTP contract.
+        }
+        throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Idempotency-Key must be a UUID.");
+    }
+
     @PostMapping
     public ResponseEntity<RideDto.RideResponse> createRide(
             @AuthenticationPrincipal UUID userId,
+            @RequestHeader(name = "Idempotency-Key", required = false) String publicationKey,
             @org.springframework.validation.annotation.Validated({jakarta.validation.groups.Default.class, RideDto.Create.class}) @RequestBody RideDto.CreateRideRequest request) {
+        UUID key = parsePublicationKey(publicationKey);
+        if (key != null) {
+            return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                    .body(rideService.createRide(userId, request, key));
+        }
         return ResponseEntity.ok(rideService.createRide(userId, request));
     }
 

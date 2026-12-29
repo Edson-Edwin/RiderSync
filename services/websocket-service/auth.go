@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -120,7 +121,10 @@ func checkRideMembership(ctx context.Context, userID string, rideID string, useC
 	}
 
 	// 1. Check L1 Cache
-	cacheKey := rideID + ":" + userID
+	// Two credentials for the same rider may have different revocation
+	// status. Never reuse one session's grant for a different session.
+	digest := sha256.Sum256([]byte(extractBearerTokenFromContext(ctx)))
+	cacheKey := fmt.Sprintf("%q:%q:%x", rideID, userID, digest)
 	if isMember, ok := localMemberCache.Get(cacheKey); useCache && ok {
 		if isMember {
 			return nil
@@ -129,7 +133,7 @@ func checkRideMembership(ctx context.Context, userID string, rideID string, useC
 	}
 
 	// 3. Singleflight & HTTP Call (Coalesce only the same caller and ride)
-	result, err, _ := rideMembershipGroup.Do(fmt.Sprintf("%t:%s", useCache, cacheKey), func() (interface{}, error) {
+	lookup := func() (interface{}, error) {
 		endpoint := fmt.Sprintf("%s/api/v1/rides/%s/membership", baseURL, url.PathEscape(rideID))
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 		if err != nil {
@@ -161,9 +165,20 @@ func checkRideMembership(ctx context.Context, userID string, rideID string, useC
 		isMember := membership.Member && strings.EqualFold(membership.Status, "ACCEPTED")
 
 		return isMember, nil
-	})
+	}
+	var result any
+	var err error
+	if useCache {
+		result, err, _ = rideMembershipGroup.Do(cacheKey, lookup)
+	} else {
+		// A check following a revocation must begin after the observed fence.
+		result, err = lookup()
+	}
 
 	if err != nil {
+		if errors.Is(err, errMembershipDenied) {
+			localMemberCache.Set(cacheKey, false, 5*time.Second)
+		}
 		return err
 	}
 

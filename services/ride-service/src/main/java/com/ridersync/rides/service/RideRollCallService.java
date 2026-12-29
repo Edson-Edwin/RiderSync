@@ -25,7 +25,12 @@ public class RideRollCallService {
     private record Stage(String phase, String checkpoint, int number) {}
     private final JdbcTemplate db;
 
-    public RideRollCallService(JdbcTemplate db) { this.db = db; }
+    private final java.util.Optional<RealtimeLocationAuthority> realtime;
+
+    public RideRollCallService(JdbcTemplate db, java.util.Optional<RealtimeLocationAuthority> realtime) {
+        this.db = db;
+        this.realtime = realtime;
+    }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Snapshot read(UUID ride, UUID actor) {
@@ -160,15 +165,20 @@ public class RideRollCallService {
         if (stage == null) return new Snapshot(false,0,access.status(),"DEPARTURE",null,access.manager(),List.of(),List.of());
         String memberSql = """
                 SELECT m.user_id,m.rsvp,m.departure_confirmed,(?='CHECKPOINT' AND m.last_checkpoint=?) AS checkpoint_confirmed,
-                       m.finished,m.left_early,m.membership_active,COALESCE(gps.observed_at,m.last_observed_at) AS last_seen_at
+                       m.finished,m.left_early,m.membership_active,GREATEST(gps.observed_at,m.last_observed_at) AS last_seen_at
                 FROM rides_schema.roll_call_members m LEFT JOIN rides_schema.ride_location_snapshots gps USING (ride_id,user_id)
                 WHERE m.ride_id=?
                 """;
+        var seen = realtime.map(authority -> authority.observations(ride, access.manager() ? null : actor)).orElseGet(java.util.Map::of);
         RowMapper<Member> memberMapper = (r,n) -> {
             Timestamp observed = r.getTimestamp("last_seen_at");
-            return new Member(r.getObject("user_id",UUID.class),r.getString("rsvp"),r.getBoolean("departure_confirmed"),
+            UUID user = r.getObject("user_id", UUID.class);
+            Instant stored = observed == null ? null : observed.toInstant();
+            Instant latest = r.getBoolean("membership_active") ? seen.get(user.toString()) : null;
+            if (latest != null && (stored == null || latest.isAfter(stored))) stored = latest;
+            return new Member(user,r.getString("rsvp"),r.getBoolean("departure_confirmed"),
                     r.getBoolean("checkpoint_confirmed"),r.getBoolean("finished"),r.getBoolean("left_early"),r.getBoolean("membership_active"),
-                    observed == null ? null : observed.toInstant());
+                    stored);
         };
         var members = access.manager() ? db.query(memberSql + " ORDER BY m.user_id",memberMapper,stage.phase(),stage.number(),ride)
                 : db.query(memberSql + " AND m.user_id=?",memberMapper,stage.phase(),stage.number(),ride,actor);

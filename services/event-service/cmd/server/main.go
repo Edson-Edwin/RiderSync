@@ -79,6 +79,12 @@ func main() {
 		}
 	}
 
+	// Manually managed schemas can run without the embedded migration ledger.
+	// Verify the required columns before accepting traffic or starting the relay.
+	if _, err := pool.Exec(ctx, "SELECT lease_id, lease_until FROM event_outbox LIMIT 0"); err != nil {
+		zap.L().Fatal("Event outbox schema unavailable. On a manually managed database, apply 052_outbox_delivery_leases.up.sql in the configured Events schema before starting this release.", zap.Error(err))
+	}
+
 	// Kafka Outbox Publisher
 	kafkaBroker := os.Getenv("KAFKA_BROKER")
 	if kafkaBroker == "" {

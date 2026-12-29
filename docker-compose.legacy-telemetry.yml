@@ -1,0 +1,21 @@
+# Apply with -f docker-compose.yml -f docker-compose.legacy-telemetry.yml.
+# All four readers/writers must agree on the location authority.
+services:
+  auth-service:
+    environment:
+      REALTIME_AUTHORITY_ENABLED: "false"
+  ride-service:
+    environment:
+      REALTIME_AUTHORITY_ENABLED: "false"
+  gps-service:
+    environment:
+      REALTIME_AUTHORITY_ENABLED: "false"
+    depends_on:
+      kafka:
+        condition: service_started
+  websocket-service:
+    environment:
+      REALTIME_AUTHORITY_ENABLED: "false"
+    depends_on:
+      kafka:
+        condition: service_started

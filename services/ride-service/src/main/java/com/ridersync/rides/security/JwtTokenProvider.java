@@ -33,7 +33,7 @@ public class JwtTokenProvider {
         try {
             Claims claims = parser.parseSignedClaims(token).getPayload();
             String subject = claims.getSubject();
-            if (subject == null) subject = claims.get("user_id", String.class);
+            // Auth-issued access tokens identify the account through the signed subject.
             return new Identity(UUID.fromString(subject), claims.get("role", String.class));
         } catch (RuntimeException invalid) {
             return null;

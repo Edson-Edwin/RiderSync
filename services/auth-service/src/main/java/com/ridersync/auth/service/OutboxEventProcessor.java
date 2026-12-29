@@ -2,13 +2,17 @@ package com.ridersync.auth.service;
 
 import com.ridersync.auth.domain.OutboxEvent;
 import com.ridersync.auth.repository.OutboxEventRepository;
+
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaOperations;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import java.util.UUID;
+import java.util.concurrent.TimeoutException;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @Service
@@ -37,10 +41,10 @@ public class OutboxEventProcessor {
         List<OutboxEvent> events = new java.util.ArrayList<>();
         if (emailDelivery != null) {
             // Email must not be starved by a backlog of unavailable Kafka events.
-            events.addAll(outboxEventRepository.findTop50ByPublishedFalseAndTopicInOrderByCreatedAtAsc(
+            events.addAll(outboxEventRepository.findTop50ByPublishedFalseAndTopicInOrderByCreatedAtAscIdAsc(
                     List.of("otp.requested", "password.reset.requested", "security.login", "account.deleted")));
         }
-        events.addAll(outboxEventRepository.findTop50ByPublishedFalseOrderByCreatedAtAsc());
+        events.addAll(outboxEventRepository.findTop50ByPublishedFalseOrderByCreatedAtAscIdAsc());
         if (events.isEmpty()) {
             return;
         }
@@ -51,37 +55,38 @@ public class OutboxEventProcessor {
         for (OutboxEvent event : events) {
             if (Boolean.TRUE.equals(event.getPublished()) || !attempted.add(event.getId())) continue;
             boolean directEmail = emailDelivery != null && emailDelivery.supports(event.getTopic());
+            UUID lease = UUID.randomUUID();
+            if (outboxEventRepository.claim(event.getId(), lease) == 0) {
+                if (directEmail) continue;
+                break;
+            }
             try {
-                // Since the payload is a JSON string, we send it directly
-                // If the receiver expects a specific object structure, we could deserialize it, but string is fine.
                 if (directEmail) {
                     emailDelivery.send(event.getId(), event.getTopic(), event.getPayload());
                 } else {
-                    kafkaTemplate.send(event.getTopic(), event.getId().toString(), event.getPayload())
+                    var record = new ProducerRecord<String, Object>(event.getTopic(), event.getId().toString(), event.getPayload());
+                    record.headers().add("SchemaVersion", "1".getBytes(StandardCharsets.US_ASCII));
+                    record.headers().add("EventID", event.getId().toString().getBytes(StandardCharsets.US_ASCII));
+                    kafkaTemplate.send(record)
                             .get(5, java.util.concurrent.TimeUnit.SECONDS);
                 }
-                
-                event.setPublished(true);
-                outboxEventRepository.save(event);
-                logger.info("Successfully published outbox event {} to topic {}", event.getId(), event.getTopic());
-            } catch (Exception e) {
-                logger.error("Failed to publish outbox event {}", event.getId(), e);
-                event.incrementErrorCount(e.getMessage());
-                outboxEventRepository.save(event);
-                
-                // Keep failed events pending. Broker outages must not silently
-                // exhaust a retry count and permanently abandon delivery.
-                if (e instanceof InterruptedException) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
-
-                // Email requests are independent. One rejected recipient must not
-                // block the remaining emails or Kafka events in this batch.
+            } catch (TimeoutException pending) {
+                logger.warn("Delivery acknowledgement still pending for {}", event.getId());
+                break;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                break;
+            } catch (Exception failure) {
+                // The email adapter supplies sanitized provider diagnostics.
+                String detail = directEmail && failure instanceof IllegalStateException
+                        ? failure.getMessage() : failure.getClass().getSimpleName();
+                logger.warn("Delivery failed for {}: {}", event.getId(), detail);
+                outboxEventRepository.release(event.getId(), lease, detail);
                 if (directEmail) continue;
-                // Preserve ordering for Kafka events when a broker send fails.
                 break;
             }
+            if (outboxEventRepository.acknowledge(event.getId(), lease) == 0) break;
+            logger.info("Published event {} to {}", event.getId(), event.getTopic());
         }
     }
 }

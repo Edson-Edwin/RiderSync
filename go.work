@@ -1,6 +1,9 @@
 go 1.26.8
 
 use (
+	./services/auth-service/go
+	./services/rental-service/go
+	./services/ride-service/go
 	./services/platform
 	./services/chat-service
 	./services/event-service

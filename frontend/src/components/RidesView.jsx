@@ -8,16 +8,15 @@ import { pendingPage } from '../lib/pagination';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Plus, Send, AlertTriangle, CheckCircle2, XCircle, Radio,
+  Plus, Send, AlertTriangle, CheckCircle2, XCircle,
   Clock, MapPin, Mountain, Navigation, Search, SlidersHorizontal, Shield, Wrench
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { RidesAPI, TrackingAPI } from '../api';
+import { RidesAPI } from '../api';
 
 import JoinRideInput from './rides/JoinRideInput';
-import { useRideLeadership } from '../hooks/useRideLeadership';
-import { applyLeadership, canLeadRide, rideRole } from '../lib/rideRoles';
-import { rideVisibility } from './rides/RideVisibilityField';
+import { memberViewEnabled, useRideSheet } from '../hooks/useRideSheet';
+import { canLeadRide } from '../lib/rideRoles';
 import { BriefingSummary } from './rides/RideBriefing';
 import { pendingAdmission, admissionMessage, joinLabel } from '../lib/rideBriefing';
 import RideRejoinPanel from './rides/RideRejoinPanel';
@@ -130,38 +129,16 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
 
   const [openedRide, setSelectedRide] = useState(null);
   const openRideId = openedRide?.id;
-  const detail = useQuery({
-    queryKey: ['rides', 'detail', user?.id, openRideId], queryFn: () => RidesAPI.get(openRideId),
-    enabled: Boolean(openRideId), staleTime: 5000, refetchInterval: 5000, refetchOnWindowFocus: 'always',
-  });
-  const roster = useQuery({
-    queryKey: ['rides', 'participants', user?.id, openRideId], queryFn: () => RidesAPI.listParticipants(openRideId),
-    enabled: Boolean(openRideId), refetchInterval: 5000, refetchOnWindowFocus: 'always',
-  });
-  const denied = [403, 404].includes(detail.error?.status);
-  const visibleParticipants = [403, 404].includes(roster.error?.status) ? [] : roster.data || [];
-  const rideWithRoster = openedRide && !denied ? { ...(detail.data || openedRide), participants: visibleParticipants } : null;
-  const leadership = useRideLeadership(openRideId, user?.id, Boolean(rideWithRoster && (rideVisibility(rideWithRoster.privacy) === 'PRIVATE' || rideRole(rideWithRoster, user?.id))));
-  const selectedRide = applyLeadership(rideWithRoster, leadership.data);
+  const { selectedRide, viewerRole, denied, leadership, admission, rollCall, rosterPending, loadError } =
+    useRideSheet(openedRide, user?.id);
   useEffect(() => {
     if (denied && openRideId) {
       setSelectedRide(null); setShowInviteModal(false); setError('You no longer have access to this ride.'); navigate('/rides', { replace: true });
     }
   }, [denied, openRideId, navigate]);
-  const [liveLocations, setLiveLocations] = useState([]);
-  const [offRouteAlert, setOffRouteAlert] = useState(null);
 
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
-  const viewerRole = rideRole(selectedRide, user?.id);
-  const admission = useQuery({
-    queryKey: ['rides', 'membership', user?.id, openRideId], queryFn: ({ signal }) => RidesAPI.membership(openRideId, { signal }),
-    enabled: Boolean(user?.id && openRideId), refetchInterval: 5000, refetchOnWindowFocus: 'always',
-  });
-  const rollCall = useQuery({
-    queryKey: ['rides', 'roll-call', user?.id, openRideId], queryFn: ({ signal }) => RidesAPI.rollCall(openRideId, { signal }),
-    enabled: Boolean(viewerRole), refetchInterval: 5000, refetchOnWindowFocus: 'always', refetchOnReconnect: 'always', retry: false,
-  });
   useEffect(() => {
     if (showInviteModal && !canLeadRide(viewerRole)) setShowInviteModal(false);
     if (deleteRideId === openRideId && viewerRole !== 'OWNER') setDeleteRideId(null);
@@ -250,7 +227,8 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
       setSuccessMsg(`Invitation sent to ${variables.payload.invitee_email}!`);
       setInviteEmail('');
       setShowInviteModal(false);
-      handleSelectRide(variables.rideId);
+      if (memberViewEnabled()) void queryClient.invalidateQueries({ queryKey: ['rides'] });
+      else handleSelectRide(variables.rideId);
     },
     onError: (err) => setError(err.message || 'Failed to send invitation'),
   });
@@ -300,15 +278,17 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
   const loadRideDetails = async (rideId) => {
     const request = ++detailsRequest.current;
     setSelectedRide(null);
-    setLiveLocations([]);
     setError('');
     try {
+      // The combined query authorizes the initial read as well as refreshes.
+      if (memberViewEnabled()) {
+        setSelectedRide({ id: rideId });
+        return;
+      }
       // A leader may have made this ride private since the last time its sheet was open.
       const ride = await queryClient.fetchQuery({ queryKey: ['rides', 'detail', user.id, rideId], queryFn: () => RidesAPI.get(rideId), staleTime: 0 });
       if (request !== detailsRequest.current) return;
       setSelectedRide(ride);
-      // Optional panels must not delay opening the ride.
-      void TrackingAPI.getLiveLocations(rideId).then(locations => { if (request === detailsRequest.current) setLiveLocations(locations || []); }).catch(() => {});
     } catch (error) {
       if (request !== detailsRequest.current) return;
       setError(error.message || 'Failed to load ride details');
@@ -341,44 +321,6 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
     if (!inviteEmail || !selectedRide) return;
     setError('');
     inviteMutation.mutate({ rideId: selectedRide.id, payload: { invitee_email: inviteEmail } });
-  };
-
-  const handleSimulateGPSUpdate = async (offRoute = false) => {
-    if (!selectedRide || !user) return;
-    try {
-      let lat = selectedRide.waypoints?.[0]?.latitude || 9.5283;
-      let lon = selectedRide.waypoints?.[0]?.longitude || 76.8227;
-
-      if (!offRoute && navigator.geolocation) {
-        try {
-          const pos = await new Promise((resolve, reject) => {
-            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 3000 });
-          });
-          lat = pos.coords.latitude;
-          lon = pos.coords.longitude;
-        } catch (_) { }
-      }
-
-      if (offRoute) {
-        lat = lat + 0.045;
-        lon = lon + 0.045;
-      }
-
-      const locPayload = { latitude: lat, longitude: lon, speed: 68.4, heading: 145.0, battery_level: 95.0 };
-      await TrackingAPI.postLocation(selectedRide.id, locPayload);
-
-      const checkRes = await TrackingAPI.checkOffRoute(selectedRide.id, lat, lon, 100);
-      if (checkRes.is_off_route) {
-        setOffRouteAlert(`⚠️ SPATIAL ALERT: Rider is ${checkRes.distance_off_route_meters}m OFF ROUTE!`);
-      } else {
-        setOffRouteAlert(null);
-      }
-
-      const locs = await TrackingAPI.getLiveLocations(selectedRide.id);
-      setLiveLocations(locs || []);
-    } catch (err) {
-      console.warn('GPS Update failed:', err.message);
-    }
   };
 
   const myRideIds = useMemo(() => new Set([...myRides.map((r) => r.id), ...(browseQuery.data?.joinedIds ?? [])]), [myRides, browseQuery.data?.joinedIds]);
@@ -527,6 +469,7 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
           </div>
         )}
 
+        {loadError && <p role="alert">Ride details could not load. Retrying automatically.</p>}
         {error && (
           <div className="ride-alert">
             <AlertTriangle size={16} />
@@ -539,14 +482,6 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
             <CheckCircle2 size={16} />
             <span>{successMsg}</span>
             <button type="button" onClick={() => setSuccessMsg('')}><XCircle size={16} /></button>
-          </div>
-        )}
-
-        {offRouteAlert && (
-          <div className="ride-alert" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' }}>
-            <Radio size={18} />
-            <span>{offRouteAlert}</span>
-            <button type="button" onClick={() => setOffRouteAlert(null)}><XCircle size={16} /></button>
           </div>
         )}
 
@@ -774,19 +709,19 @@ export default function RidesView({ onOpenMapWithRide, onStartMapRideDraft, init
           admission={admission.data} onSaveBriefing={async (patch, revision) => {
             try {
               const result = await RidesAPI.updateBriefing(selectedRide.id, patch, revision);
-              queryClient.setQueryData(['rides', 'detail', user.id, selectedRide.id], result);
+              if (!admission.isMemberView) queryClient.setQueryData(['rides', 'detail', user.id, selectedRide.id], result);
             } finally { await queryClient.invalidateQueries({ queryKey: ['rides'] }); }
           }}
           rejoinPanel={selectedRide.status === 'ACTIVE' && viewerRole && <RideRejoinPanel ride={selectedRide} userId={user.id} />}
           rollCallPanel={<RideRollCallPanel ride={selectedRide} userId={user.id} query={rollCall} />}
-          selectedRide={selectedRide} user={user} liveLocations={liveLocations} offRouteAlert={offRouteAlert}
+          selectedRide={selectedRide} user={user}
           onDeleteRide={handleDeleteRide} onOpenMapWithRide={onOpenMapWithRide}
           onShowInviteModal={(next, trigger) => { if (next) inviteFocus.current = trigger || document.activeElement; inviteMutation.reset(); setShowInviteModal(next); }}
-          onClearOffRouteAlert={() => setOffRouteAlert(null)} onSuccessMsg={setSuccessMsg}
+          onSuccessMsg={setSuccessMsg}
           onJoinRide={rideId => { if (!joinMutation.isPending) { setError(''); joinMutation.mutate(rideId); } }}
           onLeaveRide={rideId => { if (!leaveMutation.isPending) { setError(''); leaveMutation.mutate(rideId); } }}
           joining={joinMutation.isPending} leaving={leaveMutation.isPending} actionError={error}
-          membershipKnown={roster.isPending && myRideIds.has(selectedRide.id)}>
+          membershipKnown={rosterPending && myRideIds.has(selectedRide.id)}>
           <RideLeadershipPanel ride={selectedRide} userId={user.id} leadership={leadership} rollCall={rollCall.data} />
         </RideDetailsPane>}
       </BottomSheet>

@@ -1,0 +1,17 @@
+services:
+  schema-migration:
+    image: ridersync-schema-migration:local
+    build:
+      context: .
+      dockerfile: deploy/go-migration/Dockerfile.migrate
+    restart: "no"
+    environment:
+      PGUSER: ${POSTGRES_USER:-roadsync}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      AUTH_JDBC_URL: jdbc:postgresql://postgres:5432/auth_db
+      RIDE_JDBC_URL: jdbc:postgresql://postgres:5432/ride_db
+      RENTAL_JDBC_URL: jdbc:postgresql://postgres:5432/rental_db
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [roadsync_network]

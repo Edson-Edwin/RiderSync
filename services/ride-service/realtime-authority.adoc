@@ -1,0 +1,66 @@
+= Live location and roll call
+
+Deploy Rides through V53 and the compatible Auth, Rides and realtime binaries before enabling
+`REALTIME_AUTHORITY_ENABLED=true` on every replica. Rides must use the
+same Redis database as realtime. Configure it through Spring's
+`SPRING_DATA_REDIS_*` settings. The switch defaults to false for existing
+installations. Rides needs permission to run Redis scripts and publish
+revocations.
+
+In authority mode, realtime accepts live fixes. The older Rides
+`POST /api/v1/rides/{id}/locations` validates the request and returns the
+caller's current fix, or an empty success if none is shared. It never
+republishes the request or persists a coordinate. A legacy GET returns
+only accepted riders' current positions. Stops, missing or expired fixes
+and mismatched riders are omitted. A Redis error returns 503 for a live
+read. Previously stored SQL coordinates are never used for this fallback.
+Before reverting to legacy mode, keep the compatibility endpoints disabled
+until old SQL coordinates have been retired under your retention policy.
+
+A rider's last observation time is independent of their current position
+and any explicit check-in. Roll call merges Redis observation times with
+the saved timestamps. Every 30 seconds by default, Rides checkpoints
+advancing timestamps for active roll calls in one SQL update per ride.
+Configure the interval with `realtime.authority.sync-delay-ms`. Rides
+also checkpoints at ride completion. During a Redis outage, explicit
+check-ins continue with the last saved times. Losing Redis permanently
+can lose observations since the last successful checkpoint.
+
+An accepted rider's leave or removal acquires a transaction-scoped
+PostgreSQL lock for that ride and rider. Concurrent fresh membership
+checks wait for the transaction to finish. A single Redis script fences
+old writes, clears the live fix, session, observation and recovery indexes,
+publishes a revoked stop and returns the final observation time. Rides
+records that time before deleting membership. V52 keeps the most recent
+timestamp when the previous SQL trigger processes the departure. A
+failed Redis revocation aborts the SQL removal. If SQL later rolls back,
+the position remains stopped and the rider must resume sharing.
+
+== Account deletion
+
+Auth uses the same Redis database and feature flag. On a shared PostgreSQL
+deployment, grant the Auth coordinator access to the additional Rides
+contract when using separate roles.
+
+[source,sql]
+----
+GRANT EXECUTE ON FUNCTION rides_schema.lock_live_erasure_v1(uuid) TO :"auth_runtime";
+----
+
+V53 locks the exact rooms and riders before an account cascade. The Auth
+coordinator checks rental and ticket conflicts before asking Redis to
+erase any data. For a participant, only that person's entries are removed.
+When the account owns a ride, all live entries for that ride are cleared.
+Each affected member receives a revoked stop. The only remaining data for
+a deleted room is a temporary revocation fence. A missing contract or a
+failed erasure blocks account deletion. If a later error rolls back SQL,
+affected riders must explicitly resume sharing. A direct SQL deletion
+bypasses this workflow. Use the platform deletion API.
+
+== Verification
+
+Run the focused checks from this directory with JDK 21 and Docker.
+
+----
+mvn -B -Dtest=RideServiceTest,OrderedLocationSnapshotIntegrationTest,RealtimeAuthorityIntegrationTest test
+----

@@ -55,7 +55,7 @@ public class UserService {
     @Transactional(readOnly = true)
     public AuthDto.UserResponse getUserByEmail(String email) {
         User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found with email: " + email));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
         return authService.mapToUserResponse(user);
     }
 

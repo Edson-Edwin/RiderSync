@@ -240,6 +240,8 @@ def build_backend(run):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('lane', choices=LANES, nargs='?', default='unit')
+    parser.add_argument('--install-browser-deps', action='store_true',
+                        help='Also install Chromium system libraries for visual checks on a fresh runner')
     parser.add_argument('--flutter')
     parser.add_argument('--adb')
     parser.add_argument('--device', help='Explicit authorized adb serial; auto-select only if exactly one is connected')
@@ -258,6 +260,10 @@ def main(argv=None):
         if selected & {'unit', 'device', 'visual', 'package'}:
             run.command('dependencies', [flutter, 'pub', 'get'], MOBILE)
         if 'unit' in selected:
+            dart = str(Path(flutter).resolve().with_name('dart'))
+            run.command('publication-format', [dart, 'format', '--output=none', '--set-exit-if-changed',
+                        'lib/core/network/request_id.dart', 'lib/services/ride_publication_service.dart',
+                        'test/ride_publication_test.dart'], MOBILE)
             run.command('analyze', [flutter, 'analyze', '--no-pub'], MOBILE)
             run.command('flutter-tests', [flutter, 'test', '--no-pub', '--coverage', '--machine'], MOBILE, machine=True)
             run.command('qa-tool-tests', [sys.executable, '-m', 'unittest', 'discover', '-s', 'mobile/tool', '-p', 'test_*.py'])
@@ -324,7 +330,10 @@ def main(argv=None):
             run.check('native-evidence', lambda: native_evidence(native_output))
         if 'visual' in selected:
             run.command('browser-dependencies', ['npm', 'ci'], ROOT / 'frontend', timeout=600)
-            run.command('chromium', ['npx', 'playwright', 'install', 'chromium'], ROOT / 'frontend', timeout=600)
+            install = ['npx', 'playwright', 'install']
+            if args.install_browser_deps:
+                install.extend(['--with-deps', '--only-shell'])
+            run.command('chromium', [*install, 'chromium'], ROOT / 'frontend', timeout=600)
             run.command('web-build', [flutter, 'build', 'web', '--release'], MOBILE, timeout=600)
             run.command('browser-smoke', ['node', 'mobile/tool/browser_smoke.cjs'])
             shutil.copytree(MOBILE / 'build/visual-review', run.output / 'screenshots')

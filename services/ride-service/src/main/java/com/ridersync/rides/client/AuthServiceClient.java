@@ -5,9 +5,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.util.List;
@@ -35,20 +39,36 @@ public class AuthServiceClient {
 
     public Map<String, Object> getUserByEmail(String email) {
         try {
-            String url = UriComponentsBuilder.fromHttpUrl(authServiceUrl)
+            var uri = UriComponentsBuilder.fromHttpUrl(authServiceUrl)
                     .path("/api/v1/internal/users/by-email")
-                    .queryParam("email", email)
-                    .toUriString();
-            
-            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, internalRequest(), Map.class);
-            return response.getBody();
-        } catch (Exception e) {
-            log.error("Error fetching user by email from auth-service", e);
+                    .queryParam("email", "{email}")
+                    .encode()
+                    .buildAndExpand(email)
+                    .toUri();
+            var response = restTemplate.exchange(uri, HttpMethod.GET, internalRequest(), Map.class);
+            var user = response.getBody();
+            if (response.getStatusCode().is2xxSuccessful() && user != null && user.get("id") instanceof String id) {
+                UUID.fromString(id);
+                return user;
+            }
+        } catch (HttpClientErrorException.NotFound missing) {
             return null;
+        } catch (RestClientException | IllegalArgumentException unavailable) {
+            // The directory exception may include the recipient's email or lookup URL.
         }
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Rider directory is temporarily unavailable.");
     }
 
     public List<Map<String, Object>> getUsersBatch(List<UUID> ids) {
+        try {
+            return getUsersBatchForMap(ids);
+        } catch (ResponseStatusException unavailable) {
+            log.warn("Bulk profile lookup unavailable");
+            return List.of();
+        }
+    }
+
+    public List<Map<String, Object>> getUsersBatchForMap(List<UUID> ids) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
@@ -64,11 +84,11 @@ public class AuthServiceClient {
                     internalRequest(),
                     new ParameterizedTypeReference<List<Map<String, Object>>>() {}
             );
-            return response.getBody();
-        } catch (Exception e) {
-            log.error("Error fetching users batch from auth-service", e);
-            return List.of();
+            if (response.getBody() != null) return response.getBody();
+        } catch (RestClientException unavailable) {
+            // Downstream exceptions can contain the lookup URL and profile IDs.
         }
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Ride profiles are temporarily unavailable.");
     }
 
     private org.springframework.http.HttpEntity<Void> internalRequest() {

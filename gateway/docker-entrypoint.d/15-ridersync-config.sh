@@ -31,3 +31,20 @@ printf 'resolver %s valid=30s ipv6=off;\n' "$DNS_RESOLVER" > /etc/nginx/conf.d/0
   echo '~^.+:$ 1;'
   echo '}'
 } > /etc/nginx/conf.d/01-cors.conf
+
+# Existing deployments without these optional origins retain a 404.
+{
+  for name in MEDIA_URL AI_URL; do
+    eval "value=\${$name:-}"
+    [ -n "$value" ] || continue
+    if ! printf '%s' "$value" | grep -Eq '^https://[A-Za-z0-9.-]+(:[0-9]+)?$'; then
+      echo "$name must be an HTTPS origin without a trailing slash" >&2
+      exit 1
+    fi
+    case "$name" in
+      MEDIA_URL) route=media ;;
+      AI_URL) route=ai ;;
+    esac
+    printf '~^/api/v1/%s(?:/|$) %s;\n' "$route" "$value"
+  done
+} > /etc/nginx/conf.d/optional-services.map

@@ -1,0 +1,150 @@
+= GraphQL improvement plan for RiderSync
+
+*Status.* The web, Flutter and ride-service pilots are implemented and opt-in. The existing client remains the default pending a dedicated-machine comparison. See <<local-decision,local measurements>> and <<run-pilot,the benchmark command>>.
+
+*Decision to make.* Can a signed-in rider open a group ride map sooner or use materially less data while keeping the roster fresh? Start with the web map for an existing ride. The ride team owns most of its initial data, the reads recur throughout a session, and the current client provides a working comparison and rollback path.
+
+== Where GraphQL could pay off
+
+The web map and Flutter roll call already read the same ride roster. The map uses participant names and avatars for markers. On the organizer's roll-call screen, the optional name lookup reads just `user_id` and `full_name`. That gives the ride team two real selections against which to test the cost of supporting one schema. link:../frontend/src/hooks/useLiveRiders.js[Web marker fields] · link:../mobile/lib/screens/ride_roll_call_screen.dart[Flutter name lookup]
+
+In the working tree based on `9bfd36e`, the map starts two independent reads for ride details and participants. Both refresh every five seconds while visible. Eligible viewers also have a leadership refresh. The map can show waypoints before the roster arrives. The ride service already fetches waypoints with the ride and batches profile enrichment through auth. One browser request can therefore save bytes and still make the map slower if it waits for a slow profile response. link:../frontend/src/components/maps/MapLoader.jsx[Map entry point] · link:../frontend/src/hooks/useRideLeadership.js[Leadership refresh] · link:../services/ride-service/src/main/java/com/ridersync/rides/service/RideMembership.java[Roster access and enrichment]
+
+== Three iterations
+
+[cols="1,3,3",options="header"]
+|===
+|Iteration |Work |Decision
+|1. Establish the baseline
+|Web and ride engineers trace one map open and one visible minute, then repeat the primary workload below to establish the baseline. Record time to waypoints, time to roster and profile enrichment time. Set the absolute latency target from those results before measuring either prototype.
+|Identify the dominant delay or cost. If map tiles or route calculation dominate and the ride reads are negligible in both latency and bytes, close the API pilot and give that finding to the relevant owner.
+|2. Compare two small implementations
+|In a local branch, expose one shared, viewer-aware read in the ride service through a projected REST endpoint and a registered GraphQL operation. Use identical data, field sets and refresh rules. Keep the current client as the third benchmark arm.
+|The comparison with today's client measures the combined effect of fetching fewer fields and combining calls. Comparing the two projections estimates the cost of serving the same screen through each API.
+|3. Fix the measured bottleneck and repeat
+|Change one thing at a time. If profiles delay first paint, load the route first and request names and avatars separately. If repeat reads dominate, test fetching stable route fields less often, with revision-based invalidation and the same access checks. Rerun the identical workload after each change.
+|Keep the smallest version that meets the adoption criteria below. Record the unsuccessful variants so another team can reuse the result.
+|===
+
+== What to build in the pilot
+
+* Put the proposed GraphQL endpoint at `POST /api/v1/rides/graphql` in the ride service. Map the authenticated principal through the existing ride and roster access checks. Register the allowed operation document at build time and validate its variables. The browser sends a ride ID and an operation identifier. The same read can power a proposed `GET /api/v1/rides/{id}/map` comparison.
+* Start with a `RideMap` operation selecting ride ID, revision, ordered waypoints and the permitted roster fields used for markers. Check the selection against the actual map components before freezing the contract. Measure the effect of omitting profiles by ensuring that selection also skips the auth lookup. For a selection that includes profiles, reuse the existing batch lookup and count the calls.
+* Keep leadership on its current refresh path for the pilot. Include its cost in every comparison. Continue using existing paths for live GPS, route calculations and writes. On entering edit mode, fetch the full authorized ride and its edit revision before saving. Exercise this with an existing ride containing stop metadata.
+* Make roster errors distinguishable from a successful empty roster. A denied or failed participant field must clear stale privileged data and preserve any ride detail the viewer may still see. Key browser state by account and ride. For large rosters, either assemble all authorized pages before treating the roster as complete or route those rides through the existing client. A partial roster cannot drive marker removal.
+
+== How to measure the web map
+
+Use a signed-in accepted rider, 10 participants, fixed synthetic waypoints, a cold browser cache and a replayable mobile-network profile as the primary workload. Record the profile's latency and bandwidth. Start the clock at the tap to open an existing ride. Stop the waypoint clock at the first rendered frame showing saved waypoints and the roster clock when the complete authorized roster is available to the map. Profile delay or failure must remain visible in the results. Count a timeout as a failed open.
+
+Capture 100 opens per variant per primary run and one minute of foreground traffic per session. Interleave variants during comparisons. Report median and p95 in milliseconds, compressed API bytes per visible minute, client requests, SQL statements, auth batch calls, errors and time to remove revoked access. Count GraphQL field errors even on HTTP 200. Record revision and working-tree changes, device/browser, service resources, network settings, cache state, concurrency and sample count. Use fixed tile/provider fixtures locally. Check the winner with warm refreshes, 2- and 50-person rides, an ordinary connection and slow profile responses, then verify end to end in staging.
+
+== When a prototype earns a rollout
+
+. *Set the threshold from the baseline.* Run today's client twice. Record its pooled waypoint p95 as `B` in milliseconds and the absolute difference between the two run p95s. The proposed minimum worthwhile saving is the largest of 150 ms, 20% of `B`, and twice that observed difference. The web and ride owners record their rationale for the 150 ms floor, or replace it with a rider-informed floor, before seeing candidate timings. Freeze the resulting target, `B − minimum saving`, in the decision record. For example, a 1,200 ms baseline and a 30 ms difference yield a 960 ms target. These numbers illustrate the calculation. If the target is unattainable, only the data-saving case can justify proceeding.
+. *Apply the same rule to both prototypes.* In each of two independent comparison runs, a candidate must meet the frozen waypoint target or reduce compressed API bytes per visible minute by at least 30% versus concurrent REST baseline sessions. On either path, both readiness p95s must stay within 5% of the control, with equivalent access and revocation, no increase in observed errors, and no per-rider SQL or profile lookup. If the control drifts enough to change the verdict, repeat the baseline before deciding.
+. *Decide whether GraphQL adds value.* If only one candidate qualifies, choose it for the web pilot. If neither qualifies, keep the current client. If both qualify, prefer the one with a repeatable advantage on the bottleneck identified in iteration one. Use the Flutter comparison below to break a tie within run-to-run variation. Prefer the REST projection when the second consumer also shows no material advantage.
+
+== Test the second client before expanding the schema
+
+Use the organizer opening Flutter roll call with an active participant whose name has not been loaded. Today the screen renders the attendance state first, then requests the participant list to populate names. A missing profile falls back to a rider label. Keep the attendance read, polling and confirmation write on their existing paths in all variants. link:../mobile/lib/services/api_service.dart[Participant API] · link:../mobile/test/ride_roll_call_test.dart[Roll-call behavior tests]
+
+. Compare today's participant response, a names-only REST projection of the same roster, and a registered GraphQL operation selecting only participant ID and display name. Use identical viewer permissions, rides and network settings. Check that a non-manager never triggers the lookup through this screen and a late response after loss of access cannot restore names.
+. Measure compressed bytes per lookup, lookups per session, p95 time until names appear and p95 time until attendance controls are usable. Test a failed lookup with an otherwise healthy roll call. A confirmation must still work. Check the database and auth traces for duplicate work. A smaller client payload alone does not establish a hosting saving.
+. Have the mobile and ride owners record incremental engineer-hours to implement and test each second selection, including client registration, deployment and compatibility checks. Count recurring schema/operation maintenance separately. Use measured lookup frequency and session volume for any projected savings. Keep the registered GraphQL operations available even if a different web client qualifies. Record unknown costs as open items and defer expansion until the comparison is supported.
+
+== Team rollout and rollback
+
+. The ride owner maintains the schema, resolvers and access rules. Web and mobile owners maintain their operations, cache handling and client timing. Validate both registered operations against schema changes in CI and retain operation IDs required by supported mobile releases.
+. Before rollout, compare outputs for an owner, co-leader, accepted rider and signed-in outsider on public and private rides. Check pending-row visibility, revocation and leadership transfer on an already-open map, changing accounts, failed roster enrichment and an organizer's edit/save round trip. Verify gateway routing in both Compose and the hybrid deployment. link:../services/ride-service/src/test/java/com/ridersync/rides/RideExposureIntegrationTest.java[Ride exposure tests] · link:../frontend/src/hooks/__tests__/useLiveRiders.test.jsx[Live marker tests] · link:../frontend/src/components/maps/GeospatialExplorer.jsx[Map editing]
+. Enable the winning client path behind a switch for internal users, then a small signed-in web cohort. Compare operation-level errors, p95 and service calls with a concurrent control. Roll back immediately for an access mismatch or stale privileged data. Switch back for a repeatable performance regression beyond the agreed limits. Record timings and counts using operation names, without query variables or rider coordinates.
+. End the pilot with a decision record containing the workload, all three results, operational cost, owner and decision to adopt, revise or stop. Baseline collection is the first implementation task. The percentages above are targets awaiting measurement.
+
+[[run-pilot]]
+== Running the implemented pilot
+
+The ride service exposes the two projections and the registered GraphQL endpoint when `RIDERSYNC_MAP_PILOT_ENABLED=true`. The web build selects `VITE_RIDE_MAP_READ_MODE=rest` or `graphql`. Flutter selects `--dart-define=ROLL_CALL_NAMES_READ_MODE=rest` or `graphql`. Unset client flags use the existing reads. Enable the service first. For a web cohort, serve the pilot build to that cohort and keep the baseline build available for rollback. Released mobile builds using a registered operation still need its service endpoint after the web cohort ends. link:../services/ride-service/src/main/resources/map-pilot/operations.graphql[Registered operations] · link:../services/ride-service/src/main/resources/map-pilot/schema.graphqls[Schema]
+
+For opt-in conditional GraphQL polls, deploy the updated service first. Build the web client with both `VITE_RIDE_MAP_READ_MODE=graphql` and `VITE_RIDE_MAP_CONDITIONAL=true`. Restore the previous web build before rolling back the service. Older clients and Flutter's `RollCallNames` keep their existing operation contracts.
+
+On the first read, `RideMap` accepts an empty `extensions.mapRevision`. The service checks the viewer, reads a current snapshot and enriches profiles before computing a validator for the viewer, route and ordered roster. Every five seconds while visible, the client sends the prior validator for that viewer and ride. An exact match returns null data with `extensions.unchanged=true` and the matching revision. The browser retains the matching result only on a successful response. Errors, partial data, account changes, invalidations and resume require fresh data. No server-side map cache is involved.
+
+The browser comparison enables conditional GraphQL and records authorized unchanged checks separately. They count toward cadence. Missing polls still fail. The service probe also verifies that conditional reads use the same SQL and profile counts, including for 100 riders.
+
+Run from the repository root on a dedicated machine with JDK 21, Maven, Docker, Python 3 and Node 22. Install the locked web dependencies and Chromium once. Choose a new result directory for each run.
+
+[source,shell]
+----
+(cd frontend && npm ci && npx playwright install chromium)
+mkdir -p build/local-cache/tmp
+export TMPDIR=$(mktemp -d "$PWD/build/local-cache/tmp/map.XXXXXX")
+python3 tests/load/ride_map_results.py run "$TMPDIR/primary"
+----
+
+The driver runs 200 baseline opens, writes the frozen criterion to `target.json`, then interleaves 600 comparison sessions across two batches. Each session lasts 60 foreground seconds. Allow at least 13 h 20 min plus browser and service startup. For a diagnostic, set `MAP_PILOT_SAMPLES=1` to run two calibration and six comparison sessions. Shorter runs cannot qualify a candidate. The driver never deploys an arm. link:../tests/load/ride_map_results.py[Runner and decision rules]
+
+Each phase writes its environment, per-session measurements and per-operation SQL/profile counts. The local workload uses a real browser, the actual ride service and a disposable PostgreSQL database. Auth identity, profile data, tile style, routing and live services use fixtures. The browser counts gzip response-body bytes of completed API requests in the observation window. The network profile adds 80 ms latency, with download at 10 Mbit/s and upload at 2 Mbit/s. A separate service probe compares response fields and SQL and profile-call counts at 2, 10, 50 and 100 riders. link:../frontend/scripts/ride-map-benchmark.mjs[Browser workload] · link:../services/ride-service/src/test/java/com/ridersync/rides/RideMapBenchmarkTest.java[Service fixture]
+
+For a sensitivity check, set `MAP_PILOT_PROFILE_MS=600` for a slow profile service, `MAP_PILOT_RIDERS=2`, `50` or `100` for roster size, or `MAP_PILOT_NETWORK=ordinary` for local network conditions. Run each in its own directory. Compare arms within the same workload.
+
+For latency, the analyzer bootstraps the paired difference in waypoint p95 within each batch. It uses 2,000 reproducible resamples and a 97.5% interval per look to allow two planned looks. If the interval straddles the minimum saving and the bytes criterion does not settle the decision, collect one further pair of same-size comparison batches using the original frozen target and the same workload. From `services/ride-service`, run the following with fresh output paths. Preserve any workload overrides used in the original run.
+
+[source,shell]
+----
+MAP_PILOT_BENCHMARK=1 MAP_PILOT_PHASE=compare \
+MAP_PILOT_OUTPUT="$TMPDIR/extension" \
+MAP_PILOT_TARGET="$TMPDIR/primary/target.json" \
+mvn -B -ntp -Dtest=RideMapBenchmarkTest test
+
+python3 ../../tests/load/ride_map_results.py compare \
+  "$TMPDIR/primary/target.json" "$TMPDIR/primary/compare" \
+  --extra "$TMPDIR/extension"
+----
+
+An inconclusive latency result at the sample cap counts as a tie. Both primary batches must qualify before advancing to staging. A busy machine can make response bytes look smaller by completing fewer refreshes. For a one-minute session with a five-second poll, require at least 11 successful roster reads per session and a p95 maximum refresh gap of six seconds. The one-second allowance covers response and scheduling time. A control that misses this cadence invalidates the comparison.
+
+After the timed sessions, the fixture organizer removes the viewer from a separate private ride in each arm. The driver checks that the open map is replaced by the access-denied screen, records milliseconds from the successful removal response, and allows one second of jitter against the control. Use the role, account-switch and edit/save regression tests alongside this live check. Device latency, production costs and the operating effort of adding another client still require field evidence.
+
+[[local-decision]]
+== Local measurements and decision
+
+Keep the existing client as the default and carry both projections into the dedicated run. For this workload, selecting fewer fields and reading the ride and roster together accounted for the observed reduction in work. GraphQL served both web and Flutter selections, but projected REST served them at essentially the same backend cost.
+
+[cols="2,1,1,1",options="header"]
+|===
+|One authorized map read, 10 seeded riders |Gzip response-body bytes |SQL statements |Profile batches
+|Current ride and roster endpoints combined |1,134 |6 |1
+|Projected REST |480 |4 |1
+|Registered GraphQL |485 |4 |1
+|===
+
+These are direct reads of the same ride through the real service and PostgreSQL. The separate leadership read added five statements in every arm. Both projections stayed at four statements and one profile batch for 2, 10 and 50 riders. The Flutter widget fixture independently observed one name lookup per simulated foreground minute, with gzip response bodies of 304 bytes for the legacy roster, 128 for projected REST and 147 for GraphQL. Internal auth still supplies a full profile batch.
+
+The one-minute browser diagnostic used two calibration opens and two opens per comparison arm. The shared machine sometimes completed only five roster refreshes in a minute, compared with twelve in the control. Those session totals cannot establish a bandwidth or latency win. The dedicated workload rejects a result with this freshness loss.
+
+*What changed after measurement.* When profile enrichment took an extra 600 ms, the first combined read held up the route. Both projected clients now start a cancellable, authorized ride-detail read if the first combined response is still pending at 150 ms. That read can display saved waypoints while the roster finishes. Live rider data and organizer controls wait for the appropriate access state. Fast opens and subsequent refreshes still use the combined operation.
+
+[cols="2,1,1",options="header"]
+|===
+|Time from View Map to visible waypoints with slow profiles |Initial prototype, ms |After refinement, ms
+|Current client |534–546 |502–542
+|Projected REST |1,061–1,063 |680–715
+|Registered GraphQL |1,069–1,119 |676–683
+|===
+
+The ranges show the two observed opens for each arm in each experiment. The early route read reduced the profile wait, and the existing client still showed waypoints first in this fixture. All six refined comparison opens reached both readiness milestones without a browser or API error. The private map disappeared after real membership removal in 5.95 s on the existing client, 5.43 s on projected REST and 5.42 s on GraphQL. A first attempt at this check exposed an error-handling bug in the benchmark proxy. The successful rerun forwards the ride service's HTTP denial to the browser.
+
+The slow-profile replay used `MAP_PILOT_PROFILE_MS=600 MAP_PILOT_SECONDS=6 MAP_PILOT_SAMPLES=1` with the runner above on Linux, Intel Core Ultra 5 125H, Chromium 153.0.8010.12, Node 22.22.2, JDK 21.0.10 and PostgreSQL 15. It measured one browser session at a time on the working tree based on `9bfd36e`. The recorded source SHA-256 was `87b60885f9ff2b8ee1840c153ff3f90664898bb7f9137f4617e17e80785675b9` before refinement and `b792626168795e100d3347b97b5ae51aed637e745aaadea0cac84b9962a3dd8d` in the final run. The latter produced a diagnostic result with zero arms eligible for staging. The 800-session run, staging cohort, physical-device timings and commercial cost comparison remain pending.
+
+== Conditional response payload check
+
+On Linux x86-64 with JDK 21.0.10 and the modified checkout based on `9bfd36e`, run `mvn -o -B -Dtest=RideMapPilotControllerTest test` in `services/ride-service`. The fixture makes twelve identical GraphQL reads per arm using two stops and synthetic profiles with mocked service calls. The totals include request JSON and separately gzipped response bodies. The candidate includes the initial full result and eleven unchanged checks.
+
+[cols="1,2,2,1",options="header"]
+|===
+|Riders |Full reads, bytes |Conditional reads, bytes |Reduction
+|10 |5,844 |3,741 |36.0%
+|100 |12,024 |4,248 |64.7%
+|===
+
+This check excludes HTTP headers, TLS and other requests. It measures payload only. Keep the dedicated browser, SQL, revocation and latency checks before enabling the pilot for a wider audience.

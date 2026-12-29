@@ -44,10 +44,22 @@ import static org.mockito.Mockito.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"JWT_SECRET=test-only-ride-secret-at-least-32-characters", "spring.jpa.hibernate.ddl-auto=validate", "spring.kafka.listener.auto-startup=false", "spring.kafka.bootstrap-servers=127.0.0.1:1"})
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"JWT_SECRET=test-only-ride-secret-at-least-32-characters", "spring.jpa.hibernate.ddl-auto=validate", "spring.kafka.listener.auto-startup=false", "spring.kafka.bootstrap-servers=127.0.0.1:1", "ridersync.map-pilot.enabled=true"})
 @Testcontainers
 @SuppressWarnings("null")
 public class RideExposureIntegrationTest {
+    @MockBean
+    private com.ridersync.rides.security.SessionAuthority authority;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.ridersync.rides.security.JwtTokenProvider tokenProvider;
+
+    @org.junit.jupiter.api.BeforeEach void activeFixtureSessions() {
+        org.mockito.Mockito.when(authority.current(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any())).thenAnswer(call->{
+            var identity=tokenProvider.authenticate(call.getArgument(0));
+            return identity==null?null:new com.ridersync.rides.security.SessionAuthority.Current(identity.userId(),identity.role());
+        });
+    }
+
     @Container static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:15-alpine");
     @DynamicPropertySource static void database(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", postgres::getJdbcUrl);
@@ -134,6 +146,101 @@ public class RideExposureIntegrationTest {
 
     private ResponseEntity<JsonNode> call(HttpMethod method, String path, UUID user, Object body) {
         return restTemplate.exchange("/api/v1/rides" + path, method, new HttpEntity<>(body, headers(user)), JsonNode.class);
+    }
+
+    private ResponseEntity<JsonNode> publish(UUID actor, String key, Object body) {
+        var requestHeaders = headers(actor);
+        requestHeaders.set("Idempotency-Key", key);
+        return restTemplate.exchange("/api/v1/rides", HttpMethod.POST,
+                new HttpEntity<>(body, requestHeaders), JsonNode.class);
+    }
+
+    @Test void revokedSessionAndAuthorityOutageCannotReadAPrivatePublicationReceipt() {
+        when(router.calculateRoute(anyList())).thenReturn(new GraphHopperClient.RouteCalculationResult(10, 15));
+        UUID actor = UUID.randomUUID();
+        String key = UUID.randomUUID().toString();
+        var body = draft("Private recovery " + key);
+        body.put("privacy", "PRIVATE");
+        var created = publish(actor, key, body);
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.OK);
+        doReturn(null).doThrow(new org.springframework.web.client.ResourceAccessException("authority unavailable"))
+                .when(authority).current(anyString(), eq(actor));
+        for (var status : List.of(HttpStatus.UNAUTHORIZED, HttpStatus.SERVICE_UNAVAILABLE)) {
+            var rejected = publish(actor, key, body);
+            assertThat(rejected.getStatusCode()).isEqualTo(status);
+            assertThat(rejected.getBody()).isNull();
+        }
+        verify(router).calculateRoute(anyList());
+    }
+
+    @Test void publicationRetryAfterCommittedResponseLossReturnsTheOriginalRide() throws Exception {
+        when(router.calculateRoute(anyList())).thenReturn(new GraphHopperClient.RouteCalculationResult(10, 15));
+        UUID actor = UUID.randomUUID();
+        String key = UUID.randomUUID().toString();
+        var body = draft("Lost response " + key);
+        body.put("privacy", "PRIVATE");
+        byte[] json = mapper.writeValueAsBytes(body);
+        var server = java.net.URI.create(restTemplate.getRootUri());
+
+        // The first client sends a real request and never reads the response. Prove the
+        // transaction committed from a separate connection before closing its socket.
+        try (var socket = new java.net.Socket(server.getHost(), server.getPort())) {
+            var output = socket.getOutputStream();
+            String requestHeaders = "POST /api/v1/rides HTTP/1.1\r\nHost: " + server.getAuthority()
+                    + "\r\nAuthorization: " + headers(actor).getFirst("Authorization")
+                    + "\r\nIdempotency-Key: " + key + "\r\nContent-Type: application/json"
+                    + "\r\nContent-Length: " + json.length + "\r\nConnection: close\r\n\r\n";
+            output.write(requestHeaders.getBytes(StandardCharsets.US_ASCII));
+            output.write(json);
+            output.flush();
+            await().atMost(Duration.ofSeconds(10)).until(() -> db.queryForObject(
+                    "select count(*) from rides_schema.rides where creator_id=?", Integer.class, actor) == 1);
+        }
+
+        UUID committed = db.queryForObject("select id from rides_schema.rides where creator_id=?", UUID.class, actor);
+        var retry = publish(actor, key, body);
+        assertThat(retry.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(retry.getBody().path("id").asText()).isEqualTo(committed.toString());
+        assertThat(retry.getHeaders().getCacheControl()).contains("no-store");
+        assertThat(publish(actor, key, draft("Changed title")).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(db.queryForObject("select count(*) from rides_schema.waypoints where ride_id=?", Integer.class, committed)).isEqualTo(2);
+        assertThat(db.queryForObject("select count(*) from rides_schema.ride_participants where ride_id=?", Integer.class, committed)).isOne();
+        assertThat(db.queryForObject("select count(*) from rides_schema.ride_outbox where aggregate_key=?", Integer.class, committed.toString())).isOne();
+        verify(router, times(1)).calculateRoute(anyList());
+
+        var other = publish(UUID.randomUUID(), key, body);
+        assertThat(other.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(other.getBody().path("id").asText()).isNotEqualTo(committed.toString());
+        UUID successor = UUID.randomUUID();
+        db.update("update rides_schema.rides set creator_id=? where id=?", successor, committed);
+        var transferred = publish(actor, key, body);
+        assertThat(transferred.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(transferred.getBody().has("join_code")).isFalse();
+        assertThat(call(HttpMethod.DELETE, "/" + committed, successor, null).getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(publish(actor, key, body).getStatusCode()).isEqualTo(HttpStatus.GONE);
+        assertThat(db.queryForObject("select count(*) from rides_schema.rides where creator_id=?", Integer.class, actor)).isZero();
+    }
+
+    @Test void concurrentPublicationCommitsOnceAndAnInvalidKeyNeverFallsBackToLegacyCreation() throws Exception {
+        UUID actor = UUID.randomUUID();
+        String key = UUID.randomUUID().toString();
+        var body = draft("Concurrent ride");
+        for (String invalid : List.of("", "invalid", "1-1-1-1-1")) {
+            assertThat(publish(actor, invalid, body).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+        var concurrentRouting = new java.util.concurrent.CyclicBarrier(2);
+        when(router.calculateRoute(anyList())).thenAnswer(mock -> {
+            concurrentRouting.await(10, TimeUnit.SECONDS);
+            return new GraphHopperClient.RouteCalculationResult(10, 15);
+        });
+        var first = CompletableFuture.supplyAsync(() -> publish(actor, key, body));
+        var second = CompletableFuture.supplyAsync(() -> publish(actor, key, body));
+        var firstResponse = first.get(15, TimeUnit.SECONDS);
+        var secondResponse = second.get(15, TimeUnit.SECONDS);
+        assertThat(firstResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(secondResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(secondResponse.getBody().path("id")).isEqualTo(firstResponse.getBody().path("id"));
+        assertThat(db.queryForObject("select count(*) from rides_schema.rides where creator_id=?", Integer.class, actor)).isOne();
     }
 
     private Map<String, Object> draft(String title) {
@@ -279,6 +386,147 @@ public class RideExposureIntegrationTest {
             db.update("INSERT INTO rides_schema.ride_participants(ride_id,user_id,role,status) VALUES (?,?,'RIDER','ACCEPTED')", id, member);
         }
         return "/" + id;
+    }
+
+    @Test void memberViewMatchesEachAuthorizedResponseAndRevokesAccessAfterRemoval() {
+        UUID owner = UUID.randomUUID(), rider = UUID.randomUUID(), sweep = UUID.randomUUID();
+        String path = rideWithMembers(owner, rider, sweep);
+        UUID ride = UUID.fromString(path.substring(1));
+        String code = UUID.randomUUID().toString().substring(0, 8);
+        db.update("UPDATE rides_schema.rides SET join_code=? WHERE id=?", code, ride);
+        var offered = offer(path, owner, sweep, "SWEEP", 0);
+        assertThat(call(HttpMethod.POST, decision(path, offered, sweep, "accept"), sweep,
+                Map.of("revision", offered.path("revision").asLong())).getStatusCode()).isEqualTo(HttpStatus.OK);
+        recordAction(path, owner, "ENABLE", Map.of());
+        recordAction(path, rider, "CONFIRM", Map.of());
+
+        var sections = Map.of("ride", "", "membership", "/membership",
+                "leadership", "/leadership", "roll_call", "/roll-call");
+        for (UUID viewer : List.of(owner, rider, sweep)) {
+            var combined = call(HttpMethod.GET, path + "/member-view", viewer, null);
+            assertThat(combined.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(combined.getHeaders().getCacheControl()).contains("no-store");
+            var view = combined.getBody();
+            assertThat(view.size()).isEqualTo(sections.size());
+            sections.forEach((key, suffix) -> {
+                var separate = call(HttpMethod.GET, path + suffix, viewer, null);
+                assertThat(separate.getStatusCode()).isEqualTo(HttpStatus.OK);
+                assertThat(view.path(key)).as(key).isEqualTo(separate.getBody());
+            });
+            assertThat(view.at("/ride/join_code").asText("")).isEqualTo(viewer.equals(owner) ? code : "");
+            assertThat(view.at("/roll_call/members").size()).isEqualTo(viewer.equals(rider) ? 1 : 3);
+        }
+
+        assertThat(call(HttpMethod.DELETE, path + "/participants/" + rider, owner, null)
+                .getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(call(HttpMethod.GET, path + "/member-view", rider, null).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test void memberViewRequiresAcceptedMembershipEvenOnPublicRides() {
+        UUID owner = UUID.randomUUID(), guest = UUID.randomUUID();
+        String path = rideWithMembers(owner);
+        UUID ride = UUID.fromString(path.substring(1));
+        db.update("UPDATE rides_schema.rides SET privacy='PUBLIC' WHERE id=?", ride);
+        String endpoint = path + "/member-view";
+        assertThat(restTemplate.getForEntity("/api/v1/rides" + endpoint, JsonNode.class).getStatusCode())
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(call(HttpMethod.GET, path, guest, null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.GET, endpoint, guest, null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        var invited = RideParticipant.builder().rideId(ride).userId(guest).role("RIDER").status("INVITED").build();
+        participants.saveAndFlush(invited);
+        assertThat(call(HttpMethod.GET, endpoint, guest, null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.GET, "/" + UUID.randomUUID() + "/member-view", owner, null).getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test void mapPilotEnforcesRoleVisibilityAndRevocationAcrossBothTransports() {
+        when(auth.getUsersBatchForMap(anyList())).thenAnswer(call -> {
+            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
+                    .as("Profile enrichment must run after the roster transaction").isFalse();
+            List<UUID> ids = call.getArgument(0);
+            return ids.stream().map(id -> Map.of("id", id.toString(), "full_name", "Fixture name",
+                    "avatar_url", "/fixture-avatar.png")).toList();
+        });
+        UUID owner = UUID.randomUUID(), coLeader = UUID.randomUUID(), member = UUID.randomUUID();
+        UUID pending = UUID.randomUUID(), outsider = UUID.randomUUID();
+        String path = rideWithMembers(owner, coLeader, member);
+        UUID id = UUID.fromString(path.substring(1));
+        db.update("update rides_schema.ride_participants set role='CO_LEADER' where ride_id=? and user_id=?", id, coLeader);
+        db.update("insert into rides_schema.ride_participants(ride_id,user_id,role,status) values (?,?,'RIDER','INVITED')", id, pending);
+        for (UUID actor : List.of(owner, coLeader, member)) {
+            assertPilotView(path, actor, !actor.equals(member), pending);
+        }
+        assertPilotDenied(path, outsider);
+        assertThat(call(HttpMethod.POST, path + "/leave", member, Map.of()).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertPilotDenied(path, member);
+        db.update("update rides_schema.rides set privacy='PUBLIC' where id=?", id);
+        assertPilotView(path, outsider, false, pending);
+    }
+
+    private JsonNode registered(String operation, String path, UUID actor) {
+        var result = call(HttpMethod.POST, "/graphql", actor,
+                Map.of("operationName", operation, "variables", Map.of("rideId", path.substring(1))));
+        assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return result.getBody();
+    }
+
+    @Test void unavailableMapProfilesYieldRetryableErrorsWithoutRosterData() {
+        UUID owner = UUID.randomUUID();
+        String path = rideWithMembers(owner, UUID.randomUUID());
+        when(auth.getUsersBatchForMap(anyList())).thenThrow(new org.springframework.web.server.ResponseStatusException(
+                HttpStatus.SERVICE_UNAVAILABLE, "Upstream diagnostic"));
+        var rest = call(HttpMethod.GET, path + "/map", owner, null).getBody();
+        var graph = registered("RideMap", path, owner);
+        assertThat(rest.path("ride")).isEqualTo(graph.at("/data/ride"));
+        assertThat(rest.path("participants").isNull()).isTrue();
+        assertThat(graph.at("/data/participants").isNull()).isTrue();
+        var graphNames = registered("RollCallNames", path, owner);
+        assertThat(graphNames.at("/data/participants").isNull()).isTrue();
+        for (var response : List.of(rest, graph, graphNames)) {
+            assertThat(response.at("/errors/0/extensions/status").asInt()).isEqualTo(503);
+            assertThat(response.at("/errors/0/path/0").asText()).isEqualTo("participants");
+            assertThat(response.toString()).doesNotContain("Upstream diagnostic");
+        }
+        assertThat(call(HttpMethod.GET, path + "/participant-names", owner, null).getStatusCode())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    private void assertPilotView(String path, UUID actor, boolean seesPending, UUID pending) {
+        var map = call(HttpMethod.GET, path + "/map", actor, null);
+        var names = call(HttpMethod.GET, path + "/participant-names", actor, null);
+        assertThat(map.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(names.getStatusCode()).isEqualTo(HttpStatus.OK);
+        var graph = registered("RideMap", path, actor);
+        assertThat(graph.has("errors")).as(graph::toString).isFalse();
+        assertThat(graph.path("data")).isEqualTo(map.getBody());
+        assertThat(graph.at("/data/ride/id").asText()).isEqualTo(path.substring(1));
+        assertThat(graph.at("/data/participants/0/avatar_url").asText()).isEqualTo("/fixture-avatar.png");
+        assertThat(graph.at("/data/ride").has("join_code")).isFalse();
+        var graphNames = registered("RollCallNames", path, actor);
+        assertThat(graphNames.has("errors")).isFalse();
+        assertThat(graphNames.at("/data/participants")).isEqualTo(names.getBody());
+        assertThat(names.getBody().size()).isPositive();
+        for (var name : names.getBody()) {
+            assertThat(name.size()).isEqualTo(2);
+            assertThat(name.has("full_name") && name.has("user_id")).isTrue();
+            assertThat(name.path("full_name").textValue()).isEqualTo("Fixture name");
+        }
+        assertThat(names.getBody().toString().contains(pending.toString())).isEqualTo(seesPending);
+        assertThat(map.getBody().path("participants").toString().contains(pending.toString())).isEqualTo(seesPending);
+    }
+
+    private void assertPilotDenied(String path, UUID actor) {
+        assertThat(call(HttpMethod.GET, path + "/map", actor, null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(call(HttpMethod.GET, path + "/participant-names", actor, null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        for (String operation : List.of("RideMap", "RollCallNames")) {
+            var graph = registered(operation, path, actor);
+            for (var value : graph.path("data")) assertThat(value.isNull()).isTrue();
+            assertThat(graph.path("errors").size()).isEqualTo(operation.equals("RideMap") ? 2 : 1);
+            for (var error : graph.path("errors")) {
+                assertThat(error.at("/extensions/status").asInt()).isEqualTo(403);
+            }
+        }
     }
 
     private JsonNode offer(String path, UUID owner, UUID target, String role, long revision) {

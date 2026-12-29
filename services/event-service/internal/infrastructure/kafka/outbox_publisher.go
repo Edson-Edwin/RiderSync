@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/confluentinc/confluent-kafka-go/v2/kafka"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -81,7 +82,7 @@ func (o *OutboxPublisher) publishBatch(ctx context.Context) {
 		SELECT id, aggregate_id, event_type, payload 
 		FROM event_outbox 
 		WHERE published_at IS NULL
-		ORDER BY created_at ASC 
+		ORDER BY created_at, id
 		LIMIT 50
 	`
 
@@ -109,6 +110,22 @@ func (o *OutboxPublisher) publishBatch(ctx context.Context) {
 		return
 	}
 	for _, event := range events {
+		lease := uuid.New()
+		claim, err := o.db.Exec(ctx, `UPDATE event_outbox
+			SET lease_id=$2, lease_until=now()+interval '2 minutes'
+			WHERE id=$1 AND published_at IS NULL AND (lease_until IS NULL OR lease_until<=now())`, event.id, lease)
+		if err != nil || claim.RowsAffected() == 0 {
+			return
+		}
+		// Release on a definitive broker failure so the next tick can retry.
+		// A timeout or stopped process leaves the lease to expire.
+		release := func() {
+			_, err := o.db.Exec(ctx, `UPDATE event_outbox SET lease_id=NULL,lease_until=NULL
+				WHERE id=$1 AND lease_id=$2`, event.id, lease)
+			if err != nil {
+				log.Print("Could not release event delivery lease")
+			}
+		}
 		delivery := make(chan kafka.Event, 1)
 		err = o.producer.Produce(&kafka.Message{
 			TopicPartition: kafka.TopicPartition{Topic: &o.topic, Partition: kafka.PartitionAny},
@@ -117,9 +134,11 @@ func (o *OutboxPublisher) publishBatch(ctx context.Context) {
 			Headers: []kafka.Header{
 				{Key: "EventType", Value: []byte(event.eventType)},
 				{Key: "EventID", Value: []byte(event.id)},
+				{Key: "SchemaVersion", Value: []byte("1")},
 			},
 		}, delivery)
 		if err != nil {
+			release()
 			return
 		}
 		select {
@@ -128,9 +147,10 @@ func (o *OutboxPublisher) publishBatch(ctx context.Context) {
 		case delivered := <-delivery:
 			message, ok := delivered.(*kafka.Message)
 			if !ok || message.TopicPartition.Error != nil {
+				release()
 				return
 			}
-			if _, err := o.db.Exec(ctx, `UPDATE event_outbox SET published_at=NOW() WHERE id=$1 AND published_at IS NULL`, event.id); err != nil {
+			if _, err := o.db.Exec(ctx, `UPDATE event_outbox SET published_at=NOW(), lease_id=NULL, lease_until=NULL WHERE id=$1 AND lease_id=$2`, event.id, lease); err != nil {
 				return
 			}
 		case <-time.After(6 * time.Second):

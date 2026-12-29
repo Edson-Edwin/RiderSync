@@ -21,7 +21,7 @@ export function createRealtimeClock(fetchClock, { now = () => Date.now(), monoto
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
         const received = monotonic();
         const serverTime = Date.parse(response?.server_time);
-        if (!Number.isFinite(serverTime)) throw new Error('Unable to synchronize live location time. Retrying automatically');
+        if (!Number.isFinite(serverTime)) throw new Error('Unable to synchronize live location time');
         if (pending === request) anchor = { serverTime: serverTime + (received - started) / 2, monotonicAt: received, localAt: now() };
       })().finally(() => { if (pending === request) pending = null; });
     }

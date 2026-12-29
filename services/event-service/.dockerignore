@@ -1,0 +1,9 @@
+**
+!go.mod
+!go.sum
+!cmd/**/*.go
+!internal/**/*.go
+!migrations/*.go
+!observability/*.go
+!migrations/*.sql
+**/*_test.go

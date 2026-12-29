@@ -56,8 +56,11 @@ func (r *attendeeRepository) RSVPTx(ctx context.Context, eventID, userID uuid.UU
 	var existingStatus string
 	err = tx.QueryRow(ctx, "SELECT status FROM event_attendees WHERE event_id = $1 AND user_id = $2", eventID, userID).Scan(&existingStatus)
 	if err == nil {
-		if existingStatus == string(attendee.StatusGoing) || existingStatus == string(attendee.StatusWaitlisted) {
-			return "", errors.New("already rsvped")
+		switch attendee.Status(existingStatus) {
+		case attendee.StatusGoing, attendee.StatusWaitlisted:
+			return attendee.Status(existingStatus), nil
+		case attendee.StatusRejected:
+			return "", attendee.ErrRejectedRegistration
 		}
 		// If cancelled previously, we will UPDATE it below
 	} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -136,6 +139,13 @@ func (r *attendeeRepository) CancelRSVPTx(ctx context.Context, eventID, userID u
 			return errors.New("not rsvped")
 		}
 		return err
+	}
+
+	switch attendee.Status(status) {
+	case attendee.StatusCancelled:
+		return nil
+	case attendee.StatusRejected:
+		return attendee.ErrRejectedRegistration
 	}
 
 	// 3. Mark as Cancelled

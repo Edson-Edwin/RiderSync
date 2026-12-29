@@ -1,0 +1,213 @@
+= RiderSync performance and release review
+
+See the link:energy-review.adoc[follow-up on resource use and Android measurements] for the next comparison using this implementation as the baseline.
+
+== Decision
+
+Use compact tracking, shared event encoding and per-room reconciliation. Retain immediate writes on existing deployments. The isolated Singapore candidate sets a 12 ms window, because immediate delivery used almost the entire three-core allowance at peak. The window groups wakeups per ride without cancelling earlier scheduled flushes. Stops wake viewers immediately. Revert with WS_FANOUT_WINDOW_MS=0.
+
+The launch objectives are 10 groups of 100 simultaneous riders in India, p95 GPS observation to first changed peer frame at most 500 ms and recovery of a current authorized map for 95% within 5 seconds. A transport result, a scheduled browser frame and a Flutter widget test cannot establish either launch objective on a carrier.
+
+== Local peak comparison
+
+Linux x86-64, Intel Core Ultra 5 125H, 18 logical CPUs and 15.2 GiB RAM. Base revision 9bfd36e with inherited workspace changes. The control was compiled from a snapshot taken before this implementation. The candidate includes the membership, stop and full-cache fixes. Both were built with CGO disabled and nomsgpack. See the link:../tests/load/README.adoc[reproduction steps] and link:live-qualification.jsonl[aggregate runs] for binary digests and counters.
+
+Each column is the median of three 20-second runs, with the observed range in parentheses. Each replica had 0.5 CPU, 512 MiB and two Go scheduler threads. The synthetic authority, driver and disposable Redis run outside the six replica limits. Direct, evenly distributed, loopback HTTP uploads carried moving coordinates, a nonzero speed, accuracy and heading. Every rider received a server-sent event stream. No mobile network, public TLS gateway, database or map renderer was in this path. Runs were sequential on a shared development host with background build activity. The batched tests followed the two immediate variants. Measurements include normal scheduling noise.
+
+[cols="2,2,2,2",options="header"]
+|===
+|Metric |Before |After, immediate |After, 12 ms window
+|p95 to peer data line, ms upper edge |97 (82–146) |49 (46–63) |55 (55–55)
+|p99, ms upper edge |161 (125–280) |67 (59–89) |57 (57–57)
+|Mean CPU, cores |2.955 (2.950–2.958) |2.944 (2.919–2.953) |1.974 (1.858–2.281)
+|Mean summed RSS, MiB |147.2 (147.2–148.4) |153.8 (153.1–154.3) |151.3 (151.0–152.5)
+|Peak summed RSS, MiB |152.8 (152.4–159.1) |160.3 (159.5–160.5) |156.0 (155.8–158.2)
+|Location SSE bytes per rider-minute, including self |1,568,855 |1,119,516 (1,113,516–1,119,516) |1,119,516
+|Verified peer deliveries per run |1,980,000 |1,980,000 |1,980,000
+|===
+
+The batched comparison saved 33.2% CPU and 28.6% SSE payload bytes. Its mean RSS rose 4.1 MiB. The service used about 19.9 microseconds of CPU per delivered peer observation, down from 29.8. The measured payload corresponds to 33.59 GB in 30 minutes at 1,000 riders, before transport overhead. This is a calculation. Billing also depends on TLS, mobile transfer, inter-service traffic, the cloud plan and other traffic.
+
+All nine runs completed 20,000 uploads per run with no missing final states, missing intermediate updates, wrong-room senders, out-of-order observations or payload mismatches. One control run had 38 peer deliveries over 500 ms. No candidate run exceeded that threshold. The earlier development fixture with zero speed and heading exaggerated the byte benefit. Only the moving fixture is used in this table.
+
+A separate 30-second run with only five capped processes and the 12 ms window delivered all 2,970,000 observations at a 46 ms p95 upper edge. This establishes steady-state headroom under even distribution. It does not exercise transfer of interrupted streams.
+
+== Thirty-minute peak
+
+The 12 ms candidate passed a continuous local run with six capped replicas, 10 groups of 100 riders, one fix per rider per second and a stream for every rider. The workload used the same synthetic authority and direct loopback paths as the short runs. It ran on a shared host with development and test activity in the first half. All 1,800,000 uploads succeeded. All 178,200,000 expected peer observations arrived. No sends started over 50 ms late, and there were zero missed final states, duplicates, out-of-order updates, malformed fixes, wrong-group senders, stream failures or observations over 500 ms. Per-ride p95 upper edges ranged from 47 to 55 ms. Fleet p95 and p99 upper edges were 55 and 57 ms.
+
+The six realtime processes averaged 1.993 CPU cores, 136.7 MiB combined RSS and a sampled peak of 138.9 MiB. Combined RSS at minutes 1, 10, 20 and 30 was 129.9, 137.4, 137.9 and 138.6 MiB. It was still 138.6 MiB ten seconds after disconnect. This run cannot establish long-term reclamation. Measured SSE data averaged 1,120,899 bytes per rider-minute. The control only ran short trials. The 30-minute evidence establishes sustained capacity for the candidate alone.
+
+== Interrupted uploads
+
+=== Loss of a process serving a thousand-rider fleet
+
+The fixed-rate driver ran two 30-second trials. At second eight it froze one disposable process, then killed it after a 400 ms stall. Interrupted clients retried on preassigned survivors. The driver required each affected viewer to receive a fresh fix from all 99 peers, each scheduled at least one second after the scheduled failure. The clock includes Docker overhead, reconnect delay and a full new sampling interval. These are local transport results with deterministic routing. An actual phone still has to authenticate, update its roster and draw each marker.
+
+[cols="3,2,2",options="header"]
+|===
+|Measure |Even distribution |Uneven distribution
+|Original streams per process |166–167 |240 on the failed process, 152 each elsewhere
+|Kill acknowledged after scheduled failure |537 ms |554 ms
+|Recovered viewers |167 / 167 |240 / 240
+|Recovery p95 / max, ms upper edges |2,046 / 2,049 |2,013 / 2,013
+|Uploads retried / failed |167 / 0 |240 / 0
+|Verified peer observations |2,970,000 / 2,970,000 |2,970,000 / 2,970,000
+|Over 500 ms |3,205 |4,772
+|Matching initial replays excluded |5,693 |8,211
+|Missing final positions |0 |0
+|===
+
+Each run had 30,000 logical uploads and 30,000 Redis publish operations. Each exercised two script calls per fix, with script loading on cache misses. Redis command counts include setup and script internals. No failed uploads, wrong-group positions, reordered updates or missing intermediate events occurred in either run. Synchronized bursts behave differently as shown below.
+
+=== Synchronized burst through Nginx
+
+The independent failover test uses two capped replicas, Redis, Nginx, synthetic membership, 100 viewers and synchronized upload bursts. Run tests/load/realtime_failover.py with --riders 100 --rounds 10 --cap-replicas --in-flight and add --window-ms 12 for the trial. This client requests full frames. It stops a process while a wave is entering it and kills the stalled process 400 ms later. The recovery clock in this test begins when the stream breaks. The target clock begins at failure. A fresh event is only a proxy for a complete authorized map.
+
+[cols="2,2,2",options="header"]
+|===
+|Median of three runs, ms (range) |Before |After, 12 ms
+|p95 before the failure |81.4 (81.0–106.5) |101.9 (88.0–103.8)
+|p95 during interruption, delivered observations only |782.5 (755.7–841.5) |818.5 (773.6–835.8)
+|p95 after recovery |83.7 (75.9–89.5) |45.7 (43.9–48.1)
+|Slowest interrupted viewer to first fresh peer event |1,491.7 (1,485.7–1,500.4) |1,499.7 (1,485.4–1,501.4)
+|===
+
+Each run delivered 99,000 of 99,000 updates before failure and again after recovery. During cutover all 50 interrupted uploads succeeded on retry, 24,750 of 29,700 expected peer observations arrived and no final position was missing. Thus the interruption lost 4,950 intermediate observations and exceeded 500 ms even for delivered events. The batched path also had a slower pre-failure burst. Repeat the synchronized workload in the regional trial before considering a default change.
+
+== Clients and reads
+
+[cols="2,2,2,2",options="header"]
+|===
+|Measurement |Before |After |Interpretation
+|Homepage cold JS and CSS, gzip bytes |533,725 |241,446 |54.8% smaller
+|Ride list cold JS and CSS, gzip bytes |660,954 |310,412 |53.0% smaller
+|Map including worker, gzip bytes |738,442 |740,251 |0.24% larger
+|Homepage heap, decimal MB |8.51 (8.47–8.51) |6.92 (6.91–6.99) |Lower in all three pairs
+|Homepage main element visible, ms |691 (608–691) |535 (501–579) |Lower in all three pairs
+|Homepage task time, ms |999 (857–999) |962 (870–1,004) |Inconclusive
+|Ride list main element visible, ms |572 (427–590) |395 (366–461) |Lower in all three pairs
+|First visible map canvas, ms |728 (642–767) |651 (613–770) |Two pairs slightly slower, one faster
+|Scheduled member sheet requests per minute |60 |24 |Enabled build, 5 to 2 per five-second refresh
+|SQL calls for 20 public rides |4 |3 |Entity loads 80 to 20
+|SQL calls for 24 personal rides |5 |3 |Entity loads 96 to 24
+|===
+
+Chromium 153, Node 22.23.4, 1366 by 768, local fixture, cold unique assets over five seconds. Timings and heap are medians and ranges of three pairs, reversing order for the second pair. The host was running the synthetic soak. The visible canvas measures startup, excluding map tile completion. Rebuild with npm run build in frontend and run node scripts/web-delivery-benchmark.mjs dist. Use --baseline only for an original build that loaded the map vendor on every page. An additional --peers run with 99 other markers in view and four injected batches produced 396 timing samples and a 111 ms p95 to the next scheduled frame. This excludes upload, network and confirmed display paint. WebKit needs the host ICU 74 and libjpeg-turbo8 libraries.
+
+Build with VITE_RIDE_MEMBER_VIEW=true only after deploying the compatible Rides endpoint. This switch is off by default. An accepted member receives detail, membership, leadership and roll call together under repeatable read. Participants still load separately. The per-minute figure multiplies one observed refresh by twelve. Chromium verified the two initial requests, the next two scheduled requests and closure on membership denial. Retain the separate reads for older deployments and public visitors. Turn the flag off and rebuild to revert.
+
+Web timing is opt-in through window.__RIDERSYNC_MEASURE_PEER_FRAMES__ before map entry. Read window.riderSyncPeerFrameTiming() for a bounded local summary. Flutter uses LIVE_FRAME_METRICS and records frame submission under the conditions in link:../mobile/QA.md[mobile QA]. Cross-device measurements need a known clock error bound. Track stale and missing updates alongside latency.
+
+The database fixture used PostgreSQL 15, 100 rides, three waypoints each, one accepted reader, 60 warmups and 200 page calls, each in a new read-only transaction. Run RIDE_LIST_BENCHMARK=1 mvn -B -Dtest=RideListBenchmarkTest test in services/ride-service. These timings exclude gateway and client work.
+
+[cols="2,2,2,2,2",options="header"]
+|===
+|Read, median of three runs |p95 before, ms |p95 after, ms |Thread CPU before to after, ms |Allocated bytes before to after
+|20 public rides |11.027 (9.897–13.793) |8.738 (8.160–21.430) |5.110 to 3.542 |394,399 to 220,692
+|24 personal rides |9.165 (8.495–12.464) |7.779 (7.173–10.018) |3.625 to 2.438 |474,356 to 238,080
+|===
+
+One pair regressed from 13.793 to 21.430 ms for public pages under shared load. The allocation and SQL savings repeated in every pair. SQL and thread CPU exclude the rest of the database system. The Rides roster projects accepted IDs and the creator in a consistent transaction. GPS can share concurrent roster requests for an identical credential and ride. It retains no roster between requests.
+
+For 25 ordered waypoints, the routing service now builds the cache key and provider coordinates from one buffer. In a single-thread Go microbenchmark the median key computation dropped from 22.15 to 5.95 microseconds, 9,112 to 672 bytes and 104 to two allocations. Run GOMAXPROCS=1 go test -run '^$' -bench BenchmarkRouteKey -benchmem -count 3 in services/routing-service. Profile and coordinate order remain part of the key. This does not measure a provider response.
+
+== Isolated stack and integration observations
+
+The ten-service default stack ran in three paired trials, reversing the order in pair two. The auxiliary images and current Auth image were identical across all six runs. The sole image change was from the original Rides source to the optimized list and roster reads. The optional member-view endpoint had not yet been added to the image. Each deployment used a fresh database with 100 rides, 30 warmups and 30 seconds per measurement window. Each completed 300 anonymous page reads at 10 requests/s without a restart or memory kill. Results are medians with the observed ranges in parentheses. See link:resource-budget.adoc[stack sampler instructions].
+
+[cols="3,2,2",options="header"]
+|===
+|Whole default stack unless labeled |Before |After
+|Cold page, ms |306.0 (269.5–347.7) |249.8 (241.9–291.3)
+|Warm p50, ms |10.62 (9.64–11.32) |9.82 (8.57–10.14)
+|Warm p95, ms |14.84 (13.86–16.26) |13.15 (12.83–14.61)
+|Mean CPU while reading, cores |0.15348 (0.14780–0.16366) |0.15062 (0.13595–0.15065)
+|CPU ms per successful page including background work |15.35 (14.78–16.37) |15.06 (13.60–15.07)
+|Mean working set while reading, MiB |846.6 (837.9–847.2) |832.8 (812.8–843.5)
+|Peak working set while reading, MiB |850.1 (840.6–850.9) |835.3 (817.8–847.1)
+|Mean idle CPU, cores |0.05722 (0.05489–0.05731) |0.05812 (0.05520–0.06159)
+|Mean idle working set, MiB |836.6 (829.0–839.2) |825.4 (803.7–833.4)
+|Rides only, idle MiB |309.4 (305.9–309.6) |302.8 (286.4–304.5)
+|Rides only, reading MiB |313.3 (309.7–314.1) |306.8 (290.3–308.7)
+|===
+
+Page p95 improved in every pair, with an 11.4% reduction between medians. Total read CPU improved slightly in every pair, though the median change is small relative to the ranges. The Rides working set fell each time. Whole-stack memory went up in the first pair and down in the other two. Treat the net RAM benefit as inconclusive. Idle CPU rose in every pair. The 0.055 idle-core goal, 790 MiB idle ceiling and 810 MiB read ceiling remain open. The read CPU and latency goals passed. These tests used a different fixture and image set from the original 878 MiB baseline. Full-profile paired comparisons and the Java minimum-thread variant remain unmeasured.
+
+The hybrid test used 0.1 CPU and 512 MiB per application. In the first pass 100 GPS reads from ten workers using one credential had 2,699 ms p95. After projecting roster IDs and sharing concurrent identical lookups the repeat measured 198 ms. This measures one rider's repeated REST requests. Different sessions never share credentials. A separate realtime smoke test sampled gateway memory at 71.55 MiB with automatic worker count and 6.50 MiB after pinning one worker on a half-core replica. Both are single pairs under smoke traffic.
+
+=== JVM diagnostic
+
+A separate instrumented trial opened the default, live and full profiles with 10, 13 and 17 containers. Each phase ran for five seconds per window. The first attempt failed the broker state check. Diagnostic mode now waits for ZooKeeper before Kafka. A second attempt found 404 responses from old GPS and realtime readiness routes. The completed run used the tested GPS, realtime, Rentals and Events images specified in the link:resource-budget.adoc[diagnostic command]. The isolated network prevents provider access. The routing monitor reported 503 after its upstream probe as expected. All 50 page requests passed in each measured read phase. The full stack averaged 1,138 MiB idle working set in this instrumented sample. This trial was too short and used different instrumentation to include in the paired performance results.
+
+[cols="2,1,1,1,1,1,1",options="header"]
+|===
+|Service |Anon MiB |Heap MiB |Metaspace MiB |Class MiB |Thread MiB |GC p95 ms
+|Auth |214.85 |55.41 |68.82 |13.83 |1.16 |38.83
+|Rides |298.08 |117.06 |82.75 |16.38 |1.27 |51.80
+|Rentals |220.50 |54.68 |70.00 |14.00 |1.14 |5.41
+|===
+
+Anonymous memory comes from the final active cgroup sample. Heap through thread are HotSpot committed memory at shutdown. These overlap and reflect different instants. GC pauses include startup. A shutdown thread count cannot establish the peak cost of a running thread pool. Measure active heap, class loading and GC on identical journeys before changing Java limits. Keep the existing broker configuration. The prior KRaft test missed the latency goal, and no new matched KRaft trial is included.
+
+== Local Rides restore and image rollback
+
+The link:resource-budget.adoc[restore drill] used a new local default stack, a separate PostgreSQL database and the two Rides images used in the page comparison. A custom-format dump and transactional restore took 0.649 s. All 100 rides, 100 membership rows and 300 waypoints compared equal. The drill marked the restored titles and required the originals on the source before switching. Replacing and checking the candidate took 12.682 s. Rolling back to the prior application image and verifying the restored titles took 14.667 s. Both images passed five gateway pages. The 500 synthetic rows had no concurrent writes. No recovery time or data loss bound for the complete platform follows from this rehearsal.
+
+== Verification record
+
+* In Auth, Rentals and Rides, mvn -o -B verify with JDK 21 passed 71, 56 and 114 tests respectively. Two optional Rides benchmarks were skipped by Maven. The list benchmark ran separately. The independent GraphQL map pilot was outside this comparison.
+* In the shared platform, chat, event, GPS, media, notification, routing and websocket modules, Go race suites passed with GOWORK=off go test -race -tags=nomsgpack ./... . The optional standalone broker test requires WS_KAFKA_TEST_BROKER. The realtime Docker suite independently exercised Kafka. The AI service passed ten pytest checks with python -m pytest -q test_ai_service.py.
+* python3 tests/render/realtime_smoke.py and python3 tests/render/smoke.py --hybrid --browser-publication passed, including delivery after restart, chat persistence, GPS membership and stop, cache outage, one committed publication after a retry, bookings, admission and four durable outboxes. The optional member-view endpoint was subsequently tested in Rides and Chromium separately.
+* In frontend, npm test -- --maxWorkers=1 passed 484 tests. Both npm run build variants and four Chromium ride-sheet checks passed. Flutter analysis passed and the full test run passed 189 tests with a timezone-dependent skip. The timezone suite passed separately under America/New_York. Real iOS, Android and carrier evidence remain outstanding.
+* The peak driver checks passed with go test tests/load/peak/*.go. Local route tests passed with RUN_RELEASE_PROXY=1 python3 scripts/testing/test_release_routes.py -v. CI selection, hybrid validation, the capacity planner, the Compose sampler, knowledge checks and workflow lint passed. The regional generator has no deployment credentials and generated templates were not applied.
+* The measured changes cover the paths above. There is no 24-hour retained-location trial, managed backup recovery, hosted email or storage delivery, regional bill, production traffic, automatic provider scaling or complete before/after profile for every product journey. Nothing here verifies a bank charge, emergency response or a carrier-specific latency guarantee.
+
+== Release and rollback
+
+. Start the Rides service with its tracking-members endpoint before enabling the new realtime server. Keep accepted-member and creator checks in Rides. Verify a removed account and an interrupted stop at every release.
+. Roll out compatible servers first. Existing clients continue receiving full events. New clients request pulse=1 and compact=1, accept full events, and use an authorized snapshot on recovery. Pulse events carry no location. Foreground clients should stop rendering private positions after denial. Access checks on an already open stream remain periodic, so immediate revocation is unproven.
+. Run the link:release-routes.md[route inventory], gateway, TLS, provider and client checks. Keep public images in the same shared store during rollback. Copy legacy files before distributing requests. Use link:../services/media-service/public-images.adoc[the public image migration instructions].
+. Validate the link:live-scaling.md[scaling recommendation] with measured startup time and per-replica capacity. Confirm broker backlog, database limits, slot refusals, per-ride p95 and tail age, memory growth, authorization failures and mobile battery cost before changing the existing floor. The planner takes operator-supplied samples and cannot provision servers.
+. Prepare matched Singapore and Mumbai environments with disposable providers and one authoritative store per trial. Require synthetic interruption tests and consenting India device runs before rollout. Measure cost per successful rider-hour as all compute, store, traffic and provider charges divided by valid connected rider-hours.
+. If approved after qualification, roll out whole rides in 1%, 10%, 50% and 100% cohorts. Halt on an access violation, missing latest fix, duplicate publication, failed latency or recovery, persistent queue growth or memory pressure. Disable batching first if latency rises. Revert clients to a prior compatible build for polling fallback. Drain before replacing servers. Keep publication receipts, stop ordering and deletion records on rollback. Follow link:critical-workflows.md[critical workflow contracts].
+
+=== Operational ownership
+
+[cols="2,4,4",options="header"]
+|===
+|Owner |Release hold condition |Action before continuing
+|Realtime and mobile |More than 5% of eligible observations late or missing in a group, or recovery p95 over 5 s |Split timing by stage, carrier and device. Inspect timestamp uncertainty and retry behavior.
+|Rides and identity |Unauthorized data, revoked viewer still admitted or a stopped marker returns |Halt promotion immediately. Isolate the affected path and verify access and stop ordering before resuming.
+|Platform |Any refusal at planned peak, loss of spare capacity, sustained queue growth or memory kill |Hold scale-down. Restore capacity and check broker lag, cache eviction, database waits and per-process streams.
+|Service owner |Failed critical journey, duplicate durable action or missing final fix |Revert the compatible component and retest against existing records and retries.
+|Release lead |Unverified provider delivery, carrier evidence, restoration, billing or regional rollback |Keep the trial isolated. Compare successful rider-hours and evidence before selecting a region.
+|===
+
+These are release criteria and assigned team roles. No external alert destinations or automatic provisioning have been configured.
+
+== India launch scorecard
+
+The roadmap scores 8.5/10 for its measurable goals and recovery criteria. These launch readiness scores are an engineering judgment across the same 16 equally weighted dimensions as the original review. The final column of numbers represents a conditional goal. A passing local suite alone cannot justify a launch rating of 10.
+
+[cols="2,1,1,1,4",options="header"]
+|===
+|Area |Before |Now |If verified |Basis
+|Live delivery and phone latency |6.0 |7.0 |9.0 |Strong local transport evidence. Real GPS and screen timing remain open.
+|Capacity and scaling |5.0 |8.0 |9.0 |Six capped processes passed the local workload. The busiest tested replica carried 240 viewers. Hosted scaling remains open.
+|Recovery and degraded networks |7.0 |7.5 |9.0 |All 99 peers recovered locally. Nginx bursts lost intermediate fixes. Carrier recovery remains untested.
+|CPU efficiency |7.5 |8.0 |8.5 |Batched CPU dropped materially at peak. Immediate sends still approach the cap.
+|Memory efficiency |7.5 |7.5 |8.5 |Fewer page allocations, but live process RSS grew. Phone memory remains open.
+|API and database performance |7.5 |8.0 |9.0 |Three page queries and fewer loaded rows. Check slow public-page outliers.
+|Write correctness and event delivery |8.5 |8.5 |9.0 |Browser retry, ticket and booking checks plus local outbox delivery passed.
+|Web performance |7.0 |8.0 |9.0 |Substantially smaller non-map routes. Map startup needs a repeat.
+|Mobile performance and battery |5.5 |7.0 |8.5 |Foreground stream and bounded marker work passed local tests. No measured battery gain.
+|Network efficiency |6.0 |8.0 |8.5 |Smaller SSE payloads. Metered radio and complete wire traffic remain open.
+|Privacy and access controls |8.0 |8.5 |9.0 |Added session isolation and roster filtering. Validate removal during real failover.
+|Hosted feature coverage |5.5 |7.0 |9.0 |Local proxy and storage tests passed. No provider deployment.
+|India deployment and cost |5.0 |5.5 |8.0 |Candidate definitions exist. No India carrier or bill comparison.
+|Observability and load testing |6.0 |8.0 |9.0 |Multi-ride driver and opt-in frame summaries now available.
+|Release, rollback and restore |7.0 |7.5 |9.0 |Rides database restore and local image rollback passed. Managed backups and regional cutover remain open.
+|Maintainability |7.5 |8.0 |8.5 |Compatible service boundaries, explicit limits and tests. Two event formats add maintenance.
+|Overall |6.7 |7.6 |8.8 |Device, managed restore and regional checks remain open.
+|===

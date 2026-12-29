@@ -8,7 +8,7 @@ This document describes the implemented gates. Use the reports for the current c
 
 The [Mobile QA workflow](../.github/workflows/mobile-qa.yml) checks out Flutter at the exact revision `99889603182d2a9bb69504c3befbcda77e6c0c27`. Use that revision locally when reproducing CI. The workflow uses Ubuntu 24.04, Temurin Java 21, Node.js 22, Python 3, the committed Dart/npm dependency locks, and Docker Buildx for the isolated services. Android jobs run Google APIs x86_64 emulators on **API 31 and API 35**, with KVM, independently of the ARM64 release packaging check.
 
-Install Flutter and Android SDK tools and accept their licenses before running locally. Put `flutter` and `adb` on `PATH`, or pass `--flutter /path/to/flutter` and `--adb /path/to/adb`. Backend lanes need a running Docker engine with sufficient memory for the application services. Visual checks need Node/npm and Chromium dependencies; the runner installs frontend npm dependencies and Playwright Chromium. On a fresh Linux host, install Chromium system dependencies using `npx playwright install --with-deps chromium` from `frontend/`.
+Install Flutter and Android SDK tools and accept their licenses before running locally. Put `flutter` and `adb` on `PATH`, or pass `--flutter /path/to/flutter` and `--adb /path/to/adb`. Backend lanes need a running Docker engine with sufficient memory for the application services. Visual checks need Node/npm and Chromium dependencies; the runner installs frontend npm dependencies and Playwright Chromium. On a fresh Linux host, run `python3 mobile/tool/qa.py visual --install-browser-deps` to include Chromium system libraries.
 
 An authorized physical Android phone is optional: CI uses emulators. For a phone, enable USB debugging, authorize the host, and select its serial explicitly. The device lane installs and runs the integration-test app, so use a test device/profile rather than relying on an existing app session.
 
@@ -61,7 +61,7 @@ Do not run competing backend/device suites against the same local launcher state
 
 The local runner exposes `--min-coverage` and `--max-apk-mb` for investigation. CI uses 70 and 25 respectively; lowering a local threshold does not meet the standard gate. Test failure must be fixed or explicitly reported, not converted into a skip to make the build green.
 
-The package lane produces `mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` and split debug information under `mobile/build/symbols/`. CI includes both in the quality artifact. Its API URL points to local QA. This verifies release packaging and size, not production endpoint configuration, signing, or store readiness.
+The package lane produces `mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` and split debug information under `mobile/build/symbols/`. CI includes both in the quality artifact when it selects the package check. Its API URL points to local QA. This verifies release packaging and size, not production endpoint configuration, signing, or store readiness.
 
 ## Coverage matrix
 
@@ -76,7 +76,7 @@ Widget tests generally use controlled HTTP/storage/location fixtures to exercise
 | Garage, contacts, profile/media | Form editing, optional-field clearing, avatar/media URL contracts; real CRUD, upload and authorization; native create/edit and persisted profile changes | [`account_editing_test.dart`](test/account_editing_test.dart), [`profile_contract_test.dart`](test/profile_contract_test.dart), [`rider_avatar_test.dart`](test/rider_avatar_test.dart), backend/native suites. Native camera/gallery interaction is not covered. |
 | Rentals | Nearby search, pricing/date validation, stable booking idempotency/retry, bookings/cancellation; actual booking conflict/authorization checks; native search, review, request and cancel | [`rental_flows_test.dart`](test/rental_flows_test.dart), backend/native suites. A request is asserted as `PENDING`/`UNPAID`, not a completed payment. |
 | Tickets | Ticket/inbox UI and authenticated service boundaries, unavailable checkout behavior | [`inbox_tickets_test.dart`](test/inbox_tickets_test.dart), backend suite. No successful paid checkout is claimed. |
-| Location/maps | Place picker behavior and tracking permission/state handling; actual membership/snapshot/stop API contracts | [`place_picker_test.dart`](test/place_picker_test.dart), [`live_tracking_test.dart`](test/live_tracking_test.dart), backend suite. No outdoor GPS or live routing/provider accuracy assertion. |
+| Location/maps | Place picker, sharing permissions, stream recovery, compact events, 100-rider map state, revocation and account changes | [`place_picker_test.dart`](test/place_picker_test.dart), [`live_tracking_test.dart`](test/live_tracking_test.dart), [`live_location_feed_test.dart`](test/live_location_feed_test.dart) use local fixtures. Backend contracts cover membership, snapshot and stop. |
 | Layout/accessibility | Narrow phone/large-text layouts, labeled Android tap targets, text and filled-action contrast; three exact branding image comparisons; login at 320×568 with 1×/2× text and navigation at 1.6×; browser screens at 390×844 and 320×568 | [`ui_layout_test.dart`](test/ui_layout_test.dart), [`accessibility_guidelines_test.dart`](test/accessibility_guidelines_test.dart), [`filled_icon_contrast_test.dart`](test/filled_icon_contrast_test.dart), [`brand_golden_test.dart`](test/brand_golden_test.dart), [`browser_smoke.cjs`](tool/browser_smoke.cjs). These checks do not replace TalkBack or visual review. |
 | QA infrastructure | Coverage/test-event/APK parsing, backend safety guards, launcher and Android UI helpers | Python `test_*.py` files under [`tool/`](tool/), executed by the unit lane. |
 
@@ -145,7 +145,7 @@ Ensure the device port reverse still exists. Prefer a new complete `qa.py device
 
 Start triage with the first failing stage in `summary.md`, then its log and related report. A missing prerequisite or incomplete screenshot bundle is a failed run, not evidence that feature assertions passed. Preserve failure evidence before rerunning into a new directory. The Android CI job also captures an emulator screenshot and filtered Flutter/AndroidRuntime logcat on failure.
 
-CI runs quality checks and both Android versions on relevant pushes/PRs, nightly, and by manual dispatch. Artifacts are retained for 14 days as `mobile-quality-evidence` and `mobile-android-<api>-evidence`. The aggregate **Mobile QA Ready** job requires both the quality job and Android matrix to succeed; configure branch protection to require that check.
+On pushes and pull requests, shared app changes select the quality checks and both Android versions. A device backend change selects both emulators. Widget tests and goldens select the analyzer, tests and coverage. Changes to the frontend npm lockfile, Flutter web shell or browser smoke script select the Flutter web build and Chromium checks. A change spanning both groups runs both on one runner. Shared app changes also run the release APK size check. Nightly and manual runs exercise every lane. The same full suite runs when a push lacks a usable baseline or GitHub cannot supply a complete pull request file list. Artifacts are retained for 14 days as `mobile-quality-evidence` and `mobile-android-<api>-evidence`. Branch protection can require **Mobile QA Ready**. It verifies that each selected lane passed. If change detection succeeds and both lanes were correctly skipped, GitHub reports the named check as skipped without allocating another runner.
 
 ## Checks still requiring device/provider validation
 
@@ -153,4 +153,80 @@ Before a release, review the generated screenshots against the current web desig
 
 Exercise actual GPS while moving, background/foreground transitions, denied and permanently denied location permissions, poor connectivity, and battery restrictions on physical hardware. Verify live map tiles, geocoding, route accuracy, provider keys/quotas, media selection/camera permissions, notification delivery, and any external dialer/navigation handoff in the intended environment. Local fixture responses cannot establish those behaviors.
 
+For live tracking, use two authorized devices and synthetic ride participants on
+an isolated deployment. Keep one map visible, then interrupt its connection,
+restore service and repeat during a quiet ride. Measure from fix observation to
+the first frame showing the new position and from recovery to a fresh frame.
+Check p95 against 500 ms and five seconds respectively. Verify that stop,
+membership removal, sign-out and backgrounding remove private data. Repeat
+with `LIVE_STREAM_ENABLED=false` to check snapshot fallback. Record only
+aggregate timings, dropped updates, CPU, memory and network bytes alongside
+the build, device and network profile. Widget tests use fake time and HTTP,
+so their recovery assertions cannot certify those device targets.
+
 This workflow does not run iOS builds or native iOS UI tests. iOS signing, permissions, navigation, accessibility, and device behavior need a separate macOS/device lane. Production rollout also needs endpoint/signing configuration and any enabled payment-provider flow checked separately. Track those results alongside the automated reports; do not describe unexecuted or unsupported flows as fully verified.
+
+### Optional frame timing
+
+Use `--dart-define=LIVE_FRAME_METRICS=true` in a local profile build. While the
+map is open, a Flutter integration harness with its live map context can read
+`ProviderScope.containerOf(context, listen: false).read(liveFrameMetricsProvider)?.summary()`
+from [the timing provider](lib/widgets/live_frame_metrics.dart). The default
+build leaves collection off. No event log, disk persistence or external
+reporter is attached. Closing the last map releases the fixed histogram.
+
+The sample runs from the observation timestamp carried in the live fix to a
+post-frame callback for the first frame painting the peer's changed position.
+It excludes self, unknown viewer identity, initial placement, unchanged
+positions, offline markers and points culled outside the viewport. Multiple
+fixes coalesced into one frame contribute only the position painted. Report
+missing or coalesced updates separately. The metric ends at Flutter frame
+submission, before physical display. Cross-device clocks are uncalibrated.
+Negative deltas are counted separately and excluded from p95. The reported
+`p95_upper_ms` is the upper edge of the nearest-rank histogram bucket, null
+for no samples or a p95 above 30 seconds. Check `samples`, `over_30s` and
+`negative_clock_deltas` before interpreting it.
+
+### Foreground map workload
+
+From `mobile/` on Linux, use the same Flutter SDK and test harness with each
+version. Run three fresh processes per version, reversing order in pair two.
+
+```sh
+getconf CLK_TCK
+flutter test --no-pub --concurrency=1 --reporter expanded \
+  --dart-define=LIVE_WORK_BENCHMARK=true test/live_tracking_work_test.dart
+```
+
+The `LIVE_WORK` lines contain aggregate counters for a local widget replay.
+After five warm-up batches, each phase delivers 30 one-second batches of 100
+visible riders. The first phase renews stationary observations. The next moves
+all 100 markers in each batch. The harness checks each expected latitude on
+the next pumped frame. Both phases keep the same stream and two scheduled
+snapshot reads. All data is synthetic. Flutter's HTTP test override blocks
+tile downloads. The resulting 400 responses are expected.
+
+Divide `cpuTicks` by `CLK_TCK` for CPU seconds. These are Linux process totals
+including Flutter's test engine, fixtures and assertions. `peakRssBytes` is
+the largest resident set sample at a phase boundary or after a batch.
+A widget replay uses virtual time and cannot establish battery life, radio
+consumption, physical frame latency or phone memory. Use the device procedure
+above for those checks.
+
+For the negotiated tuple stream, run five alternating pairs using the
+following command. The second command compares the same local JPEG decoded
+at full resolution and at the physical sizes used for a map marker and a
+profile photo. The fixture intercepts network image loading in memory.
+
+```sh
+flutter test --no-pub --concurrency=1 --reporter expanded \
+  --dart-define=LIVE_WORK_BENCHMARK=true --dart-define=LIVE_NEGOTIATED=true \
+  test/live_tracking_work_test.dart
+flutter test --no-pub --concurrency=1 --reporter expanded \
+  --dart-define=LIVE_WORK_BENCHMARK=true test/rider_avatar_test.dart
+```
+
+`AVATAR_BYTES` reports Flutter's decoded image size estimate for one photo
+at a pixel ratio of three. Network bytes, GPU surfaces and temporary decoder
+buffers are separate. Check portrait and landscape crops on the device,
+including pan, zoom, offline styling and the fallback for a failed photo.

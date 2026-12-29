@@ -1,52 +1,58 @@
 services:
   postgres:
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
     image: postgis/postgis:15-3.3
+    command: ["postgres", "-c", "shared_buffers=48MB"]
     container_name: ${COMPOSE_PROJECT_NAME}-postgres
-    restart: unless-stopped
+    restart: "on-failure:3"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-roadsync}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-roadsync_password}
       POSTGRES_DB: ${POSTGRES_DB:-roadsync_db}
+      CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD:-}
     ports:
       - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./DB/init-schemas.sql:/docker-entrypoint-initdb.d/init-schemas.sql
+      - ./DB/init-chat.sql:/docker-entrypoint-initdb.d/zz-chat.sql:ro
     networks:
       - roadsync_network
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U roadsync -d roadsync_db" ]
+      test: [ "CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\"" ]
       interval: 10s
       timeout: 5s
       retries: 5
 
   gateway:
-    image: nginx:alpine
+    mem_limit: 32m
+    memswap_limit: 32m
+    cpus: 0.25
+    image: nginx:1.28-alpine
     container_name: ${COMPOSE_PROJECT_NAME}-gateway
-    restart: unless-stopped
+    restart: "on-failure:3"
     ports:
       - "8001:80"
     volumes:
       - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
-      - postgres
-      - redis
       - auth-service
       - ride-service
-      - gps-service
-      - websocket-service
-      - chat-service
-      - ai-service
-      - event-service
-      - rental-service
+      - routing-service
+      - notification-service
     networks:
       - roadsync_network
 
   redis:
+    mem_limit: 384m
+    memswap_limit: 384m
+    cpus: 0.25
     image: redis:7-alpine
     container_name: ${COMPOSE_PROJECT_NAME}-redis
-    restart: unless-stopped
-    command: redis-server --maxmemory 256mb --maxmemory-policy volatile-lru
+    restart: "on-failure:3"
+    command: redis-server --maxmemory 256mb --maxmemory-policy noeviction
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
@@ -60,53 +66,85 @@ services:
       retries: 5
 
   zookeeper:
+    mem_limit: 192m
+    memswap_limit: 192m
+    cpus: 0.25
     image: confluentinc/cp-zookeeper:7.5.0
     container_name: ${COMPOSE_PROJECT_NAME}-zookeeper
-    restart: unless-stopped
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_log:/var/lib/zookeeper/log
+    restart: "on-failure:3"
     environment:
+      KAFKA_HEAP_OPTS: "-Xms32M -Xmx96M"
+      KAFKA_JVM_PERFORMANCE_OPTS: "-XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:TieredStopAtLevel=1"
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
     networks:
       - roadsync_network
 
   kafka:
+    mem_limit: 448m
+    memswap_limit: 448m
+    cpus: 0.5
     image: confluentinc/cp-kafka:7.5.0
     container_name: ${COMPOSE_PROJECT_NAME}-kafka
-    restart: unless-stopped
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    restart: "on-failure:3"
     depends_on:
       - zookeeper
+    # The image's ZooKeeper deadline can expire on a cold, CPU-limited start.
+    # Gate only startup. The stock launcher still validates the broker session.
+    command:
+      - bash
+      - -ec
+      - |
+        for attempt in {1..90}; do
+          if (true </dev/tcp/zookeeper/2181) 2>/dev/null; then
+            exec /etc/confluent/docker/run
+          fi
+          sleep 1
+        done
+        echo 'ZooKeeper startup timed out' >&2
+        exit 1
     ports:
       - "127.0.0.1:9092:9092"
     environment:
       KAFKA_BROKER_ID: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
       KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_HEAP_OPTS: "-Xmx256M -Xms256M"
+      # Reserve 16 MiB of heap for compaction on the single local broker.
+      KAFKA_LOG_CLEANER_DEDUPE_BUFFER_SIZE: 16777216
+      KAFKA_HEAP_OPTS: "-Xms64M -Xmx192M"
+      KAFKA_JVM_PERFORMANCE_OPTS: "-XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:TieredStopAtLevel=1"
     networks:
       - roadsync_network
 
   auth-service:
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 0.75
     build:
       context: ./services/auth-service
     container_name: ${COMPOSE_PROJECT_NAME}-auth_service
-    restart: unless-stopped
+    restart: "on-failure:3"
     ports:
       - "127.0.0.1:8081:8081"
     environment:
+      REALTIME_AUTHORITY_ENABLED: "${REALTIME_AUTHORITY_ENABLED:-true}"
+      SPRING_DATA_REDIS_TIMEOUT: 1s
+      SPRING_DATA_REDIS_CONNECT_TIMEOUT: 1s
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
       SPRING_DATA_REDIS_HOST: redis
       JWT_SECRET: ${JWT_SECRET}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-    deploy:
-      resources:
-        limits:
-          memory: 512m
-          cpus: '1.0'
     depends_on:
       postgres:
         condition: service_healthy
@@ -114,26 +152,31 @@ services:
       - roadsync_network
 
   ride-service:
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 0.75
     build:
       context: ./services/ride-service
     container_name: ${COMPOSE_PROJECT_NAME}-ride_service
-    restart: unless-stopped
+    restart: "on-failure:3"
     ports:
       - "127.0.0.1:8082:8082"
     environment:
+      REALTIME_AUTHORITY_ENABLED: "${REALTIME_AUTHORITY_ENABLED:-true}"
+      SPRING_DATA_REDIS_TIMEOUT: 1s
+      SPRING_DATA_REDIS_CONNECT_TIMEOUT: 1s
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ride_db
+      RIDERSYNC_USER_CREATED_LISTENER_ENABLED: "${RIDERSYNC_USER_CREATED_LISTENER_ENABLED:-false}"
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
       SPRING_DATA_REDIS_HOST: redis
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       GRAPHHOPPER_URL: http://graphhopper:8989
+      RIDERSYNC_MAP_PILOT_ENABLED: ${RIDERSYNC_MAP_PILOT_ENABLED:-false}
       JWT_SECRET: ${JWT_SECRET}
+      AUTH_IDENTITY_MODE: database
+      AUTH_IDENTITY_JDBC_URL: jdbc:postgresql://postgres:5432/auth_db
       AUTH_SERVICE_URL: http://auth-service:8081
-    deploy:
-      resources:
-        limits:
-          memory: 512m
-          cpus: '1.0'
     depends_on:
       postgres:
         condition: service_healthy
@@ -143,10 +186,14 @@ services:
       - roadsync_network
 
   rental-service:
+    profiles: [rentals, full]
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 0.75
     build:
       context: ./services/rental-service
     container_name: ${COMPOSE_PROJECT_NAME}-rental_service
-    restart: unless-stopped
+    restart: "on-failure:3"
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/rental_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-roadsync}
@@ -154,11 +201,6 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       JWT_SECRET: ${JWT_SECRET}
-    deploy:
-      resources:
-        limits:
-          memory: 512m
-          cpus: '1.0'
     depends_on:
       postgres:
         condition: service_healthy
@@ -170,34 +212,41 @@ services:
       - roadsync_network
 
   routing-service:
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.25
     build:
       context: ./services/routing-service
     container_name: ${COMPOSE_PROJECT_NAME}-routing_service
-    restart: unless-stopped
+    restart: "on-failure:3"
     ports:
       - "127.0.0.1:8087:8087"
     environment:
+      GOMEMLIMIT: 80MiB
+      GOMAXPROCS: "1"
       PORT: 8087
+      ROUTE_EVENTS_ENABLED: "${ROUTE_EVENTS_ENABLED:-true}"
       TRUST_PROXY_HEADERS: "true"
       KAFKA_BROKER: kafka:29092
       GRAPHHOPPER_URL: http://graphhopper:8989
       JWT_SECRET: ${JWT_SECRET}
-    deploy:
-      resources:
-        limits:
-          memory: 128m
-          cpus: '0.5'
     networks:
       - roadsync_network
 
   media-service:
+    profiles: [media, full]
+    mem_limit: 96m
+    memswap_limit: 96m
+    cpus: 0.25
     build:
       context: ./services/media-service
     container_name: ${COMPOSE_PROJECT_NAME}-media_service
-    restart: unless-stopped
+    restart: "on-failure:3"
     ports:
       - "127.0.0.1:8088:8088"
     environment:
+      GOMEMLIMIT: 64MiB
+      GOMAXPROCS: "1"
       PORT: 8088
       JWT_SECRET: ${JWT_SECRET}
       MEDIA_DIR: /app/uploads
@@ -207,14 +256,19 @@ services:
       - roadsync_network
 
   notification-service:
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.25
     build:
       context: .
       dockerfile: services/notification-service/Dockerfile
     container_name: ${COMPOSE_PROJECT_NAME}-notification_service
-    restart: unless-stopped
+    restart: "on-failure:3"
     ports:
       - "127.0.0.1:8089:8089"
     environment:
+      GOMEMLIMIT: 80MiB
+      GOMAXPROCS: "1"
       PORT: 8089
       KAFKA_BROKER: kafka:29092
       SMTP_HOST: smtp.gmail.com
@@ -222,89 +276,103 @@ services:
       SMTP_USER: ${SMTP_USER}
       SMTP_PASS: ${SMTP_PASS}
       FROM_EMAIL: ${SMTP_FROM_EMAIL:-noreply@ridersync.app}
-    deploy:
-      resources:
-        limits:
-          memory: 128m
-          cpus: '0.5'
     depends_on:
       - kafka
     networks:
       - roadsync_network
 
   gps-service:
+    profiles: [live, full]
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
     build:
       context: .
       dockerfile: services/gps-service/Dockerfile
     container_name: ${COMPOSE_PROJECT_NAME}-gps_service
-    restart: unless-stopped
+    restart: "on-failure:3"
     ports:
       - "127.0.0.1:8083:8083"
     environment:
+      REALTIME_AUTHORITY_ENABLED: "${REALTIME_AUTHORITY_ENABLED:-true}"
+      REALTIME_URL: http://websocket-service:8084
+      RIDE_SERVICE_URL: http://ride-service:8082
+      GOMEMLIMIT: 80MiB
+      GOMAXPROCS: "1"
       PORT: 8083
       REDIS_ADDR: redis:6379
       KAFKA_BROKER: kafka:29092
       JWT_SECRET: ${JWT_SECRET}
-    deploy:
-      resources:
-        limits:
-          memory: 128m
-          cpus: '0.5'
     depends_on:
       redis:
         condition: service_healthy
-      kafka:
-        condition: service_started
     networks:
       - roadsync_network
 
   websocket-service:
+    profiles: [live, full]
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
     build:
       context: .
       dockerfile: services/websocket-service/Dockerfile
     container_name: ${COMPOSE_PROJECT_NAME}-websocket_service
-    restart: unless-stopped
+    restart: "on-failure:3"
     ports:
       - "8084:8084"
     environment:
+      REALTIME_AUTHORITY_ENABLED: "${REALTIME_AUTHORITY_ENABLED:-true}"
+      WS_FANOUT_WINDOW_MS: "${WS_FANOUT_WINDOW_MS:-0}"
+      WS_MAX_STREAMS_PER_RIDE: "128"
+      GOMEMLIMIT: 80MiB
+      GOMAXPROCS: "1"
       PORT: 8084
       REDIS_ADDR: redis:6379
       KAFKA_BROKER: kafka:29092
       JWT_SECRET: ${JWT_SECRET}
       RIDE_SERVICE_URL: http://ride-service:8082
-    deploy:
-      resources:
-        limits:
-          memory: 128m
-          cpus: '0.5'
     depends_on:
       redis:
         condition: service_healthy
-      kafka:
-        condition: service_started
     networks:
       - roadsync_network
 
   chat-service:
+    profiles: [live, full]
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.25
     build:
       context: .
       dockerfile: services/chat-service/Dockerfile
     container_name: ${COMPOSE_PROJECT_NAME}-chat_service
-    restart: unless-stopped
+    restart: "on-failure:3"
     ports:
       - "127.0.0.1:8085:8085"
     environment:
+      GOMEMLIMIT: 80MiB
+      GOMAXPROCS: "1"
       PORT: 8085
+      DB_URL: postgres://ridersync_chat@postgres:5432/chat_db?sslmode=disable
+      PGPASSWORD: ${CHAT_DB_PASSWORD:-}
       JWT_SECRET: ${JWT_SECRET}
       RIDE_SERVICE_URL: http://ride-service:8082
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - roadsync_network
 
   ai-service:
+    profiles: [ai, full]
+    mem_limit: 192m
+    memswap_limit: 192m
+    cpus: 0.5
     build:
       context: ./services/ai-service
     container_name: ${COMPOSE_PROJECT_NAME}-ai_service
-    restart: unless-stopped
+    restart: "on-failure:3"
     ports:
       - "127.0.0.1:8086:8086"
     environment:
@@ -314,24 +382,26 @@ services:
 
 
   event-service:
+    profiles: [events, full]
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
     build:
       context: ./services/event-service
     container_name: ${COMPOSE_PROJECT_NAME}-event_service
-    restart: unless-stopped
+    restart: "on-failure:3"
     ports:
       - "127.0.0.1:8090:8090"
     environment:
+      GOMEMLIMIT: 80MiB
+      GOMAXPROCS: "1"
       PORT: 8090
+      MIGRATIONS_ENABLED: ${EVENT_MIGRATIONS_ENABLED:-false}
       DB_URL: postgres://${POSTGRES_USER:-roadsync}@postgres:5432/event_db?sslmode=disable
       PGPASSWORD: ${POSTGRES_PASSWORD}
       REDIS_ADDR: redis:6379
       KAFKA_BROKER: kafka:29092
       JWT_SECRET: ${JWT_SECRET}
-    deploy:
-      resources:
-        limits:
-          memory: 128m
-          cpus: '0.5'
     depends_on:
       postgres:
         condition: service_healthy
@@ -343,13 +413,21 @@ services:
       - roadsync_network
 
   frontend:
+    mem_limit: 32m
+    memswap_limit: 32m
+    cpus: 0.25
     build:
       context: ./frontend
       args:
         VITE_ANDROID_INSTALL_URL: ${VITE_ANDROID_INSTALL_URL:-}
         VITE_IOS_INSTALL_URL: ${VITE_IOS_INSTALL_URL:-}
+        VITE_RIDE_MEMBER_VIEW: ${VITE_RIDE_MEMBER_VIEW:-false}
+        VITE_RIDE_MAP_READ_MODE: ${VITE_RIDE_MAP_READ_MODE:-}
+        VITE_RIDE_MAP_CONDITIONAL: ${VITE_RIDE_MAP_CONDITIONAL:-false}
     container_name: ${COMPOSE_PROJECT_NAME}-frontend
-    restart: unless-stopped
+    restart: "on-failure:3"
+    environment:
+      NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: "1"
     ports:
       - "3001:80"
     depends_on:
@@ -363,6 +441,8 @@ volumes:
   postgres_data:
   redis_data:
   kafka_data:
+  zookeeper_data:
+  zookeeper_log:
 
 networks:
   roadsync_network:

@@ -1,5 +1,7 @@
 # Render + Catalyst + Aiven deployment
 
+For publication retries, schema upgrades and holding writes during rollback, see the [critical workflow contracts](critical-workflows.md).
+
 For dashboard instructions, exact variable tables and deployment checkpoints, see
 the [full step-by-step hosting guide](HOSTING_STEP_BY_STEP.md).
 
@@ -20,7 +22,7 @@ be entered before deployment.
 | Mode | Blueprint | Availability |
 | --- | --- | --- |
 | Demo | `render.hybrid.yaml` | Six free services; cold starts and shared runtime allowance apply |
-| Production | `render.hybrid.production.yaml` | Six paid always-on services, one instance each; apply only after approving cost |
+| Production | `render.hybrid.production.yaml` | Six paid always-on services with two instances each. Review the twelve-instance cost and database budget before applying. |
 
 Do not create both blueprints: they use the same service names. Existing
 `render.yaml` and `render.production.yaml` describe the older topology; use the
@@ -78,6 +80,17 @@ without stopping the backends. When the window finishes, requests stop
 automatically; Render may sleep again after inactivity. This is a bounded demo
 aid, consumes normal provider usage, and cannot prevent provider restarts or
 suspension. Always-on hosting is still the production solution.
+
+### Ride identity during an Auth outage
+
+The hybrid blueprints select `AUTH_IDENTITY_MODE=database`. Rides uses its existing
+PostgreSQL pool to read the current role through Auth's V51 function and checks
+the shared Valkey revocation record for the presented token. With separate database
+roles, grant the lookup role schema usage and execute permission on
+`auth_schema.active_session_identity_v1(uuid)`. Compose uses a separate Auth
+database and configures `AUTH_IDENTITY_JDBC_URL` for that lookup. Install the Auth
+migration first. The existing HTTP mode remains available for independently
+hosted deployments. A database or Valkey outage can still stop authenticated reads.
 
 ## 1. Provision Aiven
 
@@ -140,6 +153,12 @@ Verify your Brevo sender and set `BREVO_API_KEY` and `EMAIL_FROM`. Supply an
 OpenRouteService `ROUTING_API_KEY`; the Render rides profile uses hosted road
 routing and does not require a GraphHopper server. Check the provider quota before
 load testing route optimization.
+
+On a new shared database, install the Auth schema before the first Rides startup
+so the Rides migrations can attach their account foreign keys. Verify
+`rides_schema.erasure_ready_v1()` before enabling account deletion. For existing
+databases, the [erasure rollout](account-erasure.adoc) includes the grant list
+and the procedure for missing foreign keys.
 
 Wait for each service's health check. Java startup on very small instances can take
 several minutes. Real business requests must pass as well: a process health endpoint
@@ -280,10 +299,25 @@ Before real-user launch, perform the following against staging on the actual pro
 4. Alert on 5xx, memory/restarts, oldest pending outbox age, Kafka storage/lag, Valkey
    memory/evictions, database disk and connections, and Catalyst credit balance.
 5. Run realistic load tests in staging, record p95 latency/error rate, and size paid
-   plans using that evidence. Do not enable autoscaling blindly: the configured
-   PostgreSQL pool maxima total 14 (3+3+3+3+2); a full second replica set would exceed
-   Aiven free PostgreSQL's 20-connection limit. Other outbox relays also need a
-   concurrency/idempotency review before adding replicas.
+   plans using that evidence. Each set of six Render instances allows 14 pooled
+   PostgreSQL connections (3 each for Auth, Rides, Rentals and Events, and 2 for
+   Chat), plus one Chat LISTEN connection. Two sets need room for 30 connections
+   in steady state. Budget up to 60 application connections during full overlap,
+   plus migration, monitoring and administration headroom. Use a database and
+   Valkey plan sized for rollout overlap before enabling the paid blueprint.
+
+The paid realtime setting `WS_MAX_STREAMS_PER_RIDE=128` allows a 100-viewer ride
+to reconnect to one surviving replica while it has room. Each replica caps total
+streams at 256 across rides. Include other concurrent rides in capacity tests.
+The [realtime workload](../tests/load/README.adoc) records upload retries,
+end-to-end latency, reconnects and the latest position observed by every peer.
+
+On an existing deployment, deploy the outbox lease migrations and updated
+publishers at the current replica count first. Once all legacy publishers exit,
+scale the paid services to two. A stopped publisher leaves a lease that expires.
+Kafka redelivery after a broker acknowledgement and process failure is possible,
+so consumers must continue to use stable event IDs. Keep the additive columns
+during rollback and scale down before reintroducing a legacy publisher.
 
 These checks require your deployed URLs/accounts and are not implied by a passing
 local suite. Media uploads, AI, and standalone routing/geocoding services are outside
@@ -487,6 +521,8 @@ prove inbox delivery. Kafka email mode additionally requires provisioning the
 
 ### Platform deletion and last-known rider positions
 
+Follow the [owner migration and erasure rollout](account-erasure.adoc) before enabling the new coordinator.
+
 Auth V9 adds a durable deletion receipt and account-write guards. Deletion now
 runs as one PostgreSQL transaction across the shared platform schemas. Repeating
 the same successful admin deletion returns 204 without queuing another email.
@@ -535,3 +571,13 @@ clear coordinates and remove the marker; a newer fix restores live colour.
 Server-provided fix age avoids relying on the viewing device's wall clock.
 Native backgrounding or GPS loss stops uploads while preserving the last fix;
 only an explicit stop-sharing action sends the coordinate-clearing tombstone.
+
+## Isolated India qualification
+
+Generate a reviewable candidate with `python3 scripts/india_candidate.py > /tmp/rs-singapore.yaml` and run `python3 scripts/ci/validate-hybrid.py`. The [generator](../scripts/india_candidate.py) reads the paid template, changes every service name and reference to the trial namespace, and sets Singapore with automatic deploys off. The [Render Blueprint specification](https://render.com/docs/blueprint-spec) describes these fields. Review in an isolated provider project. The generated configuration describes 22 paid instances across nine services, including six realtime replicas. It never applies changes. The existing Frankfurt templates remain independent.
+
+Use dedicated disposable PostgreSQL, Valkey, Kafka, email, GPS, routing and image resources. Never point two trial stacks at the same authoritative ride store. Provision the service-owned database functions before enabling erasure. Complete the trial section of the example worksheet in the provider's secret store. Use the [public image storage guide](../services/media-service/public-images.adoc) for bucket setup, copying legacy images and rollback. Keep private documents out of this bucket. Point web and mobile clients at the trial gateway. Use the gateway for cross-origin AI requests. The AI endpoints calculate heuristics and cannot establish road quality or safety.
+
+Before any launch, repeat on an equivalent isolated Mumbai installation with the same synthetic records, limits, carrier/device matrix and provider placement. Compare first visible peer changes, recovery and whole-stack cost per successfully served rider-hour. Use the [capacity planner](live-scaling.md) with actual startup times. Its output is advisory. The manual candidate pins a count until the controller and regional delivery have been verified. Reserve file descriptor capacity for two sockets per proxied connection plus overhead. Exercise the [route inventory](release-routes.md) and test an unavailable origin separately.
+
+Generate the Mumbai realtime task with `python3 scripts/india_candidate.py --mumbai-realtime > /tmp/rs-mumbai-task.json`. This template covers the realtime container only. [Fargate task sizes](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html) require at least 1 GiB per 0.5 vCPU task, so the container retains a 512 MiB limit inside a 1 GiB task. Account for the full task in regional cost comparisons. Bind the placeholders to an immutable trial image, a trial execution role and dedicated parameter ARNs. Supply the log group, VPC, private connectivity, TLS load balancer with `/health/ready`, six-task trial service and regional Rides, Auth, database and Valkey resources separately. Exercise the normal client and the loss of one task. No provider configuration or account change is made by this command.

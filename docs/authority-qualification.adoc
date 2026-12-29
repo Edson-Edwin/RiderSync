@@ -1,0 +1,349 @@
+= Live location authority and qualification
+
+== Decision
+
+Retain the 12 ms window for the regional trial, one Go scheduler thread
+per half-core realtime replica and the existing hosted GOGC=60. The
+local immediate-delivery option remains available. The candidate passed
+the local 1,000-rider gate. Production rollout requires additional work
+on recovery after shared-store loss and independent field evidence.
+
+=== Matched hosted GC settings
+
+These are local measurements under the hosted GC target, with both arms
+using GOGC=60. Five matched pairs, 10 groups of 100 at one fix per second.
+The process limits were 0.5 CPU and 512 MiB per replica. The control used
+two Go scheduler threads and the candidate used one. Each arm used six
+replicas. The table shows medians of the five runs per build.
+
+[cols="4,2,2,2",options="header"]
+|===
+|Metric |Control |Revised |Change
+|Realtime CPU cores |1.488 |1.286 |−13.6%
+|Mean realtime RSS, MiB |136.3 |134.1 |−1.6%
+|Peak realtime RSS, MiB |139.4 |137.8 |−1.1%
+|Redis allocated bytes |3,080,048 |2,504,440 |−18.7%
+|Location stream bytes per rider-minute |1,119,516 |636,214 |−43.2%
+|Delivery p95, ms |54 |54 |Unchanged median
+|Delivery p99, ms |56 |56 |Unchanged median
+|Peer deliveries |9,900,000 |9,900,000 |All expected
+|===
+
+Each CPU and memory pair improved. Revised p95 ranged from 54 to 55 ms
+and p99 from 56 to 57 ms. No update exceeded 500 ms during steady runs.
+Real carrier observation to screen remains unmeasured. Add --go-gc 60 to
+the paired and fault commands below to reproduce these settings. The
+link:authority-results.jsonl[aggregate results] use paired-hostgc and
+host-overlap for this comparison.
+
+=== Window comparison
+
+Single 20-second trials at GOGC=100 used 1.830 cores at 43 ms p95 for
+immediate delivery and 2.005 cores at 50 ms for a 6 ms window. At 12 ms
+the five-pair candidate median was 1.213 cores at 54 ms. A separate
+12 ms screen with GOGC=60 used 1.209 cores and 134.8 MiB at 54 ms,
+which prompted the repeated hosted-setting trials. All four configurations
+delivered every expected update. The window choice trades a small amount
+of delay for CPU headroom.
+
+== Default Go GC comparisons
+
+Each cell is the median of five arms. The first experiment (paired-live)
+used two Go scheduler threads on both builds. It delivered all updates
+and cut event traffic, but raised mean RSS from 148.8 to 150.6 MiB and
+peak RSS from 154.6 to 156.9 MiB. It failed the memory gate.
+
+The revised build (paired-slim) uses 4 KiB Redis connection buffers,
+one Go scheduler thread per half-core, and a larger limit on already
+pending fixes. It also includes fixes for mixed clients, time precision
+and dormant rooms. The same control executable was rerun. Because these
+changes shipped together, the comparison estimates their combined effect.
+
+[cols="4,2,2,2",options="header"]
+|===
+|Metric |Control |Revised |Change
+|Realtime CPU cores |1.464 |1.213 |−17.1%
+|Mean realtime RSS, MiB |148.2 |147.0 |−0.8%
+|Peak realtime RSS, MiB |153.4 |152.5 |−0.6%
+|Redis allocated bytes |3,032,104 |2,456,832 |−19.0%
+|Redis peak allocated bytes |4,836,952 |4,297,048 |−11.2%
+|SSE location bytes per rider-minute |1,119,516 |636,181 |−43.2%
+|Delivery p95, ms |54 |54 |Unchanged
+|Delivery p99, ms |56 |56 |Unchanged
+|===
+
+Each build delivered all 9,900,000 expected peer observations across the
+five runs. No missed sends, final upload errors, duplicate, reordered,
+foreign, malformed or over-500-ms observations were counted. The range of
+paired CPU differences was −0.289 to −0.128 cores. The range of paired
+mean RSS differences was −2.0 to −0.4 MiB. The comparison passed its
+non-regression gate, but the revised 147 MiB mean missed the 140 MiB
+stretch goal. Peaks and means refer to the sum over all six processes.
+Do not buy a 147 MiB instance based on this fixture.
+
+== Losing replicas
+
+One 30-second trial per row, simulated process losses eight seconds into
+each run. The supervisor stalls the affected processes for 400 ms and
+then terminates them. The timer starts at the scheduled fault. Each
+interrupted viewer must see a fresh fix scheduled at least one second
+after the fault from each of the other 99 riders. Snapshot replays are
+tracked separately. All four runs ended with zero missing peer
+observations and zero failed logical uploads after retries.
+
+[cols="3,2,2,2,2,2",options="header"]
+|===
+|Workload |Recovered |Maximum, ms |Over 500 ms |Overall p95, ms |Expected peers delivered
+|Control, busiest of six |240/240 |2,026 |4,376 |54 |2,970,000
+|Revised, busiest of six |240/240 |2,027 |5,003 |54 |2,970,000
+|Revised, three of nine and 5% overlap |351/351 |2,035 |7,607 |54 |3,118,500
+|Same loss with hosted GC |351/351 |2,039 |7,601 |54 |3,118,500
+|===
+
+One matched interruption is insufficient to infer a change in recovery
+time. The revised build had 627 more late deliveries during the busy
+replica run. The larger run used 1,000 publishers and 1,050 subscribers.
+Each survivor was assigned 175 streams under deterministic routing.
+A shared-host outage, broken network or unavailable database could behave
+differently. No production autoscaler was connected.
+
+A separate Nginx test used two replicas, one group of 100, the authority
+and a legacy wire client with the web reconnect schedule. It measured
+97.7 ms p95 before interruption, 753 ms during and 40.4 ms after.
+All 19,800 cutover deliveries arrived after 50 upload retries. All 50
+interrupted viewers received at least one fresh peer fix within 605.8 ms
+of detecting the disconnect. This is a different endpoint from all-peer
+recovery. The cutover exceeded 500 ms. A passed recovery check does not
+guarantee the usual latency during an outage.
+
+[source,sh]
+----
+python3 tests/load/realtime_failover.py --binary "$OUT/server" --riders 100 \
+  --rounds 10 --cap-replicas --window-ms 12 --in-flight --web-reconnect --authority
+----
+
+== Client replay
+
+Three alternating pairs per form. A synchronized burst is a reader test,
+separate from staggered peak traffic. Chromium 153, Node 22.23.4 and a
+Flutter debug host used local fixtures. Flutter process CPU includes the
+test driver. Mocked tiles were unavailable. The first replay exercised
+the new reader before the last publisher consent changes. It used one
+event per synchronized round, which fits the selected 16 KiB limit.
+The 2 KiB alternative needed four events per round and was rejected.
+Do not add browser timings to server percentiles.
+
+[cols="4,2,2,3",options="header"]
+|===
+|Metric |Before |After |Workload
+|Web event bytes |57,156 |29,868 |396 updates
+|Web visible scripting, ms |47.1 |40.3 |396 updates
+|Web retained JS bytes |9,903,956 |9,746,200 |After GC
+|Web peer frame p95, ms |44 |45 |396 of 396 measured
+|Hidden web task time, ms |73.8 |78.6 |Zero hidden deliveries
+|Flutter stationary CPU, ms |140 |140 |3,000 fixes
+|Flutter moving CPU, ms |510 |490 |3,000 fixes
+|Flutter moving stream bytes |332,460 |203,730 |3,000 fixes
+|Flutter moving peak RSS, MB |239.3 |244.3 |Host process
+|Flutter stationary peak RSS, MB |238.8 |229.5 |Host process
+|===
+
+Both forms kept the expected 30 moving marker builds and zero stationary
+marker, whole-screen, avatar or tile layer builds. In the separate 2 KiB
+replay browser p95 went from 32 to 89 ms and stationary Flutter CPU rose
+from 120 to 140 ms. The samples do not establish an improvement in frame
+latency, mobile memory or energy. See link:energy-review.adoc[the two
+completed Android pairs] for prior offline data. Those measured 13 and
+14 mAh total across the respective arms, a one-step difference. They
+predate this authority change. No new device measurements were taken.
+
+== Whole-stack smoke
+
+One five-second sample window per phase per build, candidate first, using
+the same local runtime images and four freshly built application artifacts.
+These are summed container working sets excluding inactive file cache.
+The read windows include 50 checked public pages at ten requests per second.
+They do not include the 1,000-rider peak. The measurements are too short
+to attribute small changes to a particular service.
+
+[cols="3,2,2,2,2",options="header"]
+|===
+|Phase |Before MiB |After MiB |Before cores |After cores
+|Default idle |803.14 |787.81 |0.102 |0.119
+|Default reads |804.85 |794.30 |0.210 |0.207
+|Live idle |809.38 |800.75 |0.036 |0.030
+|Full idle |1,103.26 |1,102.96 |0.087 |0.050
+|Full reads |1,108.02 |1,103.75 |0.180 |0.195
+|===
+
+Default page p95 increased from 17.045 to 17.856 ms. Full-profile page
+p95 fell from 17.365 to 14.131 ms. Both stacks replayed the acknowledged
+Kafka record after restart. The isolated routing probe reported HTTP 503
+in the live and full profiles on both arms. External network access was
+disabled. No public routing health claim follows from these tests.
+
+The candidate exercised two accounts through the gateway with real
+membership reads and four readers. GPS, nearby, realtime and legacy Rides
+agreed on the initial fix, absence after a stop with late writes, explicit
+restart and removal. Removed-member reads and publication were denied.
+The first test run attempted JSON decoding of a plain-text 403. The
+corrected harness verifies the expected status before skipping error bodies.
+The rerun passed with the new removal checks.
+
+== Engineering assessment
+
+Scores reflect my judgment about release readiness. Equal weighting
+preserves the 16 dimensions from link:energy-review.adoc[the earlier review].
+The performance counters above are independent of this rating.
+
+[cols="3,1,1,5",options="header"]
+|===
+|Area |Before |Now |Reason
+|Live delivery and phone latency |7.5 |7.5 |Transport held steady. No India observation-to-display measurement.
+|Capacity and scaling |8.5 |9.0 |Measured 5% overlap and three simultaneous process losses. Scaling remains advisory.
+|Recovery and degraded networks |8.0 |8.5 |All affected streams recovered. Interruption tails remain high.
+|CPU efficiency |9.0 |9.5 |Five matched CPU reductions at the same delivery rate.
+|Memory efficiency |8.0 |8.0 |Lower server RSS and Redis allocation. Flutter moving peak increased.
+|API and database performance |8.0 |8.5 |The web upload no longer duplicates a database position write. Sustained SQL pressure remains unmeasured.
+|Write correctness and delivery |8.5 |8.5 |Stop ties and removal covered. Store rollback needs a recovery boundary.
+|Web performance |8.5 |8.5 |Smaller events. No demonstrated frame-latency gain.
+|Mobile performance and battery |8.0 |8.0 |Correct marker updates. No field power evidence.
+|Network efficiency |8.0 |9.0 |43% smaller measured location stream. Total radio traffic remains unmeasured.
+|Privacy and access controls |8.5 |9.0 |Explicit sharing, session-scoped stops and coordinated removal in disposable fixtures.
+|Hosted feature coverage |7.0 |7.0 |No deployed proof.
+|India deployment and cost |5.5 |5.5 |No regional capacity, billing or carrier result.
+|Observability and load testing |9.0 |9.5 |Paired quality gates and worst-viewer recovery under overlapping demand.
+|Release, rollback and restore |7.5 |7.5 |Managed restore and mixed-version rollout remain open.
+|Maintainability |8.0 |8.0 |Fewer location writers, additional cross-service contracts.
+|Overall |8.0 |8.2 |Local qualification only.
+|===
+
+== Release conditions still open
+
+* Verify durable stop and removal handling across a managed Redis rollback or total loss. Rehearse upgrade, failover and rollback with existing data under coordinated client and service versions. No automatic store-generation protocol is deployed.
+* Run the three 30-minute paired soaks, mixed product traffic and 24-hour storage study. Include database growth, backups, logs and restore headroom before purchasing a disk. Profile CPU and memory under actual membership and gateway traffic.
+* Demonstrate 500 ms p95 observation to rendered peer and a current authorized map within five seconds on real Indian networks. Include a silent network stall, overlapping handoffs and a lost host. Validate the scaling advisor against actual capacity startup and draining.
+* Measure radio, GPS, display, tiles and device energy on Android and iOS. Check thermal throttling and background transitions. The earlier Android offline replay is the only phone evidence used here.
+* Confirm providers, authorization and all business journeys end to end in staging. The short local profile test checks health, page reads, location behavior and broker replay. It cannot establish payment, delivery, routing or regional availability.
+
+== Operating contract
+
+Web and Flutter create a fresh opaque sharing identifier when a rider explicitly
+starts publishing. Opening a map does not grant consent. POST one observation
+to /api/v1/ws/broadcast with sharing_session and start_sharing=true. Keep the
+same session on subsequent fixes and the stop. Retries repeat the original
+timestamp and body. Speed -1 stops sharing and clears the coordinate fields.
+The server binds identity to the bearer and checks ride membership.
+
+Realtime orders writes and stops in Redis, publishes once on an accepted
+change and keeps one current fix per rider and ride. The change index holds
+only rider IDs with logical microsecond scores. It coalesces repeated changes,
+expires after 30 seconds idle, and is trimmed on new writes. At most 256
+current entries are admitted per ride. The latest observation, stop and
+session metadata outlive the normal two-minute upload horizon. Cleanup of
+old observations runs on subsequent writes and idle keys expire after a day.
+A fence after removal requires a fresh membership check. Do not treat the
+index as an event log. The type of a change comes from current state or
+the separate revocation fence.
+
+Replicas repair missed publications every two seconds. Each reader opens a
+new authorized snapshot after a network interruption. Delta cursors stay
+inside the server. There is no client-held cursor or cross-store continuity
+claim. A store read error closes streams during reconciliation. Unknown
+positions must not fall back to earlier SQL, GEO or local coordinates.
+
+Clients negotiate compact=1 and batch=2. A fresh position is an array of
+rider ID, timestamp, latitude, longitude, speed, heading and nullable
+accuracy. One event can contain a list of these arrays. The writer groups
+already pending updates and flushes at about 16 KiB. No extra timer is
+started to create a batch. Offline observations and stops use the existing
+object format. Older subscriptions retain their previous wire format.
+
+== Activation and rollback
+
+. Apply Rides V52 and V53. See link:../services/ride-service/realtime-authority.adoc[roll-call checkpoints] and link:account-erasure.adoc[account deletion grants]. A GPS observation never confirms attendance.
+. Use one shared, non-evicting Redis database. Configure capacity alerts, command timeouts, authenticated TLS for hosted traffic and a tested recovery policy. Validate that SQL and Redis use the same roster IDs. Configure GPS with REALTIME_URL set to the trusted realtime origin. Never send credentials through redirects.
+. Build all services and drain old publishers before switching Auth, Rides, realtime and GPS together with REALTIME_AUTHORITY_ENABLED=true. Realtime and GPS use Redis delivery in this mode. Keep the broker for the other durable workflows. Local Compose defaults to the coordinated switch. The Render and AppSail release examples remain off. Enable the same flag on AppSail for a regional candidate.
+. Require an updated publisher before cutover. A sessionless legacy client can publish on a clean ride and stop, but cannot prove an explicit restart after a stop or removal. A stale Rides POST is a compatibility read, never a new coordinate. Do not ship the single-write web build with the old Rides reader. It would miss the new roll-call times.
+. Roll back wire batching independently by removing batch=2. Keep authority-aware readers and stopping logic. Do not flip back to the old coordinate paths after writes begin. Isolate old SQL rows and retire them under the approved retention policy.
+. If Redis loses data or fails over to an uncertain copy, block live traffic, quarantine that copy, invalidate the former live namespace and require fresh starts against clean state before reopening. This is an operator procedure. The scripts alone cannot establish that a restored copy contains every acknowledged stop. Old replicas must not be allowed to rejoin with stale state.
+
+See link:live-scaling.md[capacity planning and draining] and
+link:../tests/load/README.adoc[the failure workload].
+
+== Method and reproduction
+
+Local Linux x86-64, Intel Core Ultra 5 125H, Go 1.26.12, JDK 21.
+The baseline is the modified working tree on 9bfd36e before this pass.
+Its realtime executable matched the preceding optimization's candidate
+byte for byte. Rebuilding the clean Git revision alone will not reproduce
+the control. See link:authority-results.jsonl[aggregate observations] for
+binary fingerprints and per-run counters. No coordinates, bearer tokens or
+production samples are needed to compare the results.
+
+For each server comparison, each of ten independent groups ran 100 riders.
+Each rider sent one staggered synthetic observation per second and viewed
+the other 99 riders. Each 20-second arm required 20,000 uploads
+and 1,980,000 unique peer deliveries. The order alternated across five
+pairs. Six processes each had 0.5 CPU and 512 MiB with a 12 ms fixed
+fanout window. Each arm used a fresh Redis 7 instance, synthetic membership
+and direct loopback HTTP. The reported CPU and summed RSS cover realtime
+only. This synthetic run does not reproduce cellular handoffs, radio power,
+actual authentication costs or map presentation. The latency histogram
+measures scheduled observation to SSE line receipt at 1 ms resolution.
+SSE bytes include line framing but exclude uploads, pulses, snapshots, TLS
+and retransmission. Redis memory is the allocator total sampled at the end
+of a run, separate from realtime RSS and the operating system.
+
+[source,sh]
+----
+# Set CONTROL to the saved control executable and OUT to a new local directory.
+(cd services/websocket-service && GOWORK=off CGO_ENABLED=0 go build -tags=nomsgpack -o "$OUT/server" .)
+GOWORK=off go build -o "$OUT/driver" tests/load/peak/main.go
+python3 scripts/testing/compare_live.py --control "$CONTROL" --candidate "$OUT/server" \
+  --driver "$OUT/driver" --candidate-procs 1 --output "$OUT/pairs.jsonl"
+python3 tests/load/realtime_peak.py --binary "$OUT/server" --driver "$OUT/driver" \
+  --rides 10 --rounds 30 --replicas 9 --cap-replicas --window-ms 12 --procs 1 \
+  --batch --authority --fail-after 8 --fail-replicas 3 --overlap-percent 5
+----
+
+For a separate cross-service smoke test, package Auth and Rides with
+JDK 21. Use the local images described in link:resource-budget.adoc[the stack sampler],
+including the four Render test runtime images for Auth, Rides, GPS and
+realtime. The test mounts the fresh binaries read-only. It runs with a new
+project, isolated application network, disposable databases and a loopback
+gateway.
+
+[source,sh]
+----
+(cd services/auth-service && mvn -B -Dmaven.test.skip=true package)
+(cd services/ride-service && mvn -B -Dmaven.test.skip=true package)
+(cd services/gps-service && GOWORK=off CGO_ENABLED=0 go build -tags=nomsgpack -o "$OUT/gps" .)
+python3 tests/load/authority_stack.py --gps "$OUT/gps" --realtime "$OUT/server" --full --broker-replay
+----
+
+The stack control uses the same invocation with the corresponding baseline
+Go executables and --control-java pointing to the baseline services directory
+containing both packaged jars. The application images outside these four
+services are fixed. The control runs the stack sampling and broker checks.
+The extra consent assertions run only on the new build, after sampling.
+
+== Regression checks
+
+Run the following inside the named modules. The Go suites require
+loopback sockets. Database integration tests require JDK 21 and Docker.
+
+* In services/platform, services/gps-service and services/websocket-service,
+  run `GOWORK=off go test -race -tags=nomsgpack ./...`. The realtime run used
+  `-p 1`. The separate `TestKafkaAcknowledgedTelemetryDelivery` check passed
+  with WS_KAFKA_TEST_BROKER pointing at a new loopback-only broker.
+  The other platform consumers, chat and notification, passed
+  `GOWORK=off go test -p 1 -tags=nomsgpack ./...`.
+* In services/ride-service, `mvn -o -B -Dtest=RideServiceTest,RealtimeAuthorityIntegrationTest,OrderedLocationSnapshotIntegrationTest test` passed 32 tests on the final changes. A prior run also covered RideExposureIntegrationTest and RidePaginationIntegrationTest.
+* In services/auth-service, `mvn -o -B -Dtest=AdminAccountDeletionIntegrationTest,PlatformAccountDeletionIntegrationTest test` passed 16 tests.
+* In frontend, `npm test -- --maxWorkers=3` passed 502 tests after correcting the visibility of the sharing controls. The build, lint and typecheck passed. Five focused Chromium cases covered two accounts, skewed clocks, dead streams, the ride sheet and mobile navigation with fixtures.
+* In mobile, `TZ=America/New_York flutter test --no-pub --concurrency=1 --reporter expanded` passed 204 tests. After adjusting failed-start cleanup, 14 focused tests and `flutter analyze --no-pub` passed.
+* From the root, run `python3 scripts/knowledge.py check`,
+  `python3 scripts/ci/validate-hybrid.py`, and
+  `python3 -m unittest scripts.testing.test_benchmark_stack scripts.testing.test_live_scaling scripts.testing.test_compare_live scripts.testing.test_local_resources`.
+  The load supervisor, driver and CI selection tests are independent of these checks.

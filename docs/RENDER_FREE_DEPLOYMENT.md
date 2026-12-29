@@ -51,8 +51,9 @@ These four services fit the free five-topic limit because auth emails are delive
 directly over HTTPS in the Render profile. Adding telemetry/chat/other services
 needs a new topic allocation or a different broker plan. Producers and outbox
 workers run while each web service is awake and resume after its next real request.
-Kafka does not wake a sleeping Render service. The ride user-created consumer
-currently logs events; request-time user lookup uses auth's HTTPS endpoint instead.
+Kafka does not wake a sleeping Render service. Rides reads profiles from Auth
+on demand. Auth still publishes user.created. The optional Rides diagnostic
+listener uses RIDERSYNC_USER_CREATED_LISTENER_ENABLED=true and logs no payload.
 
 Create a free Brevo account, verify an email sender and obtain a transactional
 email API key. Create a free openrouteservice/HeiGIT API key for road directions

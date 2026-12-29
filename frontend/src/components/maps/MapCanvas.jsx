@@ -2,6 +2,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { escapeHtml } from '../../lib/safeHtml';
 import React, { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
+import '../../gmaps-torch.css';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { apiFetch } from '../../api';
 import { prefersReducedMotion } from '../../lib/motion';

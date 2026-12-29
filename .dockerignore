@@ -1,15 +1,15 @@
-.git
-.agents
-.codex
-.planning
-**/node_modules
-**/target
-**/.env
-**/.env.*
-**/__pycache__
-**/.venv
-mobile
-frontend
-data
-backup
-**/*.log
+# Root-context Go services, including the shared platform and generated protobufs.
+**
+!services/**/go.mod
+!services/**/go.sum
+!services/**/*.go
+services/**/*_test.go
+services/**/testdata
+!services/chat-service/account_erasure_v1.sql
+
+# One-shot Flyway image builds Auth and loads all three original SQL histories.
+!deploy/go-migration/SchemaMigration.java
+!services/auth-service/pom.xml
+!services/auth-service/src/main/java/**/*.java
+!services/auth-service/src/main/resources/application*.yml
+!services/*/src/main/resources/db/migration/*.sql

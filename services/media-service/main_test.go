@@ -48,6 +48,13 @@ func TestUploadAndRetrieveImage(t *testing.T) {
 	t.Setenv("JWT_SECRET", testAuthSecret)
 	dir := t.TempDir()
 	t.Setenv("MEDIA_DIR", dir)
+	t.Setenv("MEDIA_STORAGE_MODE", "")
+	t.Setenv("MEDIA_CORS_ORIGINS", "")
+	t.Setenv("MEDIA_PUBLIC_BASE_URL", "")
+	api, err := configuredAPI()
+	if err != nil {
+		t.Fatal(err)
+	}
 	imageData := new(bytes.Buffer)
 	if err := png.Encode(imageData, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
 		t.Fatal(err)
@@ -67,7 +74,7 @@ func TestUploadAndRetrieveImage(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
 		w := httptest.NewRecorder()
-		handleUpload(w, req)
+		api.handleUpload(w, req)
 		return w
 	}
 	if w := upload(imageData.Bytes(), ""); w.Code != 401 {
@@ -82,7 +89,7 @@ func TestUploadAndRetrieveImage(t *testing.T) {
 	json.Unmarshal(w.Body.Bytes(), &result)
 	req := httptest.NewRequest(http.MethodGet, result["url"], nil)
 	fetched := httptest.NewRecorder()
-	handleFile(fetched, req)
+	api.handleFile(fetched, req)
 	if fetched.Code != 200 || !bytes.Equal(fetched.Body.Bytes(), imageData.Bytes()) {
 		t.Fatal("stored image did not round trip")
 	}
@@ -94,7 +101,7 @@ func TestUploadAndRetrieveImage(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(dir, "private.txt"), []byte("secret"), 0600)
 	fetched = httptest.NewRecorder()
-	handleFile(fetched, httptest.NewRequest("GET", "/api/v1/media/files/../private.txt", nil))
+	api.handleFile(fetched, httptest.NewRequest("GET", "/api/v1/media/files/../private.txt", nil))
 	if fetched.Code != 404 {
 		t.Fatal("path traversal was not blocked")
 	}

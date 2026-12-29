@@ -10,10 +10,13 @@ import java.util.UUID;
 
 @Repository
 public interface RideParticipantRepository extends JpaRepository<RideParticipant, UUID> {
-    @org.springframework.data.jpa.repository.Query("SELECT p.rideId FROM RideParticipant p WHERE p.userId = :userId AND p.status = 'ACCEPTED' AND p.rideId IN :ids")
-    List<UUID> findAcceptedRideIds(@org.springframework.data.repository.query.Param("userId") UUID userId, @org.springframework.data.repository.query.Param("ids") List<UUID> ids);
-
     List<RideParticipant> findByRideId(UUID rideId);
+
+    @org.springframework.data.jpa.repository.Query("""
+        SELECT p.userId FROM RideParticipant p
+        WHERE p.rideId = :rideId AND UPPER(p.status) = 'ACCEPTED'
+        """)
+    List<UUID> trackingRiderIds(@org.springframework.data.repository.query.Param("rideId") UUID rideId);
     @org.springframework.data.jpa.repository.Query(value="SELECT rides_schema.occupied_seats(:rideId)", nativeQuery=true)
     long countByRideId(@org.springframework.data.repository.query.Param("rideId") UUID rideId);
     @org.springframework.data.jpa.repository.Query(value="""

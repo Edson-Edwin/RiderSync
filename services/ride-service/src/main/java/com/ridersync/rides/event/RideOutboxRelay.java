@@ -1,5 +1,6 @@
 package com.ridersync.rides.event;
 
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -7,6 +8,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -42,7 +44,10 @@ public class RideOutboxRelay {
             if (events.isEmpty()) return;
             Pending event = events.get(0);
             try {
-                kafka.send("ride.events", event.key(), event.payload()).get(5, TimeUnit.SECONDS);
+                var record = new ProducerRecord<String, String>("ride.events", event.key(), event.payload());
+                record.headers().add("SchemaVersion", "1".getBytes(StandardCharsets.US_ASCII));
+                record.headers().add("EventID", event.id().toString().getBytes(StandardCharsets.US_ASCII));
+                kafka.send(record).get(5, TimeUnit.SECONDS);
                 jdbc.update("DELETE FROM rides_schema.ride_outbox WHERE id=? AND lease_id=?", event.id(), lease);
             } catch (Exception e) {
                 jdbc.update("""

@@ -1,5 +1,5 @@
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Optional
 import os
 
@@ -10,23 +10,23 @@ app = FastAPI(
 )
 
 class RoutePoint(BaseModel):
-    latitude: float
-    longitude: float
-    location_name: Optional[str] = None
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    location_name: Optional[str] = Field(default=None, max_length=256)
 
 class RouteOptimizationRequest(BaseModel):
-    waypoints: List[RoutePoint]
+    waypoints: List[RoutePoint] = Field(max_length=256)
     prefer_scenic: bool = True
     avoid_highways: bool = False
-    region: Optional[str] = "IN"  # IN for India regional presets
+    region: Optional[str] = Field(default="IN", max_length=16)  # IN for India regional presets
 
 class SafetyScoreRequest(BaseModel):
-    average_speed_kmh: float
-    max_speed_kmh: float
-    hard_braking_count: int
-    rapid_acceleration_count: int
+    average_speed_kmh: float = Field(ge=0, allow_inf_nan=False)
+    max_speed_kmh: float = Field(ge=0, allow_inf_nan=False)
+    hard_braking_count: int = Field(ge=0, le=2147483647)
+    rapid_acceleration_count: int = Field(ge=0, le=2147483647)
     night_riding: bool = False
-    region: Optional[str] = "IN"  # IN for India regional limits
+    region: Optional[str] = Field(default="IN", max_length=16)  # IN for India regional limits
 
 @app.get("/health")
 def health_check():
@@ -37,12 +37,8 @@ def optimize_route(request: RouteOptimizationRequest):
     if len(request.waypoints) < 2:
         raise HTTPException(status_code=400, detail="At least 2 waypoints required for route optimization")
 
-    # Heuristic optimization logic tuned for Indian ghats and highways
     optimized = sorted(request.waypoints, key=lambda wp: (wp.latitude, wp.longitude))
-    
-    recommendation = "Scenic twisty road profile selected avoiding heavy traffic corridors." if request.prefer_scenic else "Fastest direct route selected."
-    if request.region == "IN":
-        recommendation += " Optimized for Indian National Highways & Western Ghats topography."
+    recommendation = "Waypoints sorted by coordinates. Verify road access, travel time and route preferences with a routing provider."
 
     return {
         "status": "success",
@@ -54,21 +50,21 @@ def optimize_route(request: RouteOptimizationRequest):
 @app.post("/api/v1/ai/safety-score")
 def calculate_safety_score(request: SafetyScoreRequest):
     base_score = 100.0
-    
-    # Speed threshold calibration (In India, two-wheeler speed limits on expressways/national highways are max 80-100 km/h)
+
+    # A scoring parameter only. Posted speed limits vary by road.
     speed_limit = 100.0 if request.region == "IN" else 120.0
-    
+
     if request.max_speed_kmh > speed_limit:
         base_score -= (request.max_speed_kmh - speed_limit) * 0.5
-    
+
     base_score -= request.hard_braking_count * 4.0
     base_score -= request.rapid_acceleration_count * 3.0
-    
+
     if request.night_riding:
         base_score -= 5.0
-        
+
     final_score = max(0.0, min(100.0, base_score))
-    
+
     risk_level = "LOW"
     if final_score < 60.0:
         risk_level = "HIGH"
@@ -76,14 +72,15 @@ def calculate_safety_score(request: SafetyScoreRequest):
         risk_level = "MEDIUM"
 
     feedback_list = [
-        f"Speed exceeded Indian two-wheeler threshold ({speed_limit} km/h)" if request.max_speed_kmh > speed_limit else "Speed within safe limits",
+        f"Speed exceeded the scoring threshold ({speed_limit} km/h)" if request.max_speed_kmh > speed_limit else "Speed within the scoring threshold",
         "Frequent sudden braking" if request.hard_braking_count > 3 else "Smooth braking profile"
     ]
     if request.night_riding and request.region == "IN":
-        feedback_list.append("Night riding on Indian highways requires extra caution due to unlit hazards.")
+        feedback_list.append("Night riding contributed to this score.")
 
     return {
         "safety_score": round(final_score, 1),
+        "method": "heuristic",
         "risk_level": risk_level,
         "region": request.region,
         "feedback": feedback_list

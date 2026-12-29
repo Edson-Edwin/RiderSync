@@ -22,7 +22,7 @@ test('birthday year selection, clearing, and save survive reload without a timez
   await page.getByRole('button', { name: 'Save Profile Changes' }).click();
   await expect(page.getByText('Profile updated successfully.')).toBeVisible();
   expect(profile.date_of_birth).toBe('1988-02-29');
-  await page.reload(); await expect(page.getByLabel('Date of Birth', { exact: true })).toContainText('Feb 29, 1988');
+  await page.reload({ waitUntil: 'domcontentloaded' }); await expect(page.getByLabel('Date of Birth', { exact: true })).toContainText('Feb 29, 1988');
   await page.getByLabel('Date of Birth', { exact: true }).click();
   await page.getByRole('dialog', { name: /calendar$/ }).getByRole('button', { name: 'Clear', exact: true }).click();
   await expect(page.getByLabel('Date of Birth', { exact: true })).toContainText('Select a date');

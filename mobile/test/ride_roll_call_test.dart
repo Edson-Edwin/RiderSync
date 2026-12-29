@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show gzip;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,6 +50,26 @@ void main() {
         'history': history,
       };
   http.Response json(Object data) => http.Response(jsonEncode(data), 200);
+  const mode = String.fromEnvironment('ROLL_CALL_NAMES_READ_MODE');
+  final namesPath = switch (mode) {
+    'graphql' => '/api/v1/rides/graphql',
+    'rest' => '/api/v1/rides/ride/participant-names',
+    _ => '/api/v1/rides/ride/participants',
+  };
+  http.Response nameResponse(http.Request request, List<Map> rows) {
+    expect(request.method, mode == 'graphql' ? 'POST' : 'GET');
+    if (mode == 'graphql') {
+      expect(jsonDecode(request.body), {
+        'operationName': 'RollCallNames',
+        'variables': {'rideId': 'ride'}
+      });
+      return json({
+        'data': {'participants': rows}
+      });
+    }
+    return json(rows);
+  }
+
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({'access_token': 'test'});
     ApiClient.setBaseUrl('http://localhost/api/v1');
@@ -109,8 +131,8 @@ void main() {
       (tester) async {
     var checked = false;
     ApiClient.client = MockClient((req) async {
-      if (req.url.path.endsWith('/participants')) {
-        return json([
+      if (req.url.path == namesPath) {
+        return nameResponse(req, [
           {'user_id': 'm', 'full_name': 'Anu'},
           {'user_id': 'left', 'full_name': 'Kiran'}
         ]);
@@ -181,6 +203,148 @@ void main() {
     expect(
         find.textContaining('Recorded by You · Fuel stop · Spoke at the pump'),
         findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+      'a delayed roster cannot restore names after demotion and regrant',
+      (tester) async {
+    final delayed = Completer<http.Response>();
+    int lookups = 0;
+    var manager = true;
+    ApiClient.client = MockClient((req) async {
+      if (req.url.path == namesPath) {
+        lookups++;
+        if (lookups == 1) return delayed.future;
+        return nameResponse(req, [
+          {'user_id': 'm', 'full_name': 'Current name'}
+        ]);
+      }
+      expect(req.url.path, '/api/v1/rides/ride/roll-call');
+      return json(snapshot(people: [member('m')], manager: manager));
+    });
+    await tester.pumpWidget(
+        MaterialApp(home: RideRollCallScreen(ride: ride, userId: 'me')));
+    await tester.pumpAndSettle();
+    expect(lookups, 1);
+    manager = false;
+    await tester.tap(find.byTooltip('Refresh roll call'));
+    await tester.pumpAndSettle();
+    expect(lookups, 1);
+    manager = true;
+    await tester.tap(find.byTooltip('Refresh roll call'));
+    await tester.pumpAndSettle();
+    expect(lookups, 2);
+    expect(find.byTooltip('Account for Current name'), findsOneWidget);
+    final original = [
+      {'user_id': 'm', 'full_name': 'Old name'}
+    ];
+    delayed.complete(json(mode == 'graphql'
+        ? {
+            'data': {'participants': original}
+          }
+        : original));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Account for Current name'), findsOneWidget);
+    expect(find.textContaining('Old name'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a failed name lookup leaves the attendance confirmation usable',
+      (tester) async {
+    int lookups = 0, writes = 0;
+    ApiClient.client = MockClient((req) async {
+      if (req.url.path == namesPath) {
+        lookups++;
+        if (mode == 'graphql') {
+          return json({
+            'errors': [
+              {'message': 'Roster unavailable'}
+            ],
+            'data': {
+              'participants': [
+                {'user_id': 'm', 'full_name': 'Partial name'}
+              ]
+            }
+          });
+        }
+        return http.Response('', 503);
+      }
+      if (req.method == 'POST') {
+        expect(req.url.path, '/api/v1/rides/ride/roll-call/actions');
+        expect(jsonDecode(req.body), {'revision': 1, 'action': 'CONFIRM'});
+        writes++;
+      }
+      return json(snapshot(
+          people: [member('me', current: writes > 0), member('m')],
+          manager: true,
+          phase: 'CHECKPOINT'));
+    });
+    await tester.pumpWidget(
+        MaterialApp(home: RideRollCallScreen(ride: ride, userId: 'me')));
+    await tester.pumpAndSettle();
+    expect(lookups, 1);
+    expect(find.textContaining('Partial name'), findsNothing);
+    await tester.tap(find.text('Check in at this stop'));
+    await tester.pumpAndSettle();
+    expect(writes, 1);
+    expect(find.text('Your status · Confirmed'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('ten-rider roll-call fixture measures one minute of name lookups',
+      (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final ids = List.generate(10, (i) => 'test-rider-$i');
+    final delayed = Completer<void>();
+    int lookups = 0, rosterBytes = 0, polls = 0;
+    ApiClient.client = MockClient((req) async {
+      if (req.url.path == namesPath) {
+        lookups++;
+        final rows = [
+          for (final id in ids)
+            {
+              'user_id': id,
+              'full_name': 'Synthetic $id',
+              if (mode != 'rest' && mode != 'graphql') ...{
+                'id': 'test-participant-$id',
+                'ride_id': 'ride',
+                'role': id == ids.first ? 'LEADER' : 'RIDER',
+                'status': 'ACCEPTED',
+                'avatar_url': '/avatars/$id.webp',
+                'joined_at': '2026-01-01T10:00:00Z',
+                'last_seen_at': null,
+              }
+            }
+        ];
+        final response = nameResponse(req, rows);
+        rosterBytes += gzip.encode(response.bodyBytes).length;
+        await delayed.future;
+        return response;
+      }
+      expect(req.url.path, '/api/v1/rides/ride/roll-call');
+      polls++;
+      return json(snapshot(
+          people: ids.map((id) => member(id)).toList(), manager: true));
+    });
+    await tester.pumpWidget(
+        MaterialApp(home: RideRollCallScreen(ride: ride, userId: ids.first)));
+    await tester.pumpAndSettle();
+    final confirm = find.ancestor(
+        of: find.text('Check in for departure'),
+        matching: find.byWidgetPredicate((w) => w is FilledButton));
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+    delayed.complete();
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pumpAndSettle();
+    }
+    expect(lookups, 1);
+    expect(polls, 5);
+    debugPrint('Synthetic 10-rider roll call, 60 simulated seconds, '
+        'mode=${mode.isEmpty ? 'baseline' : mode}, lookups=$lookups, '
+        'gzip name-response bytes=$rosterBytes');
     await tester.pumpWidget(const SizedBox());
   });
 

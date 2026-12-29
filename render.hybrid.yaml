@@ -17,6 +17,8 @@ services:
   dockerContext: ./services/auth-service
   healthCheckPath: /health
   envVars:
+  - key: REALTIME_AUTHORITY_ENABLED
+    value: "false"
   - key: JWT_SECRET
     generateValue: true
   - key: CORS_ORIGINS
@@ -76,6 +78,8 @@ services:
   dockerContext: ./services/ride-service
   healthCheckPath: /health
   envVars:
+  - key: REALTIME_AUTHORITY_ENABLED
+    value: "false"
   - key: JWT_SECRET
     fromService:
       type: web
@@ -146,6 +150,8 @@ services:
       type: web
       name: ridersync-auth
       envVarKey: INTERNAL_API_TOKEN
+  - key: AUTH_IDENTITY_MODE
+    value: database
   - key: AUTH_SERVICE_URL
     fromService:
       type: web
@@ -377,6 +383,8 @@ services:
   dockerfilePath: ./services/websocket-service/Dockerfile
   dockerContext: .
   envVars:
+  - key: REALTIME_AUTHORITY_ENABLED
+    value: "false"
   - key: APP_ENV
     value: production
   - key: GOMEMLIMIT

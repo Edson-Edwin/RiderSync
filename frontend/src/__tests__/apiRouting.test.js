@@ -8,9 +8,10 @@ describe('independent API service routing', () => {
     VITE_RIDE_API_URL: 'https://rides.example/api/v1/',
     VITE_RENTAL_API_URL: 'https://rentals.example',
     VITE_EVENT_API_URL: 'https://events.example',
+    VITE_AI_API_URL: 'https://ai.example',
   });
   it.each([
-    ['/auth/refresh', 'auth'], ['/users/me', 'auth'], ['/admin/users', 'auth'],
+    ['/ai/safety-score', 'ai'], ['/auth/refresh', 'auth'], ['/users/me', 'auth'], ['/admin/users', 'auth'],
     ['/rides?mineOnly=true', 'rides'], ['/rent/bikes/nearby?lat=1&lon=2', 'rentals'],
     ['/events/categories', 'events'], ['/users/me/tickets', 'events'],
   ])('sends %s to %s', (path, host) => {
@@ -32,6 +33,18 @@ describe('direct Render authentication requests', () => {
     vi.unstubAllGlobals();
     vi.resetModules();
     localStorage.clear();
+  });
+
+  it('resolves relative uploads on the media origin and retains absolute public CDN URLs', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://gateway.example');
+    vi.stubEnv('VITE_MEDIA_API_URL', 'https://media.example');
+    vi.resetModules();
+    const response = url => ({ ok: true, headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ url }) });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(response('/api/v1/media/files/test.png')).mockResolvedValueOnce(response('https://cdn.example/test.png')));
+    const { MediaAPI } = await import('../api');
+    const image = new Blob(['fixture']);
+    await expect(MediaAPI.upload(image)).resolves.toBe('https://media.example/api/v1/media/files/test.png');
+    await expect(MediaAPI.upload(image)).resolves.toBe('https://cdn.example/test.png');
   });
 
   it('logs in and refreshes on auth without cross-site cookies', async () => {

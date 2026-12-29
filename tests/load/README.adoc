@@ -1,0 +1,148 @@
+= Live tracking capacity and recovery
+
+The Node 22 workload exercises the same authenticated HTTP upload and SSE subscription as the rider apps. Every rider in one disposable ride subscribes to the map and uploads one synthetic fix each round. An upload counts as delivered only when another rider receives that fix. The summary counts each sender, timestamp and viewer combination once, excludes self-delivery and records upload failures, missing deliveries and p95 sender-to-viewer latency. The elapsed time uses the load driver's monotonic clock. On network errors and HTTP 502, 503 or 504, the driver retries after 300 ms and 600 ms within a single 5 s budget, reusing the same serialized body, observation timestamp and idempotency key. The summary separates first-attempt errors, retries and final logical upload failures. Use `--single-attempt` to disable retries for comparison.
+
+== Local two-replica test
+
+From the repository root, build the current server and run the isolated fixture. It requires Go, Node 22, Python 3.11+, Nginx and Docker with the Redis 7 Alpine image.
+
+[source,sh]
+----
+(cd services/websocket-service && go build -tags=nomsgpack -o /tmp/ridersync-live-test .)
+python3 tests/load/realtime_failover.py --binary /tmp/ridersync-live-test --riders 100 --rounds 10
+----
+
+On Linux, add `--cap-replicas` to run the same executable inside two Ubuntu 24.04 Docker containers with 0.5 CPU and 512 MiB of memory each. This uses Docker host networking with service listeners bound to loopback. The load driver, Nginx, Redis and the fixture authority use host resources. Add `--in-flight` to briefly stall the target process, admit a cutover wave on its open sockets and terminate the process 400 ms later. This exercises sends with an ambiguous outcome; a simple process kill can land between waves. Combine with `--single-attempt` to measure a control under the same conditions.
+
+The fixture starts two loopback realtime processes behind Nginx, a disposable Redis instance and a synthetic membership authority. After the baseline it kills one process while rider streams are open. It continues uploading during failover, measures a final batch on the surviving process, then starts the lost replica again and checks readiness. The fixture sets the production per-ride stream limit of 128 on each replica. A run measures the stated workload on that host. Redis, the proxy and the fixture authority stay available throughout.
+
+== Test a deployed ingress
+
+Prepare a private JSON file containing a disposable ride ID and distinct accepted synthetic members. Each entry needs a short-lived token for that member. The interval is the target start-to-start period between upload rounds. If a round takes longer, the next starts after its responses arrive. Supply the file on stdin and use the HTTPS origin that serves both tracking routes.
+
+[source,json]
+----
+{"ride_id":"<test ride>","riders":[{"user_id":"<member A>","token":"<token A>"},{"user_id":"<member B>","token":"<token B>"}]}
+----
+
+[source,sh]
+----
+node tests/load/websocket-load.js --origin https://staging.example.test \
+  --rounds 30 --interval-ms 1000 --max-p95-ms 1000 < "$RIDER_FIXTURE"
+----
+
+To measure an authorized staging restart, add `--expect-reconnect`. After the workload prints `awaiting_instance_restart`, restart one instance that serves active streams. The driver reports p95 time from observed stream loss to reopening and maximum time to observing a fresh, peer-uploaded fix after that loss. The driver continues uploading while streams are interrupted. In the legacy mode the probe waits 1–1.5 s before reconnecting and checks the authenticated locations endpoint before reopening SSE. Only events observed on the reopened stream count toward delivery. The driver supplies short-lived bearer headers and does not model token refresh, rendering or phone radio behavior. It reports attempted writes, failures and missed peer deliveries separately for the baseline, cutover and recovered phases. Choose `--timeout-ms` for the connection/recovery budget and `--drain-ms` for the delivery observation window. Default budgets are 30 s and 3 s respectively. Synchronize clocks on the driver and hosts so the server accepts observation timestamps.
+
+A pass requires a complete baseline, every attempted upload accepted, every expected peer delivery observed and p95 below or equal to the chosen limit in baseline and recovered batches. Restart mode also requires an observed disconnect, successful reconnection and a fresh peer fix for each interruption within the recovery budget. By default, the cutover also requires zero final upload failures and delivery of the _latest_ cutover fix from every sender to every peer by the drain deadline. The stream coalesces superseded fixes while a viewer is disconnected. The default cutover missed-delivery ceiling of 50% allows one of two equally loaded replicas' viewers to miss intermediate fixes; change `--max-cutover-loss-pct` to match a staging objective. The latest-fix and final-upload gates apply independently of that ceiling. Keep the revision, environment, workload and summary with staging evidence. Remove the disposable ride and credentials after the run.
+
+== Local measurements on December 13, 2026
+
+=== Original single-attempt probe
+
+The first iteration ran with single-attempt uploads and a 100 ms transport-level stream reconnect. It passed its original connection and steady-state gates on the working tree based on `9bfd36e` with the per-ride limit set to 128. The tested Linux x86-64 host exposed 18 logical CPUs and about 15.2 GiB of RAM. There was no explicit per-replica resource limit. The driver was Node 22.22.2 and the server binary SHA-256 was `35c219287af3f253acdfb07c73e78e9f35495ebf73dd7623f64b6b8f12b68ed8`. Each of 100 synthetic riders sent one update per second and subscribed to the other 99.
+
+[cols="2,1,1,2,1",options="header"]
+|===
+| Phase | Uploads | Upload errors | Peer deliveries / expected | p95 delivery
+| Two replicas | 1,000 | 0 | 99,000 / 99,000 | 168.5 ms
+| During replica loss | 200 | 0 | 19,800 / 19,800 | 136.9 ms
+| One surviving replica | 1,000 | 0 | 99,000 / 99,000 | 55.5 ms
+|===
+
+All 50 interrupted streams reconnected. The p95 time to reopen was 119.7 ms, and the last affected viewer received a newly sent peer fix within 1,043.4 ms of observing its disconnect. These are short localhost measurements with a fixture membership authority. Hosted latency, network variability, real authentication costs and sustained capacity require a staging run.
+
+The same workload also ran with `--cap-replicas`, constraining each realtime process to the production blueprint's 0.5 CPU and 512 MiB. The other fixture components remained on the same host. The measured delivery latency below covers fixes that arrived. The missed count includes all expected observations of each failed upload.
+
+[cols="2,1,1,2,1",options="header"]
+|===
+| Phase | Uploads | Upload errors | Peer deliveries / expected | p95 delivery
+| Two capped replicas | 1,000 | 0 | 99,000 / 99,000 | 182.6 ms
+| During replica loss | 200 | 28 | 17,028 / 19,800 | 200.3 ms
+| One capped survivor | 1,000 | 0 | 99,000 / 99,000 | 269.5 ms
+|===
+
+The interruption cost 2,772 expected peer deliveries, or 14% of the two-round cutover window. The workload made a single attempt per upload. All 50 affected streams reopened (p95 164.9 ms), and each observed a fresh peer fix within 955.3 ms. The baseline, recovery and 1,000 ms steady-state p95 checks passed. No cutover loss budget was supplied for this measurement.
+
+=== Capped replicas with application retry and reconnect timing
+
+Two ordinary abrupt-loss runs used the same server, Linux host, 100 riders, one-second interval, ten steady-state rounds and 0.5 CPU / 512 MiB limits. The driver used the web client's reconnect wait and roster-authorized locations preflight. Every initial upload was acknowledged in these two runs, so neither exercised an upload retry. All 50 interrupted streams reopened and received a fresh peer fix in both. Each steady-state phase delivered all 99,000 expected peer observations.
+
+[cols="1,1,1,2,1,1,1",options="header"]
+|===
+| Run | Baseline p95 | Survivor p95 | Cutover received / expected | Latest peer fixes missed | Reopen p95 | Max time to fresh fix
+| 1 | 121.9 ms | 113.0 ms | 26,730 / 29,700 | 0 | 1,437.3 ms | 1,493.7 ms
+| 2 | 119.1 ms | 72.1 ms | 27,843 / 29,700 | 0 | 1,484.4 ms | 1,497.0 ms
+|===
+
+Missed intermediate positions include fixes that the server superseded with a newer observation while a viewer was disconnected. Cutover p95 among delivered observations was 424.2 ms and 464.4 ms respectively.
+
+=== Matched in-flight interruption
+
+The commands below ran against the same binary and capped topology. Both used the app-calibrated reconnect timing, 100 riders, a one-second interval and ten steady rounds. In both runs the fixture stalled the first replica for 400 ms as the first cutover requests arrived and then terminated it. Both had 50 first-attempt failures out of 300 logical uploads during cutover.
+
+[source,sh]
+----
+python3 tests/load/realtime_failover.py --binary /tmp/ridersync-live-test --riders 100 --rounds 10 --cap-replicas --in-flight --single-attempt
+python3 tests/load/realtime_failover.py --binary /tmp/ridersync-live-test --riders 100 --rounds 10 --cap-replicas --in-flight
+----
+
+[cols="2,1,1,1,2,1,1",options="header"]
+|===
+| Cutover | First-attempt errors | Retries | Final upload errors | Peer deliveries / expected | Latest peer fixes missed | Gate
+| Single-attempt control | 50 | 0 | 50 | 22,250 / 29,700 | 0 | Failed (exit 1)
+| Application retries | 50 | 50 | 0 | 24,750 / 29,700 | 0 | Passed (exit 0)
+|===
+
+With retries, both steady phases delivered all 99,000 observations. Delivery p95 was 106.1 ms before interruption and 83.9 ms on the surviving replica. During cutover it was 809.1 ms for observed deliveries. All 50 interrupted streams reopened (p95 1,453.2 ms), and each saw a fresh peer fix within 1,472.6 ms. The 4,950 missed intermediate observations remained visible in the summary. The driver's default cutover gates require zero failed logical uploads, zero missed final observations, and at least half of all peer observations to arrive. The matched control exited unsuccessfully because 50 logical uploads failed even though subsequent updates brought every viewer up to date.
+
+== Fixed-rate multi-ride benchmark
+
+Use Linux with Docker, a local Engine, Go 1.22 or later for the driver, the server's Go version for the binary and Python 3.11+. Use a high enough open-file limit for at least 1,000 streams plus HTTP connections. The runner creates disposable Redis and membership fixtures and listens on loopback. Never supply personal tokens. Use the same flags for each comparison.
+
+[source,sh]
+----
+(cd services/websocket-service && CGO_ENABLED=0 GOWORK=off go build -tags=nomsgpack -o /tmp/rs-live .)
+go test tests/load/peak/*.go
+go build -o /tmp/rs-peer tests/load/peak/main.go
+python3 tests/load/realtime_peak.py --binary /tmp/rs-live --driver /tmp/rs-peer --replicas 6 --rides 10 --rounds 20 --cap-replicas
+----
+
+Each group has 100 members. Try 1, 2, 5 and 10 groups. Use 1,800 rounds for a 30-minute soak. Each rider has a fixed phase in each second with at most one upload in flight. Delayed starts over 50 ms count toward driver saturation. An entire missed slot counts as a failure. Synthetic fixes carry a shared-clock timestamp, movement, speed, heading and accuracy. The subscription negotiates compact frames and quiet pulses. Older servers may return full frames. Every sender belongs to just one ride. The driver checks identity, ride scope, timestamp and payload, excluding self-delivery. Gaps, invalid data, duplicates, late arrival after a newer sample, stream interruptions and missing final states fail the run. Failure also includes more than 5% above 500 ms or more than 1% of uploads starting over 50 ms late.
+
+The bounded latency histogram reports exclusive millisecond upper edges, with 5001 as the overflow bucket. Latency starts at scheduled observation and ends at the complete SSE data line. Bytes count location data lines with framing, including self, normalized per rider-minute. Pulses, network framing, HTTP uploads and snapshots are excluded. Linux process CPU and sampled RSS sum the realtime replicas only. Each has GOMAXPROCS=2. The optional cap applies 0.5 CPU and 512 MiB per container and requires a static executable. Set --window-ms 12 to test bounded batching. The default is immediate delivery. Supplied ports are always on the same host. Membership is synthetic and the driver connects directly to each assigned replica. Use the separate Nginx failover test for a burst and a real process interruption. Neither test measures map presentation, cellular service or battery use.
+
+=== Loss of one replica at peak
+
+[source,sh]
+----
+python3 tests/load/realtime_peak.py --binary /tmp/rs-live --driver /tmp/rs-peer --replicas 6 --rides 10 --rounds 30 --cap-replicas --window-ms 12 --fail-after 8
+----
+
+At the scheduled second, the supervisor freezes the first disposable replica, waits 400 ms, then kills it. The run fails if termination takes a second or more. Each affected client has a designated survivor, retries one transport or server error for the same fix and reopens the stream after 100–299 ms. This tests application capacity with deterministic routing. The Nginx test separately checks proxy behavior.
+
+The recovery clock starts at the scheduled fault, including Docker overhead. Each affected viewer must receive a fix scheduled at least one second after the fault from every other rider in its group. Every affected viewer must recover within five seconds, including the slowest. A matching first replay per sender is counted separately. Only missing intermediate fixes scheduled from one second before the fault to five seconds after it are allowed. The report counts them all. The other quality gates still apply. Server CPU includes the stopped replica until the freeze. RSS samples omit the short injection interval.
+
+Repeat with --first-percent 24 to put 240 streams on the failing replica and 152 on each of the other five. The survivors then serve 200 streams each. A fresh Redis instance reports command counts over the whole run, including setup and commands invoked inside scripts. These are application operations, not network round trips.
+
+== Interpreting reconnect results across browser versions
+
+The original Node driver models a legacy retry with a 1–1.5 s wait. The current browser retries after a randomized 0–299 ms first delay, then backs off for repeated failures. The historical results above retain their original retry schedule. Compare against the same server binary, roster, interruption and upload retries by adding --web-reconnect to the Python command below. That mode imports the frontend delay function, retains authorized preflight, requires no lost intermediate observations and applies a 500 ms steady-state p95 limit and 5 s recovery deadline. The older mode keeps its original thresholds for compatibility. Both count only stream deliveries and exclude the preflight snapshot.
+
+[source,sh]
+----
+python3 tests/load/realtime_failover.py --binary /tmp/rs-live --riders 100 --rounds 10 --cap-replicas --window-ms 12 --in-flight --web-reconnect
+----
+
+For a phone-side before/after comparison use the link:android_replay/README.adoc[offline Android release replay]. This measures the rendering client independently of the transport exercises.
+
+
+== Coordinated authority
+
+Pass `--authority --batch` to realtime_peak.py for an explicit sharing
+session per publisher and negotiated compact frames. `--procs 1` uses a single
+Go scheduler lane within each half-core replica. Combine `--replicas 9
+--fail-after 8 --fail-replicas 3 --overlap-percent 5` for 1,000 publishers and
+1,050 streams across three simulated failure domains. This stops processes,
+leaving the network, store and host intact. See
+link:../../docs/authority-qualification.adoc[qualification results] for paired
+measurements and the separate application stack test.

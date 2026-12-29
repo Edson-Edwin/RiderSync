@@ -41,6 +41,9 @@ public class RideControllerTest {
     @MockBean
     private JwtTokenProvider jwtTokenProvider;
 
+    @MockBean
+    private com.ridersync.rides.security.SessionAuthority sessionAuthority;
+
     @Autowired
     private ObjectMapper objectMapper;
 

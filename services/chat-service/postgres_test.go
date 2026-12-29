@@ -28,7 +28,7 @@ func TestChatPersistenceIntegration(t *testing.T) {
 		pool.Close()
 	}()
 	msg := ChatMessage{ID: ride + "-first", RideID: ride, SenderID: "one", Content: "persist across restart", Timestamp: time.Now().UTC()}
-	first, err := persistMessage(ctx, pool, msg, "retry-key")
+	first, err := persistMessage(ctx, pool, msg, "retry-key", []chatRecipient{{ID: "two"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,6 +41,9 @@ func TestChatPersistenceIntegration(t *testing.T) {
 	if _, err := persistMessage(ctx, pool, msg, "retry-key"); !errors.Is(err, errIdempotencyConflict) {
 		t.Fatalf("conflicting retry accepted: %v", err)
 	}
+	if updated, err := recordReceipts(ctx, pool, ride, "two", []string{first.ID}, "read"); err != nil || updated != 1 {
+		t.Fatalf("could not persist read receipt: %d %v", updated, err)
+	}
 	pool.Close()
 	pool, err = openChatDB(ctx, uri)
 	if err != nil {
@@ -49,6 +52,10 @@ func TestChatPersistenceIntegration(t *testing.T) {
 	messages, err := loadMessages(ctx, pool, ride, nil)
 	if err != nil || len(messages) != 1 || messages[0].Content != first.Content {
 		t.Fatalf("restart lost messages: %v %v", messages, err)
+	}
+	statuses, err := loadReceiptStatus(ctx, pool, ride, "one", []string{first.ID})
+	if err != nil || len(statuses) != 1 || statuses[0].Read != 1 || statuses[0].Delivered != 1 {
+		t.Fatalf("restart lost receipt state: %+v %v", statuses, err)
 	}
 }
 

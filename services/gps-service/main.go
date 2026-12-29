@@ -53,6 +53,7 @@ type RideServiceResponse struct {
 
 type GPSStore struct {
 	mu          sync.Mutex
+	authority   bool
 	stop        chan struct{}
 	closeOnce   sync.Once
 	redisClient *redis.Client
@@ -61,10 +62,7 @@ type GPSStore struct {
 }
 
 func newGPSStore(redisAddr string) *GPSStore {
-	s := &GPSStore{
-		grid: newSpatialGrid(),
-		stop: make(chan struct{}),
-	}
+	s := &GPSStore{authority: platform.LiveAuthorityEnabled()}
 	if strings.TrimSpace(redisAddr) != "" {
 		options, err := platform.RedisOptions(redisAddr)
 		if err != nil {
@@ -73,10 +71,11 @@ func newGPSStore(redisAddr string) *GPSStore {
 		rdb := redis.NewClient(options)
 		s.redisClient = rdb
 	}
-	// Start a background goroutine that evicts stale riders from in-memory
-	// structures every 60 seconds. Without this, every rider that ever sent
-	// a GPS update stays in s.users and s.grid forever — a memory leak.
-	go s.startCleanupTicker()
+	if !s.authority {
+		s.grid = newSpatialGrid()
+		s.stop = make(chan struct{})
+		go s.startCleanupTicker()
+	}
 	return s
 }
 
@@ -129,6 +128,9 @@ func (s *GPSStore) Close() {
 var store = newGPSStore(platform.Env("REDIS_URL", os.Getenv("REDIS_ADDR")))
 
 func (s *GPSStore) SaveLocation(ctx context.Context, update LocationUpdate) error {
+	if s.authority {
+		return errors.New("only realtime may write live positions")
+	}
 	if math.IsNaN(update.Latitude) || math.IsNaN(update.Longitude) || math.IsInf(update.Latitude, 0) || math.IsInf(update.Longitude, 0) || math.Abs(update.Latitude) > 90 || math.Abs(update.Longitude) > 180 {
 		return fmt.Errorf("invalid coordinates")
 	}
@@ -162,6 +164,10 @@ func (s *GPSStore) SaveLocation(ctx context.Context, update LocationUpdate) erro
 }
 
 func (s *GPSStore) GetNearby(ctx context.Context, lat, lon, radiusKm float64) []LocationUpdate {
+	if s.authority {
+		// No global location index. HTTP queries filter within one authorized ride.
+		return nil
+	}
 	if s.redisClient != nil {
 		geoResults, err := s.redisClient.GeoSearch(ctx, "riders:geo", &redis.GeoSearchQuery{
 			Longitude:  lon,
@@ -211,6 +217,10 @@ func (s *GPSStore) GetNearby(ctx context.Context, lat, lon, radiusKm float64) []
 }
 
 func (s *GPSStore) GetRidePositions(ctx context.Context, rideID string) []LocationUpdate {
+	if s.authority {
+		positions, _ := s.readRidePositions(ctx, rideID)
+		return positions
+	}
 	if s.redisClient != nil {
 		rideKey := "ride:" + rideID + ":riders"
 		userIDs, err := s.redisClient.SMembers(ctx, rideKey).Result()
@@ -364,9 +374,14 @@ func handleLocationIngest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var update LocationUpdate
-	if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
-		http.Error(w, "Invalid JSON body: "+err.Error(), http.StatusBadRequest)
+	var input locationUpload
+	update := &input.LocationUpdate
+	var body any = update
+	if store.authority {
+		body = &input
+	}
+	if err := json.NewDecoder(r.Body).Decode(body); err != nil {
+		http.Error(w, "Invalid JSON body", http.StatusBadRequest)
 		return
 	}
 
@@ -374,15 +389,22 @@ func handleLocationIngest(w http.ResponseWriter, r *http.Request) {
 	// This prevents a client from spoofing another user's GPS position.
 	update.UserID = tokenUserID
 
-	update.Timestamp = time.Now().UTC()
 	if math.IsNaN(update.Latitude) || math.IsNaN(update.Longitude) || math.IsInf(update.Latitude, 0) || math.IsInf(update.Longitude, 0) || math.Abs(update.Latitude) > 90 || math.Abs(update.Longitude) > 180 {
 		http.Error(w, "Invalid coordinates", http.StatusBadRequest)
 		return
 	}
 
-	if err := store.SaveLocation(r.Context(), update); err != nil {
-		http.Error(w, "Location storage unavailable", http.StatusServiceUnavailable)
-		return
+	if store.authority {
+		if status := forwardPosition(r.Context(), r.Header.Get("Authorization"), input); status != http.StatusOK {
+			http.Error(w, http.StatusText(status), status)
+			return
+		}
+	} else {
+		update.Timestamp = time.Now().UTC()
+		if err := store.SaveLocation(r.Context(), *update); err != nil {
+			http.Error(w, "Location storage unavailable", http.StatusServiceUnavailable)
+			return
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -435,22 +457,12 @@ func handleNearbyQuery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	inRadius := nearby[:0]
-	for _, loc := range nearby {
-		if haversineKm(req.Latitude, req.Longitude, loc.Latitude, loc.Longitude) <= math.Min(req.RadiusKm, 50) {
+	for _, loc := range visiblePositions(r.Context(), nearby) {
+		if loc.RideID == req.RideID && haversineKm(req.Latitude, req.Longitude, loc.Latitude, loc.Longitude) <= math.Min(req.RadiusKm, 50) {
 			inRadius = append(inRadius, loc)
 		}
 	}
 	nearby = inRadius
-	if req.RideID != "" {
-		filtered := make([]LocationUpdate, 0, len(nearby))
-		for _, loc := range nearby {
-			if loc.RideID == req.RideID {
-				filtered = append(filtered, loc)
-			}
-		}
-		nearby = filtered
-	}
-
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"radius_km": req.RadiusKm,
@@ -472,6 +484,7 @@ func handleRidePositions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	rideRiders = visiblePositions(r.Context(), rideRiders)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"ride_id": rideID,

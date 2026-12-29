@@ -520,11 +520,15 @@ func TestBinaryInvalidTelemetryClosesWithExplicitPolicyReason(t *testing.T) {
 }
 
 func BenchmarkLatestFanout(b *testing.B) {
-	for _, count := range []int{100, 1000} {
+	b.Setenv("WS_MAX_STREAMS_PER_RIDE", fmt.Sprint(maxInstanceStreams))
+	b.Setenv("WS_FANOUT_WINDOW_MS", "0")
+	for _, count := range []int{100, maxInstanceStreams} {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {
 			h := newHub("")
 			for i := 0; i < count; i++ {
-				h.Register(&SSEClient{ride: "bench", ch: make(chan LocationBroadcast, 1)})
+				if !h.Register(&SSEClient{ride: "bench", ch: make(chan LocationBroadcast, 1)}) {
+					b.Fatal("benchmark did not admit every viewer")
+				}
 			}
 			msg := LocationBroadcast{RideID: "bench", UserID: "one", Latitude: 9, Longitude: 76, Timestamp: time.Now()}
 			b.ReportAllocs()
@@ -532,6 +536,254 @@ func BenchmarkLatestFanout(b *testing.B) {
 			for i := 0; i < b.N; i++ {
 				msg.Timestamp = msg.Timestamp.Add(time.Microsecond)
 				_ = h.DispatchLocal("bench", msg)
+			}
+		})
+	}
+}
+
+func TestSSEOptInPulseDoesNotCreateFix(t *testing.T) {
+	server, token := newRealtimeTestServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", server.URL+"/ws/tracking?ride_id=realtime-ride&pulse=1", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	reader := bufio.NewReader(resp.Body)
+	for i := 0; i < 2; i++ {
+		for _, want := range []string{"event: pulse\n", "data: {}\n", "\n"} {
+			if line, err := reader.ReadString('\n'); err != nil || line != want {
+				t.Fatalf("pulse %d invalid: %v", i, err)
+			}
+		}
+	}
+	if len(hub.locations.snapshot("realtime-ride", true, true)) != 0 {
+		t.Fatal("pulse created position")
+	}
+}
+
+func TestReconcileWithoutPubSubNotification(t *testing.T) {
+	mr := miniredis.RunT(t)
+	h := newHub(mr.Addr())
+	defer h.Close()
+	msg := testLocation("one")
+	c := &SSEClient{ride: msg.RideID, ch: make(chan LocationBroadcast, 1)}
+	if !h.Register(c) {
+		t.Fatal("registration failed")
+	}
+	defer h.Unregister(c)
+	stop := msg
+	stop.SpeedKmh = -1
+	stop.Latitude, stop.Longitude = 0, 0
+	payload, _ := json.Marshal(stop)
+	mr.HSet(liveKeys(msg.RideID)[0], msg.UserID, string(payload))
+	select {
+	case got := <-c.ch:
+		if got.SpeedKmh != -1 {
+			t.Fatal("missing stop")
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("silent gap never repaired")
+	}
+	if err := h.DispatchLocal(msg.RideID, msg); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.locations.snapshot(msg.RideID, false)) != 0 {
+		t.Fatal("delayed fix revived stop")
+	}
+}
+
+func TestSharedViewIsImmutableAndAgeIsPerWrite(t *testing.T) {
+	s := newLatestLocations()
+	msg := testLocation("one")
+	s.set(msg)
+	old := s.updates(msg.RideID, 0)[0]
+	msg.Latitude++
+	s.set(msg)
+	if old.msg.Latitude == msg.Latitude || len(s.updates(msg.RideID, old.revision)) != 1 {
+		t.Fatal("invalidated cursor")
+	}
+	var dst []byte
+	for i := 1; i <= 2; i++ {
+		var err error
+		dst, err = old.frame(dst, msg.Timestamp.Add(time.Duration(i)*time.Second))
+		var got LocationBroadcast
+		if err != nil || json.Unmarshal(bytes.TrimSpace(bytes.TrimPrefix(dst, []byte("data: "))), &got) != nil || got.AgeSeconds != float64(i) || got.Latitude != old.msg.Latitude {
+			t.Fatal("shared frame has invalid age or location")
+		}
+	}
+}
+
+func TestWindowDrainsAllRidersAndStopsImmediately(t *testing.T) {
+	t.Setenv("WS_FANOUT_WINDOW_MS", "20")
+	h := newHub("")
+	defer h.Close()
+	first := testLocation("one")
+	c := &SSEClient{ride: first.RideID, ch: make(chan LocationBroadcast, 1)}
+	if !h.Register(c) {
+		t.Fatal("register")
+	}
+	defer h.Unregister(c)
+	h.DispatchLocal(c.ride, first)
+	h.DispatchLocal(c.ride, testLocation("two"))
+	select {
+	case <-c.ch:
+	case <-time.After(time.Second):
+		t.Fatal("window never drained")
+	}
+	if len(h.locations.updates(c.ride, 0)) != 2 {
+		t.Fatal("window missed rider")
+	}
+	first.SpeedKmh = -1
+	h.DispatchLocal(c.ride, first)
+	select {
+	case msg := <-c.ch:
+		if msg.SpeedKmh != -1 {
+			t.Fatal("not a stop")
+		}
+	default:
+		t.Fatal("stop delayed by window")
+	}
+}
+
+func TestCompactStreamPreservesStopAndOfflineAge(t *testing.T) {
+	msg := testLocation("one")
+	msg.Heading = 270
+	msg.SpeedKmh = 30
+	state := newLocationState(msg, 1)
+	var got LocationBroadcast
+	if json.Unmarshal(bytes.TrimSpace(bytes.TrimPrefix(state.compactFrame(false), []byte("data: "))), &got) != nil || got.RideID != "" || !got.Timestamp.Equal(msg.Timestamp) || got.UserID != msg.UserID || got.Heading != 270 || got.SpeedKmh != 30 {
+		t.Fatal("invalid negotiated fields")
+	}
+	msg.Offline = true
+	if newLocationState(msg, 2).compactFrame(false) != nil {
+		t.Fatal("offline event lost age")
+	}
+	msg.Offline = false
+	msg.SpeedKmh = -1
+	if newLocationState(msg, 3).compactFrame(false) != nil {
+		t.Fatal("stop event lost full representation")
+	}
+}
+
+func TestFullCacheStillReconcilesStops(t *testing.T) {
+	mr := miniredis.RunT(t)
+	h := newHub(mr.Addr())
+	defer h.Close()
+	msg := testLocation("one")
+	h.locations.set(msg)
+	for i := 1; i < maxLocalLocations; i++ {
+		filler := testLocation(fmt.Sprint(i))
+		filler.RideID = "other"
+		h.locations.set(filler)
+	}
+	for _, user := range []string{"new", "one", "expired"} {
+		update := testLocation(user)
+		if user != "new" {
+			update.SpeedKmh = -1
+		}
+		if user == "expired" {
+			update.Timestamp = update.Timestamp.Add(-time.Hour)
+		}
+		data, _ := json.Marshal(update)
+		mr.HSet(liveKeys(msg.RideID)[0], user, string(data))
+	}
+	if err := h.refreshRide(context.Background(), msg.RideID); !errors.Is(err, errLocationCapacity) {
+		t.Fatalf("missing capacity signal: %v", err)
+	}
+	if len(h.locations.snapshot(msg.RideID, false)) != 0 {
+		t.Fatal("missed stop for cached rider")
+	}
+}
+
+func TestInitialStreamOmitsRemovedFreshRider(t *testing.T) {
+	server, token := newRealtimeTestServer(t)
+	for _, user := range []string{"removed", "one"} {
+		if err := hub.DispatchLocal("realtime-ride", testLocation(user)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", server.URL+"/ws/tracking?ride_id=realtime-ride&compact=1", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	line, err := bufio.NewReader(resp.Body).ReadString('\n')
+	if err != nil || !strings.Contains(line, `"user_id":"one"`) {
+		t.Fatal("initial event included removed sender or lost current member")
+	}
+}
+
+func TestRoomViewBatchIsOrderedAndDoesNotChangeEarlierReaders(t *testing.T) {
+	s := newLatestLocations()
+	a, b, c := testLocation("a"), testLocation("b"), testLocation("c")
+	for _, msg := range []LocationBroadcast{a, b, c} {
+		s.set(msg)
+	}
+	old := s.updates(a.RideID, 0)
+	cursor := old[2].revision
+	for _, msg := range []LocationBroadcast{b, a, b} {
+		msg.Latitude += float64(s.revision)
+		msg.Timestamp = msg.Timestamp.Add(time.Duration(s.revision) * time.Millisecond)
+		s.set(msg)
+	}
+	changed := s.updates(a.RideID, cursor)
+	if len(changed) != 2 || changed[0].msg.UserID != "a" || changed[1].msg.UserID != "b" || changed[0].revision >= changed[1].revision {
+		t.Fatal("burst lost a peer or returned superseded fixes")
+	}
+	if old[0].msg.UserID != "a" || old[1].msg.UserID != "b" || old[2].msg.UserID != "c" || old[1].msg.Latitude != b.Latitude {
+		t.Fatal("changed an earlier reader's view")
+	}
+	stop := changed[1].msg
+	stop.SpeedKmh = -1
+	s.set(stop)
+	newest := s.updates(a.RideID, changed[1].revision)
+	if len(newest) != 1 || newest[0].msg.SpeedKmh != -1 || changed[1].msg.SpeedKmh == -1 {
+		t.Fatal("stop must not be delayed or overwrite an immutable view")
+	}
+}
+
+func TestRoomViewRespectsEarlierFreshnessDeadline(t *testing.T) {
+	s := newLatestLocations()
+	a, b := testLocation("a"), testLocation("b")
+	b.Timestamp = b.Timestamp.Add(-time.Second * 20)
+	s.set(a)
+	s.set(b)
+	s.updates(a.RideID, 0)
+	b.Timestamp = b.Timestamp.Add(time.Second)
+	s.set(b)
+	if s.views[b.RideID].expires.After(b.Timestamp.Add(liveFreshness)) {
+		t.Fatal("replacement extended the deadline")
+	}
+	newRider := testLocation("c")
+	newRider.Timestamp = time.Now().Add(-liveFreshness - time.Second)
+	s.set(newRider)
+	all := s.updates(a.RideID, 0)
+	if len(all) != 3 || !all[2].msg.Offline || all[2].compactFrame(false) != nil {
+		t.Fatal("stale rider escaped the offline transition")
+	}
+}
+
+func TestConcurrentFullFrameEncoding(t *testing.T) {
+	msg := testLocation("rider")
+	state := newLocationState(msg, 1)
+	if state.prefix != nil {
+		t.Fatal("full payload built for compact-only readers")
+	}
+	for i := 1; i <= 8; i++ {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			payload, err := state.frame(nil, msg.Timestamp.Add(time.Duration(i)*time.Second))
+			var got LocationBroadcast
+			if err != nil || json.Unmarshal(bytes.TrimSpace(bytes.TrimPrefix(payload, []byte("data: "))), &got) != nil || got.AgeSeconds != float64(i) || got.RideID != msg.RideID {
+				t.Fatal("per-viewer age changed")
 			}
 		})
 	}

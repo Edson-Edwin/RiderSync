@@ -1,6 +1,7 @@
 package attendee
 
 import (
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,7 +13,10 @@ const (
 	StatusGoing      Status = "GOING"
 	StatusWaitlisted Status = "WAITLISTED"
 	StatusCancelled  Status = "CANCELLED"
+	StatusRejected   Status = "REJECTED"
 )
+
+var ErrRejectedRegistration = errors.New("the organizer rejected this registration")
 
 type Attendee struct {
 	EventID   uuid.UUID `json:"event_id"`

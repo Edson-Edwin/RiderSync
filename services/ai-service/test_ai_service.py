@@ -26,7 +26,8 @@ def test_route_optimization_valid():
     data = response.json()
     assert data["status"] == "success"
     assert len(data["optimized_waypoints"]) == 2
-    assert "Indian National Highways" in data["recommendation"]
+    assert "sorted by coordinates" in data["recommendation"]
+    assert data["optimized_waypoints"][0]["location_name"] == "Bengaluru Central"
 
 def test_route_optimization_insufficient_waypoints():
     payload = {
@@ -66,4 +67,21 @@ def test_safety_score_high_risk_speeding():
     assert response.status_code == 200
     data = response.json()
     assert data["safety_score"] < 70.0
-    assert "Speed exceeded Indian two-wheeler threshold" in data["feedback"][0]
+    assert "Speed exceeded the scoring threshold" in data["feedback"][0]
+
+
+def test_route_limits():
+    point = {"latitude": 10, "longitude": 20}
+    for points in [[point, dict(point, latitude=91)], [point] * 257]:
+        assert client.post("/api/v1/ai/optimize-route", json={"waypoints": points}).status_code == 422
+
+
+@pytest.mark.parametrize("brakes,score,risk", [(0, 100, "LOW"), (5, 80, "LOW"),
+                                               (10, 60, "MEDIUM"), (30, 0, "HIGH")])
+def test_score_boundaries(brakes, score, risk):
+    payload = dict(average_speed_kmh=20, max_speed_kmh=30, hard_braking_count=brakes,
+                   rapid_acceleration_count=0)
+    result = client.post("/api/v1/ai/safety-score", json=payload).json()
+    assert (result["safety_score"], result["risk_level"], result["method"]) == (score, risk, "heuristic")
+    payload["hard_braking_count"] = -1
+    assert client.post("/api/v1/ai/safety-score", json=payload).status_code == 422

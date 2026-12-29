@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/ride_model.dart';
+import '../core/errors/exceptions.dart';
+import '../core/storage/secure_storage.dart';
 import 'api_service.dart';
 import 'location_service.dart';
 
@@ -17,22 +21,35 @@ class LiveTrackingController extends ChangeNotifier
   bool busy = false;
   StreamSubscription<Position>? _gps;
   Timer? _heartbeat;
-  Position? _last, _pending;
+  Position? _pending;
   Future<void>? _sending;
   int _generation = 0;
+  int? _sharingAccount;
+  String? _sharingSession;
   bool _disposed = false;
   final Future<Position> Function() _currentPosition;
+  final Future<Position> Function() _heartbeatPosition;
   final Stream<Position> Function() _positionStream;
+  final Duration heartbeatInterval;
   LiveTrackingController(
       {Future<Position> Function()? currentPosition,
-      Stream<Position> Function()? positionStream})
+      Stream<Position> Function()? positionStream,
+      this.heartbeatInterval = const Duration(seconds: 15)})
       : _currentPosition = currentPosition ?? LocationService.current,
+        _heartbeatPosition = currentPosition ?? LocationService.freshFix,
         _positionStream = positionStream ??
             (() => Geolocator.getPositionStream(
                 locationSettings: const LocationSettings(
                     accuracy: LocationAccuracy.high, distanceFilter: 5))) {
     WidgetsBinding.instance.addObserver(this);
+    SecureStorage.sessionChanges.addListener(_accountChanged);
   }
+  void _accountChanged() {
+    // Stop the native GPS subscription even if a session change bypassed the
+    // explicit sign-out flow. Never send the old ride under a new account.
+    if (sharing || busy) unawaited(stop(notifyServer: false));
+  }
+
   bool get sharing => ride != null;
   void _changed() {
     if (!_disposed) notifyListeners();
@@ -41,6 +58,7 @@ class LiveTrackingController extends ChangeNotifier
   Future<void> start(RideModel selected) async {
     if (busy) return;
     busy = true;
+    final account = SecureStorage.sessionGeneration;
     final stopping = stop();
     // Capture cancellation before awaiting a previous slow upload. A later
     // stop/background event must also cancel this pending replacement ride.
@@ -55,41 +73,132 @@ class LiveTrackingController extends ChangeNotifier
     _changed();
     try {
       final position = await _currentPosition();
-      if (generation != _generation || _disposed) return;
+      if (generation != _generation ||
+          _disposed ||
+          account != SecureStorage.sessionGeneration) {
+        return;
+      }
       final membership = await ApiService.membership(selected.id);
       if (membership['member'] != true) {
         throw Exception('Join this ride before sharing your location.');
       }
-      if (generation != _generation || _disposed) return;
-      await ApiService.sendLiveLocation(
-          rideId: selected.id,
-          latitude: position.latitude,
-          longitude: position.longitude,
-          speedKmh: _speed(position),
-          heading: _heading(position));
-      if (generation != _generation || _disposed) {
-        await ApiService.sendLiveLocation(
-            rideId: selected.id, latitude: 0, longitude: 0, speedKmh: -1);
+      if (generation != _generation ||
+          _disposed ||
+          account != SecureStorage.sessionGeneration) {
         return;
       }
+      final random = Random.secure();
+      final session =
+          base64UrlEncode(List.generate(18, (_) => random.nextInt(256)));
+      try {
+        await ApiService.sendLiveLocation(
+            rideId: selected.id,
+            sharingSession: session,
+            startSharing: true,
+            accuracy: position.accuracy,
+            latitude: position.latitude,
+            longitude: position.longitude,
+            speedKmh: _speed(position),
+            heading: _heading(position),
+            observedAt: position.timestamp,
+            expectedGeneration: account,
+            isCurrent: () => generation == _generation && !_disposed);
+      } catch (e) {
+        // A timeout can hide an accepted fix. Close only this attempt, never
+        // start a watcher or send queued observations before acknowledgement.
+        if (account != SecureStorage.sessionGeneration) return;
+        final status = e is ServerException ? e.statusCode : null;
+        if (e is UnauthorizedException ||
+            const {401, 403, 404}.contains(status)) {
+          error =
+              'Sharing was denied. Check your sign-in and membership, then start sharing again.';
+          return;
+        }
+        error = 'Sharing could not be started. Please start sharing again.';
+        if (status == null || status >= 500 || status == 408) {
+          try {
+            await ApiService.sendLiveLocation(
+                rideId: selected.id,
+                sharingSession: session,
+                latitude: 0,
+                longitude: 0,
+                speedKmh: -1,
+                expectedGeneration: account);
+          } catch (_) {
+            error =
+                'Sharing stopped on this device. Removal could not be confirmed. A last position may remain visible for up to 24 hours. Please start sharing again.';
+          }
+        }
+        return;
+      }
+      if (account != SecureStorage.sessionGeneration) {
+        return;
+      }
+      if (generation != _generation || _disposed) {
+        await ApiService.sendLiveLocation(
+            rideId: selected.id,
+            sharingSession: session,
+            latitude: 0,
+            longitude: 0,
+            speedKmh: -1,
+            expectedGeneration: account);
+        return;
+      }
+      _sharingAccount = account;
+      _sharingSession = session;
       ride = selected;
-      _last = position;
-      _gps = _positionStream().listen((position) {
-        _last = position;
-        _queue(position);
-      }, onError: (Object e) {
-        error = 'GPS is unavailable. Sharing paused.';
-        unawaited(stop(notifyServer: false));
-      });
-      _heartbeat = Timer.periodic(const Duration(seconds: 15), (_) {
-        if (_last != null) _queue(_last!);
-      });
+      _watchPositions(position, generation, account);
     } catch (e) {
       error = e.toString().replaceFirst(RegExp(r'^\w*Exception:\s*'), '');
     } finally {
       busy = false;
       _changed();
     }
+  }
+
+  void _watchPositions(Position first, int generation, int account) {
+    var latest = first;
+    var reading = false;
+    bool active() =>
+        !_disposed &&
+        generation == _generation &&
+        account == SecureStorage.sessionGeneration;
+
+    void scheduleHeartbeat() {
+      _heartbeat?.cancel();
+      if (reading || !active()) return;
+      _heartbeat = Timer(heartbeatInterval, () async {
+        if (!active()) return;
+        reading = true;
+        try {
+          final fresh = await _heartbeatPosition();
+          if (active() && fresh.timestamp.isAfter(latest.timestamp)) {
+            latest = fresh;
+            _queue(fresh);
+          }
+        } catch (_) {
+          if (active()) {
+            error = 'Waiting for a fresh GPS fix.';
+            _changed();
+          }
+        } finally {
+          reading = false;
+          if (active()) scheduleHeartbeat();
+        }
+      });
+    }
+
+    _gps = _positionStream().listen((position) {
+      if (!active() || position.timestamp.isBefore(latest.timestamp)) return;
+      latest = position;
+      _queue(position);
+      scheduleHeartbeat();
+    }, onError: (Object e) {
+      if (!active()) return;
+      error = 'GPS is unavailable. Sharing paused.';
+      unawaited(stop(notifyServer: false));
+    });
+    scheduleHeartbeat();
   }
 
   double _speed(Position p) =>
@@ -107,25 +216,46 @@ class LiveTrackingController extends ChangeNotifier
     while (_pending != null && ride != null && generation == _generation) {
       final point = _pending!;
       _pending = null;
+      String? deliveryError;
       try {
         await ApiService.sendLiveLocation(
             rideId: ride!.id,
+            sharingSession: _sharingSession,
+            accuracy: point.accuracy,
             latitude: point.latitude,
             longitude: point.longitude,
             speedKmh: _speed(point),
-            heading: _heading(point));
-        error = null;
+            heading: _heading(point),
+            observedAt: point.timestamp,
+            expectedGeneration: _sharingAccount,
+            isCurrent: () => generation == _generation && _pending == null);
       } catch (e) {
-        error =
+        if (generation != _generation) return;
+        if (e is UnauthorizedException ||
+            (e is ServerException && e.statusCode == 403)) {
+          error = 'Access to live sharing was denied. Sharing stopped.';
+          // stop waits for this upload to drain. Let it complete independently.
+          unawaited(stop(notifyServer: false));
+          return;
+        }
+        deliveryError =
             'Location could not be delivered. Retrying with your next position.';
       }
-      _changed();
+      if (generation != _generation) return;
+      if (error != deliveryError) {
+        error = deliveryError;
+        _changed();
+      }
     }
   }
 
   Future<void> stop({bool notifyServer = true}) async {
     ++_generation;
     final previous = ride;
+    final account = _sharingAccount;
+    final session = _sharingSession;
+    _sharingSession = null;
+    final stoppedAt = DateTime.now();
     ride = null;
     _pending = null;
     _heartbeat?.cancel();
@@ -135,10 +265,18 @@ class LiveTrackingController extends ChangeNotifier
     _changed();
     // Finish any older position before sending the stop tombstone.
     await _sending;
-    if (previous != null && notifyServer) {
+    if (previous != null &&
+        notifyServer &&
+        account == SecureStorage.sessionGeneration) {
       try {
         await ApiService.sendLiveLocation(
-            rideId: previous.id, latitude: 0, longitude: 0, speedKmh: -1);
+            rideId: previous.id,
+            sharingSession: session,
+            latitude: 0,
+            longitude: 0,
+            speedKmh: -1,
+            observedAt: stoppedAt,
+            expectedGeneration: account);
       } catch (_) {
         error =
             'Sharing stopped on this device. Removal could not be confirmed; the last position may remain visible in grey for up to 24 hours if the server is unreachable.';
@@ -160,6 +298,7 @@ class LiveTrackingController extends ChangeNotifier
   @override
   void dispose() {
     _disposed = true;
+    SecureStorage.sessionChanges.removeListener(_accountChanged);
     WidgetsBinding.instance.removeObserver(this);
     unawaited(stop());
     super.dispose();

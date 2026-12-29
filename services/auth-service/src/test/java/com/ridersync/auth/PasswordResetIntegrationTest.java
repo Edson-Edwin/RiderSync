@@ -33,6 +33,24 @@ public class PasswordResetIntegrationTest extends AbstractIntegrationTest {
 
     private User testUser;
 
+    @Autowired private com.ridersync.auth.security.JwtTokenProvider tokens;
+
+    @Test void sessionIdentityIsMinimalAndRevocationAndDisablementTakeEffectImmediately() {
+        var jwt=tokens.generateToken(testUser.getId(),testUser.getEmail(),"ROLE_USER");
+        var headers=new org.springframework.http.HttpHeaders(); headers.setBearerAuth(jwt);
+        var request=new org.springframework.http.HttpEntity<>(headers);
+        String path="/api/v1/auth/session-identity";
+        assertThat(restTemplate.getForEntity(path,Map.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        var active=restTemplate.exchange(path,org.springframework.http.HttpMethod.GET,request,Map.class);
+        assertThat(active.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(active.getBody()).containsOnlyKeys("user_id","role").containsEntry("user_id",testUser.getId().toString());
+        testUser.setIsActive(false); userRepository.save(testUser);
+        assertThat(restTemplate.exchange(path,org.springframework.http.HttpMethod.GET,request,Map.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        testUser.setIsActive(true); userRepository.save(testUser);
+        restTemplate.exchange("/api/v1/auth/logout",org.springframework.http.HttpMethod.POST,request,Map.class);
+        assertThat(restTemplate.exchange(path,org.springframework.http.HttpMethod.GET,request,Map.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
     @BeforeEach
     void setUp() {
         testUser = User.builder()
