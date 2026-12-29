@@ -1,7 +1,6 @@
 package com.ridersync.rides.security;
 
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
+import com.auth0.jwt.JWT;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterEach;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -17,8 +16,8 @@ class JwtIdentityTest {
     private static final String SECRET="performance-test-secret-at-least-thirty-two-bytes";
     @AfterEach void clearSecurity() { SecurityContextHolder.clearContext(); }
     private String token(String subject, String role, long expiry) {
-        return Jwts.builder().subject(subject).claim("role",role).expiration(new Date(expiry))
-            .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8))).compact();
+        return JWT.create().withSubject(subject).withClaim("role",role).withExpiresAt(new Date(expiry))
+                .sign(FixtureSessionTokens.algorithm(SECRET));
     }
     @Test void oneVerifiedIdentityBuildsThePrincipal() throws Exception {
         UUID id=UUID.randomUUID(); var jwt=token(id.toString(),"ROLE_ADMIN",System.currentTimeMillis()+60000);

@@ -1,13 +1,12 @@
 package com.ridersync.auth.security;
 
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
+import com.auth0.jwt.JWT;
+import com.auth0.jwt.algorithms.Algorithm;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterEach;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
-import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
@@ -18,8 +17,8 @@ class JwtIdentityTest {
     private final JwtTokenProvider provider=new JwtTokenProvider(SECRET,60000);
     @AfterEach void clearSecurity() { SecurityContextHolder.clearContext(); }
     private String token(String subject, String role, long expiry) {
-        return Jwts.builder().subject(subject).claim("role",role).expiration(new Date(expiry))
-            .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8))).compact();
+        return JWT.create().withSubject(subject).withClaim("role",role).withExpiresAt(new Date(expiry))
+            .sign(Algorithm.HMAC256(SECRET));
     }
     @Test void completeIdentityRequiresTheSameValidSignatureExpiryAndUser() {
         UUID id=UUID.randomUUID();
@@ -29,9 +28,35 @@ class JwtIdentityTest {
         assertNull(provider.authenticate(token(id.toString(),"ROLE_USER",1)));
         assertNull(provider.authenticate(token("invalid-subject","ROLE_USER",System.currentTimeMillis()+60000)));
         assertNull(provider.authenticate("not.a.token"));
-        var wrong=Jwts.builder().subject(id.toString()).signWith(Keys.hmacShaKeyFor("another-secret-at-least-thirty-two-bytes-long".getBytes(StandardCharsets.UTF_8))).compact();
+        var wrong=JWT.create().withSubject(id.toString()).withExpiresAt(new Date(System.currentTimeMillis()+60000))
+            .sign(Algorithm.HMAC256("another-secret-at-least-thirty-two-bytes-long"));
         assertNull(provider.authenticate(wrong));
     }
+    @Test void requireExpiryAndRejectMalformedInput() {
+        var noExpiry = JWT.create().withSubject(UUID.randomUUID().toString()).sign(Algorithm.HMAC256(SECRET));
+        for (String invalid : new String[] {null, "", "invalid", noExpiry}) {
+            assertNull(provider.authenticate(invalid));
+            assertFalse(provider.validateToken(invalid));
+            assertEquals(0, provider.getRemainingExpirationMs(invalid));
+        }
+    }
+
+    @Test void legacySigningPreservesKeyLengthsAndRejectsKeyIds() {
+        assertThrows(IllegalStateException.class, () -> new JwtTokenProvider("s".repeat(31), 60000));
+        for (int size : new int[] {32, 48, 64}) {
+            String secret = "s".repeat(size);
+            var issuer = new JwtTokenProvider(secret, 60000);
+            var user = UUID.randomUUID();
+            String token = issuer.generateToken(user, "fixture@example.invalid", "ROLE_USER");
+            assertEquals("HS" + (size * 8), JWT.decode(token).getAlgorithm());
+            assertNull(JWT.decode(token).getKeyId());
+            assertEquals(user, issuer.authenticate(token).userId());
+            var keyed = JWT.create().withKeyId("unexpected").withSubject(user.toString())
+                    .withExpiresAt(new Date(System.currentTimeMillis() + 60000)).sign(Algorithm.HMAC256(secret));
+            assertFalse(issuer.validateToken(keyed));
+        }
+    }
+
     @Test void oneVerifiedIdentityBuildsThePrincipal() throws Exception {
         UUID id=UUID.randomUUID(); var jwt=token(id.toString(),"ROLE_ADMIN",System.currentTimeMillis()+60000);
         var checked=spy(provider);

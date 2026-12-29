@@ -1,18 +1,16 @@
 package com.ridersync.auth.security;
 
-import io.jsonwebtoken.JwsHeader;
-import io.jsonwebtoken.JwtParser;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.LocatorAdapter;
-import io.jsonwebtoken.security.Keys;
+import com.auth0.jwt.JWT;
+import com.auth0.jwt.algorithms.Algorithm;
+import com.auth0.jwt.exceptions.JWTVerificationException;
+import com.auth0.jwt.interfaces.DecodedJWT;
+import com.auth0.jwt.interfaces.JWTVerifier;
 
-import javax.crypto.SecretKey;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
-import java.security.Key;
 import java.security.KeyFactory;
 import java.security.MessageDigest;
 import java.security.interfaces.RSAPrivateCrtKey;
@@ -26,14 +24,21 @@ import java.util.Map;
 
 /** Auth alone receives the private signing key. The key ID is the SHA-256 of its public SPKI. */
 final class AccessTokenKeys {
-    final Key signer;
+    final Algorithm signer;
     final String keyId;
-    final JwtParser parser;
+    private final Map<String, JWTVerifier> rsaById = new HashMap<>();
+    private final Map<String, JWTVerifier> legacyByAlgorithm = new HashMap<>();
 
     AccessTokenKeys(String legacy, String signingKey, String verificationKeys) {
-        SecretKey oldKey = legacy == null || legacy.isBlank() ? null
-                : Keys.hmacShaKeyFor(legacy.getBytes(StandardCharsets.UTF_8));
-        Map<String, RSAPublicKey> trusted = new HashMap<>();
+        Algorithm legacySigner = null;
+        if (legacy != null && !legacy.isBlank()) {
+            byte[] secret = legacy.getBytes(StandardCharsets.UTF_8);
+            if (secret.length < 32) throw new IllegalStateException("Legacy JWT secret requires at least 32 bytes");
+            // Preserve the previous issuer's key-length selection and minimum key sizes.
+            legacySigner = addLegacy(Algorithm.HMAC256(secret));
+            if (secret.length >= 48) legacySigner = addLegacy(Algorithm.HMAC384(secret));
+            if (secret.length >= 64) legacySigner = addLegacy(Algorithm.HMAC512(secret));
+        }
         try {
             var factory = KeyFactory.getInstance("RSA");
             if (!verificationKeys.isBlank()) {
@@ -41,12 +46,12 @@ final class AccessTokenKeys {
                     var publicKey = (RSAPublicKey) factory.generatePublic(new X509EncodedKeySpec(
                             Base64.getDecoder().decode(encoded.trim())));
                     if (publicKey.getModulus().bitLength() < 2048) throw new IllegalArgumentException();
-                    trusted.put(id(publicKey), publicKey);
+                    rsaById.put(id(publicKey), verifier(Algorithm.RSA256(publicKey, null)));
                 }
             }
             if (signingKey.isBlank()) {
-                if (oldKey == null) throw new IllegalArgumentException();
-                signer = oldKey;
+                if (legacySigner == null) throw new IllegalArgumentException();
+                signer = legacySigner;
                 keyId = null;
             } else {
                 var privateKey = (RSAPrivateCrtKey) factory.generatePrivate(new PKCS8EncodedKeySpec(
@@ -54,24 +59,35 @@ final class AccessTokenKeys {
                 var publicKey = (RSAPublicKey) factory.generatePublic(new RSAPublicKeySpec(
                         privateKey.getModulus(), privateKey.getPublicExponent()));
                 keyId = id(publicKey);
-                if (!trusted.containsKey(keyId)) throw new IllegalArgumentException();
-                signer = privateKey;
+                if (!rsaById.containsKey(keyId)) throw new IllegalArgumentException();
+                signer = Algorithm.RSA256(publicKey, privateKey);
             }
         } catch (GeneralSecurityException | RuntimeException invalid) {
             throw new IllegalStateException("Configure the Auth signing key and its matching RSA verification keys");
         }
-        parser = Jwts.parser().keyLocator(new LocatorAdapter<Key>() {
-            @Override protected Key locate(JwsHeader header) {
-                if ("RS256".equals(header.getAlgorithm())) {
-                    var found = trusted.get(header.getKeyId());
-                    if (found != null) return found;
-                } else if (oldKey != null && header.getKeyId() == null
-                        && java.util.Set.of("HS256", "HS384", "HS512").contains(header.getAlgorithm())) {
-                    return oldKey;
-                }
-                throw new io.jsonwebtoken.UnsupportedJwtException("Unrecognized session signing key");
-            }
-        }).build();
+    }
+
+    private Algorithm addLegacy(Algorithm algorithm) {
+        legacyByAlgorithm.put(algorithm.getName(), verifier(algorithm));
+        return algorithm;
+    }
+
+    private static JWTVerifier verifier(Algorithm algorithm) {
+        return JWT.require(algorithm).withClaimPresence("exp").build();
+    }
+
+    DecodedJWT verify(String token) {
+        // The unverified header selects only a preconfigured verifier. That verifier
+        // checks the signature, pinned algorithm and time claims before identity use.
+        DecodedJWT decoded = JWT.decode(token);
+        JWTVerifier verifier = "RS256".equals(decoded.getAlgorithm())
+                ? rsaById.get(decoded.getKeyId())
+                : decoded.getHeaderClaim("kid").isMissing() ? legacyByAlgorithm.get(decoded.getAlgorithm()) : null;
+        if (verifier == null || !decoded.getHeaderClaim("crit").isMissing())
+            throw new JWTVerificationException("Unrecognized session signing key or header");
+        DecodedJWT verified = verifier.verify(decoded);
+        if (verified.getExpiresAt() == null) throw new JWTVerificationException("Missing token expiry");
+        return verified;
     }
 
     static String value(String configured, String file) {

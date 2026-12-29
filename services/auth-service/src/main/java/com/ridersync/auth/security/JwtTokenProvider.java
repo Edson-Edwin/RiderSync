@@ -1,11 +1,10 @@
 package com.ridersync.auth.security;
 
-import io.jsonwebtoken.*;
+import com.auth0.jwt.JWT;
+import com.auth0.jwt.interfaces.DecodedJWT;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-
-import java.security.PrivateKey;
 
 import java.util.Date;
 import java.util.UUID;
@@ -14,7 +13,6 @@ import java.util.UUID;
 public class JwtTokenProvider {
 
     private final AccessTokenKeys keys;
-    private final io.jsonwebtoken.JwtParser parser;
     private final long expirationMs;
 
     @Autowired
@@ -24,11 +22,8 @@ public class JwtTokenProvider {
             @Value("${JWT_SIGNING_PRIVATE_KEY_FILE:}") String signerFile,
             @Value("${JWT_VERIFICATION_KEYS:}") String trusted,
             @Value("${JWT_VERIFICATION_KEYS_FILE:}") String trustedFile) {
-        if (legacy != null && !legacy.isBlank() && legacy.getBytes(java.nio.charset.StandardCharsets.UTF_8).length < 32)
-            throw new IllegalStateException("Legacy JWT secret requires at least 32 bytes");
         this.keys = new AccessTokenKeys(legacy, AccessTokenKeys.value(signer, signerFile),
                 AccessTokenKeys.value(trusted, trustedFile));
-        this.parser = keys.parser;
         this.expirationMs = expirationMs;
     }
 
@@ -40,21 +35,15 @@ public class JwtTokenProvider {
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + expirationMs);
 
-        var builder = Jwts.builder()
-                .subject(userId.toString())
-                .claim("email", email)
-                .claim("role", role)
-                .issuedAt(now)
-                .expiration(expiryDate);
-        if (keys.keyId != null)
-            return builder.header().keyId(keys.keyId).and().signWith((PrivateKey) keys.signer, Jwts.SIG.RS256).compact();
-        return builder.signWith(keys.signer).compact();
-    }
-
-    private Claims verifiedClaims(String token) {
-        var claims = parser.parseSignedClaims(token).getPayload();
-        if (claims.getExpiration() == null) throw new JwtException("Missing token expiry");
-        return claims;
+        var builder = JWT.create()
+                .withJWTId(UUID.randomUUID().toString())
+                .withSubject(userId.toString())
+                .withClaim("email", email)
+                .withClaim("role", role)
+                .withIssuedAt(now)
+                .withExpiresAt(expiryDate);
+        if (keys.keyId != null) builder.withKeyId(keys.keyId);
+        return builder.sign(keys.signer);
     }
 
     public record Identity(UUID userId, String role) {}
@@ -62,41 +51,41 @@ public class JwtTokenProvider {
     // Verify the signature once, then derive the complete principal from these claims.
     public Identity authenticate(String token) {
         try {
-            Claims claims = verifiedClaims(token);
+            DecodedJWT claims = keys.verify(token);
             String subject = claims.getSubject();
-            return new Identity(UUID.fromString(subject), claims.get("role", String.class));
+            return new Identity(UUID.fromString(subject), claims.getClaim("role").asString());
         } catch (RuntimeException invalid) {
             return null;
         }
     }
 
     public UUID getUserIdFromToken(String token) {
-        Claims claims = verifiedClaims(token);
+        DecodedJWT claims = keys.verify(token);
 
         return UUID.fromString(claims.getSubject());
     }
 
     public String getRoleFromToken(String token) {
-        Claims claims = verifiedClaims(token);
+        DecodedJWT claims = keys.verify(token);
 
-        return claims.get("role", String.class);
+        return claims.getClaim("role").asString();
     }
 
     public long getRemainingExpirationMs(String token) {
         try {
-            Claims claims = verifiedClaims(token);
-            long diff = claims.getExpiration().getTime() - new Date().getTime();
+            DecodedJWT claims = keys.verify(token);
+            long diff = claims.getExpiresAt().getTime() - System.currentTimeMillis();
             return diff > 0 ? diff : 0;
-        } catch (JwtException e) {
+        } catch (RuntimeException invalid) {
             return 0;
         }
     }
 
     public boolean validateToken(String token) {
         try {
-            verifiedClaims(token);
+            keys.verify(token);
             return true;
-        } catch (JwtException | IllegalArgumentException e) {
+        } catch (RuntimeException invalid) {
             return false;
         }
     }

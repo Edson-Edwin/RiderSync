@@ -1,10 +1,7 @@
 package com.ridersync.rides.security;
 
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
-import java.nio.charset.StandardCharsets;
+import com.auth0.jwt.JWT;
 import java.time.Instant;
-import java.util.Date;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -34,8 +31,8 @@ class OptionalRideAuthenticationTest {
     }
 
     private String token(String secret, Instant expiry) {
-        return Jwts.builder().subject(USER.toString()).expiration(Date.from(expiry))
-                .signWith(Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8))).compact();
+        return JWT.create().withSubject(USER.toString()).withExpiresAt(expiry)
+                .sign(FixtureSessionTokens.algorithm(secret));
     }
 
     private void rejects(String authorization) throws Exception {

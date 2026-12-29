@@ -11,9 +11,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
-import java.nio.charset.StandardCharsets;
+import com.auth0.jwt.JWT;
+import com.auth0.jwt.algorithms.Algorithm;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -37,13 +36,13 @@ class RideVoiceServiceTest {
         when(db.queryForObject(anyString(), eq(Boolean.class), eq(ride), eq(rider))).thenReturn(true, false);
 
         var grant = service.join(ride, rider);
-        var claims = Jwts.parser().verifyWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
-                .build().parseSignedClaims(grant.token()).getPayload();
+        var claims = JWT.require(Algorithm.HMAC256(SECRET)).build().verify(grant.token());
+        assertThat(claims.getNotBeforeAsInstant()).isEqualTo(claims.getIssuedAtAsInstant().minusSeconds(5));
         assertThat(claims.getIssuer()).isEqualTo("test-issuer");
         assertThat(claims.getSubject()).isEqualTo(rider.toString());
-        assertThat(Duration.between(claims.getIssuedAt().toInstant(), claims.getExpiration().toInstant()))
+        assertThat(Duration.between(claims.getIssuedAtAsInstant(), claims.getExpiresAtAsInstant()))
                 .isEqualTo(Duration.ofSeconds(90));
-        assertThat(claims.get("video")).isEqualTo(Map.of("room", RideVoiceService.ROOM_PREFIX + ride,
+        assertThat(claims.getClaim("video").asMap()).isEqualTo(Map.of("room", RideVoiceService.ROOM_PREFIX + ride,
                 "roomJoin", true, "canSubscribe", true, "canPublish", true,
                 "canPublishSources", List.of("microphone"), "canPublishData", false));
         assertThat(grant.toString()).doesNotContain(grant.token());

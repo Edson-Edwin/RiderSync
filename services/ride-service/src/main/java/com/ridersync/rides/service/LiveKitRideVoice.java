@@ -1,14 +1,12 @@
 package com.ridersync.rides.service;
 
-import io.jsonwebtoken.Jwts;
+import com.auth0.jwt.JWT;
+import com.auth0.jwt.algorithms.Algorithm;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.Date;
 import java.util.List;
 import java.util.Map;
-import javax.crypto.SecretKey;
-import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
@@ -25,7 +23,7 @@ public class LiveKitRideVoice {
 
     private final String url;
     private final String issuer;
-    private final SecretKey secret;
+    private final Algorithm signer;
     private final RestClient client;
 
     public LiveKitRideVoice(@Value("${LIVEKIT_URL:}") String url,
@@ -39,11 +37,11 @@ public class LiveKitRideVoice {
             if (!this.url.isEmpty() || !this.issuer.isEmpty() || key.length > 0) {
                 LoggerFactory.getLogger(getClass()).warn("Ride voice is disabled because its LiveKit configuration is incomplete or invalid.");
             }
-            this.secret = null;
+            this.signer = null;
             client = null;
             return;
         }
-        this.secret = new SecretKeySpec(key, "HmacSHA256");
+        this.signer = Algorithm.HMAC256(key);
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(3000);
@@ -62,7 +60,7 @@ public class LiveKitRideVoice {
         }
     }
 
-    public boolean enabled() { return secret != null; }
+    public boolean enabled() { return signer != null; }
 
     public String url() { return url; }
 
@@ -101,8 +99,9 @@ public class LiveKitRideVoice {
     }
 
     private String token(String identity, Map<String, ?> grant, Instant now, Instant expires) {
-        return Jwts.builder().issuer(issuer).subject(identity).claim("video", grant)
-                .issuedAt(Date.from(now)).notBefore(Date.from(now.minusSeconds(5))).expiration(Date.from(expires))
-                .signWith(secret, Jwts.SIG.HS256).compact();
+        var token = JWT.create().withIssuer(issuer).withClaim("video", grant)
+                .withIssuedAt(now).withNotBefore(now.minusSeconds(5)).withExpiresAt(expires);
+        if (identity != null) token.withSubject(identity);
+        return token.sign(signer);
     }
 }

@@ -1,12 +1,9 @@
 package com.ridersync.rental;
 
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.*;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -19,8 +16,7 @@ class AgencyAccountIntegrationTest extends AbstractIntegrationTest {
         http.getRestTemplate().setRequestFactory(new org.springframework.http.client.JdkClientHttpRequestFactory());
     }
     private String token(UUID id) {
-        return Jwts.builder().subject(id.toString()).claim("role","ROLE_USER").expiration(new java.util.Date(System.currentTimeMillis()+60000))
-            .signWith(Keys.hmacShaKeyFor("test-jwt-secret-at-least-32-characters-long-for-testing".getBytes(StandardCharsets.UTF_8))).compact();
+        return tokenProvider.issue(id, "ROLE_USER");
     }
     private ResponseEntity<Map> call(HttpMethod method, String path, String token, Map<String,?> body) {
         var headers=new HttpHeaders(); headers.setContentType(MediaType.APPLICATION_JSON);
@@ -272,10 +268,8 @@ class AgencyAccountIntegrationTest extends AbstractIntegrationTest {
 
     @Test void agencyVerificationRequiresIndependentAdminAndCurrentLicenceAndResetsAfterEdits() {
         UUID ownerId=UUID.randomUUID(),adminId=UUID.randomUUID();String owner=token(ownerId);
-        String admin=Jwts.builder().subject(adminId.toString()).claim("role","ROLE_ADMIN").expiration(new java.util.Date(System.currentTimeMillis()+60000))
-            .signWith(Keys.hmacShaKeyFor("test-jwt-secret-at-least-32-characters-long-for-testing".getBytes(StandardCharsets.UTF_8))).compact();
-        String selfAdmin=Jwts.builder().subject(ownerId.toString()).claim("role","ROLE_ADMIN").expiration(new java.util.Date(System.currentTimeMillis()+60000))
-            .signWith(Keys.hmacShaKeyFor("test-jwt-secret-at-least-32-characters-long-for-testing".getBytes(StandardCharsets.UTF_8))).compact();
+        String admin=tokenProvider.issue(adminId, "ROLE_ADMIN");
+        String selfAdmin=tokenProvider.issue(ownerId, "ROLE_ADMIN");
         String id=(String)call(HttpMethod.POST,"/api/v1/rent/agencies",owner,Map.of("name","Review Agency")).getBody().get("id");
         String path="/api/v1/rent/admin/agencies/"+id;var outcome=Map.of("status","VERIFIED","note","Licence checked against issuing authority");
         assertThat(call(HttpMethod.PATCH,path,owner,outcome).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);

@@ -4,9 +4,10 @@ import json
 import os
 
 GO = ['platform', 'chat-service', 'event-service', 'gps-service', 'media-service',
-      'notification-service', 'routing-service', 'websocket-service']
+      'notification-service', 'routing-service', 'websocket-service',
+      'auth-service/go', 'ride-service/go', 'rental-service/go']
 JAVA = ['auth-service', 'rental-service', 'ride-service']
-FLAGS = ['browser_publication', 'frontend', 'python', 'hybrid', 'realtime', 'catalyst', 'pipeline']
+FLAGS = ['browser_publication', 'frontend', 'python', 'hybrid', 'realtime', 'catalyst', 'pipeline', 'images']
 JOBS = {'frontend': 'test-frontend', 'python': 'test-python', 'go': 'test-go',
         'java': 'test-java', 'hybrid': 'test-hybrid-deployment',
         'realtime': 'test-realtime-deployment', 'pipeline': 'test-pipeline'}

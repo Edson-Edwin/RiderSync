@@ -3,9 +3,6 @@ package com.ridersync.rental;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.ridersync.rental.domain.BookingStatus;
 import com.ridersync.rental.service.BookingService;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
@@ -103,10 +100,7 @@ class BookingReceiptIntegrationTest extends AbstractIntegrationTest {
     private HttpHeaders headers(UUID actor) {
         var headers = new HttpHeaders();
         if (actor != null) {
-            var secret = "test-jwt-secret-at-least-32-characters-long-for-testing".getBytes(StandardCharsets.UTF_8);
-            headers.setBearerAuth(Jwts.builder().subject(actor.toString()).claim("role", "ROLE_USER")
-                    .expiration(new java.util.Date(System.currentTimeMillis() + 60_000))
-                    .signWith(Keys.hmacShaKeyFor(secret)).compact());
+            headers.setBearerAuth(tokenProvider.issue(actor, "ROLE_USER"));
         }
         return headers;
     }

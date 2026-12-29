@@ -1,6 +1,20 @@
-node_modules/
-dist/
-.git/
-.gitignore
-.env*
-npm-debug.log*
+# Vite inputs shared by the development and production Dockerfiles.
+**
+!package.json
+!package-lock.json
+!index.html
+!jsconfig.json
+!vite.config.js
+!tailwind.config.js
+!postcss.config.js
+!nginx.conf
+!public
+!src
+**/.env*
+**/.git
+**/.npmrc
+**/*.key
+**/*.pem
+**/node_modules
+**/__tests__
+**/*.test.*

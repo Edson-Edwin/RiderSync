@@ -1,9 +1,6 @@
 package com.ridersync.rental;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -164,10 +161,7 @@ class BookingRetryIntegrationTest extends AbstractIntegrationTest {
 
     private ResponseEntity<JsonNode> create(UUID actor, Map<String, String> body) {
         var headers = new HttpHeaders();
-        var secret = "test-jwt-secret-at-least-32-characters-long-for-testing".getBytes(StandardCharsets.UTF_8);
-        headers.setBearerAuth(Jwts.builder().subject(actor.toString()).claim("role", "ROLE_USER")
-                .expiration(new java.util.Date(System.currentTimeMillis() + 60_000))
-                .signWith(Keys.hmacShaKeyFor(secret)).compact());
+        headers.setBearerAuth(tokenProvider.issue(actor, "ROLE_USER"));
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set("Idempotency-Key", key);
         return http.postForEntity("/api/v1/rent/bookings", new HttpEntity<>(body, headers), JsonNode.class);

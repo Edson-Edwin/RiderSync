@@ -1,20 +1,12 @@
-.git
-.agents
-.codex
-.planning
-**/node_modules
-**/target
-**/.env
-**/.env.*
-**/__pycache__
-**/.venv
-mobile
-frontend
-data
-backup
-**/*.log
-
-services/event-service/event-service
-services/gps-service/gps-service
-services/routing-service/routing-service
-services/websocket-service/websocket-service
+# Root-context Go services, including the shared platform and generated protobufs.
+**
+!services/**/go.mod
+!services/**/go.sum
+!services/**/*.go
+services/**/*_test.go
+services/**/testdata
+# Runtime assets used by Go embed and the local chat summary engine.
+!services/event-service/migrations/*.sql
+!services/chat-service/migrations/schema.sql
+!services/chat-service/summary/*.mjs
+!services/chat-service/summary/model.json
