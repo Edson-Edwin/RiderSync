@@ -16,6 +16,8 @@ npm run dev -- --host 127.0.0.1 --strictPort
 
 Open `http://127.0.0.1:3000`. The web server forwards API and WebSocket requests to port 8001 by default. For sign-in, saved rides, and chat, start a backend as described in the [local development guide](docs/local-development.md). For a first code check on a small machine, the same guide includes a single frontend test that runs without Docker or an emulator.
 
+See the [isolated Go benchmark](docs/go-candidates.adoc) for the experimental builds and compatibility limits.
+
 ## Find your way around
 
 | If you are working on | Start here |

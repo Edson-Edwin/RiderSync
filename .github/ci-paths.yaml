@@ -1,5 +1,12 @@
 pipeline:
 - .dockerignore
+- .env.example
+- services/*/.dockerignore
+- gateway/.dockerignore
+- gateway/Dockerfile
+- frontend/.dockerignore
+- frontend/Dockerfile*
+- deploy/go-migration/**
 - docker-bake.ci.hcl
 - docker-compose.yml
 - tests/render/**
@@ -138,13 +145,31 @@ all-java:
 - scripts/ci/java-test-coverage.py
 - pom.xml
 - scripts/ci/maven-central-mirror.xml
+auth-service/go:
+- services/auth-service/go/**
+- deploy/go-migration/Dockerfile
+- services/platform/**
+- '!services/platform/**/*_test.go'
 auth-service:
 - services/auth-service/**
+- '!services/auth-service/go/**'
 - services/ride-service/src/main/resources/db/migration/**
 - '!**/AGENTS.md'
+rental-service/go:
+- services/rental-service/go/**
+- deploy/go-migration/Dockerfile
+- services/platform/**
+- '!services/platform/**/*_test.go'
 rental-service:
 - services/rental-service/**
+- '!services/rental-service/go/**'
 - '!**/AGENTS.md'
+ride-service/go:
+- services/ride-service/go/**
+- deploy/go-migration/Dockerfile
+- services/platform/**
+- '!services/platform/**/*_test.go'
 ride-service:
 - services/ride-service/**
+- '!services/ride-service/go/**'
 - '!**/AGENTS.md'

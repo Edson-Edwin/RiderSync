@@ -1,0 +1,31 @@
+= Testing the Go candidates
+
+The Go modules under Auth, Rides and Rentals are experimental. The default Compose, hosted images and Flyway jobs retain the Java services. Never run these candidates against a current installation. Their shared-secret tokens, database layouts and ride permissions belong to an older benchmark. Current RiderSync uses asymmetric signing, restricted database roles and additional workflows including clubs. Ride migrations 51 and 52 have different meanings on the two branches.
+
+== Build and test
+
+CI selects each candidate independently, verifies the Go code with the race detector and builds a non-root image. These modules are deliberately outside the production Go workspace. To repeat the unit checks and image build from the repository root, use a command like this for each service.
+
+[source,bash]
+----
+service=auth-service
+(cd services/"$service"/go && GOWORK=off go test -race -tags=nomsgpack ./...)
+docker build --build-arg SERVICE="$service" -f deploy/go-migration/Dockerfile .
+----
+
+The database suites need disposable installations with the older schema. For Auth set GO_BENCHMARK_SERVICES to the absolute path of the snapshot's services directory before enabling AUTH_INTEGRATION. The Ride and Rental database tests use RIDE_TEST_DATABASE_URL and RENTAL_DISPOSABLE_TEST_DSN respectively. Never use production data, service credentials or existing volume names.
+
+== Reproduce the original comparison
+
+The https://github.com/Edson-Edwin/RiderSync/blob/475ff0b58186e7f469f0e5e79488799a1f9b00cf/docs/go-migration.adoc[benchmark report] links to the ten raw runs, rollback rehearsal, separate live transport exercise and measurement limits. Its numbers apply only to that stack. The benchmark measured lower memory use and higher p99 latency in the initial 15 seconds. The newer platform dependencies in this checkout have not been benchmarked against current Java.
+
+[source,bash]
+----
+git fetch origin codex/preserve-microservices-9bfd36e
+git worktree add --detach ../ridersync-benchmark 475ff0b58186e7f469f0e5e79488799a1f9b00cf
+cd ../ridersync-benchmark
+export COMPOSE_PROJECT_NAME=ridersync_disposable_benchmark
+python3 tests/load/compare_migration.py docs/go-migration-results.jsonl
+----
+
+For a fresh run, follow the report from that separate directory. Keep the two stacks on separate ports or hosts. Promotion requires equivalent session rotation and revocation, permissions, account erasure, booking and club workflows, compatible migrations, and another benchmark on current data contracts.
